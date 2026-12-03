@@ -102,11 +102,14 @@ export const HomeWorkspaceApp: React.FC<{
   htxDisplay: string
   roleLabel: string
   tiles: readonly HomeTileEntry[]
+  openItems: readonly { href: string; label: string; count: number }[]
+  allClear: boolean
   remainingProposals: number
   onOpenTile: (id: string) => void
+  onOpenRoute: (href: string) => void
   onOpenApp: (id: Exclude<CoreAppId, 'route'>) => void
   onOpenSettings: () => void
-}> = ({ demo, htxDisplay, roleLabel, tiles, remainingProposals, onOpenTile, onOpenApp, onOpenSettings }) => {
+}> = ({ demo, htxDisplay, roleLabel, tiles, openItems, allClear, remainingProposals, onOpenTile, onOpenRoute, onOpenApp, onOpenSettings }) => {
   return (
     <div className={`${styles.appContainer} ${styles.appHome}`}>
       <header className={styles.appHomeHeader}>
@@ -155,9 +158,25 @@ export const HomeWorkspaceApp: React.FC<{
         ))}
       </div>
 
-      {!demo && tiles.every((tile) => !tile.badge) && (
-        <p className={styles.appSubtitle}>Chưa có việc cần xử lý</p>
+      {!demo && openItems.length > 0 && (
+        <>
+          <div className={styles.appSectionHead}>
+            <h2 className={styles.appSectionTitle}>Việc cần xử lý</h2>
+          </div>
+          <div className={styles.appRecentList}>
+            {openItems.map((item) => (
+              <button key={item.href} type="button" className={styles.appRecentRow} onClick={() => onOpenRoute(item.href)}>
+                <span className={styles.appRowCopy}>
+                  <strong>{item.label}</strong>
+                </span>
+                <span className={styles.appSmallBadge}>{item.count}</span>
+                <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
+              </button>
+            ))}
+          </div>
+        </>
       )}
+      {allClear && <p className={styles.appSubtitle}>Chưa có việc cần xử lý</p>}
 
       {demo && (
         <>

@@ -226,24 +226,57 @@ describe('WorkspaceShell in production mode', () => {
     expect(screen.getByLabelText('Nội dung ghi chú cá nhân')).toHaveValue('')
   })
 
-  it('home tiles show the open items from the menu badges, and an empty state when nothing is open', () => {
+  it('home tiles show the open items from the menu badges', () => {
     const withBadge = navFor('manager').map((item) => (item.href === '/manager/ai' ? { ...item, badge: 3 } : item))
-    const { unmount } = render(
+    render(
       <WorkspaceShell role="manager" userName="Ca Huy Hiệu" navItems={withBadge} htxName={HTX}>
         <p>Trang</p>
       </WorkspaceShell>,
     )
     expect(within(homeRegion()).getByLabelText('3 việc cần xử lý')).toHaveTextContent('3')
     expect(screen.queryByText('Chưa có việc cần xử lý')).toBeNull()
-    unmount()
+  })
 
+  it('a badge only on the tasks route shows its count on the home window, with no empty state', () => {
+    const withTasks = navFor('manager').map((item) => (item.href === '/manager/tasks' ? { ...item, badge: 2 } : item))
     render(
-      <WorkspaceShell role="manager" userName="Ca Không Việc" navItems={navFor('manager')} htxName={HTX}>
+      <WorkspaceShell role="manager" userName="Ca Việc Của Tôi" navItems={withTasks} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByRole('button', { name: /Việc của tôi/ })).toHaveTextContent('2')
+    expect(screen.queryByText('Chưa có việc cần xử lý')).toBeNull()
+  })
+
+  it('a badge only on the farmer notifications route shows its count on the home window, with no empty state', () => {
+    const withUnread = navFor('farmer').map((item) => (item.href === '/farmer/notifications' ? { ...item, badge: 5 } : item))
+    render(
+      <WorkspaceShell role="farmer" userName="Ca Thông Báo" navItems={withUnread} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByRole('button', { name: /Thông báo/ })).toHaveTextContent('5')
+    expect(screen.queryByText('Chưa có việc cần xử lý')).toBeNull()
+  })
+
+  it('all badges at zero show the empty state', () => {
+    const allZero = navFor('manager').map((item) => ({ ...item, badge: 0 }))
+    render(
+      <WorkspaceShell role="manager" userName="Ca Không Việc" navItems={allZero} htxName={HTX}>
         <p>Trang</p>
       </WorkspaceShell>,
     )
     expect(screen.getByText('Chưa có việc cần xử lý')).toBeInTheDocument()
-    expect(within(homeRegion()).queryByLabelText(/việc cần xử lý$/)).toBeNull()
+    expect(within(homeRegion()).queryByRole('button', { name: /Việc của tôi/ })).toBeNull()
+  })
+
+  it('no badge source at all (a layout that passes no counts) shows no empty-state sentence', () => {
+    render(
+      <WorkspaceShell role="accountant" userName="Ca Kế Toán" navItems={navFor('accountant')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(screen.queryByText('Chưa có việc cần xử lý')).toBeNull()
   })
 
   it('shows the prototype footer label only with the demo on', () => {

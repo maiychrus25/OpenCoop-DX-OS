@@ -715,6 +715,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     [demo, launcherApps, navItems],
   )
 
+  // Open items of the home window (demo off): the routes of the catalogue app 'home' (tasks, notifications) have no tile, so they are listed.
+  // The empty state needs a badge source on the nav items (a count of 0 counts; a missing badge does not) and no open item anywhere.
+  const homeRoutes = new Set(launcherApps.find(app => app.id === 'home')?.routes.map(item => item.href))
+  const homeOpenItems = demo ? [] : navItems
+    .filter(item => homeRoutes.has(item.href) && Number(item.badge ?? 0) > 0)
+    .map(item => ({ href: item.href, label: item.label, count: Number(item.badge) }))
+  const hasBadgeSource = navItems.some(item => item.badge !== undefined)
+  const openItemCount = navItems.reduce((sum, item) => sum + Number(item.badge ?? 0), 0)
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
   const windows = useMemo(() => prefs.windows.filter(win => !isAppWindow(win.id) ||
     (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => item.href === win.href)),
@@ -1230,6 +1238,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                       htxDisplay={htxDisplay}
                       roleLabel={roleLabel}
                       tiles={homeTiles}
+                      openItems={homeOpenItems}
+                      allClear={!demo && hasBadgeSource && openItemCount === 0}
+                      onOpenRoute={openCatalogRoute}
                       remainingProposals={remainingProposals}
                       onOpenTile={openHomeTile}
                       onOpenApp={(appId) => openAppWindow(appId)}
