@@ -33,7 +33,8 @@ const namedTrace = {
   batches: [{ batch_code: 'TC-MS-1', processed_on: '2026-05-02', master_name: 'Lê Văn C', fresh_kg: 50, dry_kg: 10, recovery_ratio: 20, out_of_band: false, grade: 'DINH', kg_in_lot: 10, ticket_count: 1, parcel_codes: ['TC-A1'] }],
 } as unknown as LotTraceData
 const traces = { getLotByCode: jest.fn(async () => namedTrace), getParcelHarvests: jest.fn() }
-const uc = new LineageRecallUseCase(reader, traces)
+// These tests are about names, not certificates, so the filter given on purpose lets every trace through.
+const uc = new LineageRecallUseCase(reader, traces, async (trace) => trace)
 const caller = (role: string) => ({ htxProfileId: 'h1', htxCode: 'TC', role })
 
 describe('LineageRecallUseCase', () => {
@@ -109,20 +110,50 @@ describe('evidence bundle and document classification', () => {
     expect(b.trace.certificates!.map((c) => c.file_key)).toEqual([OPEN])
     expect(b.trace.certificate_keys).toEqual([OPEN])
     expect(JSON.stringify(b)).not.toContain('secret-name')
+    // An auditor with a valid signature and fewer certificates than the lot has can see that one was withheld, without its name or key.
+    expect(b.trace.certificates_withheld).toBe(1)
     // The signature is computed over the filtered trace: changing a byte of it breaks verification, and the shipped copy verifies.
     const shipped = JSON.parse(JSON.stringify(b))
     expect(verifyEvidenceBundle(shipped)).toBe(true)
     shipped.trace.certificate_keys.push(SECRET)
     expect(verifyEvidenceBundle(shipped)).toBe(false)
+    const hiddenCount = JSON.parse(JSON.stringify(b))
+    hiddenCount.trace.certificates_withheld = 0
+    expect(verifyEvidenceBundle(hiddenCount)).toBe(false)
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { htx_code: 'TC', object_key: { in: [SECRET, OPEN] } } }))
+  })
+
+  it('flag on with nothing withheld: no count field at all', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    mockFindMany.mockResolvedValue([])
+    const b = await filtering.bundle(caller('manager'), 'TC-L1')
+    expect(b.trace.certificates).toHaveLength(2)
+    expect(b.trace).not.toHaveProperty('certificates_withheld')
+  })
+
+  it('counts a file once: a certificates[] entry and its own key are one withheld file, a key without an entry is another', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    const extra = 'para/TC/Certificates/raw-key-only.pdf'
+    mockFindMany.mockResolvedValue([{ object_key: SECRET, classification: 'SECRET' }, { object_key: extra, classification: 'SECRET' }])
+    const withRaw = { ...withCerts, certificate_keys: [SECRET, OPEN, extra] } as unknown as LotTraceData
+    const raw = new LineageRecallUseCase(reader, { getLotByCode: async () => withRaw, getParcelHarvests: jest.fn() }, (t, htx) => signableTrace(t, htx, 'public'))
+    expect((await raw.bundle(caller('manager'), 'TC-L1')).trace.certificates_withheld).toBe(2)
+  })
+
+  it('bundle() refuses to run when no filter was given on purpose', async () => {
+    certTraces.getLotByCode.mockClear()
+    const bare = new LineageRecallUseCase(reader, certTraces)
+    await expect(bare.bundle(caller('manager'), 'TC-L1')).rejects.toThrow('filter')
+    expect(certTraces.getLotByCode).not.toHaveBeenCalled()
   })
 
   it('flag off: the bundle trace is the same as without the filter, nothing is read, and it verifies', async () => {
     delete process.env.DXOS_DOC_CLASSIFICATION
-    const plain = await new LineageRecallUseCase(reader, certTraces).bundle(caller('manager'), 'TC-L1')
+    const plain = await new LineageRecallUseCase(reader, certTraces, async (trace) => trace).bundle(caller('manager'), 'TC-L1')
     const filtered = await filtering.bundle(caller('manager'), 'TC-L1')
     expect(JSON.stringify(filtered.trace)).toBe(JSON.stringify(plain.trace))
     expect(filtered.trace.certificates).toHaveLength(2)
+    expect(filtered.trace).not.toHaveProperty('certificates_withheld')
     expect(mockFindMany).not.toHaveBeenCalled()
     expect(verifyEvidenceBundle(JSON.parse(JSON.stringify(filtered)))).toBe(true)
   })

@@ -26,9 +26,17 @@ export async function signableTrace(trace: LotTraceData, htxCode: string | undef
   const allKeys = [...(trace.certificates ?? []).map((c) => c.file_key), ...keys]
   // No cooperative code, no label to trust: nothing is kept.
   const signable = htxCode ? await signableDocumentKeys(htxCode, allKeys, audience) : new Set<string>()
+  const removed = (trace.certificates ?? []).filter((c) => !signable.has(c.file_key))
+  const removedFiles = new Set(removed.map((c) => c.file_key))
+  // Counted once per file: a removed certificates[] entry counts one, and its own key counts nothing more; a removed key with no
+  // removed entry behind it counts one (each distinct key once).
+  const keysOnly = new Set(keys.filter((key) => !signable.has(key) && !removedFiles.has(key)))
+  const withheld = removed.length + keysOnly.size
   return {
     ...trace,
     ...(trace.certificates ? { certificates: trace.certificates.filter((c) => signable.has(c.file_key)) } : {}),
     certificate_keys: keys.filter((key) => signable.has(key)),
+    // Only a number: no name and no key. It lets an auditor see that a validly signed trace holds fewer certificates than the lot has.
+    ...(withheld > 0 ? { certificates_withheld: withheld } : {}),
   }
 }

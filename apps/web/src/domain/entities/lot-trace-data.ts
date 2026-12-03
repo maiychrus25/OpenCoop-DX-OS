@@ -37,6 +37,8 @@ export interface LotTraceData {
   parcels: LotParcelInfo[]
   journal_summaries: LotJournalSummary[]
   certificate_keys: string[]
+  /** Set only when document classification kept certificates out of this trace for its reader: how many, never which. */
+  certificates_withheld?: number
   htx_name: string | null
   // Phase 2 (spec §4.5). Absent in snapshots stored before phase 2: read them as empty.
   dry_grade?: string | null

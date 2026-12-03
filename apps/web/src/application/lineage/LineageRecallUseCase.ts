@@ -25,11 +25,11 @@ interface Caller { htxProfileId: string; htxCode: string; role: string }
 
 /** A recall drill is a dry run: it only reads, so it writes no audit row and changes no lot or order. */
 export class LineageRecallUseCase {
-  /** `filterTrace` reduces the certificates of a trace to what the readers of the bundle may be signed; without it the trace is used as read. */
+  /** `filterTrace` reduces the certificates of a trace to what the readers of the bundle may be signed. Optional for `drill` and `backward`; `bundle` refuses to run without it. */
   constructor(
     private readonly reader: LineageReader,
     private readonly traces: LotTraceRepository,
-    private readonly filterTrace: (trace: LotTraceData, htxCode: string) => Promise<LotTraceData> = async (trace) => trace,
+    private readonly filterTrace?: (trace: LotTraceData, htxCode: string) => Promise<LotTraceData>,
   ) {}
 
   async drill(caller: Caller, root: { kind: LineageRootKind; code: string }): Promise<RecallDrillReport> {
@@ -53,6 +53,8 @@ export class LineageRecallUseCase {
   }
 
   async bundle(caller: Caller, lotCode: string): Promise<SignedLotEvidenceBundle> {
+    // The bundle leaves the cooperative: a caller must choose its certificate filter, so a forgotten one cannot fail open.
+    if (!this.filterTrace) throw new Error('LineageRecallUseCase.bundle needs a certificate filter: pass filterTrace to the constructor')
     // The tenant check comes first: the trace reader itself is not scoped to a cooperative.
     if (!(await this.reader.lotExists(caller.htxProfileId, lotCode))) throw new NotFoundError('Không tìm thấy lô hàng.')
     const [trace, head, showNames] = await Promise.all([this.traces.getLotByCode(lotCode), this.reader.auditChainHead(), this.reader.publicShowNames(caller.htxProfileId)])
