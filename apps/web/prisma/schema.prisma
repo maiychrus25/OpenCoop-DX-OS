@@ -145,6 +145,30 @@ model HtxProfile {
   @@schema("core")
 }
 
+enum DocumentClassification {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  SECRET
+
+  @@map("document_classification")
+  @@schema("core")
+}
+
+model DocumentLabel {
+  id             String                 @id @default(uuid())
+  htx_code       String
+  object_key     String
+  classification DocumentClassification
+  labeled_by     String
+  created_at     DateTime               @default(now())
+  updated_at     DateTime               @updatedAt
+
+  @@unique([htx_code, object_key])
+  @@map("document_labels")
+  @@schema("core")
+}
+
 // â”€â”€â”€ Households â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 model Household {

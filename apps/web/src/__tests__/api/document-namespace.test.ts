@@ -16,6 +16,7 @@ import { localDay } from '@/domain/shared/local-day'
 import * as list from '@/app/api/documents/route'
 import * as url from '@/app/api/documents/url/route'
 import * as upload from '@/app/api/documents/upload/route'
+import * as label from '@/app/api/documents/label/route'
 import * as exportQr from '@/app/api/lots/[id]/export-qr/route'
 import * as lots from '@/app/api/lots/route'
 import * as journal from '@/app/api/journal/route'
@@ -26,9 +27,12 @@ jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn() },
+    htxMembership: { upsert: jest.fn() },
     lot: { findUnique: jest.fn() },
     parcel: { findUnique: jest.fn() },
     htxCertificate: { findMany: jest.fn() },
+    documentLabel: { findMany: jest.fn() },
+    $transaction: jest.fn(),
   },
 }))
 jest.mock('@/infrastructure/storage/minio-document.adapter', () => ({ MinioDocumentAdapter: jest.fn() }))
@@ -39,7 +43,7 @@ jest.mock('@/application/journal/CreateJournalEntryUseCase', () => ({ CreateJour
 jest.mock('@/application/journal/ListJournalEntriesUseCase', () => ({ ListJournalEntriesUseCase: jest.fn() }))
 
 const mock = (fn: unknown) => fn as jest.Mock
-const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn() }
+const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn(), statDocument: jest.fn() }
 const exportExecute = jest.fn()
 const createExecute = jest.fn()
 const journalCreate = jest.fn()
@@ -57,6 +61,9 @@ const ctx = { params: Promise.resolve({ id: 'lot-1' }) }
 const today = localDay(new Date())
 const yesterday = localDay(new Date(Date.now() - 86_400_000))
 const FILE = 'para/TC/Certificates/c1-vietgap.pdf'
+const labelRequest = (key: string, classification = 'SECRET') => new Request('http://localhost/api/documents/label', {
+  method: 'PUT', body: JSON.stringify({ key, classification }),
+})
 const cert = (o: Record<string, unknown> = {}) => ({
   id: 'c1', htx_profile_id: 'htx-tc', kind: 'VIETGAP', number: 'VG-1', issuer: 'Sở NN&PTNT',
   issued_on: new Date('2026-01-01T00:00:00Z'), expires_on: new Date(`${today}T00:00:00Z`), scope_note: null,
@@ -66,17 +73,24 @@ const lotBody = (keys: string[]) => ({ crop: 'Chè', harvest_date: '2026-01-01',
 
 // Creating a lot from parcels is frozen behind DXOS_LABS (phase 2); these tests exercise that old path.
 const labsBefore = process.env.DXOS_LABS
+const classificationBefore = process.env.DXOS_DOC_CLASSIFICATION
 beforeAll(() => { process.env.DXOS_LABS = '1' })
 afterAll(() => { if (labsBefore === undefined) delete process.env.DXOS_LABS; else process.env.DXOS_LABS = labsBefore })
+afterEach(() => {
+  if (classificationBefore === undefined) delete process.env.DXOS_DOC_CLASSIFICATION
+  else process.env.DXOS_DOC_CLASSIFICATION = classificationBefore
+})
 
 beforeEach(() => {
   jest.clearAllMocks()
+  delete process.env.DXOS_DOC_CLASSIFICATION
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
   mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: 'TC', name: 'U' } })
   mock(prisma.htxProfile.findUnique).mockResolvedValue({ id: 'htx-tc', htx_code: 'TC', name: 'HTX TC', crop_types: [] })
   mock(prisma.lot.findUnique).mockResolvedValue({ htx_profile_id: 'htx-tc' })
   mock(prisma.parcel.findUnique).mockResolvedValue({ household: { htx_profile_id: 'htx-tc' } })
   mock(prisma.htxCertificate.findMany).mockResolvedValue([])
+  mock(prisma.documentLabel.findMany).mockResolvedValue([])
   mock(MinioDocumentAdapter).mockImplementation(() => storage)
   mock(ExportQrUseCase).mockImplementation(() => ({ execute: exportExecute }))
   mock(CreateLotUseCase).mockImplementation(() => ({ execute: createExecute }))
@@ -86,10 +100,84 @@ beforeEach(() => {
   signCertificate.mockResolvedValue('https://signed/cert')
   journalCreate.mockResolvedValue({ id: 'e1' })
   storage.listDocuments.mockResolvedValue([])
+  storage.statDocument.mockResolvedValue({ size: 1 })
   storage.generateDownloadUrl.mockResolvedValue('https://signed')
   storage.generateUploadPolicy.mockImplementation(async (key: string) => ({ url: 'https://signed', fields: { key }, key }))
   exportExecute.mockResolvedValue({ qr: 'x' })
   createExecute.mockResolvedValue({ id: 'lot-1' })
+})
+
+describe('document classification', () => {
+  beforeEach(() => { process.env.DXOS_DOC_CLASSIFICATION = '1' })
+
+  test('documents/url refuses a SECRET file to officer but signs it for manager', async () => {
+    mock(prisma.documentLabel.findMany).mockResolvedValue([{ object_key: FILE, classification: 'SECRET' }])
+    expect((await url.GET(urlRequest(FILE), {})).status).toBe(403)
+    expect((await url.GET(urlRequest(`${FILE}.txt`), {})).status).toBe(403)
+    expect(prisma.documentLabel.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { htx_code: 'TC', object_key: { in: [FILE] } },
+    }))
+    expect(storage.generateDownloadUrl).not.toHaveBeenCalled()
+
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    expect((await url.GET(urlRequest(FILE), {})).status).toBe(200)
+  })
+
+  test('url leaves the legacy signing path intact when the classification flag is off', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '0'
+    expect((await url.GET(urlRequest(FILE), {})).status).toBe(200)
+    expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+    expect(storage.generateDownloadUrl).toHaveBeenCalledWith(FILE, false, 900)
+  })
+
+  test('a non-manager gets 403 before checking storage or writing a label', async () => {
+    expect((await label.PUT(labelRequest(FILE), {})).status).toBe(403)
+    expect(storage.statDocument).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  test('a manager writes a label and its audit event in the same transaction', async () => {
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'label-1' }]), $executeRaw: jest.fn().mockResolvedValue(1) }
+    mock(prisma.$transaction).mockImplementation(async (callback) => callback(tx))
+    expect((await label.PUT(labelRequest(FILE), {})).status).toBe(200)
+    expect(tx.$queryRaw.mock.calls[0].slice(1)).toEqual([expect.any(String), 'TC', FILE, 'SECRET', 'u1'])
+    expect(tx.$executeRaw.mock.calls[0][1]).toBe('user:u1')
+    expect(tx.$executeRaw.mock.calls[1][0].join('')).toContain("audit.record_event('web', 'document.classification.changed'")
+    expect(tx.$executeRaw.mock.calls[1].slice(1)).toEqual(['label-1', JSON.stringify({
+      htx_code: 'TC', classification: 'SECRET',
+    })])
+    tx.$queryRaw.mockResolvedValue([])
+    expect((await label.PUT(labelRequest(FILE), {})).status).toBe(200)
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2)
+  })
+
+  test('manager writes are gated and constrained to existing source files in the active HTX', async () => {
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    expect((await label.PUT(labelRequest('para/LB/Projects/a.pdf'), {})).status).toBe(404)
+    expect((await label.PUT(labelRequest('para/TC/Projects/'), {})).status).toBe(400)
+    expect((await label.PUT(labelRequest(FILE, 'PRIVATE'), {})).status).toBe(400)
+    expect(storage.statDocument).not.toHaveBeenCalled()
+    storage.statDocument.mockResolvedValue(null)
+    expect((await label.PUT(labelRequest(FILE), {})).status).toBe(404)
+    process.env.DXOS_DOC_CLASSIFICATION = ''
+    expect((await label.PUT(labelRequest(FILE), {})).status).toBe(404)
+    expect(storage.statDocument).toHaveBeenCalledTimes(1)
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  test('only a manager gets labels when listing their documents with the flag on', async () => {
+    storage.listDocuments.mockResolvedValue([{ key: FILE, uploadDate: new Date(), isDir: false }])
+    const req = listRequest('para/TC/Certificates/')
+    const officer = await list.GET(req, {})
+    expect((await officer.json()).data.documents[0]).not.toHaveProperty('classification')
+    expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    mock(prisma.documentLabel.findMany).mockResolvedValue([{ object_key: FILE, classification: 'SECRET' }])
+    const manager = await list.GET(req, {})
+    expect((await manager.json()).data.documents[0]).toMatchObject({ key: FILE, classification: 'SECRET' })
+  })
 })
 
 describe('isInDocumentRoot', () => {

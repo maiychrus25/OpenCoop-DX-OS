@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ChatbotUseCase } from '@/application/chatbot/ChatbotUseCase'
+import type { DocumentLevel } from '@/domain/document/document-classification'
 
 const create = jest.fn()
 const openaiCtor = jest.fn()
@@ -21,7 +22,7 @@ jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), info: jest.fn() }
 const env = { ...process.env }
 beforeEach(() => {
   jest.clearAllMocks()
-  process.env = { ...env, GROQ_API_KEY: 'gsk_test', DXOS_EXTERNAL_LLM: 'true' }
+  process.env = { ...env, GROQ_API_KEY: 'gsk_test', DXOS_EXTERNAL_LLM: '', DXOS_DOC_CLASSIFICATION: '' }
   create.mockResolvedValue((async function* () {})())
 })
 afterAll(() => {
@@ -48,8 +49,12 @@ function bucket(objects: Record<string, Obj>) {
   return { listDocuments, getDocumentContent }
 }
 
-const ask = async (storage: ReturnType<typeof bucket>, question: string, readPdf?: (key: string, sidecar: boolean) => Promise<string | null>) => {
-  const useCase = new ChatbotUseCase(storage as never, undefined, undefined, undefined, 'TC', readPdf)
+const ask = async (storage: ReturnType<typeof bucket>, question: string, readPdf?: (key: string, sidecar: boolean) => Promise<string | null>, labels?: Map<string, DocumentLevel>) => {
+  const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC', readPdf, undefined,
+    async (tenant, keys) => {
+      expect(tenant).toBe('TC')
+      return new Map(Array.from(labels ?? []).filter(([key]) => keys.includes(key)))
+    })
   await useCase.execute(question, [], undefined, undefined, 'technical')
   return create.mock.calls[0][0].messages[0].content as string
 }
@@ -57,6 +62,56 @@ const ask = async (storage: ReturnType<typeof bucket>, question: string, readPdf
 const R = 'para/TC/Resources/'
 
 describe('technical chatbot passages', () => {
+  it('a CONFIDENTIAL pdf never reaches the prompt when classification is on', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = ' TRUE '
+    const labels = new Map<string, DocumentLevel>([
+      [`${R}private.pdf`, 'CONFIDENTIAL'],
+      [`${R}secret.md`, 'SECRET'],
+      [`${R}internal.pdf`, 'INTERNAL'],
+      [`${R}ignored/note.md`, 'PUBLIC'],
+    ])
+    const storage = bucket({
+      [`${R}private.pdf`]: {}, [`${R}private.pdf.txt`]: {},
+      [`${R}secret.md`]: { text: 'Cách ly thuốc tối mật.' },
+      [`${R}unlabeled.md`]: { text: 'Cách ly thuốc chưa gắn nhãn.' },
+      [`${R}internal.pdf`]: {}, [`${R}internal.pdf.txt`]: {},
+      [`${R}ignored/.ai-ignore`]: {}, [`${R}ignored/note.md`]: { text: 'Cách ly thuốc trong thư mục bỏ qua.' },
+    })
+    const readPdf = jest.fn(async () => 'Cách ly thuốc trong 7 ngày.')
+    const prompt = await ask(storage, 'cách ly thuốc', readPdf, labels)
+    expect(prompt).toContain('internal.pdf')
+    expect(prompt).not.toMatch(/private\.pdf|secret\.md|unlabeled\.md|note\.md/)
+    expect(readPdf.mock.calls).toEqual([[`${R}internal.pdf`, true]])
+    expect(storage.getDocumentContent).not.toHaveBeenCalled()
+  })
+
+  it.each(['', '1'])('only sends explicitly PUBLIC files to Groq with DXOS_DOC_CLASSIFICATION=%j', async (flag) => {
+    process.env.DXOS_EXTERNAL_LLM = 'true'
+    process.env.DXOS_DOC_CLASSIFICATION = flag
+    const storage = bucket({
+      [`${R}public.md`]: { text: 'Cách ly thuốc trong 7 ngày.' },
+      [`${R}internal.md`]: { text: 'Cách ly thuốc nội bộ.' },
+      [`${R}unlabeled.md`]: { text: 'Cách ly thuốc chưa gắn nhãn.' },
+    })
+    const prompt = await ask(storage, 'cách ly thuốc', undefined, new Map([
+      [`${R}public.md`, 'PUBLIC'], [`${R}internal.md`, 'INTERNAL'],
+    ]))
+    expect(openaiCtor).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.groq.com/openai/v1' }))
+    expect(prompt).toContain('public.md')
+    expect(prompt).not.toMatch(/internal\.md|unlabeled\.md/)
+    expect(storage.getDocumentContent.mock.calls).toEqual([[`${R}public.md`]])
+  })
+
+  it('keeps local retrieval unchanged while the classification flag is off', async () => {
+    const storage = bucket({ [`${R}local.md`]: { text: 'Cách ly thuốc trong 7 ngày.' } })
+    const loadLabels = jest.fn()
+    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC',
+      undefined, undefined, loadLabels)
+    await useCase.execute('cách ly thuốc', [], undefined, undefined, 'technical')
+    expect(loadLabels).not.toHaveBeenCalled()
+    expect(create.mock.calls[0][0].messages[0].content).toContain('local.md')
+  })
+
   it('sends no document passage to the Groq client while the external switch is off', async () => {
     delete process.env.DXOS_EXTERNAL_LLM
     const storage = bucket({ [`${R}cach-ly.md`]: { text: 'Thời gian cách ly thuốc trên chè là 7 ngày.' } })
@@ -124,7 +179,7 @@ describe('technical chatbot passages', () => {
       [`${R}lich-phun.md`]: { text: 'Sagi phun lua 2, cach ly 7 ngay.' },
     })
     create.mockResolvedValue((async function* () { yield { choices: [{ delta: { content: 'Cách ly 7 ngày.' } }] } })())
-    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, undefined, 'TC', async (key) => (await storage.getDocumentContent(`${key}.txt`)) || null)
+    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC', async (key) => (await storage.getDocumentContent(`${key}.txt`)) || null)
     const stream = await useCase.execute('thuoc Sagi cach ly bao lau', [], undefined, undefined, 'technical')
     const lines = (await new Response(stream).text()).trim().split('\n').map((l) => JSON.parse(l))
     expect(lines.at(-1).sources.sort()).toEqual(['lich-phun.md', 'quy-trinh.pdf'])
@@ -147,5 +202,29 @@ describe('technical chatbot passages', () => {
   it('adds no document block when nothing matches the question', async () => {
     const storage = bucket({ [`${R}a.md`]: { text: 'Bón phân hữu cơ.' } })
     expect(await ask(storage, 'zzz qqq')).not.toContain('TÀI LIỆU KỸ THUẬT NỘI BỘ')
+  })
+
+  it('excludes prior assistant history messages when sending technical chat to an external LLM', async () => {
+    process.env.DXOS_EXTERNAL_LLM = 'true'
+    const storage = bucket({ [`${R}public-sop.md`]: { text: 'Quy trình bón phân hữu cơ công khai.' } })
+    const useCase = new ChatbotUseCase(
+      storage as never,
+      undefined,
+      undefined,
+      async () => 'tok-1',
+      'TC',
+      undefined,
+      undefined,
+      async () => new Map([[`${R}public-sop.md`, 'PUBLIC' as const]]),
+    )
+    const history = [
+      { role: 'user' as const, content: 'Câu hỏi trước về hợp đồng' },
+      { role: 'assistant' as const, content: 'Trích từ tài liệu mật nội bộ: 999 triệu đồng.' },
+    ]
+    await useCase.execute('Quy trình bón phân hữu cơ là gì?', history, undefined, undefined, 'technical')
+    const sentMessages = create.mock.calls[0][0].messages as Array<{ role: string; content: string }>
+    expect(sentMessages.some((m) => m.role === 'assistant')).toBe(false)
+    expect(JSON.stringify(sentMessages)).not.toContain('999 triệu đồng')
+    expect(sentMessages.some((m) => m.role === 'user' && m.content === 'Câu hỏi trước về hợp đồng')).toBe(true)
   })
 })

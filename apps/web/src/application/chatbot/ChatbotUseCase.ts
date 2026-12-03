@@ -55,6 +55,8 @@ Trả lời ngắn gọn bằng tiếng Việt.`
 
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 import { documentRoot } from '@/domain/document/document-namespace'
+import { documentLabelKey, levelOf, type DocumentLevel } from '@/domain/document/document-classification'
+import { isDocumentClassificationEnabled } from '@/lib/document-classification'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
 
 const AI_IGNORE_FILE = '.ai-ignore'
@@ -79,7 +81,8 @@ export class ChatbotUseCase {
     private htxCode?: string,
     /** Text of a PDF (null when it cannot be read); given whether its `.txt` sidecar already exists. */
     private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>,
-    private snapshots?: CooperativeSnapshotPort
+    private snapshots?: CooperativeSnapshotPort,
+    private loadLabels?: (htxCode: string, keys: string[]) => Promise<ReadonlyMap<string, DocumentLevel>>,
   ) {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
@@ -161,7 +164,7 @@ export class ChatbotUseCase {
         if (!this.htxCode) {
           throw new Error('An HTX is required for the technical chatbot documents')
         }
-        const technical = await this.technicalContext(message, this.documentStorage, documentRoot(this.htxCode))
+        const technical = await this.technicalContext(message, this.documentStorage, this.htxCode)
         ragContextStr += technical.text
         passageSources = technical.sources
       }
@@ -171,9 +174,13 @@ export class ChatbotUseCase {
 
     try {
       const promptToUse = chatType === 'market' ? SYSTEM_PROMPT : TECHNICAL_SYSTEM_PROMPT
+      // Prior assistant answers may quote internal/reclassified P.A.R.A files; never forward them to an external LLM.
+      const historyForPrompt = this.client && chatType === 'technical'
+        ? history.filter(m => m.role === 'user')
+        : history
       const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         { role: 'system', content: promptToUse + ragContextStr },
-        ...history.slice(-10).map(m => ({
+        ...historyForPrompt.slice(-10).map(m => ({
           role: m.role as 'user' | 'assistant',
           content: m.content,
         })),
@@ -293,8 +300,10 @@ export class ChatbotUseCase {
   }
 
   /** The passages that match the question, from the HTX's Resources and Areas, plus a note for each unreadable PDF. */
-  private async technicalContext(question: string, storage: DocumentStoragePort, root: string): Promise<{ text: string; sources: string[] }> {
-    const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0)))
+  private async technicalContext(question: string, storage: DocumentStoragePort, htxCode: string): Promise<{ text: string; sources: string[] }> {
+    const root = documentRoot(htxCode)
+    const classify = isDocumentClassificationEnabled()
+    const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify)))
     const files = folders.flat().sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
     const keys = new Set(files.map(f => f.key))
     const candidates = files
@@ -333,12 +342,22 @@ export class ChatbotUseCase {
   }
 
   /** Files under a folder and its subfolders; a folder holding a `.ai-ignore` file is left out with everything below it. */
-  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number): Promise<DocumentItem[]> {
+  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean): Promise<DocumentItem[]> {
     const items = await storage.listDocuments(folder)
     if (items.some(i => !i.isDir && i.name === AI_IGNORE_FILE)) return []
-    const files = items.filter(i => !i.isDir)
+    let files = items.filter(i => !i.isDir)
+    if (files.length && (classify || this.client)) {
+      const labels = await this.loadLabels?.(htxCode, files.map(file => documentLabelKey(file.key)))
+      files = files.filter(file => {
+        const key = documentLabelKey(file.key)
+        const label = labels?.get(key)
+        if (this.client) return label === 'PUBLIC'
+        const level = levelOf(key, label)
+        return level === 'PUBLIC' || level === 'INTERNAL'
+      })
+    }
     if (depth >= MAX_FOLDER_DEPTH) return files
-    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1)))
+    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify)))
     return [...files, ...nested.flat()]
   }
 

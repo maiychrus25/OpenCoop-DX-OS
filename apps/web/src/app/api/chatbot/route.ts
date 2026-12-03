@@ -11,6 +11,7 @@ import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.ad
 import { readPdfText } from '@/infrastructure/storage/pdf-text'
 import { getCoreToken } from '@/lib/auth/core-token'
 import { PrismaCooperativeSnapshotAdapter } from '@/infrastructure/db/chat/PrismaCooperativeSnapshotAdapter'
+import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
 import { canUseChatMode, parseChatMode } from '@/domain/chatbot/chat-access'
 import { z } from 'zod'
 
@@ -48,7 +49,7 @@ async function postChatbot(request: Request) {
   const marketDataRepo = new PrismaMarketDataRepository()
   const useCase = new ChatbotUseCase(documentAdapter, chatHistoryRepo, marketDataRepo, getCoreToken, session.user.htxCode ?? undefined,
     (key, sidecarExists) => readPdfText(documentAdapter, key, sidecarExists),
-    new PrismaCooperativeSnapshotAdapter(role as 'manager' | 'officer' | 'accountant'))
+    new PrismaCooperativeSnapshotAdapter(role as 'manager' | 'officer' | 'accountant'), loadDocumentLabels)
   const userId = session.user.id
   const sessionId = parse.data.session_id || `chat-${userId}-${Date.now()}`
 

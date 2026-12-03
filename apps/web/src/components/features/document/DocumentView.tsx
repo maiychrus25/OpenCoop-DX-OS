@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Stats } from '@/components/features/officer-web/parts'
 import styles from './DocumentView.module.css'
 import { documentRoot, MARKET_REPORTS_ROOT } from '@/domain/document/document-namespace'
+import { DOCUMENT_LEVELS, documentLabelKey, levelOf, type DocumentLevel } from '@/domain/document/document-classification'
 
 type PrivacyState = 'Chỉ mình tôi' | 'Nội bộ HTX' | 'Công khai'
 
@@ -24,6 +25,14 @@ export interface DocumentItem {
   isDir: boolean
   tags: string[]
   privacy: PrivacyState
+  classification?: DocumentLevel | null
+}
+
+const classificationNames: Record<DocumentLevel, string> = {
+  PUBLIC: 'Công khai',
+  INTERNAL: 'Nội bộ',
+  CONFIDENTIAL: 'Mật',
+  SECRET: 'Tối mật',
 }
 
 const CATEGORIES = [
@@ -33,7 +42,7 @@ const CATEGORIES = [
   { id: 'Archives/', name: 'Archives', description: 'Lưu trữ cũ' }
 ]
 
-export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 'officer' }) {
+export function DocumentView({ htxCode, variant, canLabel = false }: { htxCode: string; variant?: 'officer'; canLabel?: boolean }) {
   const root = documentRoot(htxCode)
   const categories = [
     ...CATEGORIES.map(cat => ({ ...cat, id: `${root}${cat.id}` })),
@@ -47,6 +56,9 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
   const [isLoading, setIsLoading] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [isSavingLabel, setIsSavingLabel] = useState(false)
+  const [labelError, setLabelError] = useState<string | null>(null)
+  const showClassification = canLabel && variant !== 'officer' && !isReadOnly
   // Officers press a figure to see only the files or only the folders; pressing it again shows both.
   const [kind, setKind] = useState<'file' | 'dir' | null>(null)
   
@@ -83,6 +95,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
           isDir: item.isDir || item.key?.endsWith('/') || false,
           tags: [],
           privacy: 'N\u1ed9i b\u1ed9 HTX' as const,
+          classification: item.classification,
         }))
         
         let filtered = items
@@ -135,11 +148,31 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         if (url) {
           window.open(url, '_blank')
         }
+      } else if (res.status === 403) {
+        alert('Anh/chị không có quyền truy cập tài liệu này.')
       } else {
         alert('Không thể truy cập tài liệu. MinIO có thể chưa khởi động.')
       }
     } catch {
       alert('Lỗi kết nối. Vui lòng thử lại.')
+    }
+  }
+
+  const changeClassification = async (doc: DocumentItem, classification: DocumentLevel) => {
+    setLabelError(null)
+    setIsSavingLabel(true)
+    try {
+      const res = await fetch('/api/documents/label', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: doc.key, classification }),
+      })
+      if (!res.ok) throw new Error('Label update failed')
+      setDocuments(items => items.map(item => documentLabelKey(item.key) === doc.key ? { ...item, classification } : item))
+    } catch {
+      setLabelError(`Không lưu được nhãn cho ${doc.name}. Vui lòng thử lại.`)
+    } finally {
+      setIsSavingLabel(false)
     }
   }
   
@@ -249,7 +282,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
   }
 
   return (
-    <div className={`${styles.container}${variant === 'officer' ? ` ${styles.officer}` : ''}`}>
+    <div className={`${styles.container}${variant === 'officer' || canLabel ? ` ${styles.responsive}` : ''}`}>
       <PageHeader
         icon={<Folder size={28} />}
         title="Kho tài liệu P.A.R.A"
@@ -321,6 +354,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
             </div>
           </div>
 
+          {showClassification && labelError && <div className={styles.labelError} role="alert">{labelError}</div>}
           <div className={styles.fileList}>
             {isLoading ? (
               <div className={styles.emptyState}>Đang tải...</div>
@@ -329,19 +363,19 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
             ) : documents.length === 0 ? (
               <div className={styles.emptyState}>Không có tài liệu nào</div>
             ) : (
-              <table className={styles.table}>
+              <table className={`${styles.table}${showClassification ? ` ${styles.classifiedTable}` : ''}`}>
                 <thead>
                   <tr>
                     <th>Tên</th>
-                    <th>Nhãn & Phân quyền</th>
+                    <th>{showClassification ? 'Phân loại' : 'Nhãn & Phân quyền'}</th>
                     <th>Kích thước</th>
                     <th>Ngày cập nhật</th>
                     <th style={{ textAlign: 'right' }}>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {documents.filter(doc => !kind || (kind === 'dir') === Boolean(doc.isDir)).map((doc, i) => (
-                    <tr key={i} className={doc.isDir ? styles.isDir : ''}>
+                  {documents.filter(doc => !kind || (kind === 'dir') === Boolean(doc.isDir)).map(doc => (
+                    <tr key={doc.key} className={doc.isDir ? styles.isDir : ''}>
                       <td>
                         {doc.isDir ? (
                           <div 
@@ -359,7 +393,18 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
                         )}
                       </td>
                       <td>
-                        <div className={styles.metaCell}>
+                        {showClassification ? (!doc.isDir && (doc.key === documentLabelKey(doc.key) ? (
+                          <select
+                            className={styles.classificationSelect}
+                            aria-label={`Phân loại ${doc.name}`}
+                            value={doc.classification ?? ''}
+                            disabled={isSavingLabel}
+                            onChange={e => void changeClassification(doc, e.target.value as DocumentLevel)}
+                          >
+                            <option value="" disabled>{classificationNames[levelOf(doc.key)]} (mặc định)</option>
+                            {DOCUMENT_LEVELS.map(level => <option key={level} value={level}>{classificationNames[level]}</option>)}
+                          </select>
+                        ) : classificationNames[levelOf(documentLabelKey(doc.key), doc.classification)])) : <div className={styles.metaCell}>
                           <div className={styles.privacyBadge} data-privacy={doc.privacy}>
                             <Shield size={12} /> {doc.privacy}
                           </div>
@@ -368,7 +413,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
                               <Tag size={12} /> {tag}
                             </span>
                           ))}
-                        </div>
+                        </div>}
                       </td>
                       <td>{formatSize(doc.size)}</td>
                       <td>{doc.isDir ? '-' : doc.uploadDate.toLocaleDateString('vi-VN')}</td>

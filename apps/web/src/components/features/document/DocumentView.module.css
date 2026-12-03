@@ -405,15 +405,55 @@
   font-size: 0.875rem;
 }
 
-/* Keep the existing shared view unchanged outside the officer variant. */
-.officer, .officer .content, .officer .mainPanel { min-width: 0; }
-.officer .panelHeader { flex-wrap: wrap; }
-.officer .panelHeader > div { min-width: 0; overflow-wrap: anywhere; }
-.officer .searchBox { max-width: 100%; }
-.officer .searchBox input { min-width: 0; }
-.officer .fileList { overflow-x: auto; }
+.classificationSelect {
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--spacing-2);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-card);
+  color: var(--color-ink-primary);
+}
+
+.classificationSelect:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.labelError {
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--color-danger-subtle);
+  color: var(--color-danger-hover);
+  overflow-wrap: anywhere;
+}
+
+.responsive, .responsive .content, .responsive .mainPanel { min-width: 0; }
+.responsive .panelHeader { flex-wrap: wrap; }
+.responsive .panelHeader > div { min-width: 0; overflow-wrap: anywhere; }
+.responsive .searchBox { max-width: 100%; }
+.responsive .searchBox input { min-width: 0; }
+.responsive .fileList { overflow-x: auto; }
+.classifiedTable .fileNameCell { overflow-wrap: anywhere; }
+.classifiedTable .icon { flex: none; }
 @media (max-width: 767px) {
-  .officer .content { flex-direction: column; }
-  .officer .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; }
-  .officer .searchBox { width: 100%; }
+  .responsive .content { flex-direction: column; }
+  .responsive .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; }
+  .responsive .searchBox { width: 100%; }
+  .classifiedTable, .classifiedTable tbody { display: block; }
+  .classifiedTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .classifiedTable tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--spacing-2);
+    padding: var(--spacing-3);
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .classifiedTable td { min-width: 0; padding: 0; border: 0; }
+  .classifiedTable td:nth-child(1), .classifiedTable td:nth-child(2), .classifiedTable td:last-child { grid-column: 1 / -1; }
 }

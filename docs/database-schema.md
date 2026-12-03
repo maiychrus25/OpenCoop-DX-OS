@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Tám bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`; cộng bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` (tạo bằng SQL, không có model) |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`. Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -109,6 +109,21 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | enabled_packs | TEXT[] | NOT NULL, DEFAULT '{}' | Gói ngành đã bật cho HTX (danh mục ở `domain/packs`, giai đoạn 1 chỉ có `tea-core`). HTX tạo sau migration không có gói nào; migration `20261130090000_htx_enabled_packs` đặt `{tea-core}` cho mọi HTX đang có. Đổi gói để lại sự kiện kiểm toán nhờ trigger sẵn có |
 
 ---
+
+### `document_labels`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_code` | text | Mã HTX lấy từ phiên |
+| `object_key` | text | Khóa chính xác của tài liệu gốc trong kho riêng |
+| `classification` | core.document_classification | `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET` |
+| `labeled_by` | text | ID Keycloak của quản lý đã đổi nhãn gần nhất |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm đổi nhãn gần nhất |
+
+Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
 
 ### `households`
 **Schema:** `core`

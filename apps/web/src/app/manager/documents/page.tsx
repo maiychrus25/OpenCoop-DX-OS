@@ -4,16 +4,17 @@
 import { Metadata } from 'next'
 import { DocumentView } from '@/components/features/document/DocumentView'
 import { requireTenant } from '@/lib/api/tenant'
+import { isDocumentClassificationEnabled } from '@/lib/document-classification'
 
 export const metadata: Metadata = {
   title: 'Kho tài liệu P.A.R.A',
 }
 
 export default async function DocumentsPage() {
-  const { htxCode } = await requireTenant()
+  const { htxCode, role } = await requireTenant()
   return (
     <div className="h-full">
-      <DocumentView htxCode={htxCode} />
+      <DocumentView htxCode={htxCode} canLabel={role === 'manager' && isDocumentClassificationEnabled()} />
     </div>
   )
 }

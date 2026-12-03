@@ -110,6 +110,12 @@ Retrieve chat history.
 
 ---
 
+## Kho tài liệu P.A.R.A
+
+- `GET /api/documents?path=<prefix>` trả `data.documents` và `data.count` cho quản lý và cán bộ. Khi `DXOS_DOC_CLASSIFICATION` bật, tài liệu trong HTX của quản lý có thêm `classification` là nhãn đã lưu hoặc `null` nếu dùng mặc định. Thư mục, báo cáo thị trường dùng chung và kết quả của cán bộ giữ cấu trúc cũ.
+- `GET /api/documents/url?key=<object_key>&download=true` cấp URL ký sẵn có hiệu lực 15 phút. Khi cờ bật, yêu cầu của cán bộ cho tệp `SECRET` hoặc bản trích văn bản của tệp đó trả 403 `FORBIDDEN` trước khi ký URL. Khóa ngoài phạm vi đọc của HTX trả 404.
+- `PUT /api/documents/label` nhận `{ "key": "<object_key>", "classification": "PUBLIC" }` với một trong bốn mức `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`. Chỉ quản lý của HTX hiện tại được ghi. Thành công trả 200 `{ "data": { "key": "...", "classification": "PUBLIC" } }`. Vai trò khác trả 403. Cờ tắt, khóa ngoài HTX hoặc tệp không tồn tại trả 404. Thân sai, thư mục hoặc bản trích văn bản trả 400. Mỗi lần tạo hoặc đổi nhãn ghi sự kiện `document.classification.changed` với người thực hiện, HTX, ID nhãn và mức phân loại mới. Gửi lại nhãn hiện tại là thao tác không đổi dữ liệu.
+
 ## Partner Map (Manager)
 
 Mọi route `/api/partners*` chỉ trả và chỉ sửa đối tác của HTX trong phiên (`htx_profile_id` lấy từ phiên). Đối tác của HTX khác trả 404.
