@@ -170,7 +170,7 @@ Ràng buộc `UNIQUE (id, htx_profile_id)` để các bảng khác trỏ vào b�
 | `created_at` | timestamp(3) | Thời điểm tạo |
 | `updated_at` | timestamp(3) | Thời điểm sửa gần nhất |
 
-Ràng buộc `UNIQUE (id, htx_profile_id)`; chỉ mục `(htx_profile_id, zone, state)`. Hai khóa ngoại về `document_versions` do SQL của migration thêm sau khi bảng tồn tại (Prisma không mô hình hóa).
+Ràng buộc `UNIQUE (id, htx_profile_id)`; chỉ mục `(htx_profile_id, zone, state)`. Hai khóa ngoại về `document_versions` do SQL của migration thêm sau khi bảng tồn tại; `schema.prisma` mô hình hóa cả hai (quan hệ `CurrentVersion`, `DerivedFromVersion`, `onDelete` và `onUpdate` đều `Restrict`). `updated_at` của `document_spaces` và `documents` không có DEFAULT: mọi INSERT tự đặt.
 
 ### `document_versions`
 **Schema:** `core`
@@ -198,7 +198,7 @@ Ràng buộc `UNIQUE (id, htx_profile_id)`; chỉ mục `(htx_profile_id, zone, 
 | `reviewed_at` | timestamp(3) | Lúc duyệt |
 | `review_note` | text | Lý do duyệt hoặc từ chối |
 
-Trigger `document_versions_guard`: không `DELETE`, không đổi `storage_key`, tài liệu, HTX, số bản và người soạn; `sha256`/`size_bytes` chỉ ghi một lần. Bản đã `SUBMITTED` hoặc `APPROVED` bắt buộc có `sha256`, `size_bytes`, `etag` (CHECK). Không có cột `self_approved`: không ai tự duyệt.
+Trigger `document_versions_guard`: không `DELETE`, không đổi `storage_key`, tài liệu, HTX, số bản và người soạn; `sha256`/`size_bytes` chỉ ghi một lần. Bản đã `SUBMITTED` hoặc `APPROVED` bắt buộc có `sha256`, `size_bytes`, `etag` (CHECK). Không có cột `self_approved`: không ai tự duyệt. CHECK `document_versions_reviewer_check`: `APPROVED` hoặc `REJECTED` phải có `reviewed_by_id`. Trigger còn buộc `review_state` chỉ đi `DRAFT→SUBMITTED→APPROVED|REJECTED`, và `reviewed_by_id`, `adopted_from_key`, `etag` chỉ ghi một lần.
 
 ### `document_publications`
 **Schema:** `core`
@@ -217,7 +217,7 @@ Trigger `document_versions_guard`: không `DELETE`, không đổi `storage_key`,
 | `idempotency_key` | text | Khóa chống lặp từ tiêu đề `Idempotency-Key`; duy nhất trong tài liệu |
 | `request_hash` | char(64) | Mã băm thân yêu cầu; cùng khóa khác mã băm là 409 |
 
-Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Quay lại bản cũ là một dòng `PUBLISH` mới.
+Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Trigger `document_publications_actor_guard` (trước `INSERT`): người của dòng `PUBLISH` không được là `created_by_id` của phiên bản. Quay lại bản cũ là một dòng `PUBLISH` mới.
 
 ### `document_rag_phase_requests`
 **Schema:** `core`
@@ -240,7 +240,7 @@ Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Quay lại bản cũ là mộ
 | `id` | text | Khóa chính UUID do ứng dụng cấp |
 | `htx_profile_id` | text | HTX |
 | `seq` | serial | Thứ tự; giai đoạn hiện tại của HTX là `to_phase` của dòng `seq` lớn nhất (không có dòng: `A`) |
-| `request_id` | text | Đề nghị đã được duyệt (duy nhất) |
+| `request_id` | text | Đề nghị đã được duyệt (duy nhất); khóa hợp `(request_id, htx_profile_id)` tới `document_rag_phase_requests(id, htx_profile_id)`, nên không trỏ sang HTX khác |
 | `from_phase` | core.document_rag_phase | Giai đoạn trước |
 | `to_phase` | core.document_rag_phase | Giai đoạn sau; chỉ đi một bước (`A`↔`B`↔`C`, CHECK) |
 | `requested_by_id` | text | Người đề nghị |
@@ -249,7 +249,7 @@ Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Quay lại bản cũ là mộ
 | `approved_at` | timestamp(3) | Lúc duyệt |
 | `difference` | jsonb | Chênh lệch tại lúc duyệt: tài liệu (id, mức) vào và ra, cộng số nhãn tệp cũ |
 
-Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Không đổi giai đoạn nào mà không có một dòng ở đây.
+Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Không đổi giai đoạn nào mà không có một dòng ở đây.
 
 ### `households`
 **Schema:** `core`
@@ -1096,6 +1096,7 @@ Tạo bởi `platform/postgres/init/15-core-outbox.sql` (idempotent, không qua 
 - Hàm `core.emit_event(p_topic, p_htx_code, p_subject, p_payload) RETURNS bigint`: kiểm chủ đề khớp `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$` (2 đến 4 đoạn) và `p_payload::text` không quá 4096 byte (không thì `RAISE EXCEPTION`, mã `22023`), chèn một dòng, gọi `pg_notify('core_outbox', id)` và trả `id`. `pg_notify` chỉ tới nơi khi giao dịch commit, nên sự kiện của giao dịch bị hoàn tác không có dòng và không đánh thức ai. Web gọi nó qua `emitEvent(tx, ...)` (`apps/web/src/infrastructure/db/outbox/emit-event.ts`) với client giao dịch của chính thay đổi nghiệp vụ.
 - Tải trọng chỉ gồm mã định danh và trường phân loại, không dữ liệu cá nhân. Danh sách chủ đề và khoá `payload` ở [miniapps.md](./miniapps.md) mục "Sự kiện của plugin".
 - Phép kiểm drift của `database-layout-postgres.integration.test.ts` nêu tên bốn bảng này là chênh lệch có chủ ý với `schema.prisma`: `prisma migrate diff` muốn xoá chúng vì chúng nằm trong schema `core` mà Prisma theo dõi. Vì vậy `prisma migrate dev` (chỉ dùng khi phát triển, không phải `migrate deploy`) sẽ đề nghị `DROP TABLE` cho chúng; đừng nhận phần đó vào migration.
+- Chỉ mục duy nhất riêng phần `document_rag_phase_requests_one_pending_key` (`WHERE status = 'PENDING'`) Prisma không biểu diễn được, nên `prisma migrate diff` đề nghị `DROP INDEX` cho nó; phép kiểm drift cho phép đúng câu lệnh đó. Không nhận kết quả của `prisma migrate dev` cho chỉ mục này.
 
 ## Indexing Strategy
 
