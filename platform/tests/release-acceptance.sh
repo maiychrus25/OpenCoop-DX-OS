@@ -108,6 +108,9 @@ kc_login() { # username, password: prints "granted" or "refused"
 rand_secret() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
 user_lock_disabled() { curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$KC/admin/realms/agrimarket/attack-detection/brute-force/users/$1" | jq -r '.disabled'; }
 
+RA_UID=""
+ra_cleanup() { [ -n "$RA_UID" ] && admin_api DELETE "/users/$RA_UID" >/dev/null 2>&1; }
+
 probe_w3_02() {
   local api="$KC/admin/realms/agrimarket" rname name good short uid realm
   # Numbers come from docker/keycloak/production/realm-agrimarket.json and CHANGELOG 1.46.0 (failureFactor 5, wait 60 s).
@@ -137,6 +140,7 @@ probe_w3_02() {
   fi
   uid="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$api/users?username=$rname&exact=true" | jq -r '.[0].id // empty')"
   if [ -z "$uid" ]; then bad "throwaway user created" "id not found"; return; fi
+  RA_UID="$uid"; trap 'ra_cleanup' EXIT   # delete the throwaway user even if the script dies mid-probe
   pw_body() { jq -nc --arg v "$1" '{type:"password",value:$v,temporary:false}'; }
 
   # Password policy: 5 characters and password = username are refused (400), a long random one is accepted (204).
@@ -146,8 +150,10 @@ probe_w3_02() {
   check "throwaway user logs in with the correct password" "$(kc_login "$rname" "$good")" granted
 
   # Temporary lockout: failureFactor 5 wrong passwords lock the user for waitIncrementSeconds (60 s), not permanently.
-  for _ in 1 2 3 4; do kc_login "$rname" "wrong-$(rand_secret)" >/dev/null; done
-  sleep 2
+  # Paced: the realm leaves quickLoginCheckMilliSeconds (1000) and minimumQuickLoginWaitSeconds (60) at the Keycloak defaults,
+  # so failures less than 1 s apart would trip the quick-login lock early. 4 paced failures must not lock.
+  for _ in 1 2 3 4; do kc_login "$rname" "wrong-$(rand_secret)" >/dev/null; sleep 1.5; done
+  sleep 1
   check "user is not locked after 4 wrong passwords" "$(user_lock_disabled "$uid")" false
   kc_login "$rname" "wrong-$(rand_secret)" >/dev/null
   sleep 3   # brute-force bookkeeping is asynchronous
@@ -160,6 +166,7 @@ probe_w3_02() {
   check "correct password is accepted again after the wait" "$(kc_login "$rname" "$good")" granted
 
   check "throwaway user deleted" "$(admin_api DELETE "/users/$uid")" 204
+  RA_UID=""; trap - EXIT
 }
 
 # Hooks for the next Release Acceptance tasks: each adds its probes here and keeps the PASS/FAIL line format.
