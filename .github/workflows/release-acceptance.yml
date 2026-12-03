@@ -13,6 +13,12 @@ on:
         description: Commit SHA, branch or tag to test - default is the selected ref
         required: false
         type: string
+      pull_version:
+        description: >-
+          Pull mode, for example 1.46.0: test the PUBLISHED images of that release (tag v<version>) instead of building
+          them; leave empty for the normal build mode. Cannot be combined with ref.
+        required: false
+        type: string
   pull_request:
     types: [labeled, synchronize, reopened]
   push:
@@ -23,11 +29,13 @@ permissions:
 
 concurrency:
   # A labeled event of an unrelated label gets its own group, so it cannot cancel a running gate run.
-  group: release-acceptance-${{ github.event.pull_request.number || inputs.ref || github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'release-gate') && github.run_id || 'gate' }}
+  # A pull-mode run has its own group per version, so it never cancels or is cancelled by a build-mode run.
+  group: release-acceptance-${{ (inputs.pull_version && format('pull-{0}', inputs.pull_version)) || github.event.pull_request.number || inputs.ref || github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'release-gate') && github.run_id || 'gate' }}
   cancel-in-progress: true
 
 env:
-  # The release compose reads ${OPENTEA_IMAGE_PREFIX}-<name>:${OPENTEA_VERSION}; local images, nothing is pushed.
+  # The release compose reads ${OPENTEA_IMAGE_PREFIX}-<name>:${OPENTEA_VERSION}; local images, nothing is pushed. In pull mode
+  # the two stack jobs override it with the ghcr prefix (job env, from the prepare job).
   OPENTEA_IMAGE_PREFIX: local/opentea
 
 jobs:
@@ -43,18 +51,43 @@ jobs:
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
       version: ${{ steps.resolve.outputs.version }}
+      mode: ${{ steps.resolve.outputs.mode }}
+      prefix: ${{ steps.resolve.outputs.prefix }}
     steps:
+      # The input is data, not code: it reaches the shell through the environment only.
+      - name: Check the inputs
+        env:
+          PULL_VERSION: ${{ inputs.pull_version }}
+          REF_INPUT: ${{ inputs.ref }}
+        run: |
+          [ -n "$PULL_VERSION" ] || exit 0
+          [ -z "$REF_INPUT" ] || { echo "::error::pull_version and ref cannot be combined: pull mode tests the tag v<pull_version>"; exit 1; }
+          printf '%s' "$PULL_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::pull_version must look like 1.46.0"; exit 1; }
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.pull_version && format('refs/tags/v{0}', inputs.pull_version) || inputs.ref || github.sha }}
       - id: resolve
+        env:
+          PULL_VERSION: ${{ inputs.pull_version }}
         run: |
           echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "version=$(jq -r .version apps/web/package.json)" >> "$GITHUB_OUTPUT"
+          version="$(jq -r .version apps/web/package.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$PULL_VERSION" ]; then
+            [ "$version" = "$PULL_VERSION" ] || { echo "::error::tag v$PULL_VERSION holds package version $version"; exit 1; }
+            echo "mode=pull" >> "$GITHUB_OUTPUT"
+            # The names release.yml pushes: ghcr.io/<owner>/<repo, lower case>-<service>:<version>.
+            echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+            echo "prefix=local/opentea" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: Build ${{ matrix.service }} image
     needs: prepare
+    # Pull mode builds nothing: the published images are the subject.
+    if: needs.prepare.outputs.mode == 'build'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -106,16 +139,20 @@ jobs:
   acceptance:
     name: Boot release stack and probe
     needs: [prepare, build]
+    # Build mode needs every image built; pull mode has no build job (skipped).
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (needs.prepare.outputs.mode == 'pull' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       OPENTEA_VERSION: ${{ needs.prepare.outputs.version }}
+      OPENTEA_IMAGE_PREFIX: ${{ needs.prepare.outputs.prefix }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.ref }}
 
       - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.mode == 'build'
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
@@ -129,7 +166,18 @@ jobs:
           df -h /
 
       - name: Load images
+        if: needs.prepare.outputs.mode == 'build'
         run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; rm -f "$f"; done
+
+      # Pull mode: the published images of the release, by the names release.yml pushes (public packages, no login, as the upgrade
+      # phase pulls 1.45.0). A missing image stops the job here, before any probe, and nothing is built as a fallback.
+      - name: Pull the published images
+        if: needs.prepare.outputs.mode == 'pull'
+        run: |
+          for s in web api postgres scanner migrate dataops agent telegram zalo outbox; do
+            img="$OPENTEA_IMAGE_PREFIX-$s:$OPENTEA_VERSION"
+            docker pull --quiet "$img" > /dev/null || { echo "::error::published image $img cannot be pulled; pull mode never builds a local one"; exit 1; }
+          done
 
       # Random secrets into a temporary docker/.env.local built from the tracked example; values are masked and never printed.
       - name: Write docker/.env.local with random secrets
@@ -276,9 +324,14 @@ jobs:
       - name: Write the release manifest
         if: always()
         shell: bash
+        env:
+          MODE: ${{ needs.prepare.outputs.mode }}
         run: |
           M="$RUNNER_TEMP/release-manifest.json"
-          if bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
+          # Pull mode names the tag and says so in the environment; the registry digests come from docker after the pull.
+          MANIFEST_ENV=ci-release-acceptance TAG_ARGS=()
+          if [ "$MODE" = pull ]; then MANIFEST_ENV=ci-release-acceptance-pull; TAG_ARGS=(--tag "v$OPENTEA_VERSION"); fi
+          if bash scripts/release-manifest.sh --environment "$MANIFEST_ENV" --version "$OPENTEA_VERSION" "${TAG_ARGS[@]}" \
               --commit "${{ needs.prepare.outputs.ref }}" \
               --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
               > "$M.tmp"; then
@@ -344,10 +397,13 @@ jobs:
   upgrade-rehearsal:
     name: Upgrade 1.45.0 to the candidate and roll back
     needs: [prepare, build]
+    # Build mode needs every image built; pull mode has no build job (skipped).
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (needs.prepare.outputs.mode == 'pull' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
       OPENTEA_VERSION: ${{ needs.prepare.outputs.version }}
+      OPENTEA_IMAGE_PREFIX: ${{ needs.prepare.outputs.prefix }}
       # The 1.45.0 package: the compose files, realm and example environment of tag v1.45.0, as an operator with that package has them.
       OLD_DIR: ${{ github.workspace }}/release-1.45.0
     steps:
@@ -360,6 +416,7 @@ jobs:
           path: release-1.45.0
 
       - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.mode == 'build'
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
@@ -372,7 +429,18 @@ jobs:
           df -h /
 
       - name: Load candidate images
+        if: needs.prepare.outputs.mode == 'build'
         run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f" && rm -f "$f"; done
+
+      # Pull mode: the published images of the release, by the names release.yml pushes (public packages, no login, as the upgrade
+      # phase pulls 1.45.0). A missing image stops the job here, before any probe, and nothing is built as a fallback.
+      - name: Pull the published images
+        if: needs.prepare.outputs.mode == 'pull'
+        run: |
+          for s in web api postgres scanner migrate dataops agent telegram zalo outbox; do
+            img="$OPENTEA_IMAGE_PREFIX-$s:$OPENTEA_VERSION"
+            docker pull --quiet "$img" > /dev/null || { echo "::error::published image $img cannot be pulled; pull mode never builds a local one"; exit 1; }
+          done
 
       # The candidate stack is not started yet: its docker/.env.local is the copy of the 1.45.0 one, made by the upgrade phase.
       - name: "Phase 1: install 1.45.0 from the published images"

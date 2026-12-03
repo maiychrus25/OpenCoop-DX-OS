@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CI only; no product change.** Release Acceptance (`.github/workflows/release-acceptance.yml`) gets a pull mode: a manual run with the new input `pull_version` (for example `1.46.0`) tests the tag `v<pull_version>` on the published ghcr images instead of building them, and its manifest names the tag and the registry digests. With `pull_version` empty every trigger behaves as before. The step that creates the first admin with the README kcadm steps now gives each kcadm call a 120-second limit and fails with a clear message when the piped password does not arrive (issue #254).
+
 ## [1.46.0] - 2026-12-03
 
 ### Security
