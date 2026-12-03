@@ -84,11 +84,15 @@ export class ChatbotUseCase {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
 
-    if (groqApiKey && groqApiKey !== 'your_groq_api_key_here') {
-      // Primary: Groq cloud API (faster, requires API key)
+    const hasGroqKey = Boolean(groqApiKey) && groqApiKey !== 'your_groq_api_key_here'
+    // The one switch for sending data to an external LLM: off (the default), a key alone sends nothing out.
+    if (hasGroqKey && process.env.DXOS_EXTERNAL_LLM !== 'true') {
+      logger.info('ChatbotUseCase: GROQ_API_KEY is set but DXOS_EXTERNAL_LLM is off; using the local model')
+    } else if (hasGroqKey) {
+      // Groq cloud API (faster, requires API key and the switch on)
       this.model = process.env.OLLAMA_MODEL || 'llama-3.1-8b-instant'
       this.client = new OpenAI({
-        apiKey: groqApiKey,
+        apiKey: groqApiKey as string,
         baseURL: 'https://api.groq.com/openai/v1',
       })
       logger.info('ChatbotUseCase: using Groq API', { model: this.model })

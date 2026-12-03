@@ -5,10 +5,14 @@
 import { ChatbotUseCase } from '@/application/chatbot/ChatbotUseCase'
 
 const create = jest.fn()
+const openaiCtor = jest.fn()
 jest.mock('openai', () => ({
   __esModule: true,
   default: class {
     static APIError = class extends Error {}
+    constructor(opts: unknown) {
+      openaiCtor(opts)
+    }
     chat = { completions: { create: (...a: unknown[]) => create(...a) } }
   },
 }))
@@ -17,7 +21,7 @@ jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), info: jest.fn() }
 const env = { ...process.env }
 beforeEach(() => {
   jest.clearAllMocks()
-  process.env = { ...env, GROQ_API_KEY: 'gsk_test' }
+  process.env = { ...env, GROQ_API_KEY: 'gsk_test', DXOS_EXTERNAL_LLM: 'true' }
   create.mockResolvedValue((async function* () {})())
 })
 afterAll(() => {
@@ -53,6 +57,15 @@ const ask = async (storage: ReturnType<typeof bucket>, question: string, readPdf
 const R = 'para/TC/Resources/'
 
 describe('technical chatbot passages', () => {
+  it('sends no document passage to the Groq client while the external switch is off', async () => {
+    delete process.env.DXOS_EXTERNAL_LLM
+    const storage = bucket({ [`${R}cach-ly.md`]: { text: 'Thời gian cách ly thuốc trên chè là 7 ngày.' } })
+    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC')
+    await useCase.execute('cách ly bao nhiêu ngày', [], undefined, undefined, 'technical')
+    expect(openaiCtor).not.toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.groq.com/openai/v1' }))
+    expect(openaiCtor).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'tok-1' }))
+  })
+
   it('puts the best passages in the prompt with their file names, with or without diacritics', async () => {
     const storage = bucket({
       [`${R}cach-ly.md`]: { text: 'Thời gian cách ly thuốc trên chè là 7 ngày trước khi hái búp.' },
