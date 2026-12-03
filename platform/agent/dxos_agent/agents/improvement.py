@@ -17,7 +17,7 @@ from ..fence import fenced_json
 from ..providers.base import LLMMessage, LLMProvider
 from ..providers.pricing import estimate_cost_usd
 from ..settings import THRESHOLD_DEFAULTS
-from .common import RULES_MODEL, RULES_PROVIDER, clamp, parse_utc, vn_day
+from .common import RULES_MODEL, RULES_PROVIDER, VN_TZ, clamp, parse_utc, vn_day
 from .daily_campaign import GOAL_LABELS_VI
 
 log = logging.getLogger("dxos_agent")
@@ -38,12 +38,12 @@ MISSED_DAYS_MIN = 3
 WINDOW_DAYS = 28
 GOAL_WINDOW_DAYS = 14
 SEASON_BEHIND_DAYS = 28  # the rule waits for four weeks of the quarter (M11 C6)
-# The season plan's goals the rule may judge: key -> (label, unit, direction). The web owns the figures; the labels mirror its table.
+# The season plan's goals the rule may judge: key -> (label, unit, direction, cumulative). The web owns the figures; the labels mirror its table.
 SEASON_GOALS = {
-    "yield_kg": ("Sản lượng", " kg", "up"),
-    "journal_on_time_rate": ("Nhật ký đúng hạn", "%", "up"),
-    "diseased_parcel_rate": ("Thửa có bệnh", "%", "down"),
-    "shop_revenue_vnd": ("Doanh thu cửa hàng", " đồng", "up"),
+    "yield_kg": ("Sản lượng", " kg", "up", True),
+    "journal_on_time_rate": ("Nhật ký đúng hạn", "%", "up", False),
+    "diseased_parcel_rate": ("Thửa có bệnh", "%", "down", False),
+    "shop_revenue_vnd": ("Doanh thu cửa hàng", " đồng", "up", True),
 }
 PLUGIN_LABEL_MAX = 60  # keeps the 120-character proposal title within its limit
 DISEASE_KIND = "disease.inspection"
@@ -332,7 +332,7 @@ def _season_behind(inputs: Mapping[str, Any], now: datetime) -> list[Candidate]:
         if not numeric:  # no figure (a plugin that was removed or could not be read, or a goal with no data yet)
             continue
         if key in SEASON_GOALS:
-            label, unit, direction = SEASON_GOALS[key]
+            label, unit, direction, _cumulative = SEASON_GOALS[key]
         elif "." in key and goal.get("direction") in ("up", "down") and goal.get("label_vi"):  # a plugin goal: `<app_id>.<key>`, worded by its own entry
             label, unit, direction = str(goal["label_vi"])[:PLUGIN_LABEL_MAX], _spaced(goal.get("unit_vi")), goal["direction"]
         else:
@@ -375,8 +375,49 @@ def plan_proposals(inputs: Mapping[str, Any], now: datetime) -> list[Candidate]:
     return [candidate for candidate in candidates if candidate.metric_key not in blocked][:MAX_PROPOSALS]
 
 
-def measurement_verdict(baseline: float, value: float) -> str:
-    """Lower is better: at least 20% lower helped, at least 20% higher dropped, anything between had no effect."""
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _quarter_fraction(ts: datetime, quarter_day: date) -> float | None:
+    """Fraction of `quarter_day`'s Vietnam quarter elapsed at `ts`, or None when `ts` falls outside it."""
+    q_month = (quarter_day.month - 1) // 3 * 3 + 1
+    start = datetime(quarter_day.year, q_month, 1, tzinfo=VN_TZ)
+    end = datetime(quarter_day.year + 1, 1, 1, tzinfo=VN_TZ) if q_month == 10 else datetime(quarter_day.year, q_month + 3, 1, tzinfo=VN_TZ)
+    at = ts.astimezone(VN_TZ)
+    if at < start or at >= end:
+        return None
+    return (at - start).total_seconds() / (end - start).total_seconds()
+
+
+def measurement_verdict(
+    baseline: float,
+    value: float,
+    direction: str = "down",
+    *,
+    baseline_target: float | None = None,
+    current_target: float | None = None,
+) -> str:
+    """Compare `value` to `baseline` along `direction` (`up` or `down`): >=20% better helped, >=20% worse dropped.
+
+    For cumulative season goals with positive `baseline_target` and `current_target`, compares pro-rated pace
+    `value / current_target` against `baseline / baseline_target` via cross-multiplication.
+    """
+    if baseline_target is not None and current_target is not None and baseline_target > 0 and current_target > 0:
+        baseline = baseline * current_target
+        value = value * baseline_target
+    if direction == "up":
+        if baseline > 0:
+            if value >= baseline * 1.2:
+                return "helped"
+            if value <= baseline * 0.8:
+                return "drop"
+            return "no_effect"
+        if value > baseline:
+            return "helped"
+        if value < baseline:
+            return "drop"
+        return "no_effect"
     if baseline > 0 and value <= baseline * 0.8:
         return "helped"
     if value > baseline and value >= baseline * 1.2:
@@ -384,9 +425,74 @@ def measurement_verdict(baseline: float, value: float) -> str:
     return "no_effect"
 
 
+def _season_goal_verdict(
+    imp: Mapping[str, Any],
+    value: float,
+    progress_by_key: Mapping[str, Mapping[str, Any]],
+    now: datetime,
+) -> str:
+    metric_key = str(imp["metric_key"])
+    baseline = float(imp["baseline"])
+    if not metric_key.startswith("season_goal:"):
+        return measurement_verdict(baseline, value)
+    goal_key = metric_key[len("season_goal:"):]
+    progress = progress_by_key.get(goal_key) or {}
+    known = SEASON_GOALS.get(goal_key)
+    direction = (
+        imp.get("direction")
+        if imp.get("direction") in ("up", "down")
+        else progress.get("direction")
+        if progress.get("direction") in ("up", "down")
+        else known[2]
+        if known
+        else "down"
+    )
+    cumulative = (
+        imp["cumulative"]
+        if isinstance(imp.get("cumulative"), bool)
+        else progress["cumulative"]
+        if isinstance(progress.get("cumulative"), bool)
+        else known[3]
+        if known
+        else False
+    )
+    if not cumulative:
+        return measurement_verdict(baseline, value, str(direction))
+    current_target = progress.get("pro_rated_target")
+    frac_now = _quarter_fraction(parse_utc(now), vn_day(now))
+    if not (_is_number(current_target) and current_target > 0):
+        target = progress.get("target")
+        current_target = float(target) * frac_now if (_is_number(target) and target > 0 and frac_now and frac_now > 0) else None
+    evidence = imp.get("evidence") if isinstance(imp.get("evidence"), Mapping) else {}
+    baseline_target = imp.get("baseline_pro_rated_target")
+    if not (_is_number(baseline_target) and baseline_target > 0):
+        ev_target = evidence.get("pro_rated_target")
+        baseline_target = ev_target if (_is_number(ev_target) and ev_target > 0) else None
+    if baseline_target is None and imp.get("adopted_at"):
+        frac_base = _quarter_fraction(parse_utc(imp["adopted_at"]), vn_day(now))
+        if frac_base is not None and frac_base > 0:
+            if _is_number(progress.get("target")) and progress["target"] > 0:
+                baseline_target = float(progress["target"]) * frac_base
+            elif frac_now is not None and frac_now > 0:
+                # Same quarter without plan target: quarter target cancels out in frac_base vs frac_now.
+                baseline_target = frac_base
+                current_target = frac_now
+    if not (_is_number(baseline_target) and baseline_target > 0 and _is_number(current_target) and current_target > 0):
+        # Cross-quarter or un-targeted cumulative metric: avoid false drop/helped against a raw prior-quarter total.
+        return "no_effect"
+    return measurement_verdict(
+        baseline,
+        value,
+        str(direction),
+        baseline_target=float(baseline_target),
+        current_target=float(current_target),
+    )
+
+
 def plan_measurements(inputs: Mapping[str, Any], now: datetime) -> list[Measurement]:
     """2-week and 4-week effects of adopted improvements; a 4-week effect follows a 2-week one, recorded now or earlier."""
     metrics = inputs.get("metrics") or {}
+    progress_by_key = {str(goal.get("key")): goal for goal in (inputs.get("season_progress") or []) if isinstance(goal, Mapping)}
     found: list[Measurement] = []
     for imp in inputs.get("improvements") or []:
         if imp.get("status") != "adopted" or not imp.get("adopted_at"):
@@ -396,12 +502,13 @@ def plan_measurements(inputs: Mapping[str, Any], now: datetime) -> list[Measurem
             continue
         effect = imp.get("effect") or {}
         age = now - parse_utc(imp["adopted_at"])
+        verdict = _season_goal_verdict(imp, float(value), progress_by_key, now)
         has_2w = "after_2w" in effect
         if not has_2w and age >= timedelta(days=14):
-            found.append(Measurement(str(imp["id"]), "2w", float(value), measurement_verdict(float(imp["baseline"]), float(value))))
+            found.append(Measurement(str(imp["id"]), "2w", float(value), verdict))
             has_2w = True
         if has_2w and "after_4w" not in effect and age >= timedelta(days=28):
-            found.append(Measurement(str(imp["id"]), "4w", float(value), measurement_verdict(float(imp["baseline"]), float(value))))
+            found.append(Measurement(str(imp["id"]), "4w", float(value), verdict))
     return found
 
 
