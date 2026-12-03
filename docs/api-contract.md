@@ -112,9 +112,9 @@ Retrieve chat history.
 
 ## Kho tài liệu P.A.R.A
 
-- `GET /api/documents?path=<prefix>` trả `data.documents` và `data.count` cho quản lý và cán bộ. Khi `DXOS_DOC_CLASSIFICATION` bật, tài liệu trong HTX của quản lý có thêm `classification` là nhãn đã lưu hoặc `null` nếu dùng mặc định. Thư mục, báo cáo thị trường dùng chung và kết quả của cán bộ giữ cấu trúc cũ.
+- `GET /api/documents?path=<prefix>` trả `data.documents` và `data.count` cho quản lý và cán bộ. Khi `DXOS_DOC_CLASSIFICATION` bật, tài liệu trong HTX của quản lý có thêm `classification` là nhãn đã lưu hoặc `null` nếu dùng mặc định. Thư mục, báo cáo thị trường dùng chung và kết quả của cán bộ giữ cấu trúc cũ, nhưng tệp `SECRET` bị bỏ khỏi `documents` của cán bộ (và `count` tính lại), vì tên tệp có thể lộ nội dung.
 - `GET /api/documents/url?key=<object_key>&download=true` cấp URL ký sẵn có hiệu lực 15 phút. Khi cờ bật, yêu cầu của cán bộ cho tệp `SECRET` hoặc bản trích văn bản của tệp đó trả 403 `FORBIDDEN` trước khi ký URL. Khóa ngoài phạm vi đọc của HTX trả 404.
-- `PUT /api/documents/label` nhận `{ "key": "<object_key>", "classification": "PUBLIC" }` với một trong bốn mức `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`. Chỉ quản lý của HTX hiện tại được ghi. Thành công trả 200 `{ "data": { "key": "...", "classification": "PUBLIC" } }`. Vai trò khác trả 403. Cờ tắt, khóa ngoài HTX hoặc tệp không tồn tại trả 404. Thân sai, thư mục hoặc bản trích văn bản trả 400. Mỗi lần tạo hoặc đổi nhãn ghi sự kiện `document.classification.changed` với người thực hiện, HTX, ID nhãn và mức phân loại mới. Gửi lại nhãn hiện tại là thao tác không đổi dữ liệu.
+- `PUT /api/documents/label` nhận `{ "key": "<object_key>", "classification": "PUBLIC" }` với một trong bốn mức `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`. Chỉ quản lý của HTX hiện tại được ghi. Thành công trả 200 `{ "data": { "key": "...", "classification": "PUBLIC" } }`. Vai trò khác trả 403. Cờ tắt, khóa ngoài HTX hoặc tệp không tồn tại trả 404. Thân sai, thư mục hoặc bản trích văn bản trả 400. Khi tệp không tồn tại, thông điệp lỗi là "Không tìm thấy tài liệu". Mỗi lần tạo hoặc đổi nhãn ghi sự kiện `document.classification.changed` với người thực hiện (`user:<id>`), `htx_code`, `label_id` (cũng là `row_id` của sự kiện), `classification` mới và `previous_classification` (`null` khi tệp chưa có nhãn). Sự kiện không có khóa đối tượng và không có tên tệp. Gửi lại nhãn hiện tại là thao tác không đổi dữ liệu.
 
 ## Partner Map (Manager)
 
@@ -1555,7 +1555,7 @@ Mọi chứng nhận của HTX, hết hạn muộn nhất trước. **Vai:** `of
 Thêm chứng nhận kèm tệp. **Vai:** `officer`, `manager`. **Request:** `multipart/form-data` với `file` (PDF, JPG hoặc PNG, tối đa 10 MB) và các trường văn bản `kind`, `number` (1 đến 60 ký tự), `issuer` (1 đến 120), `issued_on`, `expires_on` (không trước `issued_on`), `scope_note` (tối đa 200, tuỳ chọn). Máy chủ kiểm byte đầu của tệp khớp loại khai báo. **Response:** 201 `{ "data": <chứng nhận> }`. **Errors:** 400 `VALIDATION_ERROR` (thiếu tệp hoặc trường sai); 400 `FILE_TOO_LARGE`; 400 `FILE_TYPE`; 403 `FORBIDDEN`.
 
 ### `GET /api/certificates/[id]/file`
-Mở tệp chứng nhận. **Vai:** `officer`, `manager`. **Response:** 302 chuyển hướng tới liên kết ký sẵn hiệu lực 1 giờ. **Errors:** 403 `FORBIDDEN`; 404 `NOT_FOUND`.
+Mở tệp chứng nhận. **Vai:** `officer`, `manager`. **Response:** 302 chuyển hướng tới liên kết ký sẵn hiệu lực 1 giờ. **Errors:** 403 `FORBIDDEN` (kể cả khi `DXOS_DOC_CLASSIFICATION` bật và tệp được gắn nhãn `SECRET`, trừ với `manager`); 404 `NOT_FOUND`.
 
 ### `POST /api/certificates/[id]/revoke`
 **Vai:** `manager`. **Request:** `{ "reason": "..." }` (3 đến 200 ký tự). **Response:** `{ "data": <chứng nhận> }` với `status` `REVOKED`. Chứng nhận đã gắn vào lô vẫn hiện trên trang QR, với trạng thái mới. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `CERTIFICATE_REVOKED`.

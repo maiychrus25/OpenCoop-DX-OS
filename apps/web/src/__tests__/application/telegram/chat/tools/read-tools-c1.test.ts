@@ -17,6 +17,7 @@ const mockDb = {
   search: jest.fn(),
   members: jest.fn(),
   documents: jest.fn(),
+  labels: jest.fn(),
   latestPhoto: jest.fn(),
   htxProfile: jest.fn(),
   visibleParcels: jest.fn(),
@@ -38,6 +39,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
     diseaseReport: { findMany: (...a: unknown[]) => mockDb.diseaseFindMany(...a) },
     partner: { findMany: (...a: unknown[]) => mockDb.partnerFindMany(...a) },
     lotParcel: { findMany: (...a: unknown[]) => mockDb.lotParcelFindMany(...a) },
+    documentLabel: { findMany: (...a: unknown[]) => mockDb.labels(...a) },
   },
 }))
 jest.mock('@/infrastructure/db/farm/PrismaParcelRepository', () => ({
@@ -406,6 +408,32 @@ describe('documents', () => {
   it('caps a long answer at seven lines', async () => {
     mockDb.documents.mockResolvedValue(many(12, (i) => ({ name: `f${i}.pdf`, size: 1, uploadDate: NOW, key: `para/TC/f${i}.pdf`, isDir: false })))
     expect((await tool('documents').run(user('officer'), {}, NOW)).lines).toHaveLength(7)
+  })
+
+  describe('classification (issue #280)', () => {
+    const files = [
+      { name: 'secret-plan.pdf', size: 1, uploadDate: NOW, key: 'para/TC/secret-plan.pdf', isDir: false },
+      { name: 'open.pdf', size: 1, uploadDate: NOW, key: 'para/TC/open.pdf', isDir: false },
+    ]
+    beforeEach(() => {
+      mockDb.documents.mockResolvedValue(files)
+      mockDb.labels.mockResolvedValue([{ object_key: 'para/TC/secret-plan.pdf', classification: 'SECRET' }])
+    })
+    afterEach(() => { delete process.env.DXOS_DOC_CLASSIFICATION })
+
+    it('flag off: every name is listed and no label is read', async () => {
+      const out = await tool('documents').run(user('officer'), {}, NOW)
+      expect(out.lines.join('\n')).toContain('secret-plan.pdf')
+      expect(mockDb.labels).not.toHaveBeenCalled()
+    })
+
+    it('flag on: a SECRET name is left out for an officer and kept for the manager', async () => {
+      process.env.DXOS_DOC_CLASSIFICATION = '1'
+      const officer = await tool('documents').run(user('officer'), {}, NOW)
+      expect(officer.lines.join('\n')).not.toContain('secret-plan')
+      expect(officer.lines.join('\n')).toContain('open.pdf')
+      expect((await tool('documents').run(user('manager'), {}, NOW)).lines.join('\n')).toContain('secret-plan.pdf')
+    })
   })
 })
 

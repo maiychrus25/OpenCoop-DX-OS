@@ -14,8 +14,13 @@ export async function loadDocumentLabels(htxCode: string, keys: string[]): Promi
   return new Map(rows.map(({ object_key, classification }) => [object_key, classification]))
 }
 
+/** The audit event carries levels and ids only: no object key and no file name, because audit events hold no names. */
 export async function setDocumentLabel(htxCode: string, key: string, classification: DocumentLevel, userId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    // The previous level is read under a row lock, so it is the one this write replaces (null: the file had no label).
+    const [before] = await tx.$queryRaw<{ level: DocumentLevel }[]>`
+      SELECT classification::text AS level FROM core.document_labels WHERE htx_code = ${htxCode} AND object_key = ${key} FOR UPDATE
+    `
     const [changed] = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
       VALUES (${randomUUID()}, ${htxCode}, ${key}, ${classification}::core.document_classification, ${userId}, CURRENT_TIMESTAMP)
@@ -29,7 +34,7 @@ export async function setDocumentLabel(htxCode: string, key: string, classificat
     await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${userId}`}, true)`
     await tx.$executeRaw`
       SELECT audit.record_event('web', 'document.classification.changed', ${changed.id},
-        ${JSON.stringify({ htx_code: htxCode, classification })}::jsonb)
+        ${JSON.stringify({ htx_code: htxCode, classification, previous_classification: before?.level ?? null, label_id: changed.id })}::jsonb)
     `
   })
 }

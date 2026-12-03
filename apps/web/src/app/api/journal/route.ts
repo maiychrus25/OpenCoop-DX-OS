@@ -6,6 +6,7 @@ import { auth } from '@/auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { requireTenant } from '@/lib/api/tenant'
 import { TenantGuard } from '@/lib/api/tenant-guard'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 import { assertJournalPhotoKey, isJournalPhotoKey } from '@/domain/document/document-namespace'
 import { journalCreateSchema, journalListQuerySchema } from '@/lib/validations/journal.schema'
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
@@ -65,10 +66,13 @@ async function getJournalEntries(request: Request) {
   const { MinioDocumentAdapter } = await import('@/infrastructure/storage/minio-document.adapter')
   const storage = new MinioDocumentAdapter()
   const htxCode = session.user.htxCode
+  // A photo the manager labelled SECRET is not signed for the other roles.
+  const photoKeys = htxCode ? result.entries.flatMap(({ photo_minio_key: key }) => key && isJournalPhotoKey(key, htxCode) ? [key] : []) : []
+  const signable = htxCode ? await signableDocumentKeys(htxCode, photoKeys, role === 'manager' ? 'manager' : 'member') : new Set<string>()
   for (const entry of result.entries) {
     if (entry.photo_minio_key) {
       // Older rows may hold a key posted by a client, so only a journal photo of the caller's HTX is signed.
-      entry.photo_url = htxCode && isJournalPhotoKey(entry.photo_minio_key, htxCode)
+      entry.photo_url = signable.has(entry.photo_minio_key)
         ? await storage.generateDownloadUrl(entry.photo_minio_key, false, 3600)
         : null
     }

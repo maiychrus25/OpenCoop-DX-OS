@@ -29,7 +29,7 @@ export const PUT = withErrorHandler(async (req: Request) => {
     key.endsWith(`/${FOLDER_MARKER}`) || key !== documentLabelKey(key)) {
     throw new ValidationError('Cần chọn một tệp tài liệu gốc.')
   }
-  if (!await new MinioDocumentAdapter().statDocument(key)) throw new NotFoundError('Document not found')
+  if (!await new MinioDocumentAdapter().statDocument(key)) throw new NotFoundError('Không tìm thấy tài liệu')
 
   await setDocumentLabel(htxCode, key, classification, userId)
   return NextResponse.json({ data: { key, classification } })
