@@ -30,7 +30,6 @@ export type WorkspaceIconName =
   | 'lock'
   | 'unlock'
   | 'download'
-  | 'bell'
   | 'sliders'
   | 'sun'
   | 'moon'
@@ -175,8 +174,6 @@ export const WorkspaceIcon: React.FC<WorkspaceIconProps> = ({ name, size = 20, c
         )
       case 'download':
         return <path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4" />
-      case 'bell':
-        return <path d="M18 8a6 6 0 0 0-12 0c0 8-3 8-3 10h18c0-2-3-2-3-10ZM9 21h6" />
       case 'sliders':
         return (
           <>
