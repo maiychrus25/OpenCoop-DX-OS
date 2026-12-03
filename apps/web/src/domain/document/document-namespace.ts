@@ -4,6 +4,8 @@
 import { NotFoundError, ValidationError } from '@/domain/errors'
 import type { CertificatePort } from '@/domain/certificate/ports/CertificatePort'
 import { localDay } from '@/domain/shared/local-day'
+import { hasStoreSegment } from '@/domain/document/document-lifecycle'
+import { isDocLifecycleEnabled } from '@/lib/flags/doc-lifecycle'
 
 // Object keys are flat, so an encoded or relative step is refused rather than resolved.
 const UNSAFE = /[\\\0]|%2e|%2f|%5c/i
@@ -13,6 +15,8 @@ export const MARKET_REPORTS_ROOT = 'para/Archives/Market_Reports/'
 
 function hasSafeSegments(key: string): boolean {
   if (UNSAFE.test(key)) return false
+  // Document lifecycle on: the immutable store of managed documents is reached only through the lifecycle routes (design 4.3a).
+  if (isDocLifecycleEnabled() && hasStoreSegment(key)) return false
   return !key.replace(/\/$/, '').split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
 }
 

@@ -169,6 +169,220 @@ model DocumentLabel {
   @@schema("core")
 }
 
+// Document lifecycle (WP07-02): a managed document is a row here, its level is `classification`, and every version is a
+// new immutable object key under para/<htx>/_store/. Every link between these tables is a composite key with the tenant
+// column, so an id from the client can never point into another document or cooperative. The foreign keys to
+// htx_profiles(id) and the triggers (immutable keys and hashes, append-only publications and phase changes, no
+// self-approval) are in the migration; Prisma does not model them.
+enum DocumentZone {
+  PROJECTS
+  AREAS
+  RESOURCES
+  ARCHIVES
+
+  @@map("document_zone")
+  @@schema("core")
+}
+
+enum DocumentKind {
+  GENERAL
+  SOP
+  FORM
+  RECORD
+
+  @@map("document_kind")
+  @@schema("core")
+}
+
+enum DocumentState {
+  ACTIVE
+  ARCHIVED
+  WITHDRAWN
+
+  @@map("document_state")
+  @@schema("core")
+}
+
+enum DocumentSpaceStatus {
+  ACTIVE
+  CLOSED
+
+  @@map("document_space_status")
+  @@schema("core")
+}
+
+enum DocumentReviewState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+
+  @@map("document_review_state")
+  @@schema("core")
+}
+
+enum DocumentPublicationAction {
+  PUBLISH
+  WITHDRAW
+
+  @@map("document_publication_action")
+  @@schema("core")
+}
+
+enum DocumentRagPhase {
+  A
+  B
+  C
+
+  @@map("document_rag_phase")
+  @@schema("core")
+}
+
+enum DocumentRagRequestStatus {
+  PENDING
+  APPROVED
+  SUPERSEDED
+
+  @@map("document_rag_request_status")
+  @@schema("core")
+}
+
+model DocumentSpace {
+  id             String              @id
+  htx_profile_id String
+  zone           DocumentZone
+  name           String
+  slug           String
+  owner_user_id  String
+  due_on         DateTime?           @db.Date
+  status         DocumentSpaceStatus @default(ACTIVE)
+  closed_at      DateTime?
+  closed_by_id   String?
+  close_note     String?
+  created_by_id  String
+  created_at     DateTime            @default(now())
+  updated_at     DateTime            @updatedAt
+
+  documents ManagedDocument[]
+
+  @@unique([htx_profile_id, zone, slug])
+  @@unique([id, htx_profile_id])
+  @@map("document_spaces")
+  @@schema("core")
+}
+
+model ManagedDocument {
+  id                      String            @id
+  htx_profile_id          String
+  space_id                String?
+  zone                    DocumentZone
+  title                   String
+  doc_kind                DocumentKind      @default(GENERAL)
+  classification          DocumentClassification @default(CONFIDENTIAL)
+  ai_allowed              Boolean           @default(true)
+  owner_user_id           String?
+  curator_id              String?
+  current_version_id      String?
+  state                   DocumentState     @default(ACTIVE)
+  archived_at             DateTime?
+  derived_from_version_id String?
+  created_by_id           String
+  created_at              DateTime          @default(now())
+  updated_at              DateTime          @updatedAt
+
+  space        DocumentSpace?        @relation(fields: [space_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+  versions     DocumentVersion[]     @relation("VersionOfDocument")
+  publications DocumentPublication[]
+
+  @@unique([id, htx_profile_id])
+  @@index([htx_profile_id, zone, state])
+  @@map("documents")
+  @@schema("core")
+}
+
+model DocumentVersion {
+  id               String              @id
+  document_id      String
+  htx_profile_id   String
+  version_no       Int
+  storage_key      String              @unique
+  adopted_from_key String?
+  file_name        String
+  content_type     String
+  size_bytes       BigInt?
+  sha256           String?             @db.Char(64)
+  etag             String?
+  review_state     DocumentReviewState @default(DRAFT)
+  change_note      String?
+  created_by_id    String
+  created_at       DateTime            @default(now())
+  completed_at     DateTime?
+  submitted_at     DateTime?
+  reviewed_by_id   String?
+  reviewed_at      DateTime?
+  review_note      String?
+
+  document ManagedDocument @relation("VersionOfDocument", fields: [document_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([document_id, version_no])
+  @@unique([id, document_id])
+  @@unique([id, htx_profile_id])
+  @@unique([htx_profile_id, adopted_from_key])
+  @@map("document_versions")
+  @@schema("core")
+}
+
+model DocumentPublication {
+  id                  String                    @id
+  document_id         String
+  htx_profile_id      String
+  version_id          String?
+  previous_version_id String?
+  action              DocumentPublicationAction
+  actor_id            String
+  at                  DateTime                  @default(now())
+  note                String?
+  idempotency_key     String
+  request_hash        String                    @db.Char(64)
+
+  document ManagedDocument @relation(fields: [document_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([document_id, idempotency_key])
+  @@map("document_publications")
+  @@schema("core")
+}
+
+model DocumentRagPhaseRequest {
+  id              String                   @id
+  htx_profile_id  String
+  to_phase        DocumentRagPhase
+  status          DocumentRagRequestStatus @default(PENDING)
+  requested_by_id String
+  requested_at    DateTime                 @default(now())
+  difference      Json
+
+  @@map("document_rag_phase_requests")
+  @@schema("core")
+}
+
+model DocumentRagPhaseChange {
+  id              String           @id
+  htx_profile_id  String
+  seq             Int              @default(autoincrement())
+  request_id      String           @unique
+  from_phase      DocumentRagPhase
+  to_phase        DocumentRagPhase
+  requested_by_id String
+  requested_at    DateTime
+  approved_by_id  String
+  approved_at     DateTime         @default(now())
+  difference      Json
+
+  @@index([htx_profile_id, seq])
+  @@map("document_rag_phase_changes")
+  @@schema("core")
+}
+
 // â”€â”€â”€ Households â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 model Household {

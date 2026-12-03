@@ -55,7 +55,8 @@ Trả lời ngắn gọn bằng tiếng Việt.`
 
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 import { documentRoot } from '@/domain/document/document-namespace'
-import { documentLabelKey, levelOf, type DocumentLevel } from '@/domain/document/document-classification'
+import { documentLabelKey, type DocumentLevel } from '@/domain/document/document-classification'
+import { effectiveDocumentLevel } from '@/domain/document/effective-level'
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
 
@@ -352,7 +353,7 @@ export class ChatbotUseCase {
         const key = documentLabelKey(file.key)
         const label = labels?.get(key)
         if (this.client) return label === 'PUBLIC'
-        const level = levelOf(key, label)
+        const level = effectiveDocumentLevel({ managed: false, key, label })
         return level === 'PUBLIC' || level === 'INTERNAL'
       })
     }

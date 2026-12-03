@@ -125,6 +125,132 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 
 Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
 
+### `document_spaces`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX sở hữu (khóa ngoại `core.htx_profiles(id)`, `ON DELETE RESTRICT`) |
+| `zone` | core.document_zone | Chỉ `PROJECTS` hoặc `AREAS` (ràng buộc CHECK) |
+| `name` | text | Tên không gian |
+| `slug` | text | Tên rút gọn, duy nhất trong `(htx_profile_id, zone)` |
+| `owner_user_id` | text | ID Keycloak của người sở hữu, bắt buộc, không rỗng |
+| `due_on` | date | Hạn của dự án; bắt buộc với `PROJECTS` (CHECK) |
+| `status` | core.document_space_status | `ACTIVE` hoặc `CLOSED` |
+| `closed_at` | timestamp(3) | Lúc đóng |
+| `closed_by_id` | text | Quản lý đã đóng |
+| `close_note` | text | Ghi chú khi đóng |
+| `created_by_id` | text | Người tạo |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm sửa gần nhất |
+
+Ràng buộc `UNIQUE (id, htx_profile_id)` để các bảng khác trỏ vào bằng khóa hợp có cột tenant.
+
+### `documents`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX sở hữu (khóa ngoại `core.htx_profiles(id)`) |
+| `space_id` | text | Không gian chứa; khóa hợp `(space_id, htx_profile_id)` tới `document_spaces`, nên không trỏ sang HTX khác |
+| `zone` | core.document_zone | `PROJECTS`, `AREAS`, `RESOURCES`, `ARCHIVES` |
+| `title` | text | Tiêu đề hiển thị |
+| `doc_kind` | core.document_kind | `GENERAL`, `SOP`, `FORM`, `RECORD` |
+| `classification` | core.document_classification | Mức phân loại của tài liệu quản lý; mặc định `CONFIDENTIAL` (chưa phân loại = Mật, không vào RAG) |
+| `ai_allowed` | boolean | Có cho trợ lý đọc không (mặc định true; vẫn phải qua cổng phạm vi RAG) |
+| `owner_user_id` | text | Người sở hữu |
+| `curator_id` | text | Người duyệt đưa vào Resources |
+| `current_version_id` | text | Bản hiệu lực; khóa hợp `(current_version_id, id)` tới `document_versions(id, document_id)`, nên chỉ trỏ vào bản của chính tài liệu này. Không có cờ `is_current` |
+| `state` | core.document_state | `ACTIVE`, `ARCHIVED`, `WITHDRAWN` |
+| `archived_at` | timestamp(3) | Lúc lưu trữ |
+| `derived_from_version_id` | text | Bản nguồn khi tài liệu sinh từ tài liệu khác; khóa hợp `(derived_from_version_id, htx_profile_id)` |
+| `created_by_id` | text | Người tạo |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm sửa gần nhất |
+
+Ràng buộc `UNIQUE (id, htx_profile_id)`; chỉ mục `(htx_profile_id, zone, state)`. Hai khóa ngoại về `document_versions` do SQL của migration thêm sau khi bảng tồn tại (Prisma không mô hình hóa).
+
+### `document_versions`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `document_id` | text | Tài liệu cha; khóa hợp `(document_id, htx_profile_id)` tới `documents` |
+| `htx_profile_id` | text | HTX sở hữu |
+| `version_no` | integer | Số phiên bản tăng dần, duy nhất trong tài liệu |
+| `storage_key` | text | Khóa đối tượng bất biến `para/<htx>/_store/<document_id>/v<NNNN>/<tên>`, duy nhất; không bao giờ đổi |
+| `adopted_from_key` | text | Khóa phẳng cũ khi bản này là bản sao nhận nuôi; duy nhất trong HTX nên một tệp chỉ nhận nuôi một lần |
+| `file_name` | text | Tên tệp đã làm sạch |
+| `content_type` | text | Loại nội dung đã khai |
+| `size_bytes` | bigint | Kích thước do máy chủ đọc khi hoàn tất tải lên; ghi một lần, không đổi sau đó |
+| `sha256` | char(64) | Mã băm do máy chủ tính; ghi một lần, không đổi sau đó |
+| `etag` | text | Etag của đối tượng lúc hoàn tất; dùng để đối chiếu kết quả quét |
+| `review_state` | core.document_review_state | `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED` |
+| `change_note` | text | Ghi chú thay đổi |
+| `created_by_id` | text | Người soạn; không bao giờ là người duyệt (CHECK `reviewed_by_id <> created_by_id`) |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `completed_at` | timestamp(3) | Lúc máy chủ xác nhận tải lên xong |
+| `submitted_at` | timestamp(3) | Lúc đề nghị duyệt |
+| `reviewed_by_id` | text | Người duyệt |
+| `reviewed_at` | timestamp(3) | Lúc duyệt |
+| `review_note` | text | Lý do duyệt hoặc từ chối |
+
+Trigger `document_versions_guard`: không `DELETE`, không đổi `storage_key`, tài liệu, HTX, số bản và người soạn; `sha256`/`size_bytes` chỉ ghi một lần. Bản đã `SUBMITTED` hoặc `APPROVED` bắt buộc có `sha256`, `size_bytes`, `etag` (CHECK). Không có cột `self_approved`: không ai tự duyệt.
+
+### `document_publications`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `document_id` | text | Tài liệu; khóa hợp `(document_id, htx_profile_id)` |
+| `htx_profile_id` | text | HTX sở hữu |
+| `version_id` | text | Bản được công bố (rỗng khi `WITHDRAW`); khóa hợp `(version_id, document_id)` |
+| `previous_version_id` | text | Bản hiệu lực trước đó; khóa hợp `(previous_version_id, document_id)` |
+| `action` | core.document_publication_action | `PUBLISH` hoặc `WITHDRAW` |
+| `actor_id` | text | Quản lý thực hiện |
+| `at` | timestamp(3) | Thời điểm |
+| `note` | text | Ghi chú |
+| `idempotency_key` | text | Khóa chống lặp từ tiêu đề `Idempotency-Key`; duy nhất trong tài liệu |
+| `request_hash` | char(64) | Mã băm thân yêu cầu; cùng khóa khác mã băm là 409 |
+
+Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Quay lại bản cũ là một dòng `PUBLISH` mới.
+
+### `document_rag_phase_requests`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX |
+| `to_phase` | core.document_rag_phase | Giai đoạn đề nghị chuyển tới (`A`, `B`, `C`) |
+| `status` | core.document_rag_request_status | `PENDING`, `APPROVED`, `SUPERSEDED`; chỉ một `PENDING` mỗi HTX (chỉ mục duy nhất riêng phần) |
+| `requested_by_id` | text | Quản lý đề nghị |
+| `requested_at` | timestamp(3) | Lúc đề nghị |
+| `difference` | jsonb | Chênh lệch lúc đề nghị: id và mức của tài liệu vào hoặc ra phạm vi đọc của mô hình |
+
+### `document_rag_phase_changes`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX |
+| `seq` | serial | Thứ tự; giai đoạn hiện tại của HTX là `to_phase` của dòng `seq` lớn nhất (không có dòng: `A`) |
+| `request_id` | text | Đề nghị đã được duyệt (duy nhất) |
+| `from_phase` | core.document_rag_phase | Giai đoạn trước |
+| `to_phase` | core.document_rag_phase | Giai đoạn sau; chỉ đi một bước (`A`↔`B`↔`C`, CHECK) |
+| `requested_by_id` | text | Người đề nghị |
+| `requested_at` | timestamp(3) | Lúc đề nghị |
+| `approved_by_id` | text | Người duyệt; khác người đề nghị (CHECK) |
+| `approved_at` | timestamp(3) | Lúc duyệt |
+| `difference` | jsonb | Chênh lệch tại lúc duyệt: tài liệu (id, mức) vào và ra, cộng số nhãn tệp cũ |
+
+Chỉ thêm: trigger chặn `UPDATE` và `DELETE`. Không đổi giai đoạn nào mà không có một dòng ở đây.
+
 ### `households`
 **Schema:** `core`
 Nông hộ thành viên HTX.

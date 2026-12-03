@@ -51,7 +51,8 @@ function callSites() {
 describe('direct Prisma reads of core tables', () => {
   test('the scan sees all core models and the source tree', () => {
     expect(coreModels().sort()).toEqual(
-      ['bulletin', 'chatHistory', 'documentLabel', 'fxRate', 'household', 'htxMembership', 'htxProfile', 'marketData', 'notification']
+      ['bulletin', 'chatHistory', 'documentLabel', 'documentPublication', 'documentRagPhaseChange', 'documentRagPhaseRequest', 'documentSpace', 'documentVersion',
+        'fxRate', 'household', 'htxMembership', 'htxProfile', 'managedDocument', 'marketData', 'notification']
     )
     expect(callSites().files.length).toBeGreaterThan(300)
   })

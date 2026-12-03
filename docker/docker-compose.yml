@@ -200,6 +200,8 @@ services:
       # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
       DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
+      # Document lifecycle (versions, review, publish, the _store/ fence, the assistant's reading scope). Off unless "1" or "true".
+      DXOS_DOC_LIFECYCLE: ${DXOS_DOC_LIFECYCLE:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
