@@ -184,6 +184,7 @@ const RUNTIME_VARIABLES: Record<string, string> = {
   '--skeleton-height': 'Skeleton.tsx sets it inline from the height prop',
   '--share-color': 'manager/dashboard/page.tsx sets it inline from each parcel status',
   '--ws-band-offset': 'WorkspaceShell.module.css sets it on .desktopRoot[data-demo=\'true\'] (the demo band height)',
+  '--ws-dock-clearance': 'WorkspaceShell.module.css sets it on .desktopRoot (the Dock height plus its offset); read with a 0px fallback outside the shell',
 }
 
 // Only :root and the dark blocks count: Tailwind emits an `@theme inline` name only when a utility needs it.
