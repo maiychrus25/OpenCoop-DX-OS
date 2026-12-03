@@ -116,7 +116,7 @@ Chủ dự án đồng ý ba điểm Tech Lead hỏi sau khi CI của repo UI c�
 
 **Vòng 4 (2026-12-03, văn bản của chủ dự án với vai trò PO)**
 
-Chủ dự án đồng ý cả bốn đề xuất điều chỉnh phép kiểm tích hợp cho khớp kiến trúc Workspace v4:
+Nguyên văn: "Đồng ý cả 4 đề xuất. Với vai trò PO, em phê duyệt điều chỉnh các phép kiểm tích hợp để phù hợp với kiến trúc Workspace v4."
 
 | STT | Quyết định | Yêu cầu triển khai (nguyên văn) |
 |---|---|---|
@@ -125,7 +125,7 @@ Chủ dự án đồng ý cả bốn đề xuất điều chỉnh phép kiểm t
 | 3 | Đồng ý | Kiểm tra tương tự đối với HTX thanh long. |
 | 4 | Đồng ý | Kiểm tra thứ tự các mục điều hướng trong Launcher thay cho Sidebar. |
 
-Ràng buộc chủ dự án đặt cho người triển khai (nguyên văn):
+"Ràng buộc dành cho Codex" (nguyên văn):
 
 - Giữ nguyên kiến trúc Workspace v4, không khôi phục Sidebar hoặc thanh điều hướng cũ chỉ để vượt qua bài test.
 - Giữ nguyên bốn bài test gốc tại Core.
@@ -136,6 +136,10 @@ Ràng buộc chủ dự án đặt cho người triển khai (nguyên văn):
 
 Nguyên tắc PO (nguyên văn): "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
 
-Chủ dự án cho phép triển khai ngay, không cần xin duyệt lại nếu không đổi phạm vi trên.
+Nguyên văn: "Cho phép Codex triển khai ngay. Không cần xin duyệt lại nếu không thay đổi phạm vi trên."
 
 Tech Lead: vòng 4 xác nhận bằng văn bản điểm 1 của vòng 3 và thêm sáu ràng buộc. Tài liệu tích hợp theo ADR 0007 ở repo UI là `docs/workspace-layer.md`; bốn khác biệt được ghi ở đó. Core không đổi tệp test nào vì quyết định này.
+
+**W3-05, hai hành vi "đúng như đã dựng" (2026-12-03)**
+
+Tech Lead báo chủ dự án hai chỗ probe W3-05 khác kế hoạch: việc của HTX khác trả 404 "Không tìm thấy việc này." (kế hoạch ghi 403/404), và đánh dấu đã đọc thông báo của người khác trả 200 mà không đổi gì (kế hoạch ghi "bị từ chối"), nên probe kiểm kết quả chứ không kiểm mã trả về. Chủ dự án trả lời nguyên văn: "đồng ý, em tiếp tục đi". Tech Lead đọc đó là đồng ý giữ hai hành vi này cho 1.46.0; câu trả lời không nêu tên từng hành vi. Cũng ghi trong thân PR #250.
