@@ -11,6 +11,8 @@ import { DELETE as deleteMember } from '@/app/api/members/[id]/route'
 const kc = {
   getMember: jest.fn(),
   setRealmRoles: jest.fn(),
+  requirePasswordUpdate: jest.fn(),
+  endSessions: jest.fn(),
   registerUser: jest.fn(),
   listUsersByRole: jest.fn(),
   deleteUser: jest.fn(),
@@ -129,6 +131,53 @@ describe('PUT /api/members/[id]/roles', () => {
     expect(households.linkToKeycloak).not.toHaveBeenCalled()
   })
 
+  describe('a raise to a staff role carries the password and MFA rules of the new role (W3-26)', () => {
+    const order = () => [...kc.setRealmRoles.mock.invocationCallOrder, ...kc.requirePasswordUpdate.mock.invocationCallOrder, ...kc.endSessions.mock.invocationCallOrder]
+
+    test.each(['officer', 'accountant'])('a farmer-only account raised to %s must replace the PIN and sign in again, after the role is set', async (role) => {
+      kc.getMember.mockResolvedValue(member({ roles: ['farmer', 'offline_access'] }))
+      expect((await put('u2', { roles: ['farmer', role] })).status).toBe(200)
+      expect(kc.setRealmRoles).toHaveBeenCalledWith('u2', [role], [])
+      expect(kc.requirePasswordUpdate).toHaveBeenCalledWith('u2')
+      expect(kc.endSessions).toHaveBeenCalledWith('u2')
+      expect(order()).toEqual([...order()].sort((a, b) => a - b))
+    })
+
+    test('an officer raised to accountant keeps the password but must sign in again for the MFA of the new role', async () => {
+      expect((await put('u2', { roles: ['officer', 'accountant'] })).status).toBe(200)
+      expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
+      expect(kc.endSessions).toHaveBeenCalledWith('u2')
+    })
+
+    test.each([
+      ['an officer who also becomes farmer', ['officer'], ['officer', 'farmer']],
+      ['an accountant who also becomes officer', ['accountant'], ['accountant', 'officer']],
+      ['a farmer who stays farmer', ['farmer'], ['farmer']],
+      ['an officer who loses the role', ['officer', 'farmer'], ['farmer']],
+    ])('%s: no password change and no logout', async (_label, held, wanted) => {
+      kc.getMember.mockResolvedValue(member({ roles: held }))
+      expect((await put('u2', { roles: wanted })).status).toBe(200)
+      expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
+      expect(kc.endSessions).not.toHaveBeenCalled()
+    })
+
+    test('a manager adding a secondary role to their own account is not logged out', async () => {
+      kc.getMember.mockResolvedValue(member({ id: 'manager-1', roles: ['manager'] }))
+      expect((await put('manager-1', { roles: ['officer', 'accountant'] })).status).toBe(200)
+      expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
+      expect(kc.endSessions).not.toHaveBeenCalled()
+    })
+
+    test('when the password update cannot be required, the new role is taken back and the route answers 500', async () => {
+      kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+      kc.requirePasswordUpdate.mockRejectedValue(new Error('keycloak down'))
+      expect((await put('u2', { roles: ['farmer', 'officer'] })).status).toBe(500)
+      expect(kc.setRealmRoles).toHaveBeenLastCalledWith('u2', [], ['officer'])
+      expect(kc.endSessions).not.toHaveBeenCalled()
+      expect(sync).not.toHaveBeenCalledWith('u2', expect.anything(), expect.anything())
+    })
+  })
+
   test('removing farmer keeps the household and its history', async () => {
     kc.getMember.mockResolvedValue(member({ roles: ['farmer', 'officer'] }))
     expect((await put('u2', { roles: ['officer'] })).status).toBe(200)
@@ -166,7 +215,8 @@ describe('GET /api/members', () => {
 })
 
 describe('POST /api/members/invite', () => {
-  const base = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: '482915' }
+  const base = { fullName: 'Nguyễn Văn A', phone: '0901234567', pin: 'Kx7!mQ2pZ4' }
+  const farmerPin = '482915'
 
   test('a person can be invited with several roles, and a household is created for farmer', async () => {
     const response = await post({ ...base, roles: ['farmer', 'accountant'] })
@@ -201,6 +251,11 @@ describe('POST /api/members/invite', () => {
     expect(kc.registerUser).not.toHaveBeenCalled()
   })
 
+  test('a farmer alone still takes a good 6-digit PIN, as before', async () => {
+    expect((await post({ ...base, pin: farmerPin, role: 'farmer' })).status).toBe(201)
+    expect(kc.registerUser).toHaveBeenCalledWith(expect.objectContaining({ pin: farmerPin }), ['farmer'], true)
+  })
+
   test('a farmer PIN must be 6 digits', async () => {
     const response = await post({ ...base, pin: 'abc123', role: 'farmer' })
     expect(response.status).toBe(400)
@@ -208,20 +263,31 @@ describe('POST /api/members/invite', () => {
     expect(kc.registerUser).not.toHaveBeenCalled()
   })
 
-  test('a farmer invited with several roles is also held to the PIN rule', async () => {
-    expect((await post({ ...base, pin: '111111', roles: ['officer', 'farmer'] })).status).toBe(400)
+  test('invite refuses a weak staff password', async () => {
+    const TOO_SHORT = 'Mật khẩu nhân viên phải có ít nhất 10 ký tự'
+    const WEAK = 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác'
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ role: 'accountant', pin: '123456' }, TOO_SHORT],
+      [{ role: 'accountant', pin: 'aaaaaa' }, TOO_SHORT],
+      [{ role: 'officer', pin: 'Kx7!mQ2pZ' }, TOO_SHORT],
+      [{ role: 'accountant', pin: '1234567890' }, WEAK],
+      [{ role: 'officer', pin: 'Password123' }, WEAK],
+      [{ roles: ['farmer', 'accountant'], pin: '482915' }, TOO_SHORT],
+      [{ roles: ['officer', 'farmer'], pin: '111111' }, TOO_SHORT],
+      [{ role: 'officer', pin: '0901234567' }, WEAK],
+    ]
+    for (const [override, message] of cases) {
+      const response = await post({ ...base, ...override })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: { code: 'VALIDATION_ERROR', message } })
+    }
     expect(kc.registerUser).not.toHaveBeenCalled()
   })
 
-  test('an officer keeps the 6-character minimum, so an 8-character password is accepted', async () => {
-    expect((await post({ ...base, pin: 'abcdefgh', role: 'officer' })).status).toBe(201)
-    expect(kc.registerUser).toHaveBeenCalledWith(expect.anything(), ['officer'], true)
-  })
-
-  test('an officer with a 5-character password is still refused with the staff message', async () => {
-    const response = await post({ ...base, pin: 'abcde', role: 'officer' })
-    expect(response.status).toBe(400)
-    expect((await response.json()).error.message).toBe('Mật khẩu phải có ít nhất 6 ký tự')
+  test('a staff password of exactly 10 characters is accepted, also for a person who is farmer too', async () => {
+    expect((await post({ ...base, role: 'officer', pin: 'Kx7!mQ2pZ4' })).status).toBe(201)
+    expect((await post({ ...base, roles: ['farmer', 'accountant'], pin: 'Kx7!mQ2pZ4' })).status).toBe(201)
+    expect(kc.registerUser).toHaveBeenCalledTimes(2)
   })
 
   test('only the manager can invite', async () => {

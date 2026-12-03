@@ -88,7 +88,7 @@ async function adminToken(): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-export interface KeycloakUser { id: string; username: string; enabled: boolean }
+export interface KeycloakUser { id: string; username: string; enabled: boolean; requiredActions?: string[] }
 
 /** Keycloak users of the realm with exactly this username (an empty list when there is none). */
 export async function findUsers(username: string): Promise<KeycloakUser[]> {
@@ -126,4 +126,44 @@ export async function setAccessTokenLifespan(seconds: number): Promise<number> {
 export async function endUserSessions(id: string) {
   const res = await fetch(`${REALM_URL}/users/${id}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${await adminToken()}` } })
   if (!res.ok) throw new Error(`Keycloak user logout failed with ${res.status}`)
+}
+
+/**
+ * Stands in for the first-login password change of a staff account that a route created with a temporary password (W3-26): sets the same
+ * password again as a permanent one, which also removes the UPDATE_PASSWORD action. The specs that log in as such an account many times call this once;
+ * the real update-password step is walked through in release-auth.spec.ts.
+ */
+export async function settleTemporaryPassword(username: string) {
+  const [user] = await findUsers(username)
+  if (!user) throw new Error(`No Keycloak user ${username}`)
+  const res = await fetch(`${REALM_URL}/users/${user.id}/reset-password`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'password', value: releasePassword(), temporary: false }),
+  })
+  if (!res.ok) throw new Error(`Keycloak password reset failed with ${res.status}`)
+}
+
+/** The number of Keycloak login sessions of the user (0 after an administrator, or a role raise, ended them). */
+export async function sessionCount(id: string): Promise<number> {
+  const res = await fetch(`${REALM_URL}/users/${id}/sessions`, { headers: { Authorization: `Bearer ${await adminToken()}` } })
+  if (!res.ok) throw new Error(`Keycloak sessions lookup failed with ${res.status}`)
+  return ((await res.json()) as unknown[]).length
+}
+
+/** Submits the real login form and stops at the Keycloak page that comes next; the caller says which page it expects. */
+export async function submitLoginForm(page: Page, username: string, password: string) {
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.locator('#username').fill(username)
+  await page.locator('#password').fill(password)
+  await page.locator('#kc-login').click()
+}
+
+/** On Keycloak's update-password page: sets the new password and waits for the role's home page. */
+export async function changePasswordAtFirstLogin(page: Page, newPassword: string, role: HumanRole) {
+  await page.locator('#password-new').fill(newPassword)
+  await page.locator('#password-confirm').fill(newPassword)
+  await page.locator('#kc-passwd-update-form').locator('input[type="submit"], button[type="submit"]').first().click()
+  await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }

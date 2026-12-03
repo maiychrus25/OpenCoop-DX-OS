@@ -25,7 +25,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
 // The event of each notification is covered by outbox-producers/notification.test.ts.
 jest.mock('@/infrastructure/db/outbox/emit-notification-created', () => ({ emitNotificationsCreated: jest.fn() }))
 
-type KeycloakUser = { id: string; attributes?: Record<string, string[]> }
+type KeycloakUser = { id: string; attributes?: Record<string, string[]>; requiredActions?: string[] }
 
 const inHtx = (id: string, code: string): KeycloakUser => ({ id, attributes: { htx_code: [code] } })
 const usersByRole: Record<string, KeycloakUser[]> = {
@@ -88,6 +88,44 @@ describe('account creation', () => {
     expect(createdUser().attributes).toMatchObject({ htx_code: ['TC'], htxId: ['htx-tc'] })
   })
 
+  describe('the initial password (W3-26)', () => {
+    const credentialOf = () => createdUser().credentials[0]
+
+    test.each([['manager'], ['officer'], ['accountant'], ['farmer+accountant']])('a staff account %s gets a temporary password', async (label) => {
+      const roles = label.split('+')
+      await new KeycloakAdminAdapter().registerUser({ ...registerData, pin: 'Kx7!mQ2pZ4' }, roles, true)
+      expect(credentialOf()).toEqual({ type: 'password', value: 'Kx7!mQ2pZ4', temporary: true })
+    })
+
+    test('a farmer PIN is permanent, whether registered or invited', async () => {
+      await new KeycloakAdminAdapter().registerUser(registerData, ['farmer'], true)
+      expect(credentialOf()).toEqual({ type: 'password', value: '482915', temporary: false })
+      fetchMock.mockClear()
+      await new KeycloakAdminAdapter().registerFarmer(registerData, false)
+      expect(credentialOf().temporary).toBe(false)
+    })
+  })
+
+  describe('after a role is raised (W3-26)', () => {
+    test('requirePasswordUpdate adds UPDATE_PASSWORD and keeps the actions the user already has', async () => {
+      allUsers.push({ id: 'raised-1', requiredActions: ['VERIFY_EMAIL'] })
+      await new KeycloakAdminAdapter().requirePasswordUpdate('raised-1')
+      const [put] = requestsTo('PUT', /\/users\/raised-1$/)
+      expect(JSON.parse(put[1].body)).toEqual({ requiredActions: ['VERIFY_EMAIL', 'UPDATE_PASSWORD'] })
+    })
+
+    test('requirePasswordUpdate does not list the action twice', async () => {
+      allUsers.push({ id: 'raised-2', requiredActions: ['UPDATE_PASSWORD'] })
+      await new KeycloakAdminAdapter().requirePasswordUpdate('raised-2')
+      expect(JSON.parse(requestsTo('PUT', /\/users\/raised-2$/)[0][1].body)).toEqual({ requiredActions: ['UPDATE_PASSWORD'] })
+    })
+
+    test('endSessions asks Keycloak to log the user out of every session', async () => {
+      await new KeycloakAdminAdapter().endSessions('farmer-tc')
+      expect(requestsTo('POST', /\/admin\/realms\/agrimarket\/users\/farmer-tc\/logout$/)).toHaveLength(1)
+    })
+  })
+
   describe('invite uses the inviter HTX and never forces TOTP', () => {
     function useCase() {
       const householdPort = {
@@ -129,7 +167,7 @@ describe('account creation', () => {
     const response = await inviteMember(
       new Request('http://localhost/api/members/invite', {
         method: 'POST',
-        body: JSON.stringify({ ...inviteRequest, role: 'officer' }),
+        body: JSON.stringify({ ...inviteRequest, role: 'officer', pin: 'Kx7!mQ2pZ4' }),
       }),
       {}
     )
@@ -158,7 +196,7 @@ describe('account creation', () => {
       inviteMember(
         new Request('http://localhost/api/members/invite', {
           method: 'POST',
-          body: JSON.stringify({ ...inviteRequest, role }),
+          body: JSON.stringify({ ...inviteRequest, role, ...(role === 'farmer' ? {} : { pin: 'Kx7!mQ2pZ4' }) }),
         }),
         {}
       )

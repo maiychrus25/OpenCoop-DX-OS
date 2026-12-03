@@ -20,7 +20,7 @@ jest.mock('@/infrastructure/db/auth/PrismaMembershipRepository', () => ({ Prisma
 const mock = (fn: unknown) => fn as jest.Mock
 const signIn = (role: string | null) =>
   mock(auth).mockResolvedValue(role && { user: { id: 'pa-1', role, roles: [role], htxCode: null } })
-const body = { htx_code: 'NEW', name: 'HTX Mới', manager: { fullName: 'Trần Văn B', phone: '0912345678', pin: '123456' } }
+const body = { htx_code: 'NEW', name: 'HTX Mới', manager: { fullName: 'Trần Văn B', phone: '0912345678', pin: 'Kx7!mQ2pZ4' } }
 const post = (b: unknown = body) => createHtx(new Request('http://localhost/api/platform/htx', { method: 'POST', body: JSON.stringify(b) }), {})
 
 beforeEach(() => {
@@ -38,12 +38,32 @@ describe('POST /api/platform/htx', () => {
     expect(response.status).toBe(201)
     expect(prisma.htxProfile.create).toHaveBeenCalledWith({ data: expect.objectContaining({ htx_code: 'NEW', name: 'HTX Mới' }) })
     expect(kc.registerUser).toHaveBeenCalledWith(
-      { fullName: 'Trần Văn B', phone: '0912345678', pin: '123456', htxId: 'htx-new', htxCode: 'NEW' },
+      { fullName: 'Trần Văn B', phone: '0912345678', pin: 'Kx7!mQ2pZ4', htxId: 'htx-new', htxCode: 'NEW' },
       ['manager'],
       true
     )
     expect(sync).toHaveBeenCalledWith('kc-user-1', 'htx-new', ['manager'])
     expect((await response.json()).data).toEqual({ id: 'htx-new', htx_code: 'NEW', name: 'HTX Mới' })
+  })
+
+  test('platform admin cannot create a manager with a weak password', async () => {
+    const cases: Array<[string, string]> = [
+      ['123456', 'Mật khẩu nhân viên phải có ít nhất 10 ký tự'],
+      ['Kx7!mQ2pZ', 'Mật khẩu nhân viên phải có ít nhất 10 ký tự'],
+      ['1234567890', 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác'],
+      ['0912345678', 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác'],
+    ]
+    for (const [pin, message] of cases) {
+      const response = await post({ ...body, manager: { ...body.manager, pin } })
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({ error: { code: 'VALIDATION_ERROR', message } })
+    }
+    expect(prisma.htxProfile.create).not.toHaveBeenCalled()
+    expect(kc.registerUser).not.toHaveBeenCalled()
+  })
+
+  test('a manager password of exactly 10 characters is accepted', async () => {
+    expect((await post({ ...body, manager: { ...body.manager, pin: 'Kx7!mQ2pZ4' } })).status).toBe(201)
   })
 
   test('creates the cooperative without enabled_packs, so the column default (no pack) applies', async () => {

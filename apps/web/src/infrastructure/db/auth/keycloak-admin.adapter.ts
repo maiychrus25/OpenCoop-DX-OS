@@ -12,6 +12,7 @@ export interface KeycloakUserResponse {
   firstName?: string;
   lastName?: string;
   enabled?: boolean;
+  requiredActions?: string[];
   createdTimestamp?: number;
   attributes?: {
     fullName?: string[];
@@ -84,6 +85,9 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
   async registerUser(data: RegisterData, roles: string[], enabled: boolean): Promise<string> {
     const token = await this.getAdminToken();
     const usersUrl = `${this.baseUrl}/admin/realms/${this.realm}/users`;
+    // A staff password is set by someone else (the manager or the platform admin), so it is temporary: Keycloak asks for a new one at the first login.
+    // A farmer PIN is the farmer's own choice and stays.
+    const temporary = roles.some((role) => role !== 'farmer');
 
     // 1. Create User
     const userPayload = {
@@ -101,7 +105,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
         {
           type: 'password',
           value: data.pin,
-          temporary: false
+          temporary
         }
       ]
     };
@@ -155,6 +159,35 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
         logger.error('Failed to change realm roles', { status: res.status, userId });
         throw new Error('Could not change roles of user');
       }
+    }
+  }
+
+  /** Makes Keycloak ask this user for a new password at the next login. The actions the user already has stay. */
+  async requirePasswordUpdate(userId: string): Promise<void> {
+    const token = await this.getAdminToken();
+    const url = `${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`;
+    const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
+    const read = await fetch(url, { headers });
+    if (!read.ok) throw new Error('Could not read user');
+    const user: KeycloakUserResponse = await read.json();
+    const requiredActions = Array.from(new Set([...(user.requiredActions ?? []), 'UPDATE_PASSWORD']));
+    const res = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ requiredActions }) });
+    if (!res.ok) {
+      logger.error('Failed to require a password update', { status: res.status, userId });
+      throw new Error('Could not require a password update');
+    }
+  }
+
+  /** Ends every Keycloak session of the user: the next token refresh fails, so the next action goes through a fresh login. */
+  async endSessions(userId: string): Promise<void> {
+    const token = await this.getAdminToken();
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}/logout`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      logger.error('Failed to end the sessions of a user', { status: res.status, userId });
+      throw new Error('Could not end the sessions of user');
     }
   }
 
