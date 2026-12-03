@@ -121,7 +121,7 @@ describe('document routes keep a caller inside the namespace of their HTX', () =
   })
   test('url signs a key of the caller', async () => {
     expect((await url.GET(urlRequest('para/TC/Projects/a.pdf'), {})).status).toBe(200)
-    expect(storage.generateDownloadUrl).toHaveBeenCalledWith('para/TC/Projects/a.pdf', false, 3600)
+    expect(storage.generateDownloadUrl).toHaveBeenCalledWith('para/TC/Projects/a.pdf', false, 900)
   })
   test('upload signs a key inside the PARA folders of the caller', async () => {
     const response = await upload.POST(uploadRequest('para/TC/Areas/'), {})
@@ -238,7 +238,7 @@ describe('journal photo keys stay inside the namespace of the caller', () => {
     expect(data[0].photo_url).toBeNull()
     expect(data[1].photo_url).toBeNull()
     expect(data[2].photo_url).toBe('https://signed')
-    expect(storage.generateDownloadUrl.mock.calls).toEqual([[photo]])
+    expect(storage.generateDownloadUrl.mock.calls).toEqual([[photo, false, 3600]])
   })
   test('a caller without an HTX signs nothing', async () => {
     mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: null, name: 'U' } })
@@ -290,7 +290,7 @@ describe('market reports are one read-only folder shared by every HTX', () => {
   })
   test('url signs a shared report', async () => {
     expect((await url.GET(urlRequest(`${SHARED}a.json`), {})).status).toBe(200)
-    expect(storage.generateDownloadUrl).toHaveBeenCalledWith(`${SHARED}a.json`, false, 3600)
+    expect(storage.generateDownloadUrl).toHaveBeenCalledWith(`${SHARED}a.json`, false, 900)
   })
   test('upload refuses it', async () => {
     expect((await upload.POST(uploadRequest(SHARED), {})).status).toBe(404)

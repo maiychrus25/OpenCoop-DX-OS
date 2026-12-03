@@ -64,3 +64,11 @@ test('the manager sets the bank account: PUT /api/households/[id]/bank answers 2
   expect(stored.status()).toBe(200)
   expect(((await stored.json()) as { data: { bank_account: string } }).data.bank_account).toBe(BANK.bank_account)
 })
+
+// W3-35: a document download URL lives 900 seconds. Signing needs no stored object, so the key is a throwaway.
+test('the manager asks for a document download URL: GET /api/documents/url answers a URL that carries X-Amz-Expires=900', async () => {
+  const res = await manager.request.get('/api/documents/url?key=para/TC/Projects/ttl-probe.txt')
+  expect(res.status()).toBe(200)
+  const url = ((await res.json()) as { data: { url: string } }).data.url
+  expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('900')
+})

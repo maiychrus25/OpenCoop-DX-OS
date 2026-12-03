@@ -78,7 +78,7 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     }
   }
 
-  async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 3600): Promise<string> {
+  async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 900): Promise<string> {
     await this.ensureBucketExists()
     const reqParams: { [key: string]: string } = {}
     
