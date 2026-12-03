@@ -4,7 +4,7 @@
 
 import { auth } from '@/auth'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { GET as getNotifications } from '@/app/api/notifications/route'
+import { GET as getNotifications, PUT, DELETE } from '@/app/api/notifications/route'
 import { GET as stream } from '@/app/api/notifications/stream/route'
 import { PrismaNotificationRepository } from '@/infrastructure/db/notification/prisma-notification-repository'
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
@@ -19,7 +19,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn() },
     parcel: { findUnique: jest.fn() },
-    notification: { create: jest.fn(), findMany: jest.fn() },
+    notification: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
     weatherCache: { findFirst: jest.fn() },
     parcelCropCycle: { findMany: jest.fn().mockResolvedValue([]) },
     journalEntry: { create: jest.fn(), delete: jest.fn(), findUnique: jest.fn() },
@@ -129,6 +129,19 @@ describe('reading notifications', () => {
     const response = await stream(new Request('http://localhost/api/notifications/stream'), {})
     expect(response.status).toBe(403)
     expect(prisma.notification.findMany).not.toHaveBeenCalled()
+  })
+})
+
+describe('writing own notifications', () => {
+  test('PUT and DELETE touch only the caller own notification rows', async () => {
+    signIn('TC')
+    const put = (body: unknown) => PUT(new Request('http://localhost/api/notifications', { method: 'PUT', body: JSON.stringify(body) }), {})
+    expect((await put({ action: 'mark-read', id: 'n9' })).status).toBe(200)
+    expect(prisma.notification.updateMany).toHaveBeenLastCalledWith({ where: { id: 'n9', recipient_id: 'u1' }, data: { is_read: true } })
+    expect((await put({ action: 'mark-all-read' })).status).toBe(200)
+    expect(prisma.notification.updateMany).toHaveBeenLastCalledWith({ where: { recipient_id: 'u1', is_read: false }, data: { is_read: true } })
+    expect((await DELETE(new Request('http://localhost/api/notifications?id=n9', { method: 'DELETE' }), {})).status).toBe(200)
+    expect(prisma.notification.deleteMany).toHaveBeenCalledWith({ where: { id: 'n9', recipient_id: 'u1' } })
   })
 })
 

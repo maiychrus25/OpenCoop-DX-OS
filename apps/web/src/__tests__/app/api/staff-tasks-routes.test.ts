@@ -85,6 +85,17 @@ describe('staff tasks API', () => {
     expect(repo.transition).not.toHaveBeenCalled()
   })
 
+  test('done and reassign of a task id of another cooperative are 404 and the lookup used the caller cooperative', async () => {
+    as('officer', 'u1', 'ST')
+    repo.find.mockResolvedValue(null)
+    expect((await done(req('/x', {}), ctx)).status).toBe(404)
+    as('manager', 'm1', 'ST')
+    expect((await reassign(req('/x', { assignee_ref: 'user:u2' }), ctx)).status).toBe(404)
+    expect(repo.find.mock.calls).toEqual([['ST', ID], ['ST', ID]])
+    expect(repo.transition).not.toHaveBeenCalled()
+    expect(repo.reassign).not.toHaveBeenCalled()
+  })
+
   test('an officer opening another officer task gets 403 and nothing changes', async () => {
     repo.find.mockResolvedValue(row({ assigneeRef: 'u9' }))
     expect((await done(req('/x', {}), ctx)).status).toBe(403)

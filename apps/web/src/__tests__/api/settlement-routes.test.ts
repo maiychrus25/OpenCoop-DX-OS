@@ -93,6 +93,21 @@ describe('settlement routes', () => {
     expect((await second.json()).error.code).toBe('ALREADY_PAID')
   })
 
+  it('refuses an officer payout and an officer close, and nothing is paid', async () => {
+    fake.ticket('hh-1', yesterday(), 100_000)
+    signIn('manager')
+    const { data: period } = await (await periods.POST(req('POST', { date_from: yesterday(), date_to: yesterday() }), {})).json()
+    const closeBody = { expected_household_count: 1, expected_payable_total_vnd: '100000' }
+    signIn('officer')
+    expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(403)
+    signIn('manager')
+    const lineId = (await (await closeRoute.POST(req('POST', closeBody), ctx(period.id))).json()).data.lines[0].id
+    signIn('officer')
+    expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))).status).toBe(403)
+    signIn('accountant')
+    expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))).status).toBe(200)
+  })
+
   it('answers 404 for a slip that does not exist and 403 for an officer', async () => {
     signIn('accountant')
     expect((await slipRoute.GET(req('GET'), ctx('p-1', 'l-1'))).status).toBe(404)

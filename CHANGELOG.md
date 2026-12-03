@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Raw certificate keys must be files of valid certificates.** `POST /api/lots` and `POST /api/lots/[id]/export-qr` accept a raw `certificate_keys` entry only when it is the file of a certificate of the caller's cooperative that is valid today (the rule of `certificate_ids`); otherwise 400 `VALIDATION_ERROR`. Lots that already carry other keys keep serving them.
   - **Account numbers and coordinates are masked before external AI providers.** Prompts to external AI providers also mask bank account numbers written after an account word and latitude-longitude pairs (`platform/agent/dxos_agent/providers/redaction.py`); money amounts, money lists, kilograms and lot codes are left intact.
   - **The Telegram `search` tool shows a farmer only the lots on their parcels.** The tool no longer lists a farmer lots that hold none of their parcels; officers and managers are unchanged. A contract test keeps chat-tool roles within the roles of their web routes, with an explicit exception table.
+  - **Every API handler needs a guard, and an expired session is refused.** `requireTenant()` refuses a session whose token refresh failed (the middleware already did); a static test requires every API handler to call an authentication guard or be on a reasoned allowlist; new tests pin the Hasura cooperative filters of the gateway reads, the own-row writes of notifications, and cross-cooperative staff-task ids.
 
 ### Fixed
 
