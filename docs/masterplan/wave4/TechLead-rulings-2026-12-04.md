@@ -1,0 +1,140 @@
+<!--
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: 2026 OpenTea Developers
+-->
+# Wave 4 — Phán quyết của Tech Lead và câu hỏi còn mở (đêm 2026-12-04)
+
+- **Người ghi:** Tech Lead (làn Claude), theo uỷ quyền của PO trong đêm 2026-12-04.
+- **Căn cứ:** [PO-decision-2026-12-04.md](../wave3/PO-decision-2026-12-04.md), [PR-breakdown.md](./PR-breakdown.md).
+- **Phạm vi:** các làn nặng "Claude Dev 1–4". Mọi PR Core vào `integrate/wave4`, PR UI vào `integrate/wave4-ui`. Không có gì của Wave 4 vào `main`, không cờ nào được bật.
+- **Cách đọc:** mục 1 là những điều Tech Lead đã tự quyết vì thiết kế hoặc quyết định PO chưa nói rõ; PO có thể đảo bất kỳ điều nào. Mục 2 là những điều Tech Lead **không** tự quyết. Mục 3 là trạng thái từng gói.
+
+## 1. Phán quyết đã áp dụng
+
+### 1.1. Chia PR
+
+Bảng phân công gộp mỗi làn thành một PR lớn. Tech Lead chia nhỏ hơn để mỗi PR có một rủi ro chính và duyệt được độc lập:
+
+| Làn trong bảng phân công | Nhánh thực tế |
+|---|---|
+| Claude Dev 1 | `feat/w4-wp05-step-owners-and-task-acceptance`, `feat/w4-wp05-two-person-money` |
+| Claude Dev 2 | `feat/w4-wp16-household-phone-per-htx`, `feat/w4-wp16-metric-registry-shadow` |
+| Claude Dev 3 | `feat/w4-wp22-legal-holds`, `fix/w4-document-label-gaps`, `feat/w4-wp07-document-lifecycle` |
+| Claude Dev 4 (UI) | `fix/vitality-no-score-without-evidence` (repo UI) |
+
+Mốc migration giữ đúng như bảng phân công. `fix/w4-document-label-gaps` (issue #280) là điều kiện tiên quyết của `WP07-02` và của mục 12, nên được giữ lại và chuyển đích về `integrate/wave4`.
+
+### 1.2. Metric Registry (mục 9, 11)
+
+1. Tên bảng theo thiết kế đã duyệt `WP16-02`: `core.metric_definitions` và `core.metric_observations`. "metric_snapshots" trong bảng phân công là cùng một thứ.
+2. "Giữ Float hiện tại" được hiểu là **không đổi kiểu các cột Float đang có**. Giá trị quan sát mới lưu bằng `numeric` không giới hạn độ chính xác, để Postgres không âm thầm làm tròn.
+3. Nguồn gốc dữ liệu (`real` / `synthetic` / `insufficient_evidence`) **không** là thuộc tính của công thức. Người gọi bắt buộc truyền vào, không có mặc định; kết quả không `ok` luôn là `insufficient_evidence`.
+4. Sáu trường bắt buộc: đơn vị, cửa sổ, nguồn, chủ sở hữu, phiên bản phương pháp nằm trên định nghĩa; trạng thái dữ liệu nằm trên từng lần đọc và từng dòng quan sát.
+5. Định nghĩa bất biến, trừ trạng thái (chỉ tiến), chủ sở hữu và ghi chú thay đổi (đúng mục 7.1 của thiết kế).
+6. Báo cáo đối soát ghi rõ từng dòng là so sánh độc lập, cùng nguồn hay không có số cũ. Chỉ dòng độc lập mới có chênh lệch. Chỉ chạy ở thời điểm hiện tại cho đến khi có snapshot lưu trữ.
+7. `core.metric_definitions` có nhật ký kiểm toán để đổi chủ sở hữu để lại lịch sử. Bảng này không có cột `id`, nên hàm dùng chung `audit.capture_row()` tạo mã dòng `metric_id@version` **chỉ cho bảng này**; bảng khác không có `id` vẫn bị từ chối như trước.
+
+### 1.3. Vitality trung thực (mục 14)
+
+1. Không có cờ: sửa hành vi sai thì không cần công tắc.
+2. Dưới 3 trụ cột có số đo thì không công bố điểm tổng.
+3. Luôn `isOfficialScore: false` và có nhãn "Đo trên X/5 trụ cột — chưa phải điểm chính thức", kể cả khi đủ 5/5.
+4. Trạng thái và chẩn đoán chỉ dựa trên trụ cột có số đo. "Phát triển tốt" cần cả Tài chính và Thị trường có số đo.
+5. Dữ liệu chỉ được gắn nhãn `real` trên bản triển khai production; nơi khác là `synthetic`.
+6. Trụ cột đang mạnh không tự sinh trạng thái "có vấn đề", trừ một ngoại lệ: quá một kỳ quyết toán trễ hạn (tiền còn nợ hộ) thì luôn báo.
+7. Nguồn dữ liệu đọc lỗi được ghi là "Không đọc được dữ liệu", không gộp vào "chưa có dữ liệu" và không bao giờ thành số 0.
+
+### 1.4. Nghiệm thu việc và chủ bước (mục 6)
+
+1. Không ai tự nghiệm thu việc của mình, kể cả HTX chỉ có một quản lý (bỏ ngoại lệ một quản lý của thiết kế).
+2. Giao lại việc thì xoá trạng thái "đã nộp".
+3. Nộp việc cần nghiệm thu bắt buộc có mô tả kết quả.
+4. Cơ sở dữ liệu từ chối đổi người được giao khi việc đang ở trạng thái "đã nộp", và từ chối đổi `needs_acceptance` sau khi việc đã ghi.
+5. Chỉ đặt được chủ bước cho bước có nghiệm thu (hiện là S7). Không đặt cho các bước tiền; cả hai người phải là thành viên đang hoạt động của đúng HTX, đúng vai mà RACI nêu.
+
+### 1.5. Tiền hai người (mục 7)
+
+1. Khi `DXOS_TWO_PERSON_MONEY` bật, lệnh trực tiếp của quản lý cũng thành yêu cầu, và một quản lý **khác** duyệt. Thiết kế D1 cho quản lý tự làm cả hai vế; mục 7 cấm điều đó với tiền thật.
+2. Người duyệt: chỉ `manager`.
+3. Ngoại lệ khẩn cấp: `DXOS_EMERGENCY_SELF_APPROVAL` cùng `DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND`. Thiếu hạn mức thì từ chối. Bắt buộc lý do, có sự kiện kiểm toán riêng. Kế toán không bao giờ tự duyệt.
+4. Ngoại lệ sandbox/demo **chưa xây**: máy chủ web không có tín hiệu đáng tin nào nói "đây là bản demo".
+5. Khi `DXOS_MONEY_STEP_UP` bật: **duyệt** một yêu cầu tiền trên web cần đăng nhập lại gần đây (`401 REAUTH_REQUIRED`, yêu cầu giữ nguyên); duyệt trên Telegram bị từ chối; từ chối yêu cầu thì không cần. Nơi nào không chứng minh được đăng nhập gần đây thì không duyệt được tiền.
+6. Yêu cầu thứ hai cho cùng một đối tượng, do người khác hoặc với nội dung khác: `409 REQUEST_ALREADY_OPEN`. Cùng người gửi lại đúng nội dung thì nhận lại yêu cầu đang mở, không báo người duyệt lần nữa.
+7. Điều chỉnh sổ giống hệt một yêu cầu đã bị ngắt sau khi dòng sổ đã ghi: `409 REQUEST_ALREADY_DONE`, không giới hạn thời gian (với tiền, từ chối là phía an toàn); muốn ghi khoản mới thì dùng lý do khác.
+8. Người duyệt nhận thẻ Telegram khi có yêu cầu mới. Dòng tiền ghi **người gửi** là người thực hiện; người duyệt nằm ở sự kiện `agent.proposal.approved`.
+
+### 1.6. Tài liệu (mục 12, 13)
+
+1. Cờ `DXOS_DOC_LIFECYCLE`. Không có cột `self_approved`.
+2. Một hàm duy nhất quyết định cấp phân loại. Tài liệu có quản lý lấy cấp ở `documents.classification`; tệp cũ lấy ở `core.document_labels`.
+3. Phạm vi RAG đi qua ba giai đoạn A → B → C; mỗi lần chuyển có một bản ghi chỉ-ghi-thêm: ai yêu cầu, ai duyệt (người khác), danh sách chênh lệch.
+4. Thư mục ảnh bệnh hại (`Archives/Disease_Photos/`, `Areas/Telegram/Disease/`) là thư mục hệ thống, không gắn nhãn được.
+5. Gói bằng chứng có chữ ký và chi tiết lô ghi số chứng chỉ bị giữ lại (`certificates_withheld`, chỉ là con số), để chữ ký hợp lệ trên ít chứng chỉ hơn không bị đọc thành "lô không còn chứng chỉ nào". `bundle()` từ chối chạy khi không có bộ lọc chứng chỉ.
+6. Tiền tố `para/<htx>/_store/` bị chặn ở mọi đường cũ **kể cả khi cờ tắt**: tắt cờ là cách lùi đã ghi, và không được để lộ kho phiên bản khi lùi.
+7. Tệp phẳng đã được "nhận nuôi" lấy cấp **nghiêm hơn** giữa nhãn riêng của nó và cấp của tài liệu có quản lý; cả đường ký lẫn trợ lý dùng chung một quy tắc. Khi `DXOS_DOC_CLASSIFICATION` tắt thì không đọc nhãn nào, nên tệp đã nhận nuôi chỉ lấy cấp của tài liệu (nếu không, chứng chỉ của lô cũ mà quản lý xếp Public sẽ bị chặn trên trang truy xuất công khai).
+8. Hạ cấp phân loại: người đã viết bất kỳ phiên bản nào của tài liệu không được tự hạ. Quản lý khác được hạ, có lý do, có nhật ký.
+9. Mỗi lần đọc một phiên bản đã phát hành đều so etag của tệp trong kho với bản ghi; lệch thì không phục vụ (chính sách tải lên còn hiệu lực 15 phút nên tệp có thể bị ghi đè sau khi duyệt). Không công bố khi chính sách tải lên còn dùng được: `409 UPLOAD_WINDOW_OPEN` cho tới 900 giây + 60 giây dự phòng sau lúc tạo phiên bản; thời điểm tạo do ứng dụng ghi, cùng một đồng hồ với chính sách (không lấy giờ của cơ sở dữ liệu). Phiên bản nhận nuôi được miễn.
+10. Giai đoạn B đọc danh mục **và** tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Thiết kế 4.6 ghi "chỉ danh mục"; đây là điểm lệch, xem câu hỏi 12.
+
+### 1.7. Legal Hold (mục 17)
+
+Khi cờ `DXOS_DATA_LIFECYCLE` tắt, `isHeld` **vẫn đọc bảng** (không mặc định "không bị giữ"); đặt và gỡ thì từ chối.
+
+### 1.8. SĐT hộ theo HTX (mục 10)
+
+1. Trong một HTX, SĐT là duy nhất. Hộ chưa thuộc HTX nào duy nhất với nhau.
+2. Đăng ký công khai (không đăng nhập) giữ luật cũ: từ chối khi HTX khác đang giữ SĐT đó, để người lạ không chiếm tên đăng nhập của hộ ở HTX khác.
+3. Lời mời của quản lý dùng luật theo HTX: chỉ hộ cùng HTX đã có tài khoản mới chặn. Hộ chưa thuộc HTX nào không còn chặn luật theo HTX.
+
+## 2. Câu hỏi còn mở, cần PO quyết
+
+| # | Câu hỏi | Vì sao chưa tự quyết |
+|---|---|---|
+| 1 | Tên đăng nhập Keycloak là SĐT và duy nhất toàn hệ thống. HTX thứ hai giữ được hộ trùng SĐT nhưng không cấp được tài khoản. Có đổi cách đặt tên đăng nhập không? | Đổi hợp đồng đăng nhập của mọi nông dân |
+| 2 | HTX một quản lý: ai duyệt yêu cầu tiền của chính quản lý đó? Hiện chỉ còn luật khẩn cấp. | Quy tắc nghiệp vụ tiền |
+| 3 | HTX một quản lý: bản nháp tài liệu của quản lý chờ ai duyệt? | Nguyên tắc 4 không có ngoại lệ |
+| 4 | Ai là chủ từng bước trong `core.step_owners`, ai là chủ từng metric? | Phân công con người |
+| 5 | Lý do từ chối nghiệm thu chưa hiện cho người được giao. Có cần không? | Thay đổi trải nghiệm |
+| 6 | Khi cờ tắt, đường mô hình nội bộ của chatbot vẫn đưa tệp chưa gắn nhãn trong `Resources/` và `Areas/` vào ngữ cảnh. Để các giai đoạn A → B → C xử lý, hay chặn ngay? | Chặn ngay làm đổi hành vi hiện tại khi cờ tắt |
+| 7 | Tải tệp lên trùng tên với tệp `SECRET` bị ẩn làm lộ là tên đó tồn tại. | Cần quyết cách báo lỗi |
+| 8 | Một bậc thang cấp phân loại ("member") dùng chung cho cán bộ, nông dân, kế toán. Có tách không? | Thay đổi mô hình quyền |
+| 9 | Cảnh báo đổi tài khoản nhận tiền qua Telegram chưa có giới hạn tần suất theo từng nông dân. | Nhận xét của người duyệt trên PR #284 |
+| 10 | Hạn mức tự duyệt khẩn cấp tính theo từng lần, chưa có tổng hay giới hạn tần suất. Có cần không? | Quy tắc nghiệp vụ tiền |
+| 11 | Hạ cấp phân loại xuống Public (hoặc hạ từ Secret) có cần hai quản lý không? Hiện một quản lý không phải tác giả là đủ. | Nguyên tắc 4 áp dụng tới đâu cho việc gắn nhãn |
+| 12 | Giai đoạn B của RAG: thiết kế 4.6 ghi "chỉ danh mục", bản xây đọc thêm tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Giữ hay theo thiết kế? | Đổi những gì trợ lý đọc được |
+| 13 | Người gửi yêu cầu tiền chưa được báo kết quả (đã ghi / bị từ chối); nút "Duyệt" trên Telegram vẫn hiện khi bắt đăng nhập lại. Làm trước khi bật cờ? | Thay đổi trải nghiệm, chưa có UI |
+| 14 | Dòng kiểm toán của dòng tiền ghi người gửi (theo D1). Có cần thêm mã yêu cầu vào dòng đó không? | Thay đổi nội dung nhật ký |
+| 15 | Nhãn `real` của Vitality phụ thuộc `DXOS_DEPLOYMENT = production`; chưa kiểm trên máy demo đang chạy. | Cấu hình máy chủ của PO |
+| 16 | `period_closed_on_time_rate` với K = 3 ngày (mục 8) chưa làm. | Chưa tới lượt, cần bộ đọc metric |
+| 17 | Bộ kiểm xuất dữ liệu theo vai trò (WP07-03, `domain/export/tenant-export-bundle.ts`) có bộ tên mức riêng (`RESTRICTED`) và quy tắc riêng theo vai trò, không đi qua quy tắc cấp chung của WP07-02. Em cho nó vào danh sách ngoại lệ của test kiến trúc, có ghi lý do. Ai đưa nó về quy tắc chung, và trước mốc nào? | Hai quy tắc cấp có thể lệch nhau khi bộ xuất đọc tài liệu thật |
+
+## 3. Trạng thái từng gói (sáng 2026-12-04)
+
+"Xong" ở đây chỉ là: đã rà soát độc lập, kiểm thử trên Postgres thật đã chạy trong CI, và đã vào nhánh tích hợp. Chưa gói nào được nghiệm thu, chưa cờ nào bật, chưa có gì vào `main`.
+
+| Gói | Nhánh / PR | Rà soát | Postgres thật (CI) | Ở đâu |
+|---|---|---|---|---|
+| WP22-03 Legal Hold (DB) | `feat/w4-wp22-legal-holds`, #285 | Chấp thuận | Xanh | `integrate/wave4` |
+| WP16 SĐT hộ theo HTX | `feat/w4-wp16-household-phone-per-htx`, #286 | Chấp thuận sau 1 vòng sửa | Xanh | `integrate/wave4-candidate` |
+| WP05 chủ bước và nghiệm thu việc | `feat/w4-wp05-step-owners-and-task-acceptance`, #287 | Chấp thuận sau 2 vòng sửa | Xanh sau khi sửa phần dựng dữ liệu thử | `integrate/wave4-candidate` |
+| WP16 Metric Registry (chạy bóng) | `feat/w4-wp16-metric-registry-shadow`, #289 | Chấp thuận sau 3 vòng sửa | Xanh trên nhánh ứng viên | `integrate/wave4-candidate` |
+| Nhãn tài liệu (issue #280, điều kiện của WP07-02) | `fix/w4-document-label-gaps`, #288 | Chấp thuận sau 3 vòng sửa | Xanh | `integrate/wave4-candidate` |
+| WP05 tiền hai người | `feat/w4-wp05-two-person-money`, #290 | Chấp thuận sau 1 vòng sửa | Xanh (lần chạy đầu tiên của bộ kiểm thử) | `integrate/wave4-candidate` |
+| WP07-02 vòng đời tài liệu | `feat/w4-wp07-doc-lifecycle`, #291 | Hai người rà soát độc lập; chấp thuận sau 2 vòng sửa lớn và 2 vòng nhỏ; phần gộp làn nhãn được rà soát riêng và chấp thuận | Hai lần đầu đỏ (6 rồi 2 test: dữ liệu thử, một lỗi thật về thứ tự lùi migration, một do gốc nhánh cũ); xanh trên nhánh ứng viên (37 bộ, 384 test) | `integrate/wave4-candidate` |
+| WP04-03 Vitality trung thực (repo UI) | `fix/vitality-no-score-without-evidence`, PR #3 | Chấp thuận sau 3 vòng sửa; đã kiểm hiển thị 390/1280 px, sáng/tối | Không có thay đổi schema; cổng đầy đủ xanh 22/22 job trên nhánh ứng viên | Đã gộp vào `integrate/wave4-ui` (`9d3ce12f`) |
+
+### Cổng CI
+
+Nhánh ứng viên `integrate/wave4-candidate` @ `a4a2388b` gồm đủ bảy gói Core ở bảng trên. Lần chạy 47230426433 trên đúng commit này: Lint & Type Check, Unit Tests, Platform Unit Tests, Production Build và Database Integration Tests (Postgres thật: 37 bộ, 384 test) đều xanh; bước REUSE xanh; bước quét bí mật báo 5 kết quả (xem dưới). Các job smoke của stack: xem bình luận CI trên PR #291.
+
+- PR vào `integrate/wave4` không tự chạy CI; mỗi lần chạy là chạy tay và luôn kèm sáu job smoke của stack. Vì các làn đụng nhau ở tệp dùng chung, các làn đã rà soát được gộp vào nhánh ứng viên `integrate/wave4-candidate`; `integrate/wave4` chỉ tiến lên nhánh đó khi cổng đầy đủ xanh. **Hiện `integrate/wave4` chưa được chuyển**; các PR #286–#291 vẫn mở.
+- PR #285 đã được gộp thẳng trước khi có cách làm trên, lúc bốn job smoke chưa chạy xong (các job khác, gồm Postgres thật, đều xanh).
+- **Job "REUSE & Secret Scan" đỏ trên mọi nhánh Wave 4, vì hai nguyên nhân nối tiếp nhau.**
+  1. Bước đầu (REUSE) báo 8 biểu thức SPDX sai trong sáu tệp đã có sẵn trên `integrate/wave4` (ba tài liệu kế hoạch Wave 5/6, `sandbox.py`, `test_5s_and_benchmark.py`, `audit-5s-dryrun.py`): các tệp này nhắc dòng giấy phép trong văn xuôi hoặc trong chuỗi. Đã sửa trên nhánh ứng viên bằng cặp `REUSE-IgnoreStart`/`REUSE-IgnoreEnd` (quy ước sẵn có của repo), không đổi ký tự nào đang có. Vì bước này đỏ nên bước quét bí mật chưa từng chạy trong các lần chạy đã đọc; ghi chú trước đó của Tech Lead trên các PR chỉ nêu nguyên nhân thứ hai và đã được đính chính.
+  2. Bước sau (gitleaks, quét lịch sử của mọi nhánh): chạy cùng phiên bản trên máy với danh sách bỏ qua của repo cho ra năm kết quả `generic-api-key`, đều ở commit `dba885e2`, chỉ có trên nhánh cũ `feat/w4-wp07-document-lifecycle` (khoá idempotency của test, không phải bí mật). Nhánh sạch là `feat/w4-wp07-doc-lifecycle`. **Cần chủ repo xoá nhánh cũ**; Tech Lead không tự xoá nhánh trên remote và không tự thêm vào `.gitleaksignore`.
+- Làn vòng đời tài liệu tách ra từ commit đầu của làn nhãn nên thiếu bốn commit sửa sau đó; phải gộp làn nhãn vào rồi rà soát riêng phần gộp. Việc gộp làm lộ một lỗ thật (khi tắt cờ phân loại và bật cờ vòng đời, chứng chỉ đã nhận vào tài liệu Secret vẫn hiện tên trong truy xuất lô) và đã được vá. Bài học: làn xếp chồng phải cập nhật theo đầu làn dưới trước khi đưa đi rà soát.
+- Một test chập chờn có sẵn trên `integrate/wave4` (`test_audit_5s_dryrun…`: mã băm bằng chứng chứa thời điểm chạy) đã được sửa gốc trên nhánh ứng viên.
+
+### Chưa bắt đầu
+
+Bộ ghi quan sát metric, job snapshot và ba bộ đọc metric còn thiếu; lần chạy song song một kỳ quyết toán (mục 11) và báo cáo cho PO; danh sách việc mồ côi, giao lại hàng loạt, bộ sinh việc thí điểm; `period_closed_on_time_rate` (K = 3 ngày); issue #208, #209; toàn bộ UI của WP05 (nút nộp/nghiệm thu, tab "Chờ tôi nghiệm thu", hộp giao lại gửi `task_id`), trạng thái "đang chờ duyệt" (202) của màn hình tiền, màn hình vòng đời tài liệu; phần còn lại của mục 3 (tìm thực thể, trạng thái rỗng); probe Release Acceptance với cờ nhãn tài liệu bật (issue #280 vẫn mở); ngoại lệ demo cho tiền; `para seed` phát hành mẫu tổng hợp (mục 13).
