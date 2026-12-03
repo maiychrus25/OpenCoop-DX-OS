@@ -622,6 +622,13 @@ jobs:
           E2E_APP_KIT: tea-tour
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps --reporter=list
+      # Launcher, Dock, Spotlight and permissions by real clicks. Before the tea tour is removed: its plugin entries are part of the check.
+      - name: Workspace Navigation Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/workspace --project=chromium --no-deps --reporter=list --trace retain-on-failure
       # After the tea tour story, so the tea-tour pages hold a tour.
       - name: Priority Screens Browser Test
         working-directory: apps/web
