@@ -51,7 +51,7 @@ describe('hpdi-formula@1.0.0 golden vectors (WP03-02)', () => {
     expect([result!.H, result!.P, result!.D, result!.I]).toEqual([expH, expP, expD, expI])
     expect(
       result!.tenths.H + result!.tenths.P + result!.tenths.D + result!.tenths.I,
-    ).toBe(1000n)
+    ).toBe(BigInt(1000))
     expect(result!.formulaVersion).toBe(HPDI_FORMULA_VERSION)
     expect(result!.radarAxisMax).toEqual(HPDI_RADAR_AXIS_MAX)
   })
@@ -147,7 +147,7 @@ describe('hpdi-mini@1.0.0 & evidence freshness', () => {
       expect(res.H).toBe(expH)
       expect(res.level).toBe(expLevel)
       expect(res.H + res.P + res.D + res.I).toBe(100)
-      expect(res.tenths.H + res.tenths.P + res.tenths.D + res.tenths.I).toBe(1000n)
+      expect(res.tenths.H + res.tenths.P + res.tenths.D + res.tenths.I).toBe(BigInt(1000))
       expect(res.isOfficialScore).toBe(false)
       expect(res.formulaVersion).toBe(HPDI_FORMULA_VERSION)
       expect(res.miniVersion).toBe(HPDI_MINI_VERSION)

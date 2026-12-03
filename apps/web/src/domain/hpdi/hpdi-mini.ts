@@ -13,10 +13,10 @@ export const HPDI_EVIDENCE_STALE_DAYS = 90
 export const HPDI_MINI_ALLOWED_SCORES = [0, 10, 20, 30] as const
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
-const SHARE_CAP = 30n
-const TOTAL_TENTHS = 1000n
-const MIN_H_TENTHS = 100n
-const MAX_AXIS_TENTHS = 300n
+const SHARE_CAP = BigInt(30)
+const TOTAL_TENTHS = BigInt(1000)
+const MIN_H_TENTHS = BigInt(100)
+const MAX_AXIS_TENTHS = BigInt(300)
 
 export type HpdiAxis = 'P' | 'D' | 'I'
 export type HpdiSpace = 'H' | HpdiAxis
@@ -92,47 +92,47 @@ export interface HpdiMiniResult {
 
 const ALLOWED_SUPP_RATIONALS: Record<HpdiAxis, readonly Rational[]> = {
   P: [
-    { numerator: 33n, denominator: 100n },
-    { numerator: 66n, denominator: 100n },
-    { numerator: 1n, denominator: 1n },
+    { numerator: BigInt(33), denominator: BigInt(100) },
+    { numerator: BigInt(66), denominator: BigInt(100) },
+    { numerator: BigInt(1), denominator: BigInt(1) },
   ],
   D: [
-    { numerator: 0n, denominator: 1n },
-    { numerator: 1n, denominator: 2n },
-    { numerator: 1n, denominator: 1n },
+    { numerator: BigInt(0), denominator: BigInt(1) },
+    { numerator: BigInt(1), denominator: BigInt(2) },
+    { numerator: BigInt(1), denominator: BigInt(1) },
   ],
   I: [
-    { numerator: 0n, denominator: 1n },
-    { numerator: 33n, denominator: 100n },
-    { numerator: 66n, denominator: 100n },
-    { numerator: 1n, denominator: 1n },
+    { numerator: BigInt(0), denominator: BigInt(1) },
+    { numerator: BigInt(33), denominator: BigInt(100) },
+    { numerator: BigInt(66), denominator: BigInt(100) },
+    { numerator: BigInt(1), denominator: BigInt(1) },
   ],
 }
 
 function absBigInt(value: bigint): bigint {
-  return value < 0n ? -value : value
+  return value < BigInt(0) ? -value : value
 }
 
 function gcdBigInt(a: bigint, b: bigint): bigint {
   let x = absBigInt(a)
   let y = absBigInt(b)
-  while (y !== 0n) {
+  while (y !== BigInt(0)) {
     const t = x % y
     x = y
     y = t
   }
-  return x === 0n ? 1n : x
+  return x === BigInt(0) ? BigInt(1) : x
 }
 
 /** Creates a reduced Rational with strictly positive denominator. */
-export function createRational(numerator: bigint, denominator = 1n): Rational {
-  if (denominator === 0n) {
+export function createRational(numerator: bigint, denominator = BigInt(1)): Rational {
+  if (denominator === BigInt(0)) {
     throw new Error('Rational denominator cannot be zero')
   }
-  if (numerator === 0n) {
-    return { numerator: 0n, denominator: 1n }
+  if (numerator === BigInt(0)) {
+    return { numerator: BigInt(0), denominator: BigInt(1) }
   }
-  const sign = denominator < 0n ? -1n : 1n
+  const sign = denominator < BigInt(0) ? -BigInt(1) : BigInt(1)
   const n = numerator * sign
   const d = denominator * sign
   const divisor = gcdBigInt(n, d)
@@ -144,7 +144,7 @@ function parseDecimalString(raw: string): Rational {
   if (!match) {
     throw new Error(`Invalid rational decimal string: "${raw}"`)
   }
-  const sign = match[1] === '-' ? -1n : 1n
+  const sign = match[1] === '-' ? -BigInt(1) : BigInt(1)
   const intPart = match[2] ?? ''
   const fracPart = match[3] ?? match[4] ?? ''
   const exp = match[5] ? Number.parseInt(match[5], 10) : 0
@@ -154,13 +154,13 @@ function parseDecimalString(raw: string): Rational {
   const digits = `${intPart}${fracPart}`
   const baseExponent = exp - fracPart.length
   const coeff = BigInt(digits) * sign
-  if (coeff === 0n) {
-    return { numerator: 0n, denominator: 1n }
+  if (coeff === BigInt(0)) {
+    return { numerator: BigInt(0), denominator: BigInt(1) }
   }
   if (baseExponent >= 0) {
-    return createRational(coeff * 10n ** BigInt(baseExponent), 1n)
+    return createRational(coeff * BigInt(10) ** BigInt(baseExponent), BigInt(1))
   }
-  return createRational(coeff, 10n ** BigInt(-baseExponent))
+  return createRational(coeff, BigInt(10) ** BigInt(-baseExponent))
 }
 
 /** Parses an exact integer, decimal string, fraction string ("a/b"), or Rational into a reduced Rational. */
@@ -208,7 +208,7 @@ export function multiplyRational(a: Rational, b: Rational): Rational {
 }
 
 export function divideRational(a: Rational, b: Rational): Rational {
-  if (b.numerator === 0n) {
+  if (b.numerator === BigInt(0)) {
     throw new Error('Division by zero')
   }
   return createRational(a.numerator * b.denominator, a.denominator * b.numerator)
@@ -216,8 +216,8 @@ export function divideRational(a: Rational, b: Rational): Rational {
 
 export function compareRational(a: Rational, b: Rational): -1 | 0 | 1 {
   const diff = a.numerator * b.denominator - b.numerator * a.denominator
-  if (diff < 0n) return -1
-  if (diff > 0n) return 1
+  if (diff < BigInt(0)) return -1
+  if (diff > BigInt(0)) return 1
   return 0
 }
 
@@ -230,10 +230,10 @@ export function rationalsEqual(a: Rational, b: Rational): boolean {
  * floor(r * 10 + 1/2) = floor((20 * n + d) / (2 * d)) for r >= 0.
  */
 export function roundHalfUpTenths(r: Rational): bigint {
-  if (r.denominator <= 0n || r.numerator < 0n) {
+  if (r.denominator <= BigInt(0) || r.numerator < BigInt(0)) {
     throw new Error('roundHalfUpTenths requires a non-negative Rational')
   }
-  return (20n * r.numerator + r.denominator) / (2n * r.denominator)
+  return (BigInt(20) * r.numerator + r.denominator) / (BigInt(2) * r.denominator)
 }
 
 export function tenthsToNumber(tenths: bigint): number {
@@ -241,9 +241,9 @@ export function tenthsToNumber(tenths: bigint): number {
 }
 
 export function formatTenths(tenths: bigint): string {
-  const sign = tenths < 0n ? '-' : ''
+  const sign = tenths < BigInt(0) ? '-' : ''
   const abs = absBigInt(tenths)
-  return `${sign}${abs / 10n}.${abs % 10n}`
+  return `${sign}${abs / BigInt(10)}.${abs % BigInt(10)}`
 }
 
 /**
@@ -291,18 +291,18 @@ export function computeAxisRawShare(
   const achievedR = parseExactRational(achieved)
   const maxR = parseExactRational(max)
 
-  if (maxR.numerator <= 0n) {
+  if (maxR.numerator <= BigInt(0)) {
     throw new Error('invalid_axis_input: max must be > 0')
   }
-  if (achievedR.numerator < 0n || compareRational(achievedR, maxR) > 0) {
+  if (achievedR.numerator < BigInt(0) || compareRational(achievedR, maxR) > 0) {
     throw new Error('invalid_axis_input: achieved must satisfy 0 <= achieved <= max')
   }
 
   let suppR: Rational
   if (supp === null) {
     // WP03-02 §2: P has no Supp=0 level; null is allowed only as dti_zero when achieved === 0.
-    if (axis === 'P' && achievedR.numerator === 0n) {
-      suppR = createRational(0n, 1n)
+    if (axis === 'P' && achievedR.numerator === BigInt(0)) {
+      suppR = createRational(BigInt(0), BigInt(1))
     } else {
       throw new Error(`invalid_supp_level: supp cannot be null for axis ${axis} when achieved > 0`)
     }
@@ -359,10 +359,10 @@ export function computeHpdiFormula(
   }
 
   const radarRadiiExact = {
-    H: createRational(hTenths, 10n * BigInt(HPDI_RADAR_AXIS_MAX.H)),
-    P: createRational(pTenths, 10n * BigInt(HPDI_RADAR_AXIS_MAX.P)),
-    D: createRational(dTenths, 10n * BigInt(HPDI_RADAR_AXIS_MAX.D)),
-    I: createRational(iTenths, 10n * BigInt(HPDI_RADAR_AXIS_MAX.I)),
+    H: createRational(hTenths, BigInt(10) * BigInt(HPDI_RADAR_AXIS_MAX.H)),
+    P: createRational(pTenths, BigInt(10) * BigInt(HPDI_RADAR_AXIS_MAX.P)),
+    D: createRational(dTenths, BigInt(10) * BigInt(HPDI_RADAR_AXIS_MAX.D)),
+    I: createRational(iTenths, BigInt(10) * BigInt(HPDI_RADAR_AXIS_MAX.I)),
   }
 
   return {
@@ -397,10 +397,10 @@ function validateMiniAnswer(axis: HpdiAxis, value: unknown): HpdiMiniScoreOption
 }
 
 function miniLevelFromHTenths(hTenths: bigint): HpdiMiniLevel {
-  if (hTenths >= 800n) return 1
-  if (hTenths >= 600n) return 2
-  if (hTenths >= 400n) return 3
-  if (hTenths >= 200n) return 4
+  if (hTenths >= BigInt(800)) return 1
+  if (hTenths >= BigInt(600)) return 2
+  if (hTenths >= BigInt(400)) return 3
+  if (hTenths >= BigInt(200)) return 4
   return 5
 }
 
@@ -414,9 +414,9 @@ export function computeHpdiMini(input: HpdiMiniInput): HpdiMiniResult {
   const d = validateMiniAnswer('D', input.D)
   const i = validateMiniAnswer('I', input.I)
 
-  const pTenths = BigInt(p) * 10n
-  const dTenths = BigInt(d) * 10n
-  const iTenths = BigInt(i) * 10n
+  const pTenths = BigInt(p) * BigInt(10)
+  const dTenths = BigInt(d) * BigInt(10)
+  const iTenths = BigInt(i) * BigInt(10)
   const hTenths = TOTAL_TENTHS - pTenths - dTenths - iTenths
 
   const freshness = evaluateEvidenceFreshness(input.recordedAt, input.asOf ?? new Date())
