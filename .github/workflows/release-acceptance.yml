@@ -149,6 +149,12 @@ jobs:
           set_env DXOS_MQTT_DEVICES "TC:$A,LB:$B,ST:$C,BT:$D"
           set_env AUTH_URL "http://localhost:3000"
           set_env KC_PUBLIC_ISSUER "http://localhost:8080/realms/agrimarket"
+          # Evidence bundle signing key: the production web answers 503 for the bundle without it. A fresh Ed25519 PEM on one line with literal \n
+          # (the signer turns them back into newlines); single-quoted because the header has spaces, which Compose --env-file keeps literally and
+          # `source` reads as one word. The base64 body line is the secret: masked, kept in secrets.txt, and re-drawn while it holds a "/" (the scrub uses sed s/value/***/).
+          while :; do EVPEM="$(openssl genpkey -algorithm ed25519)"; EVBODY="$(sed -n 2p <<<"$EVPEM")"; case "$EVBODY" in */*) ;; *) break ;; esac; done
+          echo "::add-mask::$EVBODY"; echo "$EVBODY" >> "$RUNNER_TEMP/secrets.txt"
+          set_env DXOS_EVIDENCE_SIGNING_KEY "'${EVPEM//$'\n'/\\n}'"
           # Guard: every non-comment line is KEY=value and no mask command leaked into the file.
           if grep -vE '^(#|$)' docker/.env.local | grep -vqE '^[A-Za-z_][A-Za-z0-9_]*=' || grep -q 'add-mask' docker/.env.local; then
             echo "docker/.env.local is malformed" >&2; exit 1
@@ -289,6 +295,35 @@ jobs:
             exit 1
           fi
 
+      # Money step-up (W3-27), the last probe: only the web is recreated with DXOS_MONEY_STEP_UP=1 (the way smoke-nolabs.sh recreates one service
+      # with one value), after the manifest, so every probe above and the manifest saw the default flags. The value is read by Compose
+      # interpolation from this command's environment. The web has no healthcheck: poll the health route, up to 60 s.
+      - name: Browser probes (release project, money step-up)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          # Recreating the web drops the container's logs of every earlier probe: keep them first (scrubbed and uploaded below).
+          docker logs opentea-web > "$RUNNER_TEMP/web-before-stepup.log" 2>&1 || true
+          DXOS_MONEY_STEP_UP=1 docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          # The flag itself, inside the container: print this one variable only, never the environment.
+          [ "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP)" = "1" ] || { echo "::error::DXOS_MONEY_STEP_UP is not 1 in the web container"; exit 1; }
+          echo "PASS DXOS_MONEY_STEP_UP is 1 in the web container"
+          set -a; source ../../docker/.env.local; set +a
+          npx playwright test --project=release --reporter=list release-stepup 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          # The spec has no database access: the audit trail of its own household must be exactly the creation and the one stored bank account
+          # (the refused PUT of the third test wrote nothing). Names are not redacted in audit.events, so the household is found by its name.
+          TRAIL="$(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
+            "SELECT string_agg(op, ',' ORDER BY id) FROM audit.events WHERE table_name = 'households' AND row_id = (SELECT row_id FROM audit.events WHERE table_name = 'households' AND op = 'INSERT' AND new_data ->> 'name' = 'Probe Household 147')")"
+          if [ "$TRAIL" = "INSERT,UPDATE" ]; then echo "PASS the step-up probe household has exactly the events INSERT, UPDATE"; else echo "FAIL the step-up probe household has the events '$TRAIL', expected INSERT,UPDATE"; exit 1; fi
+
       - name: Collect compose logs
         if: always()
         run: |
@@ -304,7 +339,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt release-manifest.json; do
+          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt web-before-stepup.log release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -330,6 +365,7 @@ jobs:
             ${{ runner.temp }}/compose-ps.txt
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
+            ${{ runner.temp }}/web-before-stepup.log
             ${{ runner.temp }}/release-manifest.json
             apps/web/test-results/
           if-no-files-found: warn

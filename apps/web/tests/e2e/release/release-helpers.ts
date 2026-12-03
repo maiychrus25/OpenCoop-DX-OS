@@ -6,7 +6,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
+import { decode, encode } from 'next-auth/jwt'
 import { homeFor, OTP_ROLES, type HumanRole } from '../../../src/lib/auth/roles'
 import { base32Decode, totpCode } from '../helpers/totp'
 
@@ -170,4 +171,59 @@ export async function submitNewPassword(page: Page, newPassword: string) {
 export async function changePasswordAtFirstLogin(page: Page, newPassword: string, role: HumanRole) {
   await submitNewPassword(page, newPassword)
   await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
+}
+
+/**
+ * Signs in again through the Keycloak SSO cookie of the page's context: no password and no one-time code are asked, so no form must appear.
+ * The realm's `browser` flow starts with `auth-cookie` (ALTERNATIVE): a live SSO session skips the `forms` subflow, where the password and the
+ * OTP of the money roles are required. A forced re-authentication (`prompt=login`, `max_age`: W3-28) does reach `forms`; that is `loginAs`, which answers both.
+ */
+export async function ssoRelogin(page: Page, role: HumanRole) {
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
+}
+
+// The Auth.js session cookie: `authjs.session-token` over http (the release stack serves http://localhost), `__Secure-` over https.
+const SESSION_COOKIE = /^(__Secure-)?authjs\.session-token$/
+
+async function sessionCookie(context: BrowserContext) {
+  const found = (await context.cookies()).filter((cookie) => SESSION_COOKIE.test(cookie.name))
+  if (found.length !== 1) throw new Error(`expected one session cookie, found ${found.length}`)
+  return found[0]
+}
+
+function authSecret(): string {
+  const value = process.env.AUTH_SECRET
+  if (!value) throw new Error('AUTH_SECRET is not set')
+  return value
+}
+
+/** The session JWT behind the cookie, decoded with the stack's AUTH_SECRET (the cookie name is the salt, as in Auth.js). */
+export async function readSession(context: BrowserContext): Promise<Record<string, unknown>> {
+  const cookie = await sessionCookie(context)
+  const token = await decode({ token: cookie.value, secret: authSecret(), salt: cookie.name })
+  if (!token) throw new Error('the session cookie could not be decoded')
+  return token
+}
+
+/** Forgets the web session only: the Keycloak SSO cookies of the context stay. */
+export async function dropWebSession(context: BrowserContext) {
+  await context.clearCookies({ name: SESSION_COOKIE })
+}
+
+/**
+ * Runs `action` while the context carries the real session re-encoded with only `authTime` changed (the stack's own AUTH_SECRET and salt),
+ * then puts the real cookie back. Not a waited 15 minutes: it shows what the server does with an old auth_time, not how Keycloak ages one.
+ */
+export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: () => Promise<T>): Promise<T> {
+  const real = await sessionCookie(context)
+  const session = await readSession(context)
+  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
+  await context.addCookies([{ ...real, value: forged }])
+  try {
+    return await action()
+  } finally {
+    await context.addCookies([real])
+  }
 }

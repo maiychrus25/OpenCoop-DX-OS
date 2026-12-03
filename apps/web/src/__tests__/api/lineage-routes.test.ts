@@ -18,10 +18,11 @@ jest.mock('@/infrastructure/db/lineage/PrismaLineageRepository', () => ({
       : null),
     lotExists: async () => true,
     auditChainHead: async () => null,
+    publicShowNames: async () => false,
   })),
 }))
 jest.mock('@/infrastructure/db/repositories/prisma-lot-trace-repository', () => ({
-  PrismaLotTraceRepository: jest.fn(() => ({ getLotByCode: async () => ({ lot_code: 'TC-L1' }) as LotTraceData })),
+  PrismaLotTraceRepository: jest.fn(() => ({ getLotByCode: async () => ({ lot_code: 'TC-L1', parcels: [], journal_summaries: [] }) as unknown as LotTraceData })),
 }))
 
 const env = process.env as Record<string, string | undefined>

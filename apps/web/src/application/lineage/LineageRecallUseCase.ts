@@ -5,6 +5,7 @@ import { NotFoundError } from '@/domain/errors'
 import type { LotTraceRepository } from '@/domain/repositories/lot-trace-repository'
 import { buildRecallDrill, DEFAULT_MAX_DEPTH, type LineageData, type LineageRootKind, type RecallDrillReport } from '@/domain/lineage/lineage-graph'
 import { buildBackwardTrace, BACKWARD_MAX_DEPTH, countProofs, type BackwardData, type BackwardTrace } from '@/domain/lineage/backward-trace'
+import { publicView } from '@/domain/lot/public-view'
 import { signEvidenceBundle, type SignedLotEvidenceBundle } from '@/infrastructure/crypto/evidence-bundle-signer'
 
 export interface LineageReader {
@@ -12,6 +13,8 @@ export interface LineageReader {
   loadBackward(htxProfileId: string, lotCode: string): Promise<BackwardData | null>
   lotExists(htxProfileId: string, lotCode: string): Promise<boolean>
   auditChainHead(): Promise<{ seq: number; hash: string } | null>
+  /** The cooperative's `public_show_names` setting; unknown means hidden. */
+  publicShowNames(htxProfileId: string): Promise<boolean>
 }
 
 export const MASKED_RETAIL_LABEL = 'Khách lẻ (tea-shop)'
@@ -46,8 +49,9 @@ export class LineageRecallUseCase {
   async bundle(caller: Caller, lotCode: string): Promise<SignedLotEvidenceBundle> {
     // The tenant check comes first: the trace reader itself is not scoped to a cooperative.
     if (!(await this.reader.lotExists(caller.htxProfileId, lotCode))) throw new NotFoundError('Không tìm thấy lô hàng.')
-    const [trace, head] = await Promise.all([this.traces.getLotByCode(lotCode), this.reader.auditChainHead()])
+    const [trace, head, showNames] = await Promise.all([this.traces.getLotByCode(lotCode), this.reader.auditChainHead(), this.reader.publicShowNames(caller.htxProfileId)])
     if (!trace) throw new NotFoundError('Không tìm thấy lô hàng.')
-    return signEvidenceBundle({ schema: 'opentea.evidence.v1', generated_at: new Date().toISOString(), htx_code: caller.htxCode, lot_code: lotCode, audit_chain_head: head, trace })
+    // The same rule as the public page: the file leaves the system, so it hides names as the page does. Redacted before signing, so the signature covers what is shipped.
+    return signEvidenceBundle({ schema: 'opentea.evidence.v1', generated_at: new Date().toISOString(), htx_code: caller.htxCode, lot_code: lotCode, audit_chain_head: head, trace: publicView(trace, showNames) })
   }
 }

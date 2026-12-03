@@ -7,19 +7,14 @@ import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import type { KindMatchRate, StopReason } from '@/domain/agent/autopilot'
 import { MATCH_WINDOW_MS, MAX_DAILY_CAP, MIN_PROBATION_MATCH_RATE, REAUTH_MAX_AGE_SECONDS, probationPassed } from '@/domain/agent/autopilot'
 import type { AutopilotDayItemRecord, AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
-import { ValidationError } from '@/domain/errors'
+import { ReauthRequiredError, ValidationError } from '@/domain/errors'
 import { windowFor } from './eligibility'
 
 /** The match rate below which the enable screen warns (spec §11.3); the same line is now the probation block. */
 export const MATCH_RATE_WARNING = MIN_PROBATION_MATCH_RATE
 
-/** The session's sign-in is older than five minutes (or unknown): the web sends the person through sign-in again. */
-export class ReauthRequiredError extends Error {
-  constructor() {
-    super('REAUTH_REQUIRED')
-    this.name = 'ReauthRequiredError'
-  }
-}
+// The class lives in the domain so that lib/api can answer it without loading the agent actions; the autopilot's own limit is five minutes.
+export { ReauthRequiredError } from '@/domain/errors'
 
 export interface AutopilotKindView {
   kind: string
