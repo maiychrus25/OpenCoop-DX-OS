@@ -1325,6 +1325,7 @@ assert_eq "$(grep -c '^PASS' <<<"$OUT")" 171 "platform smoke still gives 171 PAS
 DL_WAIT=$(( DL_T0 + 305 - $(date +%s) ))
 [ "$DL_WAIT" -le 0 ] || sleep "$DL_WAIT"
 DL_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$DL_URL")
-case "$DL_CODE" in 4??) pass "the download URL answers HTTP $DL_CODE 305 s after it was issued (S3 reports an expired signature as 403)";; *) fail "the download URL answered HTTP $DL_CODE 305 s after it was issued, expected a 4xx";; esac
+# shortcut: 403 is what S3 answers for an expired presign (AccessDenied "Request has expired"); the first CI run confirms it on SeaweedFS. A lost object (404) or any other code must fail.
+[ "$DL_CODE" = 403 ] && pass "the download URL answers HTTP 403 305 s after it was issued" || fail "the download URL answered HTTP $DL_CODE 305 s after it was issued, expected 403"
 
 echo "apps smoke: all checks passed"
