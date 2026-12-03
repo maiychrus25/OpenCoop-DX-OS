@@ -16,7 +16,7 @@
 services:
   # Refuse to start without the internal gateway secret or with the public dev value (web and APISIX share it, spec §5.4).
   web:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-web:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-web:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
     environment:
       DXOS_INTERNAL_GATEWAY_SECRET: ${DXOS_INTERNAL_GATEWAY_SECRET:?Set DXOS_INTERNAL_GATEWAY_SECRET in docker/.env.local to a long random value}
@@ -41,57 +41,57 @@ services:
     command: ["node", "server.js"]
 
   disease-api:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-api:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-api:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   # Platform images are prebuilt and published to GHCR like web/api (production never builds).
   postgres:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-postgres:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-postgres:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
     ports: !reset []
 
   dxos-scanner:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-scanner:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-scanner:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-ingest:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-lifecycle:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-simulator:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-dataops:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-agent:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-agent:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-agent:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-agent-env:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-agent:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-agent:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-outbox:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-outbox:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-outbox:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-telegram:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-telegram:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-telegram:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-telegram-env:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-telegram:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-telegram:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-zalo:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-zalo:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-zalo:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   dxos-zalo-env:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-zalo:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-zalo:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null
 
   # Refuse to start with placeholder (change_me*) broker passwords.
@@ -105,7 +105,7 @@ services:
       DXOS_S3_REQUIRE_STRONG: "1"
 
   platform-init:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-postgres:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-postgres:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
 
   # Refuse to start with a placeholder admin secret (the gateway also strips the header, defence in depth).
   hasura:
@@ -171,5 +171,5 @@ services:
 
   # One-shot: apply Prisma migrations from the prebuilt image (run before starting hasura).
   migrate:
-    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-migrate:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
+    image: ${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-migrate:${OPENTEA_VERSION:?Set OPENTEA_VERSION to the release version, e.g. 1.2.0}
     build: !reset null

@@ -305,13 +305,13 @@ def test_agent_credentials_live_in_a_named_volume_written_by_a_root_helper():
 
 def test_release_pulls_the_telegram_helper_from_the_registry():
     helper = load_compose(RELEASE)["dxos-telegram-env"]
-    assert helper["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-telegram:")
+    assert helper["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-telegram:")
     assert helper["build"] is None
 
 
 def test_release_pulls_the_agent_helper_from_the_registry():
     helper = load_compose(RELEASE)["dxos-agent-env"]
-    assert helper["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-agent:")
+    assert helper["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-agent:")
     assert helper["build"] is None
 
 
@@ -502,7 +502,7 @@ def test_zalo_container_is_hardened_and_started_with_the_agent_extras():
 def test_release_pulls_the_zalo_service_and_helper_from_the_registry():
     release = load_compose(RELEASE)
     for name in ("dxos-zalo", "dxos-zalo-env"):
-        assert release[name]["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-zalo:")
+        assert release[name]["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-zalo:")
         assert release[name]["build"] is None
 
 
@@ -709,7 +709,7 @@ def test_up_workflow_subscribes_n8n_and_stop_extras_removes_the_subscription():
 
 def test_release_pulls_the_outbox_image_and_the_image_is_built_and_published():
     release = load_compose(RELEASE)["dxos-outbox"]
-    assert release["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opentea-dx-os}-outbox:") and release["build"] is None
+    assert release["image"].startswith("${OPENTEA_IMAGE_PREFIX:-ghcr.io/maiychrus25/opencoop-dx-os}-outbox:") and release["build"] is None
     for name in ("docker-publish.yml", "release.yml"):
         text = (ROOT / ".github" / "workflows" / name).read_text()
         assert "- service: outbox\n            context: ./platform/outbox" in text, name
@@ -743,3 +743,20 @@ def test_n8n_runs_in_vietnam_time_so_scheduled_workflows_fire_on_the_local_clock
     assert "GENERIC_TIMEZONE=Asia/Ho_Chi_Minh" in env and "TZ=Asia/Ho_Chi_Minh" in env
     # The release file only resets the ports of n8n, so it inherits the environment.
     assert "environment" not in (load_compose(RELEASE).get("n8n") or {})
+
+
+def test_release_default_image_prefix_matches_the_published_name():
+    # Releases push ghcr.io/<repository, lower-cased>-<service>; the repository path is read from the README Releases link.
+    import re
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    repo = re.search(r"https://github\.com/([\w.-]+/[\w.-]+)/releases", readme).group(1)
+    expected = "ghcr.io/" + repo.lower()
+    assert expected == "ghcr.io/maiychrus25/opencoop-dx-os"
+    seen = 0
+    for name, service in load_compose(RELEASE).items():
+        image = service.get("image") or ""
+        if "OPENTEA_IMAGE_PREFIX" in image:
+            seen += 1
+            assert image.startswith("${OPENTEA_IMAGE_PREFIX:-" + expected + "}-"), name
+    assert seen == 16
