@@ -82,3 +82,26 @@ test('a third request for the stored name is refused: POST /api/documents/upload
   expect(res.status()).toBe(409)
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe('DOCUMENT_EXISTS')
 })
+
+// A real browser, from the web origin to the storage host: the upload became a cross-origin multipart POST, and only a browser shows
+// that the response, the field order and the success status are accepted by the page.
+const UI_FILE = { name: 'ui-probe-146.txt', mimeType: 'text/plain', buffer: Buffer.from('ui probe 146') }
+
+async function uploadThroughThePage() {
+  await manager.getByRole('button', { name: 'Tải tài liệu lên' }).click()
+  await manager.locator('input[type=file]').setInputFiles(UI_FILE)
+  await manager.getByRole('button', { name: 'Tải lên', exact: true }).click()
+}
+
+test('the manager uploads a text file on the documents page and sees it listed once', async () => {
+  await manager.goto('/manager/documents')
+  await expect(manager.getByText('Kho tài liệu P.A.R.A')).toBeVisible()
+  await uploadThroughThePage()
+  await expect(manager.getByRole('dialog')).toBeHidden({ timeout: 15_000 })
+  await expect(manager.getByText(UI_FILE.name, { exact: true })).toHaveCount(1)
+})
+
+test('the manager uploads the same file name again and the page says the name is taken', async () => {
+  await uploadThroughThePage()
+  await expect(manager.getByText('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')).toBeVisible()
+})
