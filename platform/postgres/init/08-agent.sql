@@ -454,7 +454,26 @@ CREATE TABLE IF NOT EXISTS platform.staff_tasks (
 CREATE INDEX IF NOT EXISTS staff_tasks_assignee ON platform.staff_tasks (htx_code, status, assignee_kind, assignee_ref);
 CREATE INDEX IF NOT EXISTS staff_tasks_source_session ON platform.staff_tasks (source_session_id) WHERE status <> 'done';
 
+-- WP05-02: the "5 RÕ" fields of a pilot step task, one open task per subject, and the wait for acceptance. All additive: a row
+-- written before this change keeps NULLs and needs_acceptance = false, so every existing flow behaves as before. The Prisma migration
+-- 20261204100000_staff_tasks_acceptance holds the same statements (with the rollback) for existing databases.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS step_code text NULL CHECK (step_code IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_kind text NULL CHECK (subject_kind IN ('settlement_period', 'member_settlement', 'fresh_leaf_ticket'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_id text NULL;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS needs_acceptance boolean NOT NULL DEFAULT false;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS submitted_at timestamptz NULL;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS outcome_vi text NULL CHECK (outcome_vi IS NULL OR char_length(outcome_vi) <= 300);
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_key text NULL;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_plan_id uuid NULL REFERENCES platform.strategy_plans(id);
+ALTER TABLE platform.staff_tasks DROP CONSTRAINT IF EXISTS staff_tasks_subject_check;
+ALTER TABLE platform.staff_tasks ADD CONSTRAINT staff_tasks_subject_check
+  CHECK ((subject_kind IS NULL) = (subject_id IS NULL) AND (subject_id IS NULL OR step_code IS NOT NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_open_per_subject ON platform.staff_tasks (htx_code, step_code, subject_kind, subject_id)
+  WHERE status <> 'done' AND subject_id IS NOT NULL;
+
 -- The only moves: open -> in_progress, and open|in_progress -> done. A done task stays done and keeps its assignee.
+-- A task that needs acceptance is done only after it was submitted (the web service decides who may close it; this is the order check),
+-- except when its source closed.
 CREATE OR REPLACE FUNCTION platform.staff_tasks_guard() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 BEGIN
@@ -463,6 +482,10 @@ BEGIN
   END IF;
   IF OLD.status = 'in_progress' AND NEW.status = 'open' THEN
     RAISE EXCEPTION 'staff task % cannot go back to open', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF NEW.status = 'done' AND OLD.status <> 'done' AND NEW.needs_acceptance AND NEW.submitted_at IS NULL
+     AND NEW.closed_reason IS DISTINCT FROM 'source_closed' THEN
+    RAISE EXCEPTION 'staff task % needs acceptance before it is done', OLD.id USING ERRCODE = 'DX409';
   END IF;
   RETURN NEW;
 END $fn$;
