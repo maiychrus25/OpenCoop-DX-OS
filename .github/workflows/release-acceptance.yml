@@ -210,6 +210,17 @@ jobs:
           set -o pipefail
           npx playwright test --project=release --reporter=list 2>&1 | tee "$RUNNER_TEMP/browser-output.txt"
 
+      # What exactly this run accepted (ADR 0007, decision 4): commit, images, schema, plugins and flag values, no secrets.
+      # Written into the directory that is scrubbed and uploaded below; best effort, so a stack that is down still gets a manifest.
+      - name: Write the release manifest
+        if: always()
+        shell: bash
+        run: |
+          bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
+            --commit "${{ needs.prepare.outputs.ref }}" \
+            --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
+            > "$RUNNER_TEMP/release-manifest.json" || echo "release manifest not written" >&2
+
       - name: Collect compose logs
         if: always()
         run: |
@@ -225,7 +236,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt; do
+          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -251,6 +262,7 @@ jobs:
             ${{ runner.temp }}/compose-ps.txt
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
+            ${{ runner.temp }}/release-manifest.json
             apps/web/test-results/
           if-no-files-found: warn
 
@@ -311,6 +323,21 @@ jobs:
         shell: bash
         run: bash platform/tests/release-upgrade.sh rollback 2>&1 | tee "$RUNNER_TEMP/upgrade-4-rollback.txt"
 
+      # The stack is the 1.45.0 one after the rollback phase: the manifest records what is running at the end of the rehearsal.
+      # Compose files and environment are the 1.45.0 ones the phases used (OLD_DIR); the images are the published 1.45.0 images.
+      - name: Write the release manifest
+        if: always()
+        shell: bash
+        working-directory: ${{ env.OLD_DIR }}
+        env:
+          OPENTEA_IMAGE_PREFIX: ghcr.io/maiychrus25/opencoop-dx-os
+          OPENTEA_VERSION: "1.45.0"
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/release-manifest.sh" --environment ci-upgrade-rehearsal-rollback --version 1.45.0 \
+            --commit "$(git rev-parse HEAD)" --tag v1.45.0 \
+            --compose "docker compose -p docker --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
+            > "$RUNNER_TEMP/upgrade-release-manifest.json" || echo "release manifest not written" >&2
+
       # Same scrub as the boot job: blank every generated value in the files before they are uploaded. Fails closed.
       - name: Scrub secrets from the artifact files
         id: scrub
@@ -318,7 +345,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in "$RUNNER_TEMP"/upgrade-*.txt "$RUNNER_TEMP"/upgrade-*.log; do
+          for f in "$RUNNER_TEMP"/upgrade-*.txt "$RUNNER_TEMP"/upgrade-*.log "$RUNNER_TEMP"/upgrade-*.json; do
             [ -f "$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$f"; then echo "secret still present in $(basename "$f")" >&2; exit 1; fi
@@ -331,6 +358,7 @@ jobs:
           path: |
             ${{ runner.temp }}/upgrade-*.txt
             ${{ runner.temp }}/upgrade-*.log
+            ${{ runner.temp }}/upgrade-release-manifest.json
           if-no-files-found: warn
 
       # Both stacks are one compose project, docker, so the project name alone finds every container and volume.
