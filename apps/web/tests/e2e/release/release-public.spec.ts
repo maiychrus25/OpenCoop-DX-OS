@@ -4,8 +4,11 @@
 // Release Acceptance W3-04 (release gate matrix rows 6 and 12), run by project `release` against the booted release stack.
 // Needs the cooperatives and the TC manager of release-auth.spec.ts AND the rows of platform/tests/fixtures/release-lots.sql, which the
 // workflow loads between the two spec runs (release-auth first, this spec second). Lots and certificates are fake fixture rows.
+// The cooperative TC is created without industry packs, so the first test enables tea-core the way an operator does (PUT /api/platform/htx/TC/packs).
+// Nothing is cleaned up: the fixture is re-runnable and the workflow's `down -v` removes the whole stack; nothing here is real data.
+// The not-found card is served with status 200, so a status is never taken as proof; the visible text and the HTML are.
 import { test, expect, type Browser, type Page } from '@playwright/test'
-import { COOPS, loginAs, releasePassword } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, loginAs, releasePassword } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -13,13 +16,17 @@ const NOT_FOUND_TITLE = 'Không tìm thấy dữ liệu'
 const PRINT_BLOCKED = 'Xuất QR trước khi in tem'
 const LOT = { draft: 'REL-PROBE-DRAFT', ready: 'REL-PROBE-READY', exported: 'REL-PROBE-EXPORTED' }
 // Identifying values of the fixture lots; none may appear in an answer for a lot that is not exported.
-const SECRET_VALUES = ['Fake Commodity Probe Draft', 'Fake Commodity Probe Ready', 'Fake Household Probe', 'P-REL-PROBE-001', 'REL-PROBE-VALID']
+const SECRET_VALUES = ['Fake Commodity Probe Draft', 'Fake Commodity Probe Ready', 'Fake Household Probe', 'P-REL-PROBE-001', 'REL-PROBE-VALID',
+  'TC-MS-REL-PROBE-01', 'Fake Crop Probe', COOPS.TC.name]
 const KEYS = {
   valid: 'para/TC/Certificates/rel-probe-valid.pdf',
   expired: 'para/TC/Certificates/rel-probe-expired.pdf',
   otherHtx: 'para/LB/Certificates/rel-probe-other-htx.pdf',
   notCertificate: 'para/TC/Archives/rel-probe-not-a-certificate.pdf',
+  lbRowTcKey: 'para/TC/Certificates/rel-probe-lb-row.pdf',
 }
+const OUTSIDE_HTX = 'certificate_keys must belong to your HTX'
+const NOT_VALID_CERTIFICATE = 'certificate_keys must be files of valid certificates of your HTX'
 const LOT_IDS = { ready: 'rel_lot_ready' }
 
 /** What an anonymous visitor gets for /q/<code>: status, the visible text and the whole HTML. A new context has no session. */
@@ -42,13 +49,23 @@ async function exportQr(page: Page, body: object) {
   return page.request.post(`/api/lots/${LOT_IDS.ready}/export-qr`, { data: body })
 }
 
-async function expectRefused(page: Page, keys: string[], label: string) {
+// The message pins each case to the rule that refused it (a body that fails the schema is also 400 VALIDATION_ERROR).
+async function expectRefused(page: Page, keys: string[], message: string, label: string) {
   const res = await exportQr(page, { certificate_keys: keys })
   expect(res.status(), label).toBe(400)
-  expect(((await res.json()) as { error: { code: string } }).error.code, label).toBe('VALIDATION_ERROR')
+  const error = ((await res.json()) as { error: { code: string; message: string } }).error
+  expect(error.code, label).toBe('VALIDATION_ERROR')
+  expect(error.message, label).toBe(message)
 }
 
-test('anonymous /q/<code> answers a DRAFT and a READY lot exactly like an unknown code, and an exported lot with its data', async ({ browser }) => {
+test('the platform admin enables the tea-core pack for TC, as an operator does after creating a cooperative', async ({ page }) => {
+  await loginAs(page, ADMIN_USERNAME, releasePassword(), 'platform_admin')
+  const res = await page.request.put(`/api/platform/htx/${COOPS.TC.code}/packs`, { data: { packs: ['tea-core'] } })
+  expect(res.status()).toBe(200)
+  expect(((await res.json()) as { data: { packs: string[] } }).data.packs).toContain('tea-core')
+})
+
+test('anonymous /q/<code> shows a DRAFT and a READY lot exactly like an unknown code (text and HTML), and an exported lot with its data', async ({ browser }) => {
   const nothing = await visit(browser, 'REL-PROBE-NOSUCH')
   expect(nothing.text).toContain(NOT_FOUND_TITLE)
   for (const code of [LOT.draft, LOT.ready]) {
@@ -58,7 +75,6 @@ test('anonymous /q/<code> answers a DRAFT and a READY lot exactly like an unknow
     for (const value of SECRET_VALUES) expect(seen.html, `${code} must not leak ${value}`).not.toContain(value)
   }
   const exported = await visit(browser, LOT.exported)
-  expect(exported.status).toBe(200)
   // Fails clearly when release-lots.sql was not loaded: the exported lot would then read as not found.
   expect(exported.text, 'the fixture lot is exported: run release-lots.sql first').not.toContain(NOT_FOUND_TITLE)
   expect(exported.html).toContain('Fake Commodity Probe Exported')
@@ -77,11 +93,12 @@ test('the label page of a lot that is not exported shows "Xuất QR trước khi
 
 test('export-qr refuses certificate_keys of another cooperative, of a non-certificate and of an expired certificate; the lot stays hidden', async ({ page }) => {
   await managerPage(page)
-  await expectRefused(page, [KEYS.otherHtx], 'certificate of cooperative LB')
-  await expectRefused(page, [KEYS.notCertificate], 'a document that is not a certificate')
-  await expectRefused(page, [KEYS.expired], 'an expired certificate')
-  await expectRefused(page, [KEYS.valid, KEYS.expired], 'a valid key next to an expired one')
-  // Still not public: the same answer as for an unknown code, and the label page still asks for the export first.
+  await expectRefused(page, [KEYS.otherHtx], OUTSIDE_HTX, 'key under the prefix of cooperative LB')
+  await expectRefused(page, [KEYS.lbRowTcKey], NOT_VALID_CERTIFICATE, 'a certificate row of LB with a key under the TC prefix')
+  await expectRefused(page, [KEYS.notCertificate], NOT_VALID_CERTIFICATE, 'a document that is not a certificate')
+  await expectRefused(page, [KEYS.expired], NOT_VALID_CERTIFICATE, 'an expired certificate')
+  await expectRefused(page, [KEYS.valid, KEYS.expired], NOT_VALID_CERTIFICATE, 'a valid key next to an expired one')
+  // Still not public after all refusals (one check is enough: a lot only ever moves READY -> QR_EXPORTED): the same answer as for an unknown code, and the label page still asks for the export first.
   const nothing = await visit(page.context().browser()!, 'REL-PROBE-NOSUCH')
   const seen = await visit(page.context().browser()!, LOT.ready)
   expect(seen.status).toBe(nothing.status)
@@ -96,9 +113,10 @@ test('export-qr with the key of a valid certificate answers 200 and the lot beco
   expect(res.status()).toBe(200)
   expect(((await res.json()) as { data: { public_page_url: string } }).data.public_page_url).toBe(`/q/${LOT.ready}`)
   const seen = await visit(page.context().browser()!, LOT.ready)
-  expect(seen.status).toBe(200)
   expect(seen.text).not.toContain(NOT_FOUND_TITLE)
   expect(seen.html).toContain('Fake Commodity Probe Ready')
+  // The certificate was attached: its number is on the public page.
+  expect(seen.html).toContain('REL-PROBE-VALID')
   await page.goto(`/manager/lots/${LOT.ready}/labels`)
   await expect(page.getByText(PRINT_BLOCKED)).toHaveCount(0)
 })

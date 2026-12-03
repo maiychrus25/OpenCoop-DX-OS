@@ -40,4 +40,7 @@ insert into htx_certificates (id, htx_profile_id, kind, number, issuer, issued_o
   ('rel_cert_expired', (select id from htx_profiles where htx_code = 'TC'), 'OTHER', 'REL-PROBE-EXPIRED', 'Fake Issuer', current_date - 400, current_date - 30,
     'para/TC/Certificates/rel-probe-expired.pdf', 'rel-probe-expired.pdf', 'application/pdf', 10, 'rel-probe'),
   ('rel_cert_other_htx', (select id from htx_profiles where htx_code = 'LB'), 'OTHER', 'REL-PROBE-OTHER', 'Fake Issuer', current_date - 30, current_date + 365,
-    'para/LB/Certificates/rel-probe-other-htx.pdf', 'rel-probe-other-htx.pdf', 'application/pdf', 10, 'rel-probe');
+    'para/LB/Certificates/rel-probe-other-htx.pdf', 'rel-probe-other-htx.pdf', 'application/pdf', 10, 'rel-probe'),
+  -- A row of LB whose key sits under TC's prefix: the prefix check lets it through, so only the cooperative filter of the certificate lookup refuses it.
+  ('rel_cert_lb_row_tc_key', (select id from htx_profiles where htx_code = 'LB'), 'OTHER', 'REL-PROBE-LBROW', 'Fake Issuer', current_date - 30, current_date + 365,
+    'para/TC/Certificates/rel-probe-lb-row.pdf', 'rel-probe-lb-row.pdf', 'application/pdf', 10, 'rel-probe');
