@@ -31,6 +31,8 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 - `apps/web/src/app/htx/[htx_code]/__tests__/page.test.tsx`
 - `apps/web/src/__tests__/security/demo-password-guard.test.ts` (chặn chuỗi mật khẩu demo và chip tài khoản `_dn` quay lại trong form đăng nhập, W3-14)
 
+- **Batch 2 (W3-18, W3-20, W3-21):** `apps/web/src/components/layout/WorkspaceShell/workspace-demo-data.ts` (dữ liệu mẫu, chỉ đọc khi cờ `DXOS_WORKSPACE_DEMO` bật; dời từ `WorkspaceApps.tsx` và `workspace-prefs.ts`), `apps/web/src/__tests__/components/WorkspaceShell.account-storage.test.tsx` (hai tài khoản cùng tên, đăng xuất chỉ xoá phần demo, không liệt kê khoá lưu trữ) và `apps/web/src/__tests__/components/WorkspaceShell.demo-band.test.ts` (chiều cao băng demo khớp giữa CSS và `DEMO_BAND_HEIGHT`).
+
 **Plugin chờ đưa lên upstream (ngoại lệ 2a của ADR, hết hạn khi WP14-01/02 quyết định)**
 - `miniapps/org-hrm/**`, `miniapps/org-erp/**` (Go, `app.yaml`, migration SQL), cùng hai mục `go vet/test` và hai mục cache `go.sum` trong `.github/workflows/ci.yml`. Cả hai manifest hợp lệ với `manifest.schema.json` của Core 1.45.0 (`dxos validate`; schema không đổi ở 1.46.0, chưa chạy lại). Không thêm việc `org-*` mới tại repo UI.
 
@@ -57,6 +59,8 @@ Các test bảo vệ của Core buộc mọi route/thư mục mới phải đư�
 - **Chat (ngữ cảnh shell, Fix round 1):** `app/manager/chat/page.tsx`, `app/accountant/chat/page.tsx` truyền `workspace={{ htxCode }}` cho `ChatInterface` (chỉ có tác dụng trong shell Workspace).
 - **Bản đồ (Fix round 1):** `app/manager/farm-zones/_components/FarmZoneMap.tsx` đặt `zoomAnimation: false` (Leaflet để lại timer chạy sau `remove()` khi cửa sổ đóng). Thiết lập này áp dụng cho mọi bản đồ của component, không chỉ trong shell, nên là thay đổi hành vi ngoài Workspace; ứng viên đưa lên Core bằng PR theo ADR 0007 quyết định 2 (chưa có PR).
 - **CSS theo shell (Fix round 1):** `app/manager/farm-zones/FarmZoneReadOnly.module.css`, `app/manager/profile/page.module.css`, `components/features/ledger/ledger.module.css`, `components/features/pesticide/PesticideCatalogue.module.css`, `components/features/schedule/HarvestCalendar.module.css`, `components/features/weighing/weighing.module.css`, `components/layout/AppShell/manager-page.module.css`: thêm quy tắc gắn với `[data-workspace-route]` hoặc `[data-workspace-embedded]` (tắt trang trí `::before` trong shell); selector cũ giữ nguyên ngoài shell.
+
+- **Test của Core, batch 2 (W3-20/21):** `apps/web/src/__tests__/design/no-hardcoded-colors.test.ts` đã có dòng `--ws-band-offset` trong danh sách biến runtime (từ fix round 1): shell đặt biến này khi băng demo hiện. `.env.example` (gốc repo UI): ghi chú cờ demo đã trỏ tới `docker/.env.local`, file mà Compose đọc; biến `DXOS_WORKSPACE_DEMO` không còn được khai báo ở file gốc, vì Compose không đọc file này.
 
 ## D. Không thuộc lớp Workspace (phải đi qua Core)
 
