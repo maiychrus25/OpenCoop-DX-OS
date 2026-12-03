@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { LeafTicket } from '@/lib/weighing/types'
+import type { BankNoticeChannel } from '@/domain/ledger/notice-channels'
 
 /** Input item from GET /api/input-items (contract in the S4 plan). */
 export interface InputItem {
@@ -50,6 +51,10 @@ export interface HouseholdBank {
   bank_account?: string | null
   account_masked: string | null
   bank_account_name: string | null
+  /** Only in the answer of PUT: the channels the bank change alert used. GET does not carry it. */
+  notice_channels?: BankNoticeChannel[]
+  /** Only in the answer of PUT: null when the alert was sent, otherwise why it was not. */
+  notice_skipped?: 'unchanged' | 'no_recipient' | null
 }
 
 /** Settlement period (kỳ quyết toán). */
