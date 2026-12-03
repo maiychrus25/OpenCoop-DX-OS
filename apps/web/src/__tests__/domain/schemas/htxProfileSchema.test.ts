@@ -37,6 +37,26 @@ describe('htxProfileUpdateSchema', () => {
     expect(htxProfileUpdateSchema.safeParse(invalidData).success).toBe(false)
   })
 
+  it('rejects spaces-only name', () => {
+    const invalidData = { name: '   \t  ', address: '123 Test St', crop_types: [] }
+    expect(htxProfileUpdateSchema.safeParse(invalidData).success).toBe(false)
+  })
+
+  it('rejects spaces-only address', () => {
+    const invalidData = { name: 'HTX Tân Cương', address: '   \n  ', crop_types: [] }
+    expect(htxProfileUpdateSchema.safeParse(invalidData).success).toBe(false)
+  })
+
+  it('trims leading and trailing spaces on valid name and address', () => {
+    const result = htxProfileUpdateSchema.safeParse({
+      name: '  HTX Tân Cương  ',
+      address: '  123 Test St  ',
+    })
+    expect(result.success).toBe(true)
+    expect(result.data?.name).toBe('HTX Tân Cương')
+    expect(result.data?.address).toBe('123 Test St')
+  })
+
   it('accepts empty email (optional)', () => {
     const validData = {
       name: 'HTX Tân Cương',

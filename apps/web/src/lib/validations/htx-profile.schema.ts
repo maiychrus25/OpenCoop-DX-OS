@@ -4,8 +4,8 @@
 import { z } from 'zod'
 
 export const htxProfileUpdateSchema = z.object({
-  name: z.string().min(1, 'Tên HTX không được để trống').max(200, 'Tên HTX không được vượt quá 200 ký tự'),
-  address: z.string().min(1, 'Địa chỉ không được để trống').max(500, 'Địa chỉ không được vượt quá 500 ký tự'),
+  name: z.string().trim().min(1, 'Tên HTX không được để trống').max(200, 'Tên HTX không được vượt quá 200 ký tự'),
+  address: z.string().trim().min(1, 'Địa chỉ không được để trống').max(500, 'Địa chỉ không được vượt quá 500 ký tự'),
   contact_phone: z.string().nullable().optional(),
   contact_email: z
     .string()
