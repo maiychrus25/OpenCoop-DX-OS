@@ -7,7 +7,7 @@ import { staffTaskService, taskIdOf } from '@/lib/api/staff-tasks'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 async function post(_request: Request, context: unknown) {
-  const viewer = await requireCareStaff()
+  const viewer = await requireCareStaff({ accountant: true })
   const task = await staffTaskService().act(viewer, await taskIdOf(context), 'done')
   return NextResponse.json({ task })
 }

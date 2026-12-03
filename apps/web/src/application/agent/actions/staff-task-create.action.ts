@@ -2,8 +2,10 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { z } from 'zod'
-import { DomainError } from '@/domain/errors'
+import { DomainError, ValidationError } from '@/domain/errors'
+import { assignableRolesFor, PILOT_STEP_CODES, PILOT_STEPS, pilotSourceKind } from '@/domain/agent/pilot-raci'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
+import { GOAL_KEY_PATTERN } from '@/domain/agent/strategy'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PrismaStaffSyncRepository } from '@/infrastructure/db/agent/PrismaStaffSyncRepository'
 import { PostgresStaffTaskRepository } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
@@ -18,7 +20,7 @@ export const WAITING_FOR_STAFF_APP = 'waiting_for_staff_app'
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 
-const staffTaskPayloadSchema = z.object({
+const staffTaskPayloadObject = z.object({
   title_vi: z.string().min(1).max(120),
   note_vi: z.string().max(500).optional(),
   parcel_id: z.string().min(1).optional(),
@@ -29,15 +31,26 @@ const staffTaskPayloadSchema = z.object({
     .object({ kind: z.string().min(1).max(64), proposal_id: z.string().min(1).optional(), session_id: z.string().uuid().optional() })
     .strict()
     .refine((s) => !(s.proposal_id && s.session_id), 'one source id'),
+  // The "5 RÕ" fields of a pilot step task (WP05-01 D3): a step, the row it is about, the goal it serves. A payload without them is the task of today.
+  step_code: z.enum(PILOT_STEP_CODES).optional(),
+  subject: z.object({ kind: z.enum(['settlement_period', 'member_settlement', 'fresh_leaf_ticket']), id: z.string().min(1).max(64) }).strict().optional(),
+  goal_key: z.string().regex(GOAL_KEY_PATTERN).optional(),
 }).strict()
 
-export type StaffTaskCreatePayload = z.infer<typeof staffTaskPayloadSchema>
+const staffTaskPayloadSchema = staffTaskPayloadObject
+  // A step task comes from its own source kind, is given to a web user, and a subject needs its step (the table's CHECK).
+  .refine((p) => (p.step_code ? p.source.kind === pilotSourceKind(p.step_code) : !p.source.kind.startsWith('pilot.')), 'step_code and the pilot source go together')
+  .refine((p) => !p.step_code || parseAssigneeRef(p.assignee_ref).kind === 'user', 'a step task goes to a web user')
+  .refine((p) => !p.subject || p.step_code !== undefined, 'a subject needs its step')
+
+export type StaffTaskCreatePayload = z.infer<typeof staffTaskPayloadObject>
 
 function viDate(day: string): string {
   const [y, m, d] = day.split('-')
   return `${d}/${m}/${y}`
 }
 
+export const DUPLICATE_SUBJECT_MESSAGE = 'Đã có việc chưa xong cho đối tượng này.'
 export const SOURCE_CLOSED_MESSAGE = 'Phiên khách đã đóng, không cần giao việc nữa.'
 const GONE_ROSTER_MESSAGE = 'Người nhận việc không còn trong danh sách nhân sự đang làm. Chọn người khác rồi duyệt lại.'
 const GONE_USER_MESSAGE = 'Người nhận việc không còn là cán bộ đang hoạt động. Chọn người khác rồi duyệt lại.'
@@ -68,16 +81,23 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
     return lines
   },
   subjects(payload) {
+    // A step task has no chat or proposal source; its own subject keeps two steps or two rows from sharing one dedupe key.
+    if (payload.step_code && payload.subject) return [`${payload.step_code}:${payload.subject.kind}:${payload.subject.id}`]
     if (payload.source.session_id) return [`session:${payload.source.session_id}`]
     return payload.source.proposal_id ? [payload.source.proposal_id] : []
+  },
+  async validate(payload, ctx) {
+    // The row must be of this cooperative; a foreign or missing id is refused the same way, so ids of other cooperatives are not revealed.
+    if (payload.subject && !(await new PostgresStaffTaskRepository().subjectBelongsToHtx(ctx.htxCode, payload.subject))) throw new ValidationError('INVALID_SUBJECT')
   },
   async isStale(payload, evidence, ctx) {
     const sessionId = payload.source.session_id
     // Keycloak down must leave the proposal open (check_unavailable), not fail it later as "assignee gone".
     if (parseAssigneeRef(payload.assignee_ref).kind === 'user') {
-      await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository()).usersStrict(ctx.htxCode)
+      await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository()).usersStrictWithRoles(ctx.htxCode, assignableRolesFor(payload.source.kind))
     }
     if (sessionId && !(await new PostgresStaffTaskRepository().isSourceSessionHandedOff(ctx.htxCode, sessionId))) return SOURCE_CLOSED_MESSAGE
+    if (payload.step_code && payload.subject && (await new PostgresStaffTaskRepository().hasOpenTaskForSubject(ctx.htxCode, payload.step_code, payload.subject))) return DUPLICATE_SUBJECT_MESSAGE
     return isEvidenceStale(evidence, ctx.htxCode, ctx.loaders)
   },
   async execute(payload, approver, ctx) {
@@ -88,7 +108,8 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
       if (!(await new PrismaStaffSyncRepository().isActive(approver.htxCode, assignee.ref))) throw new DomainError(GONE_ROSTER_MESSAGE)
     } else {
       const staff = new PrismaStaffSyncRepository()
-      const found = (await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), staff).usersStrict(approver.htxCode)).find((a) => a.ref === payload.assignee_ref)
+      // A web user must hold a role the source can be given to (an accountant only takes a pilot step of theirs).
+      const found = (await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), staff).usersStrictWithRoles(approver.htxCode, assignableRolesFor(payload.source.kind))).find((a) => a.ref === payload.assignee_ref)
       if (!found) throw new DomainError(GONE_USER_MESSAGE)
       name = found.name
     }
@@ -105,8 +126,13 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
       sourceKind: payload.source.kind,
       sourceSessionId: payload.source.session_id ?? null,
       sourceProposalId: payload.source.proposal_id && UUID_RE.test(payload.source.proposal_id) ? payload.source.proposal_id : null,
+      stepCode: payload.step_code ?? null,
+      subject: payload.subject ?? null,
+      needsAcceptance: payload.step_code ? PILOT_STEPS[payload.step_code].needsAcceptance : false,
+      goalKey: payload.goal_key ?? null,
     })
     if (outcome === 'source_closed') throw new DomainError(SOURCE_CLOSED_MESSAGE)
+    if (outcome === 'duplicate_subject') throw new DomainError(DUPLICATE_SUBJECT_MESSAGE)
     if (assignee.kind === 'roster') return { state: WAITING_FOR_STAFF_APP }
     await notifyAssignee(assignee.ref, payload.title_vi, approver.htxCode)
     return { assignee: payload.assignee_ref }
