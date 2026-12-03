@@ -3,7 +3,7 @@
 
 'use client'
 
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { REAUTH_WINDOW_MINUTES } from './reauth-draft'
@@ -17,10 +17,13 @@ interface ReauthDialogProps {
   onSignIn: () => Promise<void>
 }
 
+const noop = () => {}
+
 /** Shown when a money action is refused with REAUTH_REQUIRED. The form behind it is not cleared. */
 export function ReauthDialog({ open, onLater, onSignIn }: ReauthDialogProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const bodyId = useId()
 
   async function signIn() {
     setBusy(true)
@@ -38,13 +41,14 @@ export function ReauthDialog({ open, onLater, onSignIn }: ReauthDialogProps) {
     onLater()
   }
 
+  // While the sign-in starts, Esc, the backdrop and the close button do nothing: the draft must survive the redirect.
   return (
-    <Modal isOpen={open} onClose={later} title="Xác nhận lại danh tính" size="sm">
-      <p>Thao tác liên quan đến tiền cần anh/chị đăng nhập lại trong vòng {REAUTH_WINDOW_MINUTES} phút gần nhất. Thông tin đang nhập được giữ nguyên.</p>
+    <Modal isOpen={open} onClose={busy ? noop : later} title="Xác nhận lại danh tính" size="sm" describedBy={bodyId}>
+      <p id={bodyId}>Thao tác liên quan đến tiền cần anh/chị đăng nhập lại trong vòng {REAUTH_WINDOW_MINUTES} phút gần nhất. Thông tin đang nhập được giữ nguyên.</p>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.reauthActions}>
-        <Button isLoading={busy} onClick={signIn}>Đăng nhập lại</Button>
         <Button variant="secondary" disabled={busy} onClick={later}>Để sau</Button>
+        <Button isLoading={busy} onClick={signIn}>Đăng nhập lại</Button>
       </div>
     </Modal>
   )

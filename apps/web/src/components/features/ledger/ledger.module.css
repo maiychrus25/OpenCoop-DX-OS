@@ -316,7 +316,8 @@
 }
 
 .reauthActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* Phone: stacked full width, the primary button on top (DOM order is secondary then primary, as in the other ledger dialogs). */
 @media (max-width: 480px) {
-  .reauthActions { flex-direction: column; }
+  .reauthActions { flex-direction: column-reverse; }
   .reauthActions > * { width: 100%; }
 }

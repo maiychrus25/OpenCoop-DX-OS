@@ -10,6 +10,7 @@ import {
   readDraft,
   saveDraft,
   signInAgain,
+  sweepDrafts,
 } from '@/components/features/ledger/reauth-draft'
 import { MONEY_REAUTH_MAX_AGE_SECONDS } from '@/lib/api/recent-auth'
 
@@ -17,6 +18,8 @@ import { MONEY_REAUTH_MAX_AGE_SECONDS } from '@/lib/api/recent-auth'
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 
 const KEY = draftKey('bank', 'user-a')
+const FIELDS = { bin: '970436', account: '1234567' }
+const stored = (at: number, user: string) => JSON.stringify({ at, user, fields: FIELDS })
 
 beforeEach(() => {
   sessionStorage.clear()
@@ -28,37 +31,51 @@ test('the copy window equals the server window (the client cannot import recent-
   expect(REAUTH_WINDOW_MINUTES * 60).toBe(MONEY_REAUTH_MAX_AGE_SECONDS)
 })
 
-test('a fresh draft is read back and stays until it is discarded', () => {
-  saveDraft(KEY, { bin: '970436', account: '1234567' })
-  expect(readDraft(KEY)).toEqual({ bin: '970436', account: '1234567' })
-  expect(readDraft(KEY)).toEqual({ bin: '970436', account: '1234567' })
+test('a fresh draft of the same user is read back and stays until it is discarded', () => {
+  saveDraft(KEY, 'user-a', FIELDS)
+  expect(readDraft(KEY, 'user-a')).toEqual(FIELDS)
+  expect(readDraft(KEY, 'user-a')).toEqual(FIELDS)
   discardDraft(KEY)
-  expect(readDraft(KEY)).toBeNull()
+  expect(readDraft(KEY, 'user-a')).toBeNull()
 })
 
 test('a draft older than 10 minutes is ignored and deleted', () => {
   jest.useFakeTimers({ now: new Date('2026-12-03T10:00:00Z') })
-  saveDraft(KEY, { bin: '970436' })
+  saveDraft(KEY, 'user-a', FIELDS)
   jest.setSystemTime(new Date('2026-12-03T10:10:01Z'))
-  expect(readDraft(KEY)).toBeNull()
+  expect(readDraft(KEY, 'user-a')).toBeNull()
   expect(sessionStorage.getItem(KEY)).toBeNull()
 })
 
 test('a draft that does not parse is deleted silently', () => {
   sessionStorage.setItem(KEY, '{not json')
-  expect(readDraft(KEY)).toBeNull()
+  expect(readDraft(KEY, 'user-a')).toBeNull()
   expect(sessionStorage.getItem(KEY)).toBeNull()
 })
 
-test('a draft of another user has another key and is never read', () => {
-  saveDraft(draftKey('bank', 'user-b'), { bin: '970436' })
-  expect(readDraft(KEY)).toBeNull()
+test('a draft of another user is never read and is deleted', () => {
+  sessionStorage.setItem(KEY, stored(Date.now(), 'user-b'))
+  expect(readDraft(KEY, 'user-a')).toBeNull()
+  expect(sessionStorage.getItem(KEY)).toBeNull()
 })
 
-test('signInAgain saves the draft, then asks Keycloak for a fresh login and returns to this path', async () => {
+test('the sweep deletes stale, unreadable and foreign drafts of every form and keeps the own fresh one', () => {
+  const fresh = draftKey('close', 'user-a', 'p1')
+  sessionStorage.setItem(fresh, stored(Date.now(), 'user-a'))
+  sessionStorage.setItem(draftKey('payout', 'user-a', 'p1'), stored(Date.now() - 11 * 60 * 1000, 'user-a'))
+  sessionStorage.setItem(draftKey('bank', 'user-a'), '{broken')
+  sessionStorage.setItem(draftKey('payout', 'user-b', 'p1'), stored(Date.now(), 'user-b'))
+  sessionStorage.setItem('unrelated.key', 'keep me')
+  sweepDrafts('user-a')
+  expect(sessionStorage.getItem(fresh)).not.toBeNull()
+  expect(Object.keys(sessionStorage).filter(key => key.startsWith('opentea.money-reauth.'))).toEqual([fresh])
+  expect(sessionStorage.getItem('unrelated.key')).toBe('keep me')
+})
+
+test('signInAgain saves the draft with its owner, then asks Keycloak for a fresh login and returns to this path', async () => {
   window.history.replaceState({}, '', '/accountant/inputs?tab=bank#bank')
-  await signInAgain(KEY, { bin: '970436' })
-  expect(readDraft(KEY)).toEqual({ bin: '970436' })
+  await signInAgain(KEY, 'user-a', FIELDS)
+  expect(readDraft(KEY, 'user-a')).toEqual(FIELDS)
   expect(signIn).toHaveBeenCalledWith(
     'keycloak',
     { callbackUrl: '/accountant/inputs?tab=bank#bank' },
@@ -70,5 +87,6 @@ test('only a 401 with REAUTH_REQUIRED asks for a fresh login', () => {
   expect(isReauthRequired(401, { error: { code: 'REAUTH_REQUIRED' } })).toBe(true)
   expect(isReauthRequired(401, { error: { code: 'UNAUTHORIZED' } })).toBe(false)
   expect(isReauthRequired(422, { error: { code: 'REAUTH_REQUIRED' } })).toBe(false)
-  expect(isReauthRequired(500, {})).toBe(false)
+  expect(isReauthRequired(500, null)).toBe(false)
+  expect(isReauthRequired(401, 'not an object')).toBe(false)
 })

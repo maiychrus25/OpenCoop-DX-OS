@@ -20,6 +20,7 @@ const CLOSE_NOTICE = 'Đã xác nhận lại. Anh/chị kiểm tra thông tin r�
 const REAUTH_TITLE = 'Xác nhận lại danh tính'
 
 let closed: boolean
+let h2Paid: boolean
 let posts: { url: string; body: any }[]
 let responses: Record<string, (() => unknown)[]>
 let fetchMock: jest.Mock
@@ -34,6 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(useSession as jest.Mock).mockReturnValue({ data: { user: { id: 'user-a' } }, status: 'authenticated' })
   closed = false
+  h2Paid = false
   posts = []
   responses = {}
   fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
@@ -41,7 +43,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     if (url === '/api/settlements/p1' && method === 'GET') {
       if (!closed) return ok({ data: { period, lines: lines.map(l => ({ ...l, id: null })), totals } })
-      return ok({ data: { period: { ...period, status: 'CLOSED', closed_by_name: 'Giám đốc' }, lines: lines.map(l => ({ ...l, id: 'l' + l.household_id })), totals } })
+      return ok({ data: { period: { ...period, status: 'CLOSED', closed_by_name: 'Giám đốc' }, lines: lines.map(l => ({ ...l, id: 'l' + l.household_id, paid_at: h2Paid && l.household_id === 'h2' ? '2026-12-01T00:00:00Z' : l.paid_at })), totals } })
     }
     if (method === 'POST') {
       posts.push({ url, body })
@@ -110,7 +112,7 @@ test('"Đăng nhập lại" on a close keeps a draft that only says the confirma
 })
 
 test('back from the sign-in, the confirmation opens with the notice and no close is sent', async () => {
-  sessionStorage.setItem(CLOSE_KEY, JSON.stringify({ at: Date.now(), fields: {} }))
+  sessionStorage.setItem(CLOSE_KEY, JSON.stringify({ user: 'user-a', at: Date.now(), fields: {} }))
   render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
   const confirm = await screen.findByRole('dialog', { name: 'Xác nhận chốt kỳ' })
   expect(within(confirm).getByRole('status')).toHaveTextContent(CLOSE_NOTICE)
@@ -142,7 +144,7 @@ test('"Đăng nhập lại" on a payout keeps the line, the method and the refer
 })
 
 test('back from the sign-in, the payout reopens on its line with the method, the reference and the notice, and sends nothing', async () => {
-  sessionStorage.setItem(PAYOUT_KEY, JSON.stringify({ at: Date.now(), fields: { lineId: 'lh2', method: 'CASH', ref: 'MT-9' } }))
+  sessionStorage.setItem(PAYOUT_KEY, JSON.stringify({ user: 'user-a', at: Date.now(), fields: { lineId: 'lh2', method: 'CASH', ref: 'MT-9' } }))
   closed = true
   render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
   const payout = await screen.findByRole('dialog', { name: 'Ghi đã trả' })
@@ -155,9 +157,96 @@ test('back from the sign-in, the payout reopens on its line with the method, the
 })
 
 test('a stale close draft is ignored and deleted', async () => {
-  sessionStorage.setItem(CLOSE_KEY, JSON.stringify({ at: Date.now() - 11 * 60 * 1000, fields: {} }))
+  sessionStorage.setItem(CLOSE_KEY, JSON.stringify({ user: 'user-a', at: Date.now() - 11 * 60 * 1000, fields: {} }))
   render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
   await screen.findByRole('button', { name: 'Chốt kỳ' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(drafts()).toEqual([])
+})
+
+test('a close refused with another 4xx keeps its message, opens no dialog and leaves no draft', async () => {
+  responses['/api/settlements/p1/close'] = [() => ({ ok: false, status: 403, json: async () => ({ error: { code: 'FORBIDDEN', message: 'Bạn không có quyền chốt kỳ.' } }) })]
+  const confirm = await openClose()
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Xác nhận chốt kỳ' }))
+  expect(await within(confirm).findByRole('alert')).toHaveTextContent('Bạn không có quyền chốt kỳ.')
+  expect(screen.queryByRole('dialog', { name: REAUTH_TITLE })).not.toBeInTheDocument()
+  expect(drafts()).toEqual([])
+})
+
+test('a close whose sign-in fails shows the error in the dialog and keeps the draft', async () => {
+  responses['/api/settlements/p1/close'] = [reauthRequired]
+  ;(signIn as jest.Mock).mockRejectedValueOnce(new Error('network'))
+  const confirm = await openClose()
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Xác nhận chốt kỳ' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng nhập lại' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không chuyển được sang trang đăng nhập. Vui lòng thử lại.')
+  expect(screen.getByRole('dialog', { name: REAUTH_TITLE })).toBeInTheDocument()
+  expect(drafts()).toEqual([CLOSE_KEY])
+})
+
+test('a payout refused with another 4xx keeps its message and opens no dialog', async () => {
+  responses['/api/settlements/p1/lines/lh2/payout'] = [() => ({ ok: false, status: 409, json: async () => ({ error: { code: 'ALREADY_PAID', message: 'Dòng này đã được trả.' } }) })]
+  const payout = await openPayout()
+  fireEvent.click(within(payout).getByRole('button', { name: 'Ghi đã trả' }))
+  expect(await within(payout).findByRole('alert')).toHaveTextContent('Dòng này đã được trả.')
+  expect(screen.queryByRole('dialog', { name: REAUTH_TITLE })).not.toBeInTheDocument()
+  expect(drafts()).toEqual([])
+})
+
+test('"Để sau" on a payout closes the dialog only, keeps the payout and leaves no draft', async () => {
+  responses['/api/settlements/p1/lines/lh2/payout'] = [reauthRequired]
+  const payout = await openPayout()
+  fireEvent.click(within(payout).getByRole('button', { name: 'Ghi đã trả' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Để sau' }))
+  expect(screen.queryByRole('dialog', { name: REAUTH_TITLE })).not.toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Ghi đã trả' })).toBeInTheDocument()
+  expect(drafts()).toEqual([])
+})
+
+test('a payout whose sign-in fails shows the error in the dialog and keeps the draft', async () => {
+  responses['/api/settlements/p1/lines/lh2/payout'] = [reauthRequired]
+  ;(signIn as jest.Mock).mockRejectedValueOnce(new Error('network'))
+  const payout = await openPayout()
+  fireEvent.click(within(payout).getByRole('button', { name: 'Ghi đã trả' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng nhập lại' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không chuyển được sang trang đăng nhập. Vui lòng thử lại.')
+  expect(drafts()).toEqual([PAYOUT_KEY])
+})
+
+test('the payout sign-in asks Keycloak for a fresh login and returns to this period', async () => {
+  responses['/api/settlements/p1/lines/lh2/payout'] = [reauthRequired]
+  const payout = await openPayout()
+  fireEvent.click(within(payout).getByRole('button', { name: 'Ghi đã trả' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng nhập lại' }))
+  await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1))
+  expect(signIn).toHaveBeenCalledWith('keycloak', { callbackUrl: '/manager/settlements/p1' }, { prompt: 'login', max_age: '0' })
+})
+
+test('a stale payout draft is ignored and deleted without a request', async () => {
+  sessionStorage.setItem(PAYOUT_KEY, JSON.stringify({ user: 'user-a', at: Date.now() - 11 * 60 * 1000, fields: { lineId: 'lh2', method: 'CASH', ref: 'MT-9' } }))
+  closed = true
+  render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
+  await screen.findByRole('button', { name: 'Ghi đã trả Trần Thị B' })
+  expect(screen.queryByRole('dialog', { name: 'Ghi đã trả' })).not.toBeInTheDocument()
+  expect(drafts()).toEqual([])
+  expect(posts).toHaveLength(0)
+})
+
+test('a payout draft for a line paid in the meantime is deleted and reopens nothing', async () => {
+  sessionStorage.setItem(PAYOUT_KEY, JSON.stringify({ user: 'user-a', at: Date.now(), fields: { lineId: 'lh2', method: 'CASH', ref: 'MT-9' } }))
+  closed = true
+  h2Paid = true
+  render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
+  await screen.findByText('Đã chốt')
+  expect(screen.queryByRole('dialog', { name: 'Ghi đã trả' })).not.toBeInTheDocument()
+  expect(drafts()).toEqual([])
+  expect(posts).toHaveLength(0)
+})
+
+test('drafts of another user are deleted when the period mounts, and the own fresh close draft is not', async () => {
+  sessionStorage.setItem('opentea.money-reauth.payout.user-b.p1', JSON.stringify({ user: 'user-b', at: Date.now(), fields: { lineId: 'lh2', method: 'CASH', ref: '' } }))
+  sessionStorage.setItem('opentea.money-reauth.close.user-b.p1', '{broken')
+  render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
+  await screen.findByRole('button', { name: 'Chốt kỳ' })
   expect(drafts()).toEqual([])
 })

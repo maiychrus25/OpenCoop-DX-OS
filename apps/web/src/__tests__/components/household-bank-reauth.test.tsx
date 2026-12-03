@@ -100,7 +100,7 @@ test('"Đăng nhập lại" saves the draft and asks Keycloak for a fresh login 
 })
 
 test('a fresh draft after the sign-in restores the household and the fields, shows the notice and sends no request', async () => {
-  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ user: 'user-a', at: Date.now(), fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
   render(<HouseholdBankSection managerView={false} />)
   expect(await screen.findByRole('status')).toHaveTextContent(NOTICE)
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('970436'))
@@ -111,7 +111,7 @@ test('a fresh draft after the sign-in restores the household and the fields, sho
 })
 
 test('a draft older than 10 minutes is ignored and deleted', async () => {
-  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now() - 11 * 60 * 1000, fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
+  sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ user: 'user-a', at: Date.now() - 11 * 60 * 1000, fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
   render(<HouseholdBankSection managerView={false} />)
   await screen.findByRole('button', { name: 'Chọn hộ thử' })
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -119,7 +119,7 @@ test('a draft older than 10 minutes is ignored and deleted', async () => {
 })
 
 test('a draft of another signed-in user is never restored', async () => {
-  sessionStorage.setItem('opentea.money-reauth.bank.user-b', JSON.stringify({ at: Date.now(), fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
+  sessionStorage.setItem('opentea.money-reauth.bank.user-b', JSON.stringify({ user: 'user-b', at: Date.now(), fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
   render(<HouseholdBankSection managerView={false} />)
   await screen.findByRole('button', { name: 'Chọn hộ thử' })
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -152,4 +152,34 @@ test('a missing bank stays a local validation message with no request', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Lưu tài khoản' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Chọn ngân hàng.')
   expect(puts()).toHaveLength(0)
+})
+
+test('the dialog names its body text with aria-describedby', async () => {
+  putResponses.push(reauthRequired)
+  render(<HouseholdBankSection managerView={false} />)
+  await fillAndSave()
+  const dialog = await screen.findByRole('dialog', { name: 'Xác nhận lại danh tính' })
+  const body = document.getElementById(dialog.getAttribute('aria-describedby')!)
+  expect(body).toHaveTextContent('Thao tác liên quan đến tiền cần anh/chị đăng nhập lại trong vòng 15 phút gần nhất.')
+})
+
+test('Escape and the close button do nothing while the sign-in starts, so the draft survives', async () => {
+  putResponses.push(reauthRequired)
+  ;(signIn as jest.Mock).mockReturnValueOnce(new Promise(() => {}))
+  render(<HouseholdBankSection managerView={false} />)
+  await fillAndSave()
+  fireEvent.click(await screen.findByRole('button', { name: 'Đăng nhập lại' }))
+  await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1))
+  fireEvent.keyDown(window, { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }))
+  expect(screen.getByRole('dialog', { name: 'Xác nhận lại danh tính' })).toBeInTheDocument()
+  expect(drafts()).toEqual([DRAFT_KEY])
+})
+
+test('a draft of another user is deleted when the bank section mounts', async () => {
+  sessionStorage.setItem('opentea.money-reauth.bank.user-b', JSON.stringify({ user: 'user-b', at: Date.now(), fields: { household: { id: 'h1', name: 'Hộ thử' }, fields: FIELDS } }))
+  sessionStorage.setItem('opentea.money-reauth.payout.user-b.p1', '{broken')
+  render(<HouseholdBankSection managerView={false} />)
+  await screen.findByRole('button', { name: 'Chọn hộ thử' })
+  expect(drafts()).toEqual([])
 })

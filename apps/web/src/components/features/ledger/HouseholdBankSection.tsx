@@ -12,7 +12,7 @@ import { HouseholdSearch, type HouseholdHit } from '@/components/features/weighi
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { BankOption, HouseholdBank } from '@/lib/ledger/types'
 import { ReauthDialog } from './ReauthDialog'
-import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain } from './reauth-draft'
+import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from './reauth-draft'
 import styles from './ledger.module.css'
 
 const ACCOUNT_PATTERN = /^\d{6,19}$/
@@ -34,7 +34,8 @@ export function HouseholdBankSection({ managerView }: { managerView: boolean }) 
   // Back from the sign-in: the draft brings the household back, and the form starts with the fields it kept.
   useEffect(() => {
     if (!userId) return
-    const draft = readDraft<BankDraft>(key)
+    sweepDrafts(userId)
+    const draft = readDraft<BankDraft>(key, userId)
     if (!draft) return
     discardDraft(key)
     setHousehold(draft.household)
@@ -53,6 +54,7 @@ export function HouseholdBankSection({ managerView }: { managerView: boolean }) 
             household={household}
             resume={resume}
             draftKey={key}
+            userId={userId ?? ''}
             onClear={() => { setHousehold(null); setResume(null); setFormKey(k => k + 1) }}
           />
         )}
@@ -66,10 +68,11 @@ interface FormProps {
   household: HouseholdRef
   resume: BankFields | null
   draftKey: string
+  userId: string
   onClear: () => void
 }
 
-function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: key }: FormProps) {
+function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: key, userId }: FormProps) {
   const [banks, setBanks] = useState<BankOption[]>([])
   const [bin, setBin] = useState(resume?.bin ?? '')
   const [account, setAccount] = useState(resume?.account ?? '')
@@ -172,7 +175,7 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
       <ReauthDialog
         open={reauth}
         onLater={() => { setReauth(false); discardDraft(key) }}
-        onSignIn={() => signInAgain(key, { household: { id: household.id, name: household.name }, fields: { bin, account, accountName } })}
+        onSignIn={() => signInAgain(key, userId, { household: { id: household.id, name: household.name }, fields: { bin, account, accountName } })}
       />
     </div>
   )

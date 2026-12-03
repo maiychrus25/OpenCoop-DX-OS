@@ -14,7 +14,7 @@ import { formatVnd } from '@/lib/ledger/money'
 import type { SettlementDetail, SettlementLine, SettlementPeriod, SettlementTotals } from '@/lib/ledger/types'
 import { dayMonthYear } from '@/lib/weighing/format'
 import { ReauthDialog } from './ReauthDialog'
-import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain } from './reauth-draft'
+import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from './reauth-draft'
 import styles from './ledger.module.css'
 
 const RESUMED_NOTICE = 'Đã xác nhận lại. Anh/chị kiểm tra thông tin rồi bấm xác nhận lần nữa.'
@@ -70,10 +70,12 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   useEffect(() => { void load() }, [load])
 
   // Back from the sign-in: reopen the dialog the person was in, with the fields it kept. Nothing is sent.
+  useEffect(() => { if (userId) sweepDrafts(userId) }, [userId])
+
   useEffect(() => {
     if (!detail || !userId) return
     const isClosed = detail.period.status === 'CLOSED'
-    if (readDraft(closeKey)) {
+    if (readDraft(closeKey, userId)) {
       discardDraft(closeKey)
       if (canClose && !isClosed) {
         setCloseTotals(detail.totals)
@@ -83,11 +85,12 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         setCloseResumed(true)
       }
     }
-    const payout = readDraft<PayoutDraft>(payoutKey)
+    const payout = readDraft<PayoutDraft>(payoutKey, userId)
     if (payout) {
       discardDraft(payoutKey)
       const line = isClosed ? detail.lines.find(l => l.id === payout.lineId) : undefined
-      if (line) {
+      // The same condition as the payout button: a line paid meanwhile, or with nothing to pay, reopens nothing.
+      if (line && !line.paid_at && !isZero(line.payable_vnd)) {
         setPaying(line)
         setMethod(payout.method)
         setRef(payout.ref)
@@ -161,8 +164,8 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
 
   /** Keeps what the open dialog holds, then signs in again; the page comes back to this period. */
   async function signInFromReauth() {
-    if (reauth === 'close') await signInAgain(closeKey, {})
-    else if (paying?.id) await signInAgain(payoutKey, { lineId: paying.id, method, ref } satisfies PayoutDraft)
+    if (reauth === 'close') await signInAgain(closeKey, userId, {})
+    else if (paying?.id) await signInAgain(payoutKey, userId, { lineId: paying.id, method, ref } satisfies PayoutDraft)
   }
 
   async function confirmPay() {
