@@ -169,7 +169,7 @@ for (const probe of W3_28_HOUSEHOLDS) {
       await page.locator('#password').waitFor()
       // Keycloak may hide the username of a live SSO session and show the attempted user instead: fill the field only when it is editable.
       const username = page.locator('#username')
-      if ((await username.count()) > 0 && (await username.isEditable())) await username.fill(ACCOUNTANT.phone)
+      if ((await username.count()) > 0 && (await username.isVisible()) && (await username.isEditable())) await username.fill(ACCOUNTANT.phone)
       else await expect(page.locator('#kc-attempted-username')).toContainText(ACCOUNTANT.phone)
       await page.locator('#password').fill(releasePassword())
       await page.locator('#kc-login').click()
