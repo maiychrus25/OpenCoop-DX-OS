@@ -39,8 +39,11 @@ export default async function ManagerLayout({ children }: { children: React.Reac
 
   return (
     <AppShell 
-      role="manager" 
+      role="manager"
+      dashboardTitle="Bảng điều hành HTX"
       roles={session.user.roles}
+      userId={session.user.id}
+      htxCode={session.user.htxCode}
       userName={session.user.name || 'Trưởng HTX'} 
       navItems={navItems}
       htxName={htxProfile?.name || 'Chưa cập nhật'}

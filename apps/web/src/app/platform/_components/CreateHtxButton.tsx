@@ -70,7 +70,7 @@ export function CreateHtxButton() {
             <legend>Tài khoản Trưởng HTX đầu tiên</legend>
             <label>Họ và tên<input required minLength={2} value={form.fullName} onChange={set('fullName')} /></label>
             <label>Số điện thoại (tên đăng nhập)<input required type="tel" minLength={10} value={form.phone} onChange={set('phone')} /></label>
-            <label>Mật khẩu<input required minLength={6} value={form.pin} onChange={set('pin')} /></label>
+            <label>Mật khẩu<input required type="password" autoComplete="new-password" minLength={6} value={form.pin} onChange={set('pin')} /></label>
           </fieldset>
           {error && <p role="alert" className={kit.error}>{error}</p>}
           <div className={styles.actions}>

@@ -32,8 +32,11 @@ export default async function AccountantLayout({ children }: { children: React.R
 
   return (
     <AppShell
+      dashboardTitle="Không gian kế toán"
       role="accountant"
       roles={session.user.roles}
+      userId={session.user.id}
+      htxCode={session.user.htxCode}
       userName={session.user.name || 'Kế toán'}
       navItems={navItems}
       htxName={htxProfile?.name || 'Chưa cập nhật'}

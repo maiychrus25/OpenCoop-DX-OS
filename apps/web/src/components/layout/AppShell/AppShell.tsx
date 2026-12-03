@@ -3,12 +3,13 @@
 
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import styles from './AppShell.module.css'
 import { Sidebar, NavItem } from '../Sidebar/Sidebar'
 import { TopBar } from '../TopBar/TopBar'
 import { BottomNav } from '../BottomNav/BottomNav'
+import { WorkspaceFrameContent, WorkspaceShell } from '../WorkspaceShell/WorkspaceShell'
 import { Toaster } from 'sonner'
 import { ROLE_LABELS, isHumanRole, type HumanRole } from '@/lib/auth/roles'
 
@@ -34,8 +35,11 @@ export interface AppShellProps {
   /** Every role of the account; the role switcher shows with two or more. */
   roles?: HumanRole[]
   userName: string
+  userId?: string
+  htxCode?: string | null
   navItems: NavItem[]
   hideSidebar?: boolean
+  dashboardTitle?: string
   htxName?: string
   htxLocation?: string
   /** Shown in the account menu. */
@@ -47,12 +51,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   role, 
   roles,
   userName,
+  userId,
+  htxCode,
   navItems,
   hideSidebar = false,
+  dashboardTitle,
   htxName,
   htxLocation,
   phone
 }) => {
+  const [workspaceMode, setWorkspaceMode] = useState<'desktop' | 'embedded' | null>(null)
+  useLayoutEffect(() => {
+    setWorkspaceMode(window.frameElement?.hasAttribute('data-workspace-app') ? 'embedded' : 'desktop')
+  }, [])
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // The menu as a narrow rail of icons, remembered in this browser.
   const [collapsed, setCollapsed] = useState(false)
@@ -76,6 +87,40 @@ export const AppShell: React.FC<AppShellProps> = ({
   const pageName = navItems
     .filter((item) => [item.href, ...(item.match ?? [])].some((href) => pathname === href || pathname?.startsWith(`${href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0]?.label
+
+  // Keep platform_admin and bare routes (hideSidebar) on the lightweight admin shell.
+  if (!hideSidebar && role !== 'platform_admin') {
+    if (!workspaceMode) return null
+    if (workspaceMode === 'embedded') {
+      return (
+        <>
+          <WorkspaceFrameContent role={role} navItems={navItems} dashboardTitle={dashboardTitle}>
+            {children}
+          </WorkspaceFrameContent>
+          <Toaster position="top-right" richColors />
+        </>
+      )
+    }
+    return (
+      <>
+        <WorkspaceShell
+          role={role}
+          dashboardTitle={dashboardTitle}
+          roles={roles}
+          userName={userName}
+          userId={userId}
+          htxCode={htxCode}
+          navItems={navItems}
+          htxName={htxName}
+          htxLocation={htxLocation}
+          phone={phone}
+        >
+          {children}
+        </WorkspaceShell>
+        <Toaster position="top-right" richColors />
+      </>
+    )
+  }
 
   return (
     <div

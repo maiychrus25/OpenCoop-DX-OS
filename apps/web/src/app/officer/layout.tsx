@@ -38,8 +38,11 @@ export default async function OfficerLayout({ children }: { children: React.Reac
 
   return (
     <AppShell 
+      dashboardTitle="Không gian kỹ thuật"
       role="officer" 
       roles={session.user.roles}
+      userId={session.user.id}
+      htxCode={session.user.htxCode}
       userName={session.user.name || 'Cán bộ Kỹ thuật'} 
       navItems={navItems}
       htxName={htxProfile?.name || 'Chưa cập nhật'}

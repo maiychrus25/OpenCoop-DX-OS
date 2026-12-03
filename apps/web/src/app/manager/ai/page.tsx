@@ -4,6 +4,7 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { AgentBudgetBanner } from '@/components/features/agent/AgentBudgetBanner'
+import { AgentNavigation } from '@/components/features/agent/AgentNavigation'
 import { AutoLane } from '@/components/features/agent/AutoLane'
 import { CampaignPanel } from '@/components/features/agent/CampaignPanel'
 import { ProposalInbox } from '@/components/features/agent/ProposalInbox'
@@ -22,7 +23,8 @@ export default async function ManagerAiInboxPage({ searchParams }: { searchParam
   const budgetLevel = await cooperativeBudgetLevel(tenant.htxCode)
 
   return (
-    <>
+    <div className="space-y-4">
+      <AgentNavigation role="manager" active="inbox" />
       <TelegramHealthBanner {...health} />
       <AgentBudgetBanner level={budgetLevel} />
       <CampaignPanel />
@@ -31,6 +33,6 @@ export default async function ManagerAiInboxPage({ searchParams }: { searchParam
         focusId={typeof searchParams?.proposal === 'string' ? searchParams.proposal : undefined}
         autoLane={<AutoLane role="manager" />}
       />
-    </>
+    </div>
   )
 }

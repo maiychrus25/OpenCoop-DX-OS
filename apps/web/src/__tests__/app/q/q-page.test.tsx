@@ -63,12 +63,15 @@ test('a snapshot from before phase 2 renders the old content: no batch layer, le
   expect(screen.getByRole('link', { name: 'Xem giấy chứng nhận 1' })).toHaveAttribute('href', '/api/lot/TC-CHE-20261128-001/certificate?key=key%2Flegacy.pdf')
 })
 
-test('a lot with no data left out has only the header and disclaimer', async () => {
+test('a lot with no layers displays its identity and the unavailable audit result', async () => {
   const empty = { ...base, parcels: [], htx_name: null, journal_summaries: [], batches: [], intake: [], certificates: [], certificate_keys: [] }
   load({ trace: empty, today: '2026-11-28', verification: [] })
   render(await pageFor('TC-CHE-20261128-001'))
   expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0)
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Chè · Đinh')
+  expect(screen.getByText('Chưa có kết quả đối chiếu trong sổ audit cho lô này.')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Kiểm chứng trong sổ audit' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Hồ sơ HTX' })).not.toBeInTheDocument()
 })
 
 test('an unknown lot shows the not-found card and no layer', async () => {
@@ -76,6 +79,7 @@ test('an unknown lot shows the not-found card and no layer', async () => {
   render(await pageFor('TC-KHONG-CO'))
   expect(screen.getByRole('heading', { name: 'Không tìm thấy dữ liệu' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Tra cứu mã lô' })).toHaveAttribute('href', '/#lot-lookup-title')
 })
 
 test('a code with a slash is refused before any lookup', async () => {
@@ -85,9 +89,11 @@ test('a code with a slash is refused before any lookup', async () => {
 })
 
 test('the verification block is labelled for screen readers', async () => {
-  load({ trace: base, today: '2026-11-28', verification: ['Chuỗi audit khớp.'] })
+  load({ trace: base, today: '2026-11-28', verification: ['Chuỗi audit khớp.'], htxCode: 'TC' })
   render(await pageFor('TC-CHE-20261128-001'))
   expect(within(screen.getByRole('region', { name: 'Kiểm chứng trong sổ audit' })).getByText('Chuỗi audit khớp.')).toBeInTheDocument()
+  expect(screen.queryByText('Chưa có kết quả đối chiếu trong sổ audit cho lô này.')).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Hồ sơ HTX' })).toHaveAttribute('href', '/htx/TC')
 })
 
 test('a certificate revoked after export reads "Đã thu hồi" even before its expiry', async () => {

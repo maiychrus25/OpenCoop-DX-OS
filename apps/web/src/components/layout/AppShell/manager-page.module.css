@@ -13,10 +13,14 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.page::before,
+:global([data-workspace-route]):has(.page) {
   background:
     linear-gradient(light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 89%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 80%, transparent))),
     var(--color-surface-page) url('../../features/schedule/harvest-landscape.webp') center bottom / cover no-repeat;
 }
+:global([data-workspace-route]) .page::before { content: none; }
 .hero {
   position: relative;
   isolation: isolate;

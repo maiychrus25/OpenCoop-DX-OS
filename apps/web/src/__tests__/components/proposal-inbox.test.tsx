@@ -64,6 +64,26 @@ describe('ProposalInbox', () => {
     jest.resetAllMocks()
   })
 
+  test('shows channel and audit digests from the stored proposal', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [{
+          ...sampleItem,
+          replyChannel: 'zalo',
+          policy: { verdicts: [], evaluated_at: sampleItem.createdAt, digest: 'policy-hash' },
+        }],
+      }),
+    })
+
+    render(<ProposalInbox role="officer" />)
+    expect(await screen.findByText('Tiếp nhận qua Zalo')).toBeVisible()
+    const audit = screen.getByText('Dấu kiểm tra và đối chiếu').closest('details')
+    expect(audit).toHaveTextContent(sampleItem.evidence.sha256)
+    expect(audit).toHaveTextContent('policy-hash')
+  })
+
   test('renders proposal card, enforces reject note and posts decision', async () => {
     const fetchMock = jest
       .fn()

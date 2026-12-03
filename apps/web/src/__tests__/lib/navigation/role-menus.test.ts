@@ -29,6 +29,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Nông hộ', '/manager/households', 'Quản trị', 'Users'),
     e('Bản đồ đối tác', '/manager/partner-map', 'Quản trị', 'Map'),
     e('Hồ sơ HTX', '/manager/profile', 'Quản trị', 'Landmark'),
+    e('Kho tài liệu P.A.R.A', '/manager/documents', 'Quản trị', 'FolderOpen'),
     e('Bản tin', '/manager/bulletin', 'Quản trị', 'Newspaper'),
     e('Thông báo', '/manager/notifications', 'Quản trị', 'Bell'),
     e('Thông báo Zalo', '/manager/zalo', 'Quản trị', 'MessageSquare'),
@@ -36,6 +37,8 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Hội thoại khách', '/manager/conversations', 'Ứng dụng', 'MessageSquare'),
     e('Việc của tôi', '/manager/tasks', 'Ứng dụng', 'ListChecks'),
     e('Đề xuất AI', '/manager/ai', 'Ứng dụng', 'Sparkles'),
+    e('Luồng sự kiện', '/manager/ai/events', 'Ứng dụng', 'List'),
+    e('Sơ đồ workflow', '/manager/ai/workflows', 'Ứng dụng', 'Workflow'),
     e('Kho ứng dụng', '/manager/app-store', 'Ứng dụng', 'Store'),
   ],
   officer: [
@@ -50,6 +53,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Nhật ký bệnh', '/officer/diseases', 'Vận hành', 'Stethoscope'),
     e('Danh mục thuốc', '/officer/pesticides', 'Vận hành', 'FlaskConical'),
     e('Tài liệu', '/officer/documents', 'Tài nguyên', 'FolderOpen'),
+    e('Bản tin', '/officer/bulletin', 'Tài nguyên', 'Newspaper'),
     e('Chatbot', '/officer/chat', 'Tài nguyên', 'MessageCircle'),
     e('Đề xuất AI', '/officer/ai', 'Tài nguyên', 'Sparkles'),
     e('Hội thoại khách', '/officer/conversations', 'Ứng dụng', 'MessageSquare'),
@@ -96,10 +100,10 @@ const labels = (role: Role, packs: string[]) => menuFor(role, packs).map((entry)
 
 describe('menuFor without a pack', () => {
   test('manager keeps the core entries only', () => {
-    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Kho ứng dụng'])
+    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Kho tài liệu P.A.R.A', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Luồng sự kiện', 'Sơ đồ workflow', 'Kho ứng dụng'])
   })
   test('officer keeps the core entries only', () => {
-    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
+    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Bản tin', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
   })
   test('Đề xuất AI is in the accountant menu and not in the farmer menu', () => {
     expect(labels('farmer', ['tea-core'])).not.toContain('Đề xuất AI')

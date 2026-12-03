@@ -24,10 +24,16 @@ function block(re: RegExp, label: string, source = css, file = 'globals.css'): D
 const LIGHT_BLOCK = /(?:^|\n):root\s*\{([^}]*)\}/
 const DARK_MEDIA_BLOCK = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/
 const DARK_ATTR_BLOCK = /(?:^|\n):root\[data-theme="dark"\]\s*\{([^}]*)\}/
+const GRAPHITE_LIGHT_BLOCK = /(?:^|\n):root\[data-palette="graphite"\]\s*\{([^}]*)\}/
+const GRAPHITE_DARK_MEDIA_BLOCK = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\[data-palette="graphite"\]:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/
+const GRAPHITE_DARK_ATTR_BLOCK = /(?:^|\n):root\[data-palette="graphite"\]\[data-theme="dark"\]\s*\{([^}]*)\}/
 
 const light = block(LIGHT_BLOCK, ':root')
 const darkMedia = block(DARK_MEDIA_BLOCK, 'prefers-color-scheme dark')
 const darkAttr = block(DARK_ATTR_BLOCK, ':root[data-theme="dark"]')
+const graphiteLight = block(GRAPHITE_LIGHT_BLOCK, ':root[data-palette="graphite"]')
+const graphiteDarkMedia = block(GRAPHITE_DARK_MEDIA_BLOCK, 'graphite prefers-color-scheme dark')
+const graphiteDarkAttr = block(GRAPHITE_DARK_ATTR_BLOCK, ':root[data-palette="graphite"][data-theme="dark"]')
 
 const hasColorLiteral = (v: string) => /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(v)
 const lightColorTokens = Object.keys(light).filter((k) => hasColorLiteral(light[k]))
@@ -109,8 +115,10 @@ const TEXT_PAIRS: Array<[string, string]> = [
 ]
 
 const THEMES: Array<[string, Decls]> = [
-  ['light', light],
-  ['dark', { ...light, ...darkAttr }],
+  ['emerald light', light],
+  ['emerald dark', { ...light, ...darkAttr }],
+  ['graphite light', { ...light, ...graphiteLight }],
+  ['graphite dark', { ...light, ...darkAttr, ...graphiteDarkAttr }],
 ]
 
 describe('theme tokens', () => {
@@ -125,6 +133,9 @@ describe('theme tokens', () => {
 
   it('declares the same dark values for the media query and data-theme="dark"', () => {
     expect(darkMedia).toEqual(darkAttr)
+    expect(graphiteDarkMedia).toEqual(graphiteDarkAttr)
+    expect(Object.keys(graphiteLight).filter((k) => !(k in light))).toEqual([])
+    expect(Object.keys(graphiteDarkAttr).filter((k) => !(k in light))).toEqual([])
   })
 
   it('declares no dark-only tokens', () => {
@@ -220,6 +231,19 @@ describe('dxos-app.css tokens match globals.css', () => {
   const appLight = block(LIGHT_BLOCK, ':root', appCss, 'dxos-app.css')
   const appDarkMedia = block(DARK_MEDIA_BLOCK, 'prefers-color-scheme dark', appCss, 'dxos-app.css')
   const appDarkAttr = block(DARK_ATTR_BLOCK, ':root[data-theme="dark"]', appCss, 'dxos-app.css')
+  const appGraphiteLight = block(GRAPHITE_LIGHT_BLOCK, ':root[data-palette="graphite"]', appCss, 'dxos-app.css')
+  const appGraphiteDarkMedia = block(
+    GRAPHITE_DARK_MEDIA_BLOCK,
+    'graphite prefers-color-scheme dark',
+    appCss,
+    'dxos-app.css',
+  )
+  const appGraphiteDarkAttr = block(
+    GRAPHITE_DARK_ATTR_BLOCK,
+    ':root[data-palette="graphite"][data-theme="dark"]',
+    appCss,
+    'dxos-app.css',
+  )
 
   it('has every colour token of globals.css', () => {
     expect(lightColorTokens.filter((t) => !(t in appLight))).toEqual([])
@@ -239,6 +263,9 @@ describe('dxos-app.css tokens match globals.css', () => {
   it.each([
     ['prefers-color-scheme dark', appDarkMedia, darkMedia],
     [':root[data-theme="dark"]', appDarkAttr, darkAttr],
+    [':root[data-palette="graphite"]', appGraphiteLight, graphiteLight],
+    ['graphite prefers-color-scheme dark', appGraphiteDarkMedia, graphiteDarkMedia],
+    [':root[data-palette="graphite"][data-theme="dark"]', appGraphiteDarkAttr, graphiteDarkAttr],
   ])('declares the %s block exactly as globals.css', (_label, app, globals) => {
     expect(app).toEqual(globals)
   })

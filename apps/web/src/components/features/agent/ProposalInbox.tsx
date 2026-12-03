@@ -719,6 +719,8 @@ export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
     const subjectById = new Map((item.subjects ?? []).map((s) => [s.id, s]))
     const decidable = view === 'open' && item.canDecide && item.status === 'proposed'
     const error = cardError?.item.id === item.id ? cardError : null
+    const evidenceDigest = item.evidence?.sha256
+    const policyDigest = item.policy?.digest
 
     return (
       <Card key={item.id} id={`proposal-${item.id}`} className={`${styles.card} ${focusedId === item.id ? styles.focused : ''}`}>
@@ -761,6 +763,9 @@ export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
 
         <p className={styles.reason}>{item.reasonVi}</p>
         <PolicyChips item={item} />
+        {item.replyChannel && (
+          <p className={styles.source}>Tiếp nhận qua {item.replyChannel === 'telegram' ? 'Telegram' : 'Zalo'}</p>
+        )}
 
         {item.preview.length > 0 && (
           <div className={styles.section}>
@@ -842,6 +847,16 @@ export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
           )}
         </div>
 
+        {(evidenceDigest || policyDigest) && (
+          <details className={styles.audit}>
+            <summary>Dấu kiểm tra và đối chiếu</summary>
+            <dl>
+              {evidenceDigest && <div><dt>Mã băm bằng chứng</dt><dd><code>{evidenceDigest}</code></dd></div>}
+              {policyDigest && <div><dt>Mã băm chính sách</dt><dd><code>{policyDigest}</code></dd></div>}
+            </dl>
+          </details>
+        )}
+
         {view === 'history' && (
           <div className={styles.historyMeta}>
             <span>
@@ -915,16 +930,6 @@ export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
           >
             Lịch sử
           </button>
-          {!isAccountant && (
-            <Link href={`/${role}/ai/settings`} className={styles.tab}>
-              Cài đặt
-            </Link>
-          )}
-          {role === 'manager' && (
-            <Link href="/manager/ai/apps" className={styles.tab}>
-              Xưởng mini-app
-            </Link>
-          )}
         </div>
 
         <div className={styles.filters}>
@@ -994,41 +999,45 @@ export function ProposalInbox({ role, focusId, autoLane }: ProposalInboxProps) {
         />
       )}
 
-      {isLoading && items.length === 0 ? (
-        <div className={styles.list} aria-busy="true" aria-label="Đang tải đề xuất">
-          {[1, 2].map((idx) => (
-            <Card key={idx} className={styles.card}>
-              <Skeleton variant="text" width="45%" height={20} />
-              <Skeleton variant="text" width="90%" height={16} />
-              <Skeleton variant="rect" width="100%" height={64} />
+      <div className={`${styles.lanes} ${view === 'open' && autoLane ? styles.lanesSplit : ''}`}>
+        <section className={styles.approvalLane}>
+          {view === 'open' && <h2 className={styles.laneTitle}>Cần người duyệt</h2>}
+          {isLoading && items.length === 0 ? (
+            <div className={styles.list} aria-busy="true" aria-label="Đang tải đề xuất">
+              {[1, 2].map((idx) => (
+                <Card key={idx} className={styles.card}>
+                  <Skeleton variant="text" width="45%" height={20} />
+                  <Skeleton variant="text" width="90%" height={16} />
+                  <Skeleton variant="rect" width="100%" height={64} />
+                </Card>
+              ))}
+            </div>
+          ) : loadFailed ? (
+            <Card className={styles.stateCard}>
+              <p className={styles.errorText}>{LOAD_FAILED_MESSAGE}</p>
+              <Button variant="secondary" onClick={load}>
+                Thử lại
+              </Button>
             </Card>
-          ))}
-        </div>
-      ) : loadFailed ? (
-        <Card className={styles.stateCard}>
-          <p className={styles.errorText}>{LOAD_FAILED_MESSAGE}</p>
-          <Button variant="secondary" onClick={load}>
-            Thử lại
-          </Button>
-        </Card>
-      ) : shown.length === 0 ? (
-        <Card className={styles.stateCard}>
-          <Sparkles size={28} className={styles.emptyIcon} aria-hidden="true" />
-          <p className={styles.emptyText}>{isAccountant ? 'Chưa có đề xuất nào cần duyệt' : 'Chưa có đề xuất nào'}</p>
-        </Card>
-      ) : visible.length === 0 ? (
-        <Card className={styles.stateCard}>
-          <p className={styles.emptyText}>
-            {view === 'open' && laneItems.length === 0 ? 'Không có đề xuất nào cần duyệt' : 'Không có đề xuất khớp bộ lọc'}
-          </p>
-        </Card>
-      ) : view === 'open' ? (
-        <ProposalLanes items={visible} renderItem={renderCard} />
-      ) : (
-        <div className={styles.list}>{visible.map((item) => renderCard(item))}</div>
-      )}
-
-      {view === 'open' && <ScheduledRunsContext.Provider value={scheduledRuns}>{autoLane}</ScheduledRunsContext.Provider>}
+          ) : shown.length === 0 ? (
+            <Card className={styles.stateCard}>
+              <Sparkles size={28} className={styles.emptyIcon} aria-hidden="true" />
+              <p className={styles.emptyText}>{isAccountant ? 'Chưa có đề xuất nào cần duyệt' : 'Chưa có đề xuất nào'}</p>
+            </Card>
+          ) : visible.length === 0 ? (
+            <Card className={styles.stateCard}>
+              <p className={styles.emptyText}>
+                {view === 'open' && laneItems.length === 0 ? 'Không có đề xuất nào cần duyệt' : 'Không có đề xuất khớp bộ lọc'}
+              </p>
+            </Card>
+          ) : view === 'open' ? (
+            <ProposalLanes items={visible} renderItem={renderCard} />
+          ) : (
+            <div className={styles.list}>{visible.map((item) => renderCard(item))}</div>
+          )}
+        </section>
+        {view === 'open' && <ScheduledRunsContext.Provider value={scheduledRuns}>{autoLane}</ScheduledRunsContext.Provider>}
+      </div>
 
       <Modal isOpen={editTarget !== null} onClose={closeEditModal} title="Sửa rồi duyệt" size="sm">
         <form onSubmit={submitEdit} className={styles.modalForm}>

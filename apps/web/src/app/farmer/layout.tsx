@@ -54,8 +54,11 @@ export default async function FarmerLayout({ children }: { children: React.React
 
   return (
     <AppShell 
+      dashboardTitle="Không gian xã viên"
       role="farmer" 
       roles={session.user.roles}
+      userId={session.user.id}
+      htxCode={session.user.htxCode}
       userName={session.user.name || 'Nông dân'} 
       navItems={navItems}
       htxName={htxProfile?.name || 'Chưa cập nhật'}

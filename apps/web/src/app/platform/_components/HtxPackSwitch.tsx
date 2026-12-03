@@ -4,6 +4,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { PACK_IDS, type PackId } from '@/domain/packs/packs'
 import styles from './platform.module.css'
@@ -12,6 +13,7 @@ const PACK_LABELS: Record<PackId, string> = { 'tea-core': 'Gói chè (tea-core)'
 
 /** One checkbox per catalogue pack for a cooperative; each change is saved at once. */
 export function HtxPackSwitch({ htxCode, initialPacks }: { htxCode: string; initialPacks: string[] }) {
+  const router = useRouter()
   const [packs, setPacks] = useState(initialPacks)
   const [busy, setBusy] = useState(false)
 
@@ -28,6 +30,7 @@ export function HtxPackSwitch({ htxCode, initialPacks }: { htxCode: string; init
       if (!res.ok) throw new Error()
       setPacks(next)
       toast.success(`Đã lưu gói ngành của ${htxCode}`)
+      router.refresh()
     } catch {
       toast.error('Không lưu được gói ngành. Thử lại sau.')
     } finally {

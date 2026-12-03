@@ -4,16 +4,16 @@
 import { createElement } from 'react'
 import {
   Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
-  ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
-  Sprout, Stethoscope, Store, User, Users, Wallet, type LucideIcon,
+  List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
+  Sprout, Stethoscope, Store, User, Users, Wallet, Workflow, type LucideIcon,
 } from 'lucide-react'
 import type { NavItem } from '@/components/layout/Sidebar/Sidebar'
 import type { MenuEntry } from './role-menus'
 
 const ICONS: Record<string, LucideIcon> = {
   Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
-  ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
-  Sprout, Stethoscope, Store, User, Users, Wallet,
+  List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
+  Sprout, Stethoscope, Store, User, Users, Wallet, Workflow,
 }
 
 /** Menu entries as shell items: the icon name becomes an icon, and `badges` (by href) attaches the counts a layout computed. */

@@ -1,0 +1,16 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "public-details"}}
+<h2>{{.Name}}</h2>
+<dl>
+  <dt>Mã tài sản</dt><dd>{{.Code}}</dd>
+  <dt>Nhóm tài sản</dt><dd>{{.Category}}</dd>
+  <dt>Trạng thái</dt><dd>{{status .Status}}</dd>
+  {{if .Location}}<dt>Vị trí</dt><dd>{{.Location}}</dd>{{end}}
+  {{if .NextMaintenanceOn}}<dt>Bảo trì kế tiếp</dt><dd>{{day .NextMaintenanceOn}}</dd>{{end}}
+</dl>
+{{end}}
+{{define "public"}}{{template "header" .}}
+<header class="app-header"><h1>Kiểm kê tài sản</h1></header>
+<article class="card">{{template "public-details" .Public}}</article>
+{{template "footer" .}}{{end}}

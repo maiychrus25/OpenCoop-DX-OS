@@ -67,6 +67,9 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/parcels/[id]/approve-harvest',
   ],
   miniApp: [
+    // Workspace layer (organization vitality): web only.
+    'GET /api/vitality',
+    'POST /api/vitality/strategy-propose',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.
     'GET /api/leaf-grades',
     'POST /api/leaf-grades',

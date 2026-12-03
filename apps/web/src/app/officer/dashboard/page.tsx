@@ -18,6 +18,7 @@ import { loadOverview } from './overview-query'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadOrganizationVitality } from '@/infrastructure/db/vitality/vitality-services'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import styles from '@/components/features/officer-web/overview.module.css'
@@ -41,7 +42,8 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
       prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
       loadDashboardCards('officer', htxCode),
     ])
-    return <CoreDashboard role="officer" userName={session.user.name || 'Cán bộ KT'} htxName={htx?.name ?? ''} cards={cards} />
+    const vitalityData = await loadOrganizationVitality(htxCode, htx?.name ?? undefined)
+    return <CoreDashboard role="officer" userName={session.user.name || 'Trưởng bộ phận'} htxName={htx?.name ?? ''} cards={cards} vitalityData={vitalityData} />
   }
   const now = new Date()
   const [data, cards] = await Promise.all([loadOverview(htxProfileId, now, Number(searchParams?.page ?? 1)), loadDashboardCards('officer', htxCode)])

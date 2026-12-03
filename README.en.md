@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 <div align="center">
 
-  <img src="./apps/web/public/icon-192x192.png" alt="OpenCoop DX-OS Logo" width="88" height="88">
+  <img src="./apps/web/public/opencoop-mark.svg" alt="OpenCoop DX-OS Logo" width="88" height="88">
 
   <h1>OpenCoop DX-OS</h1>
 

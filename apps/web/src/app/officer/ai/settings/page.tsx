@@ -3,6 +3,7 @@
 
 import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
+import { AgentNavigation } from '@/components/features/agent/AgentNavigation'
 import { AgentSettingsPanel } from '@/components/features/agent/AgentSettingsPanel'
 import { AutopilotSection } from '@/components/features/agent/AutopilotSection'
 import { CareSwitch } from '@/components/features/care/CareSwitch'
@@ -14,9 +15,10 @@ export default async function OfficerAiSettingsPage() {
 
   return (
     <>
+      <AgentNavigation role="officer" active="settings" />
+      <AutopilotSection role="officer" />
       <AgentSettingsPanel role="officer" />
       <CareSwitch />
-      <AutopilotSection role="officer" />
     </>
   )
 }

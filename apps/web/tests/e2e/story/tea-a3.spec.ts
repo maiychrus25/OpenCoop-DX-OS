@@ -70,7 +70,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
   const farmer = await farmerContext.newPage()
 
   await test.step('the farmer sees the active withdrawal on A3', async () => {
-    await keycloakLogin(farmer, 'farmer_tc', DEMO_PASSWORD, 'farmer')
+    // 80% is the shell default, kept on purpose: no iframe click here, and at 100% on 1280x720 the lot modal is clipped by the route window and the Dock sits under the "Tạo lô hàng" click point (product finding).
+    await keycloakLogin(farmer, 'farmer_tc', DEMO_PASSWORD, 'farmer', false)
     await expect(farmer.getByText(/^Thửa TC-A3 còn \d+ ngày cách ly$/)).toBeVisible()
   })
 
@@ -106,7 +107,7 @@ test('một ngày của lô chè A3', async ({ browser }) => {
     reportId = body.data.report_id
     expect(reportId).toBeTruthy()
     console.log(`tea diagnosis of the synthetic leaf: ${body.data.disease_name}, confidence ${body.data.confidence_score}, uncertain ${body.data.uncertain}`)
-    await expect(farmer.getByRole('status')).toHaveText('Đã gửi cán bộ kỹ thuật xem')
+    await expect(farmer.getByRole('status').filter({ hasText: 'Đã gửi cán bộ kỹ thuật xem' })).toHaveText('Đã gửi cán bộ kỹ thuật xem')
     if (body.data.uncertain) await expect(farmer.getByText('Không xác định', { exact: true }).first()).toBeVisible()
 
     // The web app drops the model name from the answer, so the disease-api access log shows which model served it.
@@ -116,7 +117,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
 
   const officerContext = await browser.newContext()
   const officer = await officerContext.newPage()
-  await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer')
+  // 80% is the shell default, kept on purpose: no iframe click here, and at 100% on 1280x720 the lot modal is clipped by the route window and the Dock sits under the "Tạo lô hàng" click point (product finding).
+  await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', false)
 
   await test.step('harvest approval and a lot of A3 are refused while the withdrawal is active', async () => {
     const parcels = await (await officer.request.get('/api/farm/parcels')).json()

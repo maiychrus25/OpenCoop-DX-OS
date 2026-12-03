@@ -87,10 +87,14 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.inputsPage::before,
+:global([data-workspace-route]):has(.inputsPage) {
   background:
     linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 58%, transparent), var(--color-surface-page)), light-dark(color-mix(in srgb, var(--color-surface-card) 91%, transparent), color-mix(in srgb, var(--color-surface-page) 92%, transparent)) 62%, light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 75%, transparent))),
     var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
 }
+:global([data-workspace-route]) .inputsPage::before { content: none; }
 .inputsHero {
   position: relative;
   isolation: isolate;
@@ -244,6 +248,8 @@
   pointer-events: none;
   z-index: -1;
 }
+:global([data-workspace-route]) .settlementPage { position: relative; isolation: isolate; }
+:global([data-workspace-route]) .settlementPage::after { position: absolute; }
 .settlementPage .settlementHero { min-height: 134px; gap: 20px; }
 .settlementPage .settlementHero::before {
   flex-basis: clamp(68px, 8vw, 138px);

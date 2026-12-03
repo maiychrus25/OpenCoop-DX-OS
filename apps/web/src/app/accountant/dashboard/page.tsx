@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadOrganizationVitality } from '@/infrastructure/db/vitality/vitality-services'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import kit from '@/components/features/dashboard/page-kit.module.css'
@@ -39,7 +40,11 @@ export default async function AccountantDashboard() {
   }
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (profileId && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} />
+    const [cards, vitalityData] = await Promise.all([
+      loadDashboardCards('accountant', htxCode!),
+      loadOrganizationVitality(htxCode!, htxName),
+    ])
+    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={cards} vitalityData={vitalityData} />
   }
   const [board, cards] = await Promise.all([
     profileId ? loadDirectorBoard(profileId, new Date(), 'accountant') : null,

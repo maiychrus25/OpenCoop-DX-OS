@@ -33,6 +33,31 @@
 
 .chatMain { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .chatHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px; flex-shrink: 0; }
+.workspaceHeader {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-sunken);
+}
+
+.workspaceTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0 auto 0 0;
+  color: var(--color-ink-primary);
+  font-size: var(--font-size-card-title);
+  font-weight: 700;
+}
+
+.workspaceTitle svg {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.workspaceHeader .modeTabs {
+  margin-right: 0;
+}
+
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .headerActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .headerButton { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border: 1px solid var(--color-border-default); border-radius: 9999px; background: var(--color-surface-card); color: var(--color-ink-primary); font-size: 13px !important; }
@@ -109,14 +134,124 @@
 .emptyState { max-width: 760px; margin: 0 auto; padding: 16px 24px; text-align: center; }
 .emptyState h2 { font-size: clamp(22px, 2.5vw, 30px); line-height: 1.4; font-weight: 400; margin: 0; }
 
+.assistantIcon {
+  display: inline-grid;
+  width: 54px;
+  height: 54px;
+  margin-bottom: var(--spacing-3);
+  place-items: center;
+  border-radius: var(--rounded-lg);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.promptList,
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-3);
+}
+
+.prompt,
+.tools a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  min-height: 44px;
+  min-width: 0;
+  padding: var(--spacing-1) var(--spacing-3);
+  border-radius: var(--rounded-md);
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-label);
+}
+
+.chatLayout .prompt {
+  border: 1px solid var(--color-border-default);
+  background: var(--color-surface-card);
+  font-size: var(--font-size-label);
+}
+
+.prompt:hover,
+.tools a:hover {
+  background: var(--color-primary-subtle);
+}
+
+.tools a:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.tools svg {
+  flex: none;
+}
+
 .historyDrawer { position: fixed; inset: 0 0 0 auto; margin: 0 0 0 auto; padding: 0; height: 100dvh; max-height: 100dvh; width: min(340px, 90vw); max-width: 90vw; border: 0; border-left: 1px solid var(--color-border-default); color: var(--color-ink-primary); background: var(--color-surface-sunken); }
 .historyDrawer::backdrop { background: var(--color-modal-overlay); }
 .drawerContent { height: 100%; display: flex; flex-direction: column; }
 .drawerHeading { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 18px; }
 .drawerHeading h2 { margin: 0; font-size: 15px; font-weight: 700; }
 
+.assistantHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: 16px 20px 10px;
+}
+
+.assistantEmblem {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--rounded-lg);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.assistantHeading { flex: 1; min-width: 0; }
+.assistantHeading h1 { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 650; }
+.assistantHeading p, .assistantContext p { margin: 0; color: var(--color-ink-secondary); font-size: 12px; }
+.assistantHeader .headerButton { min-width: 40px; min-height: 40px; justify-content: center; padding: 0; border-radius: var(--rounded-md); }
+.assistantContext { padding: 0 20px 10px; border-bottom: 1px solid var(--color-border-subtle); }
+.assistantContext p { display: flex; align-items: center; gap: var(--spacing-1); margin-bottom: var(--spacing-1); }
+.assistantContext svg, .prompt svg { flex: none; }
+.compactChat .modeTabs { flex-wrap: wrap; }
+.compactChat .modeTab { padding-inline: 9px; }
+.compactChat .emptyConversation { padding-bottom: 0; }
+.compactChat .emptyConversation .messages { flex: 1; }
+.compactChat .emptyState { padding: 22px 20px 16px; text-align: left; }
+.compactChat .emptyState h2 { font-size: 23px; font-weight: 600; }
+.compactChat .assistantIcon { width: 36px; height: 36px; }
+.compactChat .promptList { display: grid; grid-template-columns: minmax(0, 1fr); }
+.compactChat .prompt { width: 100%; justify-content: flex-start; text-align: left; }
+.compactChat .prompt span { flex: 1; min-width: 0; }
+.compactChat .tools { justify-content: flex-start; }
+.compactChat .tools a { padding-inline: 0; min-height: 36px; }
+.compactChat .messageColumn { padding: 18px 20px 22px; gap: 20px; }
+.compactChat .messageRowUser { display: grid; justify-items: end; gap: var(--spacing-1); }
+.compactChat .userMessage { padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--color-primary-subtle); }
+.compactChat .userMessage, .compactChat .botMessage { font-size: 14px; }
+.messageAuthor { color: var(--color-ink-secondary); font-size: 12px; }
+.replyHeading { display: flex; align-items: center; gap: var(--spacing-1); margin-bottom: var(--spacing-2); font-size: 12px; font-weight: 650; }
+.replyHeading svg { color: var(--color-primary); }
+.compactChat .composer { position: relative; max-width: none; padding: 10px 16px; border-top: 1px solid var(--color-border-subtle); }
+.compactChat .inputWrapper { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 7px 10px; gap: var(--spacing-1); border-radius: var(--rounded-lg); background: var(--color-surface-sunken); box-shadow: none; }
+.compactChat .input { grid-column: 1 / -1; min-height: 38px; max-height: min(112px, 30dvh); padding: 4px 0; font-size: 14px; }
+.compactChat .sendBtn { width: 36px; height: 36px; border-radius: var(--rounded-md); }
+.compactChat .disclaimer { position: static; }
+.composerHelp { color: var(--color-ink-secondary); font-size: 11px; }
+
 @media (max-width: 800px) {
   .chatHeader { padding: 8px 12px; }
+  .workspaceTitle { flex: 1 0 100%; }
+  .workspaceHeader .headerActions { margin-left: auto; }
+  .emptyConversation { padding-bottom: 4dvh; }
+  .emptyState { padding-inline: 12px; }
   .messageColumn { padding: 16px 16px 24px; gap: 24px; }
   .messageRowUser { max-width: 90%; }
   .composer { padding: 8px 12px max(12px, env(safe-area-inset-bottom)); }

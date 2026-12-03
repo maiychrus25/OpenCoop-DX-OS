@@ -11,12 +11,12 @@ import { test } from '../helpers/network-changed'
 import { mkdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || !process.env.E2E_STORE_SHOTS, 'Tool: set E2E_CORE=1 and E2E_STORE_SHOTS=1')
 
 const MAX_BYTES = 409_600
 const DESKTOP = { width: 1280, height: 800 }
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const appFrame = (page: Page, title: string) => page.frameLocator(`iframe[title="${title}"]`)
 
 /** Saves miniapps/<app>/store/<name>.png: the frame filling the whole window (the app page only), or the page itself. */
@@ -56,7 +56,7 @@ test.describe('store screenshots', () => {
     const title = 'Thu mua búp tươi'
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, 'Kỳ thanh toán').first().click()
+    await gotoMenuEntry(manager, 'Kỳ thanh toán')
     await manager.waitForURL('**/manager/apps/leaf-purchase/periods')
     const managerApp = appFrame(manager, title)
     await managerApp.getByRole('link', { name: 'Giá thu mua' }).click()
@@ -72,7 +72,7 @@ test.describe('store screenshots', () => {
 
     const officer = await newPage(browser)
     await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer')
-    await menuLink(officer, title).first().click()
+    await gotoMenuEntry(officer, title)
     await officer.waitForURL('**/officer/apps/leaf-purchase')
     const officerApp = appFrame(officer, title)
     // [household option, grade option, kg]; option 0 is the placeholder. The households with real-looking names come after the two demo ones.
@@ -111,7 +111,7 @@ test.describe('store screenshots', () => {
     const title = 'Cửa hàng chè'
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, title).first().click()
+    await gotoMenuEntry(manager, title)
     await manager.waitForURL('**/manager/apps/tea-shop')
     const managerApp = appFrame(manager, title)
     const products: [string, string, string, string][] = [
@@ -158,7 +158,7 @@ test.describe('store screenshots', () => {
     const round = 'Phân bón vụ xuân'
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, title).first().click()
+    await gotoMenuEntry(manager, title)
     await manager.waitForURL('**/manager/apps/farm-supply')
     const managerApp = appFrame(manager, title)
     await managerApp.locator('summary', { hasText: 'Mở đợt đăng ký mới' }).click()
@@ -179,7 +179,7 @@ test.describe('store screenshots', () => {
 
     const farmer = await newPage(browser)
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
-    await menuLink(farmer, 'Đăng ký vật tư').first().click()
+    await gotoMenuEntry(farmer, 'Đăng ký vật tư')
     await farmer.waitForURL('**/farmer/apps/farm-supply/mine')
     const farmerApp = appFrame(farmer, title)
     const registration = farmerApp.getByRole('form', { name: `Đăng ký ${round}` })
@@ -200,7 +200,7 @@ test.describe('store screenshots', () => {
     const title = 'Tour hái chè sáng sớm'
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, 'Tour đồi chè').first().click()
+    await gotoMenuEntry(manager, 'Tour đồi chè')
     await manager.waitForURL('**/manager/apps/tea-tour')
     const managerApp = appFrame(manager, 'Đặt tour đồi chè')
     await managerApp.locator('summary', { hasText: 'Tạo tour mới' }).click()

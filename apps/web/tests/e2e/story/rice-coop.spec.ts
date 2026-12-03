@@ -4,7 +4,7 @@
 // The fifth industry on the same core (spec docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md, section 4.7), on the rice
 // cooperative MX: its accounts see no tea; plot R3 shows its rotation with pond A1; the schedule of R2 in season DX2627 shows the tillering
 // stage tomorrow; an AWD reading for R1 today is accepted and a second one for the same plot and day is refused. The read steps run on a
-// desktop (1280x800) and on a phone (390x844, the menu opened with "Mở menu" below 1024 px); the writes run once, on the desktop. After
+// desktop (1280x800) and on a phone (390x844, the menu opened from the launcher); the writes run once, on the desktop. After
 // `npm run seed`, `make platform-up` (the realm import has the _mx users), `make web-up` and `bash platform/demo/seed-rice.sh` (adds MX,
 // installs rice-coop for MX, seeds plots, seasons, readings, inputs and a lot; it leaves no reading for today):
 //   E2E_CORE=1 E2E_RICE_COOP=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/rice-coop.spec.ts --project=chromium --no-deps
@@ -13,6 +13,7 @@ import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, L
 import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
+import { closeLauncher, expectCooperativeName, expectMenuEntry, expectNoTeaInMenu, gotoMenuEntry, menuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_RICE_COOP !== 'installed', 'Needs the real stack, the seed and the installed app: set E2E_CORE=1 and E2E_RICE_COOP=installed')
 
@@ -22,29 +23,21 @@ const NO_TEA = /chè/i
 const DESKTOP = { width: 1280, height: 800 }
 const PHONE = { width: 390, height: 844 }
 
-// The app's own entries (a core entry of the same label, such as a shell page, never matches).
-const menuLink = (page: Page, label: string) => page.locator('nav a[href*="/apps/rice-coop/"]', { hasText: label })
-const sidebar = (page: Page) => page.getByTestId('sidebar')
-const isPhone = (page: Page) => (page.viewportSize()?.width ?? DESKTOP.width) < 1024
+// The app's own entries in the launcher (a core entry of the same label, such as a shell page, never matches). The launcher is the menu of
+// the Workspace shell, on a desktop and on a phone alike; see helpers/workspace-menu.ts.
+const MENU = { href: '/apps/rice-coop/' }
 
-/**
- * Opens the menu on a phone. Below 1024 px the sidebar is only translated off-screen, so it counts as "visible" to Playwright: the test
- * is whether the link is inside the viewport, and the menu button is pressed when it is not. On a desktop the sidebar is always there.
- */
+/** The app's menu is in the launcher and, on a phone, inside the screen. */
 async function openMenu(page: Page): Promise<void> {
-  if (!isPhone(page)) return
-  const link = menuLink(page, 'Thửa ruộng').first()
-  if (!(await link.isVisible()) || !(await link.evaluate(el => el.getBoundingClientRect().left >= 0))) {
-    await page.getByRole('button', { name: 'Mở menu', exact: true }).click()
-  }
+  const link = (await menuEntry(page, 'Thửa ruộng', MENU)).first()
   await expect(link).toBeVisible()
   await expect(link).toBeInViewport()
+  await closeLauncher(page)
 }
 
-/** Goes to an entry of the app in the sidebar and waits for its path. */
+/** Goes to an entry of the app in the menu and waits for its path. */
 async function goTo(page: Page, label: string, path: string): Promise<void> {
-  await openMenu(page)
-  await menuLink(page, label).first().click()
+  await gotoMenuEntry(page, label, MENU)
   await page.waitForURL(`**${BASE}${path}`)
 }
 
@@ -103,9 +96,8 @@ test.describe('rice-coop installed for MX', () => {
     const manager = await newPage(browser, { viewport })
     await keycloakLogin(manager, 'manager_mx', DEMO_PASSWORD, 'manager')
     await openMenu(manager)
-    await expect(menuLink(manager, 'Thửa ruộng').first()).toBeVisible()
-    await expect(sidebar(manager)).not.toContainText(NO_TEA)
-    await expect(sidebar(manager)).toContainText('HTX Lúa Tôm Mỹ Xuyên')
+    await expectNoTeaInMenu(manager, NO_TEA)
+    await expectCooperativeName(manager, 'HTX Lúa Tôm Mỹ Xuyên')
     // The cards are read once on the server and a slow first answer is cached as a failure for 5 s, so reload until they show (bounded).
     const cards = manager.getByTestId('app-cards')
     await expect(async () => {
@@ -140,7 +132,7 @@ test.describe('rice-coop installed for MX', () => {
     await readSteps(browser, DESKTOP)
   })
 
-  test('phone: the same, with the menu opened by "Mở menu"', async ({ browser }) => {
+  test('phone: the same, with the menu opened from the launcher', async ({ browser }) => {
     await readSteps(browser, PHONE)
   })
 
@@ -176,7 +168,7 @@ test.describe('rice-coop installed for MX', () => {
   test('the manager of TC does not see the rice app', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: DESKTOP })
     await keycloakLogin(manager, 'manager_tc', DEMO_PASSWORD, 'manager')
-    await expect(manager.locator('nav a').first()).toBeVisible()
-    await expect(manager.locator('nav a', { hasText: 'Mực nước AWD' })).toHaveCount(0) // rice-coop is enabled for MX only
+    await expectMenuEntry(manager, 'Tổng quan')
+    await expectMenuEntry(manager, 'Mực nước AWD', { absent: true }) // rice-coop is enabled for MX only
   })
 })

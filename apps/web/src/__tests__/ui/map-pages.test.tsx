@@ -158,6 +158,7 @@ test('manager map draws only supplied polygons, locates centroid-only parcels an
   const rows = [drawn, point, unlocated]
   const props = { parcels: rows, selectedParcel: point, householdId: 'a&b', showSetup: false }
   const { rerender } = render(<FarmZoneMap {...props} />)
+  expect(L.map).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ zoomAnimation: false }))
   const map = (L.map as jest.Mock).mock.results[0].value
   expect(hasValidGeometry(polygon)).toBe(true)
   expect(hasValidGeometry({ type: 'Polygon', coordinates: [[[105, 21]]] })).toBe(false)

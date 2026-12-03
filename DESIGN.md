@@ -141,6 +141,142 @@ colors:
   hero-text-dark: "#ffffff"
   hero-muted: "#dbe9e1"
   hero-muted-dark: "#dbe9e1"
+  ws-wallpaper-base: "#376b55"
+  ws-wallpaper-base-dark: "#11261d"
+  ws-glass: "rgba(246, 250, 246, 0.88)"
+  ws-glass-dark: "rgba(15, 35, 26, 0.92)"
+  ws-glass-border: "rgba(255, 255, 255, 0.42)"
+  ws-glass-border-dark: "rgba(255, 255, 255, 0.12)"
+  ws-chrome: "rgba(248, 251, 248, 0.97)"
+  ws-chrome-dark: "rgba(20, 41, 30, 0.98)"
+  ws-dock-bg: "rgba(246, 250, 246, 0.84)"
+  ws-dock-bg-dark: "rgba(14, 31, 23, 0.9)"
+  ws-desktop-ink: "#f5fff6"
+  ws-desktop-ink-dark: "#e8f5ec"
+  ws-desktop-scrim: "rgba(8, 32, 22, 0.28)"
+  ws-desktop-scrim-dark: "rgba(3, 12, 8, 0.48)"
+  ws-avatar-bg: "#dcece3"
+  ws-avatar-bg-dark: "#1d3b2b"
+  ws-avatar-fg: "#145339"
+  ws-avatar-fg-dark: "#b8ebd2"
+  ws-launcher-bg: "#176c4b"
+  ws-launcher-bg-dark: "#245c44"
+  ws-launcher-fg: "#ffffff"
+  ws-launcher-fg-dark: "#f0fdf4"
+  ws-lock-base: "#254b3b"
+  ws-lock-base-dark: "#0f241b"
+  ws-lock-glass: "rgba(232, 247, 239, 0.16)"
+  ws-lock-glass-dark: "rgba(18, 40, 30, 0.56)"
+  ws-lock-border: "rgba(240, 252, 245, 0.32)"
+  ws-lock-border-dark: "rgba(180, 225, 200, 0.22)"
+  ws-lock-ink: "#f5fff8"
+  ws-lock-ink-dark: "#edf7f1"
+  ws-lock-muted: "#dceee3"
+  ws-lock-muted-dark: "#b8d1c3"
+  ws-lock-btn-bg: "#f2fbf5"
+  ws-lock-btn-bg-dark: "#e6f5ec"
+  ws-lock-btn-fg: "#144934"
+  ws-lock-btn-fg-dark: "#0d3323"
+  ws-swatch-graphite-1: "#253b5a"
+  ws-swatch-graphite-1-dark: "#253b5a"
+  ws-swatch-graphite-2: "#8b9cba"
+  ws-swatch-graphite-2-dark: "#8b9cba"
+  ws-swatch-graphite-3: "#ccd7f4"
+  ws-swatch-graphite-3-dark: "#ccd7f4"
+  ws-swatch-emerald-1: "#176c4b"
+  ws-swatch-emerald-1-dark: "#176c4b"
+  ws-swatch-emerald-2: "#8eb592"
+  ws-swatch-emerald-2-dark: "#8eb592"
+  ws-swatch-emerald-3: "#d6f05c"
+  ws-swatch-emerald-3-dark: "#d6f05c"
+  ws-surface-alt: "#f4f7f4"
+  ws-surface-alt-dark: "#162c21"
+  ws-tone-blue-ink: "#3066a4"
+  ws-tone-blue-ink-dark: "#9bbfe5"
+  ws-tone-blue-bg: "#e5f0fc"
+  ws-tone-blue-bg-dark: "#1c3547"
+  ws-tone-coral-ink: "#b9654b"
+  ws-tone-coral-ink-dark: "#edb19c"
+  ws-tone-coral-bg: "#fcece4"
+  ws-tone-coral-bg-dark: "#3d2c26"
+  ws-tone-violet-ink: "#7860b1"
+  ws-tone-violet-ink-dark: "#c2afea"
+  ws-tone-violet-bg: "#eee8fc"
+  ws-tone-violet-bg-dark: "#302b43"
+  ws-tone-green-ink: "#297958"
+  ws-tone-green-ink-dark: "#8ed0aa"
+  ws-tone-green-bg: "#e3f2e9"
+  ws-tone-green-bg-dark: "#193c2a"
+  ws-tone-amber-ink: "#aa7827"
+  ws-tone-amber-ink-dark: "#e2c27d"
+  ws-tone-amber-bg: "#fbf0d5"
+  ws-tone-amber-bg-dark: "#3c3421"
+  ws-tone-slate-ink: "#5d7180"
+  ws-tone-slate-ink-dark: "#bac9d3"
+  ws-tone-slate-bg: "#e9eef2"
+  ws-tone-slate-bg-dark: "#29363e"
+  ws-dock-home-bg: "#e0efde"
+  ws-dock-home-bg-dark: "#1b3b2a"
+  ws-dock-home-fg: "#266645"
+  ws-dock-home-fg-dark: "#95dab2"
+  ws-dock-files-bg: "#dde9f7"
+  ws-dock-files-bg-dark: "#1c324a"
+  ws-dock-files-fg: "#4b78b1"
+  ws-dock-files-fg-dark: "#9ec2ec"
+  ws-dock-members-bg: "#e8e2f3"
+  ws-dock-members-bg-dark: "#2e2640"
+  ws-dock-members-fg: "#8162a8"
+  ws-dock-members-fg-dark: "#c8b3eb"
+  ws-dock-agent-bg: "#e9e5f5"
+  ws-dock-agent-bg-dark: "#2d2742"
+  ws-dock-agent-fg: "#7a5cab"
+  ws-dock-agent-fg-dark: "#c5b2ec"
+  ws-dock-store-bg: "#f7e9d4"
+  ws-dock-store-bg-dark: "#3b2f1d"
+  ws-dock-store-fg: "#b07d30"
+  ws-dock-store-fg-dark: "#e7bf7e"
+  ws-dock-notes-bg: "#f4efc9"
+  ws-dock-notes-bg-dark: "#38341d"
+  ws-dock-notes-fg: "#9b8731"
+  ws-dock-notes-fg-dark: "#e2d17f"
+  ws-dock-ctrl-bg: "#e2e7e3"
+  ws-dock-ctrl-bg-dark: "#25312c"
+  ws-dock-ctrl-fg: "#596e60"
+  ws-dock-ctrl-fg-dark: "#b8c8be"
+  ws-notif-dot: "#b6672a"
+  ws-notif-dot-dark: "#f2b544"
+  ws-store-grad-start: "#d6f05c"
+  ws-store-grad-start-dark: "#c9e157"
+  ws-store-grad-end: "#aaca59"
+  ws-store-grad-end-dark: "#9ab84c"
+  ws-store-emblem-fg: "#244e27"
+  ws-store-emblem-fg-dark: "#163318"
+  ws-preview-light-card: "#ffffff"
+  ws-preview-light-card-dark: "#ffffff"
+  ws-preview-light-line: "#d0ddcf"
+  ws-preview-light-line-dark: "#d0ddcf"
+  ws-preview-light-subline: "#e9eee8"
+  ws-preview-light-subline-dark: "#e9eee8"
+  ws-preview-light-note: "#f5f8e9"
+  ws-preview-light-note-dark: "#f5f8e9"
+  ws-preview-dark-card: "#143626"
+  ws-preview-dark-card-dark: "#143626"
+  ws-preview-dark-line: "#42845e"
+  ws-preview-dark-line-dark: "#42845e"
+  ws-preview-dark-subline: "#29583d"
+  ws-preview-dark-subline-dark: "#29583d"
+  ws-preview-dark-note: "#1d412d"
+  ws-preview-dark-note-dark: "#1d412d"
+  ws-desktop-caption: "rgba(244, 250, 239, 0.82)"
+  ws-desktop-caption-dark: "rgba(230, 238, 248, 0.78)"
+  ws-clock-divider: "rgba(255, 255, 255, 0.28)"
+  ws-clock-divider-dark: "rgba(255, 255, 255, 0.22)"
+  ws-footer-ink: "rgba(240, 255, 240, 0.72)"
+  ws-footer-ink-dark: "rgba(226, 236, 248, 0.68)"
+  ws-footer-pill-bg: "rgba(8, 46, 38, 0.14)"
+  ws-footer-pill-bg-dark: "rgba(8, 16, 28, 0.36)"
+  ws-footer-pill-border: "rgba(255, 255, 255, 0.14)"
+  ws-footer-pill-border-dark: "rgba(255, 255, 255, 0.12)"
 typography:
   display:
     fontFamily: Be Vietnam Pro
@@ -315,6 +451,8 @@ Lưới khoảng cách 4px (`spacing`). Lề trang 16px trên điện thoại, 2
 | `--shadow-card` | `0 1px 3px rgba(10, 58, 38, 0.05)` | `0 1px 4px rgba(0, 0, 0, 0.4)` |
 | `--shadow-card-hover` | `0 4px 16px rgba(15, 23, 42, 0.10)` | `0 4px 16px rgba(0, 0, 0, 0.5)` |
 | `--shadow-modal` | `0 10px 25px rgba(15, 23, 42, 0.15)` | `0 10px 25px rgba(0, 0, 0, 0.6)` |
+| `--shadow-window` | `0 24px 64px rgba(11, 46, 38, 0.22)` | `0 24px 64px rgba(0, 0, 0, 0.62)` |
+| `--shadow-dock` | `0 14px 40px rgba(11, 46, 38, 0.2)` | `0 14px 44px rgba(0, 0, 0, 0.65)` |
 
 Lớp phủ bản đồ và hộp thoại: `map-overlay`, `modal-overlay`.
 
@@ -416,6 +554,9 @@ Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ
 
 ## Chat workspace
 
+- Trong OpenCoop Workspace, các tuyến chat của Trưởng HTX, cán bộ và kế toán dùng cửa sổ **Trợ lý OpenCoop** rộng mặc định 430px ở mép phải và phủ vùng làm việc trên điện thoại. Bố cục gọn gồm tên trợ lý, chế độ và ngữ cảnh HTX, gợi ý theo vai trò, khung tin nhắn cuộn riêng và ô soạn ở đáy. Lịch sử và trò chuyện mới dùng nút icon có nhãn bàn phím. Cửa sổ đổi chế độ ngay trong chat và gửi qua cùng API đang dùng.
+- Bong bóng Trợ lý nằm ở góc dưới bên phải cho các vai trò có quyền chat, phía trên Dock khi màn hình hẹp. Khung chat và cửa sổ Trợ lý mở mặc định cao hơn bong bóng 12px và lùi vào 8px ở mép phải theo tỷ lệ Workspace. Khung tối đa 430 × 680px và co theo vùng hiển thị trên màn hình hẹp. Nút tròn dùng nền chuyển sắc theo bảng màu Workspace, viền sáng mảnh và gương mặt AI với mặt kính, hai mắt sáng và tia sáng nhỏ. Gương mặt đại diện cho Trợ lý dùng chung giữa các plugin. Mở khung chat tại chỗ, giữ bản nháp và cuộc trò chuyện khi thu gọn. Khung dùng cùng chế độ, lịch sử và dữ liệu HTX như trang Trợ lý.
+- Dock mở trực tiếp trợ lý theo quyền của vai trò. Tên ứng dụng hiện phía trên icon khi rê chuột hoặc focus bằng bàn phím trên desktop. Dock hẹp có thể cuộn ngang và các nút giữ nhãn truy cập.
 - `/manager/chat` (market), `/officer/chat` (technical) và `/officer/assistant` (market) dùng chung `components/ui/chat-interface`. Giữ tiêu đề từng trang (h1 nhỏ ở góc trên) và phân quyền ở server; không thay API/use case.
 - Chat nằm trong khung ứng dụng (giữ sidebar), chiếm hết vùng nội dung; từ 1024px ẩn topbar trên riêng các trang chat, màn hẹp hơn giữ lại vì có nút mở menu; AppShell chỉ bỏ padding/max-width và khóa chiều cao khi có `[data-chat-workspace]`. Menu chỉ có một mục “Trợ lý AI”; với cán bộ nó mở trợ lý kỹ thuật (trợ lý thị trường vẫn ở `/officer/assistant`, chưa có lối vào trên giao diện). Tiêu đề trang chỉ dành cho trình đọc màn hình. Không có sidebar thứ hai.
 - Nền `--color-surface-card`, sidebar `--color-surface-sunken`. Cột nội dung rộng khoảng 770px; câu hỏi nằm bên phải trên `--muted`, câu trả lời là chữ thường không bong bóng, không avatar. Markdown có khung cuộn riêng cho bảng/mã, nguồn là chip văn bản và sao chép có phản hồi thành công/thất bại.
@@ -436,6 +577,28 @@ Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ
 - Làm mới chi tiết mỗi 10 giây khi tab đang hiện. Khi 409 (phiên vừa đổi người) hiện thông báo "Phiên vừa được người khác tiếp nhận" và tải lại.
 - Token dùng: `card`, `border`, `border-row`, `border-input`, `muted`, `secondary`, `primary`, `primary-foreground`, `info`, `warning`, `danger` và các biến `-subtle`, `ink-secondary`, `ink-heading`, `border-focus`. Không thêm token hay thư viện. Không dùng `components/ui/chat-interface` vì khung đó gắn với trợ lý hỏi đáp và không có vai khách hay cán bộ.
 - Công tắc "Tư vấn khách hàng bằng AI" nằm đầu trang cài đặt AI: trưởng HTX bật hoặc tắt, cán bộ chỉ xem trạng thái.
+
+## OpenCoop Workspace shell (Dual-Palette OS Core)
+
+- **Bảng màu kép độc lập với Sáng/Tối:** Mặc định khi vào Workspace là **Graphite** (`data-palette="graphite"`, primary `#4d648b` sáng / `#aac0f2` tối, nền địa hình `/workspace/slate.svg`); **Emerald** (`data-palette="emerald"`, primary `#176c4b` sáng / `#4cc38a` tối, nền `/workspace/canopy.svg`) giữ vai trò tùy chọn đối xứng và không thay đổi token nền `:root` cho mini-app hay `theme-tokens.test.ts`.
+- **Kiến trúc OS Core:** Vai trò hợp tác xã (`manager`, `officer`, `farmer`, `accountant`) vận hành trên lớp **System Bar** (logo mở Launcher, thẻ HTX, bộ chuyển workspace `Không gian chung` / `Tập trung`, tìm kiếm nhanh `Ctrl/⌘ + K`, `ThemeToggle`, `NotificationBell`, `Trung tâm điều khiển`, tài khoản & `RoleSwitcher`), **Desktop Stage** (đồng hồ Việt Nam thời gian thực và màn hình rỗng), **Window Manager** (cửa sổ chính bọc route + cửa sổ nổi `Ghi chú nhanh` lưu cục bộ), **OS Dock** & **App Launcher** (lọc theo quyền & gói ngành từ máy chủ), và **Màn hình khóa `#lock`** xác thực phiên `/api/auth/session` trước khi tiếp tục. `platform_admin` tiếp tục dùng shell quản trị gọn nhẹ riêng.
+- **Đối chiếu giao diện:** Dùng bản OpenCoop Workspace trong Downloads để kiểm tra bố cục cửa sổ, kiểu chữ, icon và bảng điều khiển trên desktop và mobile. Logo và hình nền trong `/workspace` gồm bốn SVG tĩnh công khai để trình tối ưu ảnh cũng tải được.
+- **Tỷ lệ giao diện:** Mặc định 80%. Thanh kéo trong Trung tâm điều khiển chỉnh từ 80% đến 100%, áp dụng ngay cho Workspace và lưu trên trình duyệt theo hồ sơ Workspace. Trung tâm điều khiển giữ nguyên kích thước lúc chỉnh để thanh kéo đứng yên.
+- **Bảng điều hành HTX v4:** Mở trang `/manager/dashboard` trong cửa sổ Workspace mặc định của Trưởng HTX. Điều hướng đến các mục điều hành, H–P–D–I, cảnh báo và plugin trong cửa sổ. Giữ dữ liệu, quyền và trạng thái lỗi theo các nguồn hiện có. HTX chưa bật tea-core tiếp tục dùng dashboard chung và thẻ plugin của mình. Tỷ lệ và bố cục Workspace áp dụng cho cửa sổ này.
+- **Ứng dụng nghiệp vụ v4:** Launcher hiển thị mỗi ứng dụng một ô theo vai trò, HTX, gói ngành và manifest đang bật. Các mục ngành chè nằm trong OpenTea, mini-app đã cài dùng tên từ manifest. OpenTea mở thẳng màn nghiệp vụ đầu tiên theo vai trò và có sidebar bên trái với các mục được cấp quyền và đánh dấu trang đang mở. Ở cửa sổ hẹp, nút Các trang OpenTea mở sidebar từ cạnh trái bên trong cửa sổ. Mini-app đã cài ưu tiên trang gốc được cấp quyền. Menu chuột phải có mục Chức năng cho các ứng dụng có trang vào trực tiếp và nhiều chức năng. Dock, Launcher và Spotlight mở cửa sổ riêng cho từng ứng dụng. Trên điện thoại, cửa sổ được chọn nằm trước, các cửa sổ còn lại giữ nội dung để chuyển qua Dock. Ứng dụng đang mở hiện trên Dock ngay cả khi chưa ghim. Bảng điều hành kế toán, kỹ thuật và xã viên mở trong cửa sổ mặc định, có liên kết nhanh đến các màn của vai trò. Thanh hệ thống tái sử dụng chuông thông báo và Trung tâm điều khiển có lối vào tài khoản và chuyển vai trò trên di động.
+- **Phím tắt:** Nút có biểu tượng bàn phím và nhãn nằm cạnh nút tìm kiếm trên thanh hệ thống ở desktop. Bấm nút mở bảng hướng dẫn phím tắt của Workspace.
+- **Menu ứng dụng:** Chuột phải, Shift+F10 hoặc nhấn giữ trên cảm ứng mở tùy chọn ở cả Launcher và Dock. Menu có Mở hoặc Hiện cửa sổ, Ghim hoặc Bỏ ghim khỏi Dock và Đóng cửa sổ đang mở. Chọn bằng phím mũi tên, đóng bằng Escape. Ghim lưu cục bộ theo tài khoản, HTX và vai trò.
+- **Nền và cuộn trong Workspace:** Nền trang nghiệp vụ nằm trong vùng nội dung cửa sổ. Lịch thu hái, Vùng trồng và các màn nghiệp vụ khác giữ ảnh minh họa của từng màn. Hồ sơ HTX giữ nền chuyển sắc. Khi đổi tuyến, nội dung cửa sổ bắt đầu ở đầu trang.
+- **AI và luồng sự kiện:** Menu AI nối hộp đề xuất, trợ lý, tự vận hành, hội thoại và xưởng mini-app khi Labs cho phép. Nhật ký sự kiện chỉ dành cho trưởng HTX, đọc tối đa 50 số tham chiếu, chủ đề và thời gian của đúng HTX. Lệnh dừng tự vận hành được đặt trước lịch sử chạy.
+- **Khoảng cách màn AI:** Danh sách sự kiện có khoảng đệm ngang 16px. Trạng thái trống và lỗi dùng cùng khoảng đệm. Các khối ở hộp đề xuất, gồm thẻ chiến dịch và tiêu đề danh sách, cách nhau 16px.
+- **Xác thực và trang công khai:** Dùng các token sáng/tối và hành vi xác thực hiện có. Hồ sơ HTX chỉ chọn các trường cần công bố và liên kết tới QR lô đã xuất, gian hàng hoặc tour đủ điều kiện theo manifest. Giữ nút tư vấn từ cấu hình HTX. Trong bản in, chỉ cửa sổ Workspace đang hoạt động đi vào luồng in của từng màn.
+- **Phiên và bản nháp:** Cửa sổ giữ component và iframe đang mở khi bị thu nhỏ hoặc ẩn bởi workspace khác. Mở khóa kiểm tra ID tài khoản, vai trò và mã HTX của phiên đã mở. Ghi chú mới lưu theo ID tài khoản, mã HTX và vai trò. Dữ liệu ghi chú cũ vẫn ở trình duyệt, cần chủ tài khoản xác nhận nếu muốn khôi phục thủ công.
+
+## Sơ đồ workflow và plugin doanh nghiệp
+
+- Sơ đồ workflow dành cho Trưởng HTX, mở từ nhóm Ứng dụng và thanh Công cụ AI. Dùng bề mặt, màu chữ, đường viền và focus của Workspace. Các liên kết giữa bước có nội dung chữ và thao tác bàn phím. Bố cục trên điện thoại đưa vùng công cụ và cài đặt vào luồng dọc.
+- Danh mục nhân sự và tài sản dùng biểu mẫu HTML, thành phần thẻ và bảng của `/dxos-app.css`. Bảng rộng có vùng cuộn riêng. Trạng thái và quyền thao tác thể hiện bằng chữ. Theme xác định từ Workspace khi mở bên trong iframe và theo trình duyệt với đường dẫn QR công khai.
+- Tem tài sản dẫn đến trang riêng, hiển thị mã, tên, nhóm, trạng thái và các thông tin được chọn công bố. Địa chỉ mang mã HTX và token ngẫu nhiên. Giá mua và dữ liệu người giữ thuộc giao diện có quyền.
 
 ## Do's and Don'ts
 

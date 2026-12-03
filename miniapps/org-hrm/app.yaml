@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: org-hrm
+name: Nhân sự và phòng ban
+description: Quản lý phòng ban, danh bạ nhân sự và hồ sơ cá nhân cho HTX và doanh nghiệp.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.38.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/org-hrm", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  protected:
+    /dashboards/overview: [manager, accountant, officer]
+    /dashboards/cards: [manager, accountant, officer]
+    /manage: [manager, accountant, officer]
+    /mine: [manager, accountant, officer, farmer]
+menu:
+  - { label: Tổng quan nhân sự, path: /dashboards/overview, roles: [manager, accountant, officer] }
+  - { label: Phòng ban và nhân sự, path: /manage, roles: [manager, accountant, officer] }
+  - { label: Hồ sơ cá nhân, path: /mine, roles: [manager, accountant, officer, farmer] }
+dashboards:
+  - id: hrm-overview
+    title_vi: Tổng quan nhân sự
+    path: /dashboards/cards
+    roles: [manager, accountant, officer]
+store:
+  category: members
+  icon: users
+  about: |
+    Giám đốc quản lý phòng ban và danh bạ của đơn vị. Kế toán và cán bộ xem danh bạ và số liệu tổng quan. Mỗi nhân viên xem hồ sơ gắn với tài khoản đăng nhập của mình.
+  data:
+    - Mã, tên và trạng thái phòng ban
+    - Mã, họ tên, chức danh, phòng ban và trạng thái nhân sự
+    - Mã định danh đăng nhập để liên kết hồ sơ cá nhân
+  personal_data: Họ tên và thông tin công việc trong danh bạ của đơn vị. Mã định danh đăng nhập dùng để mở riêng hồ sơ của người đăng nhập.

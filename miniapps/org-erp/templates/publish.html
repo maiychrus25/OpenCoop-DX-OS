@@ -1,0 +1,16 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "publish"}}{{template "header" .}}
+<header class="app-header">
+  <div class="app-header-text"><h1>Công bố tem QR</h1></div>
+  <a class="button secondary" href="{{.Href "/assets"}}">Danh sách tài sản</a>
+</header>
+<article class="card">{{template "public-details" .Public}}</article>
+<form action="{{.Href (printf "/assets/%s/publish" .Asset.Code)}}" method="post">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{.Asset.QRRevision}}">
+  <p>Ai có liên kết hoặc quét tem đều xem được thông tin trên. Chỉ công bố khi tên, nhóm và vị trí không chứa dữ liệu cá nhân.</p>
+  <label>Vị trí công khai (không bắt buộc) <input name="public_location" value="{{.Form.Get "public_location"}}" maxlength="120"></label>
+  <button type="submit">Công bố tem QR</button>
+</form>
+{{template "footer" .}}{{end}}

@@ -23,8 +23,8 @@ export default function HomePage() {
         <section className={styles.intro}>
           <h1 className={styles.title}>{BRAND_NAME}</h1>
           <p className={styles.lead}>
-            Hệ điều hành số cho hợp tác xã chè: nhật ký canh tác, chẩn đoán bệnh lá chè, quản lý lứa hái và truy
-            xuất nguồn gốc bằng mã QR.
+            Hệ điều hành số cho doanh nghiệp và hợp tác xã chè: quản trị nhân sự, tài sản, sổ cái tài chính, chăm sóc
+            khách hàng, AI phân tích sức sống tổ chức – chiến lược và truy xuất nguồn gốc QR.
           </p>
           <Link href="/login" className={styles.signIn}>
             <LogIn size={18} aria-hidden="true" />

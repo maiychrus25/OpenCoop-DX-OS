@@ -104,10 +104,14 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.weighingPage::before,
+:global([data-workspace-route]):has(.weighingPage) {
   background:
     linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 28%, transparent), color-mix(in srgb, var(--color-surface-page) 90%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 76%, transparent))),
     var(--color-surface-page) url('../schedule/harvest-landscape.webp') center bottom / cover no-repeat;
 }
+:global([data-workspace-route]) .weighingPage::before { content: none; }
 .weighingHero {
   display: flex;
   align-items: center;
@@ -196,6 +200,8 @@
   pointer-events: none;
   z-index: -1;
 }
+:global([data-workspace-route]) .ticketPage { position: relative; isolation: isolate; }
+:global([data-workspace-route]) .ticketPage::after { position: absolute; }
 .ticketPage .weighingHero { min-height: 136px; }
 .ticketPage .weighingHero::before {
   flex-basis: clamp(74px, 7vw, 118px);
