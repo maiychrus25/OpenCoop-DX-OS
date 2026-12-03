@@ -2,10 +2,18 @@
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 -- WP07-02 document lifecycle, additive only: new types, tables and trigger functions in schema core; no existing table is altered
--- and nothing is backfilled (adopting an old file is a request of its own). Rollback: switch DXOS_DOC_LIFECYCLE off, then
--- DROP TABLE core.document_rag_phase_changes, core.document_rag_phase_requests, core.document_publications, core.documents
--- (its current-version key first), core.document_versions, core.document_spaces; DROP FUNCTION core.document_versions_guard() and
--- core.document_append_only_guard(); DROP TYPE the eight types. Objects under para/<htx>/_store/ stay where they are.
+-- and nothing is backfilled (adopting an old file is a request of its own).
+-- Rollback (it destroys the rows of the six tables, so first: pg_dump -t 'core.document_spaces' -t 'core.documents'
+-- -t 'core.document_versions' -t 'core.document_publications' -t 'core.document_rag_phase_requests' -t 'core.document_rag_phase_changes').
+-- After switching DXOS_DOC_LIFECYCLE off, in ONE transaction, in this order (dropping a table drops its triggers):
+--   ALTER TABLE core.documents DROP CONSTRAINT documents_current_version_id_id_fkey, DROP CONSTRAINT documents_derived_from_version_id_htx_profile_id_fkey;
+--   DROP TABLE core.document_rag_phase_changes; DROP TABLE core.document_rag_phase_requests; DROP TABLE core.document_publications;
+--   DROP TABLE core.document_versions; DROP TABLE core.documents; DROP TABLE core.document_spaces;
+--   DROP FUNCTION core.document_versions_guard(); DROP FUNCTION core.document_append_only_guard(); DROP FUNCTION core.document_publication_actor_guard();
+--   DROP TYPE core.document_zone, core.document_kind, core.document_state, core.document_space_status, core.document_review_state,
+--     core.document_publication_action, core.document_rag_phase, core.document_rag_request_status;
+--   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204063500_document_lifecycle';
+-- Objects under para/<htx>/_store/ stay where they are.
 
 BEGIN;
 
@@ -32,7 +40,7 @@ CREATE TABLE core.document_spaces (
   close_note TEXT,
   created_by_id TEXT NOT NULL,
   created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP(3) NOT NULL,
   CONSTRAINT document_spaces_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT document_spaces_zone_check CHECK (zone IN ('PROJECTS', 'AREAS')),
   CONSTRAINT document_spaces_owner_check CHECK (owner_user_id <> ''),
@@ -58,7 +66,7 @@ CREATE TABLE core.documents (
   derived_from_version_id TEXT,
   created_by_id TEXT NOT NULL,
   created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP(3) NOT NULL,
   CONSTRAINT documents_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT documents_space_id_htx_profile_id_fkey FOREIGN KEY (space_id, htx_profile_id)
     REFERENCES core.document_spaces(id, htx_profile_id) ON DELETE RESTRICT ON UPDATE RESTRICT
@@ -95,7 +103,9 @@ CREATE TABLE core.document_versions (
   -- A version that went to review or was approved has bytes that were hashed on the server.
   CONSTRAINT document_versions_hashed_check CHECK (review_state IN ('DRAFT', 'REJECTED') OR (sha256 IS NOT NULL AND size_bytes IS NOT NULL AND etag IS NOT NULL)),
   -- No self-approval: whoever created a version never reviews it, also when there is only one manager.
-  CONSTRAINT document_versions_no_self_review_check CHECK (reviewed_by_id IS NULL OR reviewed_by_id <> created_by_id)
+  CONSTRAINT document_versions_no_self_review_check CHECK (reviewed_by_id IS NULL OR reviewed_by_id <> created_by_id),
+  -- A decision always names the reviewer, so the check above cannot be passed with a NULL.
+  CONSTRAINT document_versions_reviewer_check CHECK (review_state NOT IN ('APPROVED', 'REJECTED') OR reviewed_by_id IS NOT NULL)
 );
 CREATE UNIQUE INDEX document_versions_storage_key_key ON core.document_versions (storage_key);
 CREATE UNIQUE INDEX document_versions_document_id_version_no_key ON core.document_versions (document_id, version_no);
@@ -145,6 +155,7 @@ CREATE TABLE core.document_rag_phase_requests (
   CONSTRAINT document_rag_phase_requests_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles(id) ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 CREATE UNIQUE INDEX document_rag_phase_requests_one_pending_key ON core.document_rag_phase_requests (htx_profile_id) WHERE status = 'PENDING';
+CREATE UNIQUE INDEX document_rag_phase_requests_id_htx_profile_id_key ON core.document_rag_phase_requests (id, htx_profile_id);
 
 -- Append-only: the phase of a cooperative is the to_phase of its newest row (A when it has none). Each row names who asked, who
 -- approved (never the same person) and the difference: the documents that enter or leave the reading scope of the model.
@@ -161,7 +172,8 @@ CREATE TABLE core.document_rag_phase_changes (
   approved_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   difference JSONB NOT NULL,
   CONSTRAINT document_rag_phase_changes_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT document_rag_phase_changes_request_id_fkey FOREIGN KEY (request_id) REFERENCES core.document_rag_phase_requests(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT document_rag_phase_changes_request_id_htx_profile_id_fkey FOREIGN KEY (request_id, htx_profile_id)
+    REFERENCES core.document_rag_phase_requests(id, htx_profile_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT document_rag_phase_changes_one_step_check CHECK (
     (from_phase = 'A' AND to_phase = 'B') OR (from_phase = 'B' AND to_phase IN ('A', 'C')) OR (from_phase = 'C' AND to_phase = 'B')),
   CONSTRAINT document_rag_phase_changes_two_people_check CHECK (approved_by_id <> requested_by_id)
@@ -184,6 +196,17 @@ BEGIN
      OR (OLD.size_bytes IS NOT NULL AND NEW.size_bytes IS DISTINCT FROM OLD.size_bytes) THEN
     RAISE EXCEPTION 'document_versions: sha256 and size_bytes are immutable once set';
   END IF;
+  -- Written once: the reviewer, the flat file a version was adopted from and the etag of the hashed object.
+  IF (OLD.reviewed_by_id IS NOT NULL AND NEW.reviewed_by_id IS DISTINCT FROM OLD.reviewed_by_id)
+     OR (OLD.adopted_from_key IS NOT NULL AND NEW.adopted_from_key IS DISTINCT FROM OLD.adopted_from_key)
+     OR (OLD.etag IS NOT NULL AND NEW.etag IS DISTINCT FROM OLD.etag) THEN
+    RAISE EXCEPTION 'document_versions: reviewed_by_id, adopted_from_key and etag are immutable once set';
+  END IF;
+  -- The review moves one way only: DRAFT, SUBMITTED, then APPROVED or REJECTED.
+  IF NEW.review_state IS DISTINCT FROM OLD.review_state AND NOT
+     ((OLD.review_state = 'DRAFT' AND NEW.review_state = 'SUBMITTED') OR (OLD.review_state = 'SUBMITTED' AND NEW.review_state IN ('APPROVED', 'REJECTED'))) THEN
+    RAISE EXCEPTION 'document_versions: review_state cannot move from % to %', OLD.review_state, NEW.review_state;
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER document_versions_guard BEFORE UPDATE OR DELETE ON core.document_versions
@@ -193,9 +216,28 @@ CREATE FUNCTION core.document_append_only_guard() RETURNS trigger LANGUAGE plpgs
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
 END $$;
+-- Whoever created a version never publishes it, even when no one else reviewed it differently.
+CREATE FUNCTION core.document_publication_actor_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.action = 'PUBLISH' AND EXISTS (SELECT 1 FROM core.document_versions v WHERE v.id = NEW.version_id AND v.created_by_id = NEW.actor_id) THEN
+    RAISE EXCEPTION 'document_publications: the author of a version cannot publish it';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER document_publications_actor_guard BEFORE INSERT ON core.document_publications
+  FOR EACH ROW EXECUTE FUNCTION core.document_publication_actor_guard();
+
 CREATE TRIGGER document_publications_append_only BEFORE UPDATE OR DELETE ON core.document_publications
   FOR EACH ROW EXECUTE FUNCTION core.document_append_only_guard();
 CREATE TRIGGER document_rag_phase_changes_append_only BEFORE UPDATE OR DELETE ON core.document_rag_phase_changes
   FOR EACH ROW EXECUTE FUNCTION core.document_append_only_guard();
+
+-- TRUNCATE skips row triggers, so each table has a statement trigger too (as member_ledger_entries has).
+CREATE TRIGGER document_versions_no_truncate BEFORE TRUNCATE ON core.document_versions
+  FOR EACH STATEMENT EXECUTE FUNCTION core.document_append_only_guard();
+CREATE TRIGGER document_publications_no_truncate BEFORE TRUNCATE ON core.document_publications
+  FOR EACH STATEMENT EXECUTE FUNCTION core.document_append_only_guard();
+CREATE TRIGGER document_rag_phase_changes_no_truncate BEFORE TRUNCATE ON core.document_rag_phase_changes
+  FOR EACH STATEMENT EXECUTE FUNCTION core.document_append_only_guard();
 
 COMMIT;

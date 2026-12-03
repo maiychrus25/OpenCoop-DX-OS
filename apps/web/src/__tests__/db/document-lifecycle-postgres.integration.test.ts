@@ -20,17 +20,18 @@ const maybe = url ? describe : describe.skip
 
 const MIGRATION = '20261204063500_document_lifecycle'
 const TABLES = ['document_spaces', 'documents', 'document_versions', 'document_publications', 'document_rag_phase_requests', 'document_rag_phase_changes']
-// The rollback in the header of the migration, statement by statement (the constraint of documents that names versions goes first).
+// The rollback in the header of the migration, statement by statement, in its order (the keys of documents that name versions first).
 const ROLLBACK = [
+  'ALTER TABLE core.documents DROP CONSTRAINT documents_current_version_id_id_fkey, DROP CONSTRAINT documents_derived_from_version_id_htx_profile_id_fkey',
   'DROP TABLE core.document_rag_phase_changes',
   'DROP TABLE core.document_rag_phase_requests',
   'DROP TABLE core.document_publications',
-  'ALTER TABLE core.documents DROP CONSTRAINT documents_current_version_id_id_fkey, DROP CONSTRAINT documents_derived_from_version_id_htx_profile_id_fkey',
   'DROP TABLE core.document_versions',
   'DROP TABLE core.documents',
   'DROP TABLE core.document_spaces',
   'DROP FUNCTION core.document_versions_guard()',
   'DROP FUNCTION core.document_append_only_guard()',
+  'DROP FUNCTION core.document_publication_actor_guard()',
   ...['document_zone', 'document_kind', 'document_state', 'document_space_status', 'document_review_state', 'document_publication_action', 'document_rag_phase', 'document_rag_request_status']
     .map((name) => `DROP TYPE core.${name}`),
   `DELETE FROM public._prisma_migrations WHERE migration_name = '${MIGRATION}'`,
@@ -64,23 +65,23 @@ maybe('document lifecycle on a real Postgres', () => {
   const space = (htx: string, zone = 'AREAS') => {
     const spaceId = id('sp')
     return prisma.$executeRaw`
-      INSERT INTO core.document_spaces (id, htx_profile_id, zone, name, slug, owner_user_id, due_on, created_by_id)
-      VALUES (${spaceId}, ${htx}, ${zone}::core.document_zone, 'n', ${spaceId}, 'owner', ${zone === 'PROJECTS' ? '2027-01-01' : null}::date, 'owner')`.then(() => spaceId)
+      INSERT INTO core.document_spaces (id, htx_profile_id, zone, name, slug, owner_user_id, due_on, created_by_id, updated_at)
+      VALUES (${spaceId}, ${htx}, ${zone}::core.document_zone, 'n', ${spaceId}, 'owner', ${zone === 'PROJECTS' ? '2027-01-01' : null}::date, 'owner', CURRENT_TIMESTAMP)`.then(() => spaceId)
   }
   const doc = async (htx: string, spaceId: string | null = null) => {
     const docId = id('doc')
     await prisma.$executeRaw`
-      INSERT INTO core.documents (id, htx_profile_id, space_id, zone, title, created_by_id)
-      VALUES (${docId}, ${htx}, ${spaceId}, 'AREAS'::core.document_zone, 't', 'creator')`
+      INSERT INTO core.documents (id, htx_profile_id, space_id, zone, title, created_by_id, updated_at)
+      VALUES (${docId}, ${htx}, ${spaceId}, 'AREAS'::core.document_zone, 't', 'creator', CURRENT_TIMESTAMP)`
     return docId
   }
   const version = async (htx: string, docId: string, no = 1, state = 'DRAFT', createdBy = 'author') => {
     const versionId = id('ver')
     const hashed = state !== 'DRAFT' && state !== 'REJECTED'
     await prisma.$executeRaw`
-      INSERT INTO core.document_versions (id, document_id, htx_profile_id, version_no, storage_key, file_name, content_type, review_state, created_by_id, sha256, size_bytes, etag)
+      INSERT INTO core.document_versions (id, document_id, htx_profile_id, version_no, storage_key, file_name, content_type, review_state, created_by_id, sha256, size_bytes, etag, reviewed_by_id)
       VALUES (${versionId}, ${docId}, ${htx}, ${no}, ${`para/x/_store/${versionId}`}, 'a.pdf', 'application/pdf', ${state}::core.document_review_state, ${createdBy},
-              ${hashed ? sha('a') : null}, ${hashed ? 10 : null}::bigint, ${hashed ? 'e' : null})`
+              ${hashed ? sha('a') : null}, ${hashed ? 10 : null}::bigint, ${hashed ? 'e' : null}, ${state === 'APPROVED' || state === 'REJECTED' ? 'reviewer' : null})`
     return versionId
   }
   const publication = (htx: string, docId: string, versionId: string | null, key: string, action = 'PUBLISH') => prisma.$executeRaw`
@@ -171,10 +172,36 @@ maybe('document lifecycle on a real Postgres', () => {
       const docId = await doc(htxA)
       const versionId = await version(htxA, docId)
       await prisma.$executeRaw`UPDATE core.document_versions SET sha256 = ${sha('a')}, size_bytes = 10, etag = 'e1' WHERE id = ${versionId}`
-      await prisma.$executeRaw`UPDATE core.document_versions SET sha256 = ${sha('a')}, size_bytes = 10, etag = 'e2' WHERE id = ${versionId}`
+      await prisma.$executeRaw`UPDATE core.document_versions SET sha256 = ${sha('a')}, size_bytes = 10, etag = 'e1' WHERE id = ${versionId}`
       await rejects(prisma.$executeRaw`UPDATE core.document_versions SET sha256 = ${sha('c')} WHERE id = ${versionId}`, /immutable/i)
       await rejects(prisma.$executeRaw`UPDATE core.document_versions SET size_bytes = 11 WHERE id = ${versionId}`, /immutable/i)
       await rejects(prisma.$executeRaw`UPDATE core.document_versions SET sha256 = NULL WHERE id = ${versionId}`, /immutable/i)
+    })
+
+    it('writes the etag, the reviewer and the adopted-from key once', async () => {
+      const versionId = await version(htxA, await doc(htxA), 1, 'SUBMITTED', 'author')
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET etag = 'other' WHERE id = ${versionId}`, /immutable/i)
+      await prisma.$executeRaw`UPDATE core.document_versions SET adopted_from_key = ${id('flat')} WHERE id = ${versionId}`
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET adopted_from_key = ${id('flat')} WHERE id = ${versionId}`, /immutable/i)
+      await prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'APPROVED'::core.document_review_state, reviewed_by_id = 'rev-1' WHERE id = ${versionId}`
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET reviewed_by_id = 'rev-2' WHERE id = ${versionId}`, /immutable/i)
+    })
+
+    it('moves the review one way only: DRAFT, SUBMITTED, then APPROVED or REJECTED', async () => {
+      const draft = await version(htxA, await doc(htxA), 1, 'DRAFT')
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'APPROVED'::core.document_review_state, reviewed_by_id = 'rev-1' WHERE id = ${draft}`, /review_state cannot move/i)
+      const approved = await version(htxA, await doc(htxA), 1, 'APPROVED')
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'DRAFT'::core.document_review_state WHERE id = ${approved}`, /review_state cannot move/i)
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'SUBMITTED'::core.document_review_state WHERE id = ${approved}`, /review_state cannot move/i)
+      const submitted = await version(htxA, await doc(htxA), 1, 'SUBMITTED')
+      await prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'REJECTED'::core.document_review_state, reviewed_by_id = 'rev-1' WHERE id = ${submitted}`
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'APPROVED'::core.document_review_state WHERE id = ${submitted}`, /review_state cannot move/i)
+    })
+
+    it('a decision always names the reviewer', async () => {
+      const submitted = await version(htxA, await doc(htxA), 1, 'SUBMITTED')
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'APPROVED'::core.document_review_state WHERE id = ${submitted}`, /reviewer_check|check constraint/i)
+      await rejects(prisma.$executeRaw`UPDATE core.document_versions SET review_state = 'REJECTED'::core.document_review_state WHERE id = ${submitted}`, /reviewer_check|check constraint/i)
     })
 
     it('is never deleted', async () => {
@@ -214,6 +241,23 @@ maybe('document lifecycle on a real Postgres', () => {
       await rejects(prisma.$executeRaw`DELETE FROM core.document_publications WHERE document_id = ${docId}`, /append-only/i)
     })
 
+    it('refuses to publish a version that the same person created', async () => {
+      const docId = await doc(htxA)
+      const versionId = await version(htxA, docId, 1, 'APPROVED', 'writer')
+      await rejects(prisma.$executeRaw`
+        INSERT INTO core.document_publications (id, document_id, htx_profile_id, version_id, action, actor_id, idempotency_key, request_hash)
+        VALUES (${id('pub')}, ${docId}, ${htxA}, ${versionId}, 'PUBLISH'::core.document_publication_action, 'writer', ${id('k')}, ${sha('b')})`, /author of a version cannot publish/i)
+    })
+
+    it.each([['document_versions', 'TRUNCATE core.document_versions CASCADE'], ['document_publications', 'TRUNCATE core.document_publications'], ['document_rag_phase_changes', 'TRUNCATE core.document_rag_phase_changes']])(
+      'refuses TRUNCATE of %s (and the transaction that tried leaves every row where it was)', async (table, statement) => {
+        const before = Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM core.${table}`))[0].n)
+        const rollback = new Error('rolled back on purpose')
+        // If the guard were missing the TRUNCATE would succeed, and the throw below still rolls it back.
+        await expect(prisma.$transaction(async (tx) => { await tx.$executeRawUnsafe(statement); throw rollback })).rejects.toThrow(/append-only/i)
+        expect(Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM core.${table}`))[0].n)).toBe(before)
+      })
+
     it('keeps one publication per document and idempotency key, and a withdrawal has no version', async () => {
       const docId = await doc(htxA)
       const versionId = await version(htxA, docId, 1, 'APPROVED')
@@ -243,6 +287,12 @@ maybe('document lifecycle on a real Postgres', () => {
       await rejects(change(htxA, requestId, 'B', 'C'), /unique|duplicate/i)
       await rejects(prisma.$executeRaw`UPDATE core.document_rag_phase_changes SET to_phase = 'C'::core.document_rag_phase WHERE request_id = ${requestId}`, /append-only/i)
       await rejects(prisma.$executeRaw`DELETE FROM core.document_rag_phase_changes WHERE request_id = ${requestId}`, /append-only/i)
+    })
+
+    it('refuses a phase change of one cooperative that points at the request of another', async () => {
+      const requestOfB = await request(htxB, 'B', 'm1', 'APPROVED')
+      await rejects(change(htxA, requestOfB, 'A', 'B'), /foreign key|violates/i)
+      await change(htxB, requestOfB, 'A', 'B')
     })
 
     it('allows one pending request per cooperative', async () => {
@@ -277,6 +327,26 @@ maybe('document lifecycle on a real Postgres', () => {
       expect((await publish(htxA, docId, v1, null, key, sha('d'))).decision).toBe('key_reused')
     })
 
+    it('a document cannot be created in a closed space, and a SECRET document is not published even when it was raised after the service looked', async () => {
+      const spaceId = await space(htxA, 'PROJECTS')
+      await prisma.$executeRaw`UPDATE core.document_spaces SET status = 'CLOSED'::core.document_space_status WHERE id = ${spaceId}`
+      await rejects(repo().createDocument({ htxProfileId: htxA, spaceId, zone: 'PROJECTS', title: 't', docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o' }), /closed|SPACE_CLOSED|đóng/i)
+      const docId = await doc(htxA)
+      const versionId = await version(htxA, docId, 1, 'APPROVED')
+      await prisma.$executeRaw`UPDATE core.documents SET classification = 'SECRET'::core.document_classification WHERE id = ${docId}`
+      await rejects(publish(htxA, docId, versionId, null, id('k')), /never published|SECRET/i)
+    })
+
+    it('complete, submit and review pass their guards and are written by the person who acted', async () => {
+      const docId = await doc(htxA)
+      const versionId = await version(htxA, docId, 1, 'DRAFT', 'writer')
+      expect(await repo().completeVersion({ htxProfileId: htxA, versionId, actorId: 'writer', sha256: sha('d'), sizeBytes: 5, etag: 'tag-1' })).toBe(true)
+      expect(await repo().submitVersion(htxA, versionId, 'writer')).toBe(true)
+      expect(await repo().reviewVersion({ htxProfileId: htxA, versionId, reviewerId: 'rev-1', decision: 'APPROVED', note: null })).toBe(true)
+      const events = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit.events WHERE table_name = 'document_versions' AND row_id = ${versionId} AND actor = 'user:writer'`
+      expect(Number(events[0].n)).toBeGreaterThanOrEqual(2)
+    })
+
     it('a version that is not approved, or of another cooperative, is not published', async () => {
       const docId = await doc(htxA)
       const draft = await version(htxA, docId, 1, 'DRAFT')
@@ -299,6 +369,8 @@ maybe('document lifecycle on a real Postgres', () => {
   describe('the phase repository', () => {
     const phases = () => new (require('@/infrastructure/db/document/PrismaDocumentRagPhaseRepository').PrismaDocumentRagPhaseRepository)() as import('@/domain/document/ports/document-rag-phase.port').DocumentRagPhasePort
     const difference = (from: 'A' | 'B' | 'C', to: 'A' | 'B' | 'C') => ({ from, to, entering: [], leaving: [], legacy_files_entering: 0, legacy_files_leaving: 0 })
+    const measured = jest.fn(async (from: 'A' | 'B' | 'C', to: 'A' | 'B' | 'C') => difference(from, to))
+    const approve = (htx: string, requestId: string, approverId: string, measure: Parameters<ReturnType<typeof phases>['approveRequest']>[0]['measure'] = measured) => phases().approveRequest({ htxProfileId: htx, requestId, approverId, measure })
     let htxC: string
     beforeAll(async () => { htxC = (await prisma.htxProfile.create({ data: { name: 'C', address: 'x', crop_types: [], htx_code: `DLC${run}` } })).id })
 
@@ -308,28 +380,34 @@ maybe('document lifecycle on a real Postgres', () => {
       const second = await phases().createRequest({ htxProfileId: htxC, toPhase: 'B', requestedById: 'm1', difference: difference('A', 'B') })
       expect((await phases().findRequest(htxC, first.id))?.status).toBe('SUPERSEDED')
       expect((await phases().pendingRequest(htxC))?.id).toBe(second.id)
-      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: second.id, approverId: 'm1', difference: difference('A', 'B') })).toBe('self_approval')
-      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: first.id, approverId: 'm2', difference: difference('A', 'B') })).toBe('not_pending')
-      expect(await phases().approveRequest({ htxProfileId: htxB, requestId: second.id, approverId: 'm2', difference: difference('A', 'B') })).toBe('not_found')
+      expect((await approve(htxC, second.id, 'm1')).outcome).toBe('self_approval')
+      expect((await approve(htxC, first.id, 'm2')).outcome).toBe('not_pending')
+      expect((await approve(htxB, second.id, 'm2')).outcome).toBe('not_found')
+      expect(measured).not.toHaveBeenCalled()
     })
 
-    it('an approval writes the change with both names and the difference, once; a second approval of it is refused', async () => {
-      const [pending] = [await phases().pendingRequest(htxC)]
-      const done = await phases().approveRequest({ htxProfileId: htxC, requestId: pending!.id, approverId: 'm2', difference: difference('A', 'B') })
-      expect(done).toBe('approved')
+    it('an approval measures under the lock, writes the change with both names and that difference, once; a second approval is refused', async () => {
+      const pending = (await phases().pendingRequest(htxC))!
+      const done = await approve(htxC, pending.id, 'm2')
+      expect(done).toMatchObject({ outcome: 'approved', from: 'A', difference: difference('A', 'B') })
+      expect(measured).toHaveBeenCalledWith('A', 'B')
       expect(await phases().currentPhase(htxC)).toBe('B')
       const [change] = await phases().history(htxC)
       expect(change).toMatchObject({ fromPhase: 'A', toPhase: 'B', requestedById: 'm1', approvedById: 'm2', difference: difference('A', 'B') })
-      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: pending!.id, approverId: 'm3', difference: difference('A', 'B') })).toBe('not_pending')
+      expect((await approve(htxC, pending.id, 'm3')).outcome).toBe('not_pending')
     })
 
-    it('two approvals of requests for the same step: one wins and the other finds the step no longer adjacent or not pending', async () => {
+    it('a measure that throws writes nothing and leaves the request pending', async () => {
       const toC = await phases().createRequest({ htxProfileId: htxC, toPhase: 'C', requestedById: 'm1', difference: difference('B', 'C') })
-      const results = await Promise.all([
-        phases().approveRequest({ htxProfileId: htxC, requestId: toC.id, approverId: 'm2', difference: difference('B', 'C') }),
-        phases().approveRequest({ htxProfileId: htxC, requestId: toC.id, approverId: 'm3', difference: difference('B', 'C') }),
-      ])
-      expect(results.sort()).toEqual(['approved', 'not_pending'])
+      await expect(approve(htxC, toC.id, 'm2', jest.fn(async () => { throw new Error('refused by the guard') }))).rejects.toThrow('refused by the guard')
+      expect((await phases().findRequest(htxC, toC.id))?.status).toBe('PENDING')
+      expect(await phases().currentPhase(htxC)).toBe('B')
+    })
+
+    it('two approvals of the same request: one wins and the other finds it no longer pending', async () => {
+      const toC = (await phases().pendingRequest(htxC))!
+      const results = await Promise.all([approve(htxC, toC.id, 'm2'), approve(htxC, toC.id, 'm3')])
+      expect(results.map((r) => r.outcome).sort()).toEqual(['approved', 'not_pending'])
       expect(await phases().currentPhase(htxC)).toBe('C')
     })
 

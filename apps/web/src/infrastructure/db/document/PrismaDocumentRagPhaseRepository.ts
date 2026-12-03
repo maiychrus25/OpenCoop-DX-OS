@@ -3,10 +3,10 @@
 
 import { randomUUID } from 'node:crypto'
 import { zoneOfKey } from '@/domain/document/document-lifecycle'
-import type { ApprovePhaseOutcome, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
+import type { ApprovePhaseResult, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
 import { isAdjacentPhase, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { loadAdoptedKeys } from './PrismaDocumentLifecycleRepository'
+import { loadAllAdoptedLevels } from './PrismaDocumentLifecycleRepository'
 
 interface RequestRow { id: string; to_phase: RagPhase; status: RagPhaseRequest['status']; requested_by_id: string; requested_at: Date; difference: RagDifference }
 interface ChangeRow { id: string; seq: number; from_phase: RagPhase; to_phase: RagPhase; requested_by_id: string; approved_by_id: string; approved_at: Date; difference: RagDifference }
@@ -43,7 +43,7 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
   async createRequest(input: { htxProfileId: string; toPhase: RagPhase; requestedById: string; difference: RagDifference }): Promise<RagPhaseRequest> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${input.requestedById}`}, true)`
-      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR UPDATE`
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR NO KEY UPDATE`
       await tx.$executeRaw`
         UPDATE core.document_rag_phase_requests SET status = 'SUPERSEDED'::core.document_rag_request_status
          WHERE htx_profile_id = ${input.htxProfileId} AND status = 'PENDING'`
@@ -55,25 +55,28 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
     })
   }
 
-  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; difference: RagDifference }): Promise<ApprovePhaseOutcome> {
+  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase) => Promise<RagDifference> }): Promise<ApprovePhaseResult> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${input.approverId}`}, true)`
-      // One approval at a time per cooperative: the phase read below cannot change before the change row is written.
-      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR UPDATE`
+      // One approval at a time per cooperative: the phase read below cannot change before the change row is written. NO KEY UPDATE
+      // does not block the inserts of documents, versions and spaces that reference the cooperative row.
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR NO KEY UPDATE`
+      const refused = (outcome: ApprovePhaseResult['outcome']): ApprovePhaseResult => ({ outcome, from: null, difference: null })
       const [request] = await tx.$queryRawUnsafe<RequestRow[]>(`SELECT ${REQUEST_COLUMNS} FROM core.document_rag_phase_requests WHERE htx_profile_id = $1 AND id = $2`, input.htxProfileId, input.requestId)
-      if (!request) return 'not_found'
-      if (request.status !== 'PENDING') return 'not_pending'
-      if (request.requested_by_id === input.approverId) return 'self_approval'
+      if (!request) return refused('not_found')
+      if (request.status !== 'PENDING') return refused('not_pending')
+      if (request.requested_by_id === input.approverId) return refused('self_approval')
       const [current] = await tx.$queryRaw<{ to_phase: RagPhase }[]>`
         SELECT to_phase::text AS to_phase FROM core.document_rag_phase_changes WHERE htx_profile_id = ${input.htxProfileId} ORDER BY seq DESC LIMIT 1`
       const from = current?.to_phase ?? 'A'
-      if (!isAdjacentPhase(from, request.to_phase)) return 'not_adjacent'
+      if (!isAdjacentPhase(from, request.to_phase)) return refused('not_adjacent')
+      const difference = await input.measure(from, request.to_phase)
       await tx.$executeRaw`
         INSERT INTO core.document_rag_phase_changes (id, htx_profile_id, request_id, from_phase, to_phase, requested_by_id, requested_at, approved_by_id, difference)
         VALUES (${randomUUID()}, ${input.htxProfileId}, ${input.requestId}, ${from}::core.document_rag_phase, ${request.to_phase}::core.document_rag_phase,
-                ${request.requested_by_id}, ${request.requested_at}, ${input.approverId}, ${JSON.stringify(input.difference)}::jsonb)`
+                ${request.requested_by_id}, ${request.requested_at}, ${input.approverId}, ${JSON.stringify(difference)}::jsonb)`
       await tx.$executeRaw`UPDATE core.document_rag_phase_requests SET status = 'APPROVED'::core.document_rag_request_status WHERE id = ${input.requestId}`
-      return 'approved'
+      return { outcome: 'approved', from, difference }
     })
   }
 
@@ -81,12 +84,12 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
     const [labels, adopted] = await Promise.all([
       prisma.$queryRaw<{ object_key: string }[]>`
         SELECT object_key FROM core.document_labels WHERE htx_code = ${htxCode} AND classification IN ('PUBLIC', 'INTERNAL')`,
-      loadAdoptedKeys(htxCode),
+      loadAllAdoptedLevels(htxCode),
     ])
     return labels.filter((label) => { const zone = zoneOfKey(label.object_key, htxCode); return (zone === 'AREAS' || zone === 'RESOURCES') && !adopted.has(label.object_key) }).length
   }
 
-  adoptedFlatKeys(htxCode: string): Promise<ReadonlySet<string>> {
-    return loadAdoptedKeys(htxCode)
+  adoptedFlatLevels(htxCode: string) {
+    return loadAllAdoptedLevels(htxCode)
   }
 }
