@@ -300,7 +300,7 @@ $COMPOSE logs --no-log-prefix dxos-agent 2>&1 | grep -qF "DXOS_EXTERNAL_LLM is o
 LLM_WEB_OVERRIDE="$(mktemp)"
 printf 'services:\n  web:\n    environment:\n      GROQ_API_KEY: gsk_smoke_fake_key\n      DXOS_EXTERNAL_LLM: ""\n' > "$LLM_WEB_OVERRIDE"
 llm_web_wait() { local i; for i in $(seq 1 30); do curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health" && return 0; sleep 2; done; return 1; }
-llm_web_restore() { [ -z "${LLM_WEB_OVERRIDE:-}" ] || { $COMPOSE up -d --no-deps --force-recreate --wait web >/dev/null 2>&1 && llm_web_wait; rm -f "$LLM_WEB_OVERRIDE"; LLM_WEB_OVERRIDE=; }; }
+llm_web_restore() { [ -z "${LLM_WEB_OVERRIDE:-}" ] || { { $COMPOSE up -d --no-deps --force-recreate --wait web >/dev/null 2>&1 && llm_web_wait; } || echo "WARN: the web could not be restored after the W3-32 probe" >&2; rm -f "$LLM_WEB_OVERRIDE"; LLM_WEB_OVERRIDE=; }; }
 $COMPOSE -f "$LLM_WEB_OVERRIDE" up -d --no-deps --force-recreate --wait web >/dev/null && llm_web_wait || fail "the web did not come back with the fake Groq key"
 LLM_CHAT_STATUS="$($COMPOSE exec -T web node -e '
 const crypto = require("node:crypto");
@@ -329,7 +329,7 @@ async function main() {
 }
 main().catch((err) => { console.error(err.message); process.exit(1); });
 ' "$(user_token smoke_manager_tc)")"
-assert_eq "$LLM_CHAT_STATUS" "200" "switch off, fake Groq key in the web: the chatbot still answers (W3-32)"
+assert_eq "$LLM_CHAT_STATUS" "200" "switch off, fake Groq key in the web: the chatbot route returns 200 (W3-32)"
 $COMPOSE logs --no-log-prefix web 2>&1 | grep -qF "DXOS_EXTERNAL_LLM is off" \
   && pass "switch off, fake Groq key in the web: the chatbot took the internal path and logged why (W3-32)" \
   || fail "switch off: the web log has no 'DXOS_EXTERNAL_LLM is off' line, so the Groq branch may have been taken"
