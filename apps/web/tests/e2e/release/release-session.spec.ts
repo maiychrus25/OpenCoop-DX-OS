@@ -163,6 +163,8 @@ test('after an administrator ends a session and the access token expires, GET /a
     expect(last.status(), 'the ended session is refused within 90 s').toBe(401)
     expect(((await last.json()) as { error: { code: string } }).error.code).toBe('UNAUTHORIZED')
     // After expiry the failed refresh is on the token, so the middleware answers: the whole body, with no data member.
+    // The web counts the expiry from when it received the token, up to 1 s after Keycloak's: wait past that second so the gateway cannot answer first.
+    await dead.page.waitForTimeout(1_500)
     const after = await dead.page.request.get('/api/lots')
     expect(after.status()).toBe(401)
     expect(await after.json()).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized access' } })
