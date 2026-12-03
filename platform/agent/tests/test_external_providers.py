@@ -160,6 +160,80 @@ def test_redaction_masks_phone_email_and_identity_numbers_but_not_ids():
     assert redact_text("id 3f2a1b9c-0d4e-5f60-7182-123456789012") == "id 3f2a1b9c-0d4e-5f60-7182-123456789012"
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("STK 9704361234567", f"STK {MASK}"),
+        ("STK 1234567890 Vietcombank", f"STK {MASK} Vietcombank"),
+        ("số tài khoản: 1234 5678 9012", f"số tài khoản: {MASK}"),
+        ("STK:1234567890", f"STK:{MASK}"),
+        ("Số TK 19036 8822 1012 Techcombank", f"Số TK {MASK} Techcombank"),
+        ("STK 1234 567890123", f"STK {MASK}"),
+        ("tại 21.0285,105.8542", f"tại {MASK}"),
+        ("vị trí 21.028511, 105.854200", f"vị trí {MASK}"),
+        ("21.0285, 105.8542", MASK),
+        ("(21.0285; 105.8542)", f"({MASK})"),
+        ("-8.1234,115.1234", MASK),
+    ],
+)
+def test_redaction_masks_bank_account_numbers_and_coordinates(text, expected):
+    assert redact_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "giá 1.250.000, 2.500.000 đ",
+        "1.250.000 đ",
+        "1,250,000 VND",
+        "tổng 15000000 đ",
+        "1234.5 kg",
+        "12.5000, 105.2500 kg",
+        "3.5, 4.25, 18.0 kg",
+        "TC-CHE-20261110-001",
+        "mã 1234567890",
+        "giá 980.000; 1.020.000; 1.150.000 đ/kg",
+        "giá 12.500đ/kg, 13.000đ/kg",
+        "tổng 1.250.000.000 đ",
+        "tổng 1250000000 đ",
+        "Chuyển vào tài khoản 2.000.000 đ",
+        "tk 15 kg",
+        "độ ẩm 65.1234, 70.5678 %",
+        "pH 5.5000, 6.2500",
+        "ngày 21.10.2026, 22.10.2026",
+        "12/11/2026",
+        "lô LO123456789",
+        "mẻ 2026111000123",
+        "21.02851105.85420",
+        '{"area_ha": 1.2345, "yield_kg": 12.3456}',
+    ],
+)
+def test_redaction_keeps_money_and_kilogram_figures(text):
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        pytest.param("TK 1250000 đ", f"TK {MASK} đ", id="over-masked-tk-amount"),
+        pytest.param("tài khoản 2000000 đ", f"tài khoản {MASK} đ", id="over-masked-account-word-amount"),
+        pytest.param("tài khoản 20261110", f"tài khoản {MASK}", id="over-masked-account-word-date"),
+        pytest.param("1.2500, 10.5000 tấn", f"{MASK} tấn", id="over-masked-tonnes"),
+        pytest.param("12.3456, 45.6789 triệu", f"{MASK} triệu", id="over-masked-million"),
+        pytest.param("12.3456, 45.6789", MASK, id="over-masked-bare-decimal-pair"),
+        pytest.param("tổng 150000000 đ", f"tổng {MASK} đ", id="over-masked-nine-digit-amount-existing-id-rule"),
+        pytest.param("tài khoản thanh toán 1234567890", "tài khoản thanh toán 1234567890", id="missed-word-between"),
+        pytest.param("STK 1234-5678-9012", "STK 1234-5678-9012", id="missed-hyphens"),
+        pytest.param("STK 1234.5678.9012", "STK 1234.5678.9012", id="missed-dots"),
+        pytest.param("account no. 1234567890", "account no. 1234567890", id="missed-account-no"),
+        pytest.param("lat 21.028511 lng 105.854200", "lat 21.028511 lng 105.854200", id="missed-lat-lng-words"),
+        pytest.param("[105.8542, 21.0285]", "[105.8542, 21.0285]", id="missed-lng-first-geojson"),
+    ],
+)
+def test_redaction_known_limits_are_pinned(text, expected):
+    assert redact_text(text) == expected
+
+
 def test_external_request_body_never_carries_a_phone_number_or_email(anthropic_api):
     provider = _anthropic(anthropic_api)
     provider.complete_json(

@@ -12,7 +12,7 @@ import { PrismaCertificateRepository } from '@/infrastructure/db/certificate/Pri
 import { MinioStorageAdapter } from '@/infrastructure/storage/minio-storage.adapter'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 import { ExportQrUseCase } from '@/application/lot/ExportQrUseCase'
-import { assertCertificateKeys } from '@/domain/document/document-namespace'
+import { assertAttachableCertificateKeys } from '@/domain/document/document-namespace'
 import { z } from 'zod'
 
 const exportQrSchema = z.object({
@@ -38,7 +38,7 @@ async function postExportQr(request: Request, context: unknown) {
   // No body at all is fine (everything is optional); a body that is wrong is a 400, so a bad certificate_ids never means "all".
   const parsed = exportQrSchema.parse(await request.json().catch(() => ({})))
   const certificateKeys = parsed.certificate_keys
-  assertCertificateKeys(certificateKeys, tenant.htxCode)
+  await assertAttachableCertificateKeys(certificateKeys, tenant, new PrismaCertificateRepository())
 
   const lotRepo = new PrismaLotRepository()
   const traceRepo = new PrismaLotTraceRepository()

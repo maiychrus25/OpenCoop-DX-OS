@@ -110,3 +110,12 @@ describe('MinioAppFileStore.readCleanContent', () => {
     expect(await reader().readCleanContent('k', 10)).toBe('not_clean')
   })
 })
+
+describe('MinioAppFileStore.createDownloadUrl', () => {
+  it('createDownloadUrl passes the 300 second lifetime', async () => {
+    const sign = jest.fn().mockResolvedValue('https://signed/get')
+    const url = await new MinioAppFileStore({ generateDownloadUrl: sign } as never).createDownloadUrl('apps/a/TC/u/x.png')
+    expect(url).toBe('https://signed/get')
+    expect(sign).toHaveBeenCalledWith('apps/a/TC/u/x.png', true, 300)
+  })
+})

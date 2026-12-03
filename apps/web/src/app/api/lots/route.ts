@@ -13,7 +13,8 @@ import { ListLotsUseCase } from '@/application/lot/ListLotsUseCase'
 import { CreateLotUseCase } from '@/application/lot/CreateLotUseCase'
 import { PrismaParcelRepository } from '@/infrastructure/db/farm/PrismaParcelRepository'
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
-import { assertCertificateKeys } from '@/domain/document/document-namespace'
+import { PrismaCertificateRepository } from '@/infrastructure/db/certificate/PrismaCertificateRepository'
+import { assertAttachableCertificateKeys } from '@/domain/document/document-namespace'
 import { labsOnly } from '@/lib/labs'
 
 // GET stays open; POST renders on every request because it answers from DXOS_LABS.
@@ -37,7 +38,7 @@ async function getLots(request: Request) {
 
 async function postLot(request: Request) {
   const tenant = await requireTenant()
-  const { role, htxProfileId, htxCode, userId } = tenant
+  const { role, htxProfileId, userId } = tenant
   if (role !== 'officer') {
     return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Only officer can create lots' } }, { status: 403 })
   }
@@ -48,7 +49,7 @@ async function postLot(request: Request) {
     return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: parse.error.message } }, { status: 400 })
   }
 
-  assertCertificateKeys(parse.data.certificate_keys, htxCode)
+  await assertAttachableCertificateKeys(parse.data.certificate_keys, tenant, new PrismaCertificateRepository())
 
   const guard = new TenantGuard(tenant)
   for (const parcelId of parse.data.parcel_ids) await guard.parcel(parcelId)

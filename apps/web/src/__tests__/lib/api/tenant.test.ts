@@ -26,6 +26,12 @@ describe('requireTenant', () => {
     await expect(requireTenant()).rejects.toBeInstanceOf(UnauthorizedError)
   })
 
+  test('requireTenant throws UnauthorizedError for a session whose refresh failed', async () => {
+    ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: 'TC' }, error: 'RefreshFailed' })
+    await expect(requireTenant()).rejects.toBeInstanceOf(UnauthorizedError)
+    expect(findUnique).not.toHaveBeenCalled()
+  })
+
   test('requireTenant throws NoHtxError when htxCode is null', async () => {
     signIn({ id: 'u1', role: 'officer', htxCode: null })
     await expect(requireTenant()).rejects.toBeInstanceOf(NoHtxError)

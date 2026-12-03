@@ -286,7 +286,7 @@ Provider bên ngoài (Anthropic, OpenAI) tắt mặc định và chỉ bật cho
 | Ngân sách tháng | Quản lý HTX đặt bằng USD; để trống nghĩa là không có trần | Tổng `cost_estimate` của các lần chạy trong tháng theo lịch Việt Nam |
 | Cảnh báo | 80% ngân sách tháng | Gửi một tin Telegram cho quản lý và hiện biểu ngữ trong hộp thư; mỗi ngưỡng chỉ báo một lần mỗi tháng |
 | Dừng gọi provider | 100% ngân sách tháng | Agent không gọi provider bên ngoài cho phần còn lại của tháng và dùng Ollama |
-| Che dữ liệu | Số điện thoại (`0` hoặc `+84` theo sau 9–10 chữ số, có thể có dấu cách hoặc dấu chấm), e-mail, số CCCD 9 hoặc 12 chữ số | Thay bằng `[đã ẩn]` trước khi gửi |
+| Che dữ liệu | Số điện thoại (`0` hoặc `+84` theo sau 9–10 chữ số, có thể có dấu cách hoặc dấu chấm), e-mail, số CCCD 9 hoặc 12 chữ số; số tài khoản 6–19 chữ số đứng ngay sau từ `STK`, `số tài khoản`, `số TK`, `tài khoản`, `account` hoặc `TK`; cặp toạ độ vĩ độ trước, cả hai số có ít nhất 4 chữ số thập phân. Danh sách tiền, số kg và mã lô không bị che. Giới hạn đã biết (che thừa sau từ tài khoản, bỏ sót số có gạch nối và toạ độ kinh độ trước) được ghim trong test | Thay bằng `[đã ẩn]` trước khi gửi |
 | Dữ liệu gửi đi | Chỉ các trường agent đã gửi cho Ollama; không gửi ảnh, tên hay số điện thoại của nông hộ | Ghi chú của nông hộ là dữ liệu không đáng tin, không bao giờ là mệnh lệnh |
 | Kiểm toán | Mỗi lần chạy có gọi provider bên ngoài ghi một sự kiện `agent.external_call` | Ghi provider, model, agent và số dòng bằng chứng; không ghi nội dung |
 
@@ -495,7 +495,7 @@ Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xu
 Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/application/telegram/coverage.ts`) đều có một công cụ hoặc một hành động phục vụ. Kiểm thử 17 kiểm điều này, không có danh sách ngoại lệ.
 
 **Quy tắc chung:**
-- **Vai trò theo đúng route của web.** Vai trò mà route từ chối thì nhận `noPermission`, và quyền được đọc lại lúc bấm Xác nhận.
+- **Vai trò theo đúng route của web.** Vai trò mà route từ chối thì nhận `noPermission`, và quyền được đọc lại lúc bấm Xác nhận. Một công cụ chỉ được phục vụ vai mà route từ chối khi có dòng ngoại lệ ghi bộ lọc dữ liệu cho vai đó và test chứng minh (`tool-route-roles.test.ts`); hiện có `search` cho nông dân và `harvest_schedule` (chỉ quản lý đọc danh sách lứa chưa đặt ngày).
 - **Không lộ dữ liệu của nơi khác.** Mã thửa, lô, nông hộ hay thành viên của HTX khác, và của hộ khác đối với nông dân, được trả lời như không tồn tại (`Không tìm thấy …`).
 - **Giới hạn:** mỗi câu trả lời tra cứu tối đa 7 dòng; mỗi bước chọn tối đa 8 lựa chọn, mới nhất trước; thẻ xác nhận tối đa 5 dòng. Ngày gõ theo dạng `dd/mm/yyyy`.
 - **Tài liệu** chỉ hiện tên và ngày. Chat không bao giờ gửi tệp hay đường dẫn có chữ ký.
@@ -506,7 +506,7 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 
 | Câu nhắn | Công cụ | Vai trò | Trả lời |
 |---|---|---|---|
-| `tìm <từ>` (đầu câu) | `search` | mọi vai trò | kết quả theo loại, kèm mã hoặc tên; nông dân chỉ thấy của hộ mình |
+| `tìm <từ>` (đầu câu) | `search` | mọi vai trò | kết quả theo loại, kèm mã hoặc tên; nông dân chỉ thấy hộ, thửa của mình và lô có thửa của mình |
 | `chứng nhận <mã lô>` | `certificate` | mọi vai trò | lô, sản phẩm, ngày thu hoạch, trạng thái; liên kết truy xuất khi lô đã xuất QR và web có HTTPS |
 | `đất thửa <mã>` | `soil` | mọi vai trò (nông dân: thửa của hộ) | số đo mới nhất và nhãn sức khoẻ đất |
 | `ảnh thửa <mã>` | `photo` | mọi vai trò (nông dân: thửa của hộ) | ngày và nguồn của ảnh mới nhất; không gửi ảnh hay đường dẫn có chữ ký |
@@ -666,7 +666,7 @@ Quy trình: phiếu cân búp tươi vào một mẻ sao, mẻ cho ra chè khô 
 - **Nơi lưu.** Tệp nằm trên kho đối tượng của stack (SeaweedFS, qua client S3 `minio`; các biến `MINIO_*` là tên cũ của client, không phải dịch vụ MinIO) trong bucket `agrimarket-private`, khoá `para/<htx_code>/Certificates/<uuid>-<tên đã làm sạch>`. Tải về qua `GET /api/certificates/[id]/file` (chuyển hướng 302 tới liên kết ký sẵn 1 giờ).
 - **Trạng thái tính lúc đọc**, không lưu: `REVOKED` khi có `revoked_at`; `EXPIRED` khi ngày hôm nay (giờ Việt Nam) sau `expires_on`; còn lại `VALID`. Đúng ngày hết hạn vẫn còn hiệu lực.
 - **Thu hồi** chỉ do `manager`, kèm lý do 3 đến 200 ký tự; thu hồi hai lần trả 409 `CERTIFICATE_REVOKED`. Không xoá chứng nhận. Thêm và xem do `officer` và `manager`.
-- **Gắn vào lô khi xuất QR.** `POST /api/lots/[id]/export-qr` nhận `certificate_ids` tuỳ chọn (tối đa 20); không gửi thì gắn mọi chứng nhận còn hiệu lực của HTX. Mỗi chứng nhận gửi lên phải thuộc HTX và còn hiệu lực hôm nay, nếu không 422 `CERTIFICATE_NOT_VALID` kèm `certificate_ids` sai. Khi ghi, giao dịch khoá các dòng chứng nhận (`FOR UPDATE`) và kiểm lại, nên một lần thu hồi vừa xong không lọt; một lần thu hồi đến sau chờ khoá và theo sau lần xuất. `lot_certificates` ghi cặp (lô, chứng nhận); khoá tệp cũng được thêm vào `certificate_keys` để route tải công khai hiện có tiếp tục chạy.
+- **Gắn vào lô khi xuất QR.** `POST /api/lots/[id]/export-qr` nhận `certificate_ids` tuỳ chọn (tối đa 20); không gửi thì gắn mọi chứng nhận còn hiệu lực của HTX. Mỗi chứng nhận gửi lên phải thuộc HTX và còn hiệu lực hôm nay, nếu không 422 `CERTIFICATE_NOT_VALID` kèm `certificate_ids` sai. Khi ghi, giao dịch khoá các dòng chứng nhận (`FOR UPDATE`) và kiểm lại, nên một lần thu hồi vừa xong không lọt; một lần thu hồi đến sau chờ khoá và theo sau lần xuất. `lot_certificates` ghi cặp (lô, chứng nhận); khoá tệp cũng được thêm vào `certificate_keys` để route tải công khai hiện có tiếp tục chạy. `certificate_keys` thô gửi lên (`POST /api/lots`, `POST /api/lots/[id]/export-qr`) phải nằm dưới thư mục tài liệu của HTX và phải là `file_key` của một chứng nhận còn hiệu lực hôm nay của HTX trong sổ chứng nhận (400 `VALIDATION_ERROR` nếu không); khoá đã lưu trên lô trước 1.46.0 vẫn được phục vụ.
 
 ### 3.26 Trang QR công khai duy nhất (GĐ2)
 
@@ -890,6 +890,8 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Năm vai người dùng:** `manager`, `officer`, `accountant`, `farmer` (thuộc một HTX) và `platform_admin` (không thuộc HTX nào, không có `htx_code`). Không bao giờ đặt vai tên `admin`: Hasura coi đó là siêu quản trị.
 - **Một người có thể giữ nhiều vai.** Vai thật nằm ở realm roles của Keycloak; đó là nguồn sự thật. Phiên (`session.user.roles`) giữ mọi vai của token và một vai đang dùng (`session.user.role`). Vai mặc định theo thứ tự ưu tiên `manager`, `officer`, `accountant`, `farmer`, `platform_admin`.
 - **Vai đang dùng chỉ là ngữ cảnh giao diện, không phải ranh giới bảo mật.** Quyền thật đến từ token Keycloak: middleware, `requireTenant()` và từng route đều xét lại vai đang dùng, và cookie phiên không thêm được vai mà token không có. Đổi vai bằng `POST /api/session/role`: route kiểm vai đó có nằm trong vai người này giữ (403 nếu không), rồi callback `jwt` kiểm lần nữa trước khi đổi `role`. Vai không giữ không bao giờ đặt được, kể cả khi client tự gọi cập nhật phiên. Đổi vai ghi một dòng log `role.switch` (chưa có bản ghi kiểm toán trong web).
+- **Mọi handler API phải có khoá (từ 1.46.0).** `apps/web/src/__tests__/architecture/route-guards.test.ts` đọc cây cú pháp của mọi `app/api/**/route.ts`: mỗi handler `GET/POST/PUT/PATCH/DELETE` phải gọi một hàm khoá trong danh sách của test, hoặc có dòng (route + phương thức + lý do) trong danh sách ngoại lệ. Handler mới không khoá làm test đỏ; `labsOnly` không phải khoá.
+- **Phiên hết hạn.** Khi làm mới token thất bại (`RefreshFailed`), middleware trả 401 cho `/api/*` và đưa trang về `/login`; `requireTenant()` cũng từ chối phiên đó, phòng khi một route lọt khỏi middleware.
 - **Vai của mini-app (v1.26.0).** Manifest cho `farmer`, `officer`, `accountant` và `manager` ở `routes.protected` và `menu`. Kế toán có nhóm "Ứng dụng" và trang `/accountant/apps/<id>/...` đi qua cùng proxy và kiểm tra như vai khác: app phải bật cho HTX và có mục menu cho vai `accountant`, không thì 404. Lệnh health check của Docker lấy từ `runtime.healthcheck` khi có, mặc định vẫn là lệnh Python.
 - **Giới hạn đã chấp nhận.** Mini-app, Hasura, Telegram và app di động xét theo mọi vai trong token, không theo vai đang dùng; chỉ các route web xét vai đang dùng, nên chặt hơn. Vì vậy một người giữ nhiều vai có quyền của tất cả các vai đó ở các kênh này, bất kể đang chọn vai nào.
 - **Dữ liệu lõi đọc qua cổng Hasura (từ v1.33.0).** Thông báo, bản tin và hồ sơ HTX được web đọc bằng token của người dùng qua `CoreGatewayClient`, nên quyền Hasura quyết định mỗi vai thấy gì: `farmer` chỉ thấy dòng thành viên của chính mình, thông báo gửi cho mình hoặc thông báo chung của HTX mình; bản tin chỉ gồm dòng đã đăng của HTX hoặc dùng chung. Khi cổng lỗi, trang báo lỗi như các trang đã chuyển trước đó và không quay về Prisma. Danh sách thông báo của `accountant` và luồng SSE của chuông vẫn đọc bằng Prisma. Một test kiến trúc (`core-model-access.test.ts`) đếm các chỗ gọi `prisma.<bảng lõi>` ngoài `src/infrastructure` và danh sách cho phép, và không cho số đó tăng.
@@ -1005,6 +1007,7 @@ Bucket duy nhất mà mã dùng: agrimarket-private (mặc định của MINIO_B
 
 Rule: Pre-signed upload URL expires: 15 minutes
 Rule: Pre-signed read URL expires: 60 minutes
+Rule: URL tải tệp của mini-app (POST /files/download-url) hết hạn sau 300 giây (cùng thời hạn với URL tải lên)
 ```
 
 > Bảng cũ liệt kê thêm bucket `agrimarket-public` (thư mục `qr-codes/`) và các thư mục `disease-photos/`, `documents/`, `journal-photos/`. Mã hiện không dùng bucket công khai nào và không ghi vào các thư mục đó: chỉ có `agrimarket-private` với khoá `para/<htx>/...`; trang `/q` và `/htx` công khai đọc dữ liệu qua máy chủ chứ không đọc thẳng từ bucket.

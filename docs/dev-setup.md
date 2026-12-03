@@ -183,6 +183,45 @@ Lùi từ 1.41.0 về 1.40.x không cần script. Nếu đã cài `lychee-orchar
 
 **Chưa kiểm ở Giai đoạn 4:** khoá cách ly của vải dưới tải song song thật ngoài test Postgres của CI (`TestPGConcurrentSprayAndLotNeverEscapeTheFlag`); các hệ số mốc sinh trưởng của lúa (`S+20`, `S+N−50`, `S+N−30`, `S+N−15`), là giả định nông học chưa có chuyên gia xác nhận; giới hạn liều chiếu xạ (plugin chỉ kiểm có đủ hồ sơ, không so liều với giới hạn của thị trường); và `make demo-up` trên một stack sạch với chín tài khoản `_st`, `_ln`, `_mx` (xem "Ghi chú sau triển khai" của spec Giai đoạn 4).
 
+### Kiểm trước go-live (chỉ đọc)
+
+Các câu lệnh dưới đây chỉ đọc, không sửa dữ liệu. Chạy từng câu như README chạy SQL: `docker exec -i opentea-postgres sh -c 'psql -U "$POSTGRES_USER" -d agrimarket -At'` với câu truy vấn đưa vào stdin.
+
+#### Lô mang khoá chứng nhận ngoài sổ
+
+Từ 1.46.0, khoá thô gửi lên `certificate_keys` phải là tệp của một chứng nhận còn hiệu lực của HTX. Mỗi dòng dưới đây là một lô mà trang QR công khai vẫn phục vụ một tệp nằm ngoài sổ chứng nhận; quản lý quyết định giữ hay xử lý, không có gì tự đổi.
+
+```sql
+SELECT l.lot_code, l.status, k.key
+FROM app_tea.lots l
+CROSS JOIN LATERAL unnest(l.certificate_keys) AS k(key)
+WHERE NOT EXISTS (
+  SELECT 1 FROM app_tea.htx_certificates c
+  WHERE c.htx_profile_id = l.htx_profile_id AND c.file_key = k.key
+)
+ORDER BY l.lot_code, k.key;
+```
+
+#### Dòng kiểm toán cũ còn dữ liệu cá nhân của hộ
+
+Từ 1.46.0, trigger ghi `<redacted>` thay cho năm trường `phone`, `address`, `bank_bin`, `bank_account` và `bank_account_name` của `households`. Các dòng ghi trước bản này giữ giá trị gốc và không sửa được, vì `audit.events` chỉ được thêm dòng và được băm nối chuỗi. Câu đầu chỉ đếm tổng số dòng `households` để đối chiếu. Trước khi đưa dữ liệu thật vào vận hành, câu thứ hai phải trả về `0`; nếu không, chủ sở hữu quyết định giữa một cơ sở dữ liệu thí điểm mới và việc băm nối lại (WP22-02, quyết định 6). Kiểm tra này không ghi gì.
+
+```sql
+SELECT count(*) FROM audit.events WHERE table_name = 'households';
+```
+
+```sql
+SELECT count(*) AS rows_with_personal_values
+FROM audit.events e
+WHERE e.table_name = 'households'
+  AND EXISTS (
+    SELECT 1
+    FROM unnest(ARRAY['phone','address','bank_bin','bank_account','bank_account_name']) AS f(k)
+    WHERE coalesce(e.old_data ->> f.k, '<redacted>') <> '<redacted>'
+       OR coalesce(e.new_data ->> f.k, '<redacted>') <> '<redacted>'
+  );
+```
+
 ## Demo sân khấu 10 phút
 
 Bộ dữ liệu kín cho buổi trình diễn, chỉ của HTX Tân Cương (TC). Chạy sau khi stack lên (`make platform-up`) và đã có dữ liệu nền `npm run seed` (trong `apps/web`).
