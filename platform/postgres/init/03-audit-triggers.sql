@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- Row-level audit capture on business tables (idempotent; tables are attached only once they exist).
--- Personal data never enters the audit trail: the stored JSON carries a marker instead (the hash covers the redacted payload,
--- so verify_chain stays valid). Idempotent: an already redacted value is replaced by the same marker.
+-- Household personal fields are masked before hashing the stored payload. Bank account changes retain only their suffixes.
+-- Idempotent: an already redacted value is replaced by the same marker.
 CREATE OR REPLACE FUNCTION audit.redact_row(tbl text, row_data jsonb) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE k text;
@@ -20,6 +20,7 @@ DECLARE
   v_old jsonb := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) END;
   v_new jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
   v_changed jsonb;
+  v_last4 jsonb;
 BEGIN
   IF TG_TABLE_NAME = 'households' THEN
     -- Which personal fields changed, by name only (computed from the raw values before they are redacted).
@@ -27,10 +28,18 @@ BEGIN
       SELECT coalesce(jsonb_agg(k ORDER BY ord), '[]'::jsonb) INTO v_changed
         FROM unnest(ARRAY['phone','address','bank_bin','bank_account','bank_account_name']) WITH ORDINALITY AS f(k, ord)
        WHERE v_old -> k IS DISTINCT FROM v_new -> k;
+      IF (v_old ->> 'bank_account') IS DISTINCT FROM (v_new ->> 'bank_account') THEN
+        v_last4 := jsonb_build_object('bank_account', jsonb_build_object(
+          'old', right(nullif(v_old ->> 'bank_account', ''), 4),
+          'new', right(nullif(v_new ->> 'bank_account', ''), 4)
+        ));
+      END IF;
     END IF;
     v_old := audit.redact_row(TG_TABLE_NAME, v_old);
     v_new := audit.redact_row(TG_TABLE_NAME, v_new);
-    IF TG_OP = 'UPDATE' THEN v_new := v_new || jsonb_build_object('_redacted_changed', v_changed);
+    IF TG_OP = 'UPDATE' THEN
+      v_new := v_new || jsonb_build_object('_redacted_changed', v_changed);
+      IF v_last4 IS NOT NULL THEN v_new := v_new || jsonb_build_object('_redacted_last4', v_last4); END IF;
     ELSIF TG_OP = 'DELETE' THEN v_old := v_old || jsonb_build_object('_redacted_changed', '[]'::jsonb);
     END IF;
   END IF;
