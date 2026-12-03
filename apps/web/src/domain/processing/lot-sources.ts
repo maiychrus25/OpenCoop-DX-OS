@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { lotLineBlock, type SprayEntry } from '@/domain/journal/blocking-sprays'
-import { endOfVnDay } from '@/application/weighing/withdrawal-gate'
-import { vnDayOf } from '@/application/agent/campaign/vn-day'
+import { endOfVnDay, vnDayOf } from '@/domain/shared/local-day'
 
 /**
  * The safe Vietnam day (`YYYY-MM-DD`) that keeps a weighed ticket out of a lot, or null when it may go in.
