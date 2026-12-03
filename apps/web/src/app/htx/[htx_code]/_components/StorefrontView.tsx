@@ -9,11 +9,11 @@ import { Pill } from '@/components/ui/Pill'
 import { Button } from '@/components/ui/Button'
 import { CareEntryButton } from '@/components/features/care/CareEntryButton'
 import styles from '../storefront.module.css'
-import { Lot, HtxProfile } from '@prisma/client'
+import type { Lot, HtxProfile } from '@prisma/client'
 
-// Use a simplified type to avoid deep nested prisma types if they cause issues
-type StorefrontData = HtxProfile & {
-  lots: Lot[]
+/** Exactly what this public page renders; the page selects these fields and nothing else reaches the client. */
+export type StorefrontData = Pick<HtxProfile, 'name' | 'address' | 'created_at' | 'total_area_ha' | 'contact_phone' | 'contact_email'> & {
+  lots: Pick<Lot, 'id' | 'lot_code' | 'commodity' | 'estimated_weight_kg'>[]
   _count: { households: number }
 }
 
