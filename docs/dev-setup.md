@@ -62,6 +62,10 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 `DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng còn đóng băng theo ADR 0005: MCP (`/api/mcp/tools*`), tạo lô từ thửa (`POST /api/lots`, thao tác chat `lot-create`, xuất QR lô không có mẻ) và các app đã hợp nhất vào lõi trong Kho ứng dụng. Từ 1.45.0 xưởng mini-app, agent chiến lược và việc của cán bộ (A12, A11, A8) không còn sau công tắc này, và từ 1.34.0 chế độ tự vận hành cũng vậy: chúng chạy cho mọi HTX. Compose truyền biến cho `web` và `dxos-agent`, nhưng từ 1.45.0 chỉ web còn đọc nó; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` sau khi đổi `.env`. Khi tắt, các route đóng băng trả 404. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
 
+### Công tắc `DXOS_MONEY_STEP_UP`
+
+`DXOS_MONEY_STEP_UP` (mẫu ở `.env.example` và `docker/.env.local.example`) mặc định trống, tức tắt. Đặt đúng `1` hoặc `true` (không phân biệt hoa thường; `on`, `yes`, `0` hay chữ gõ sai đều là tắt, như `DXOS_LABS`) thì đổi tài khoản ngân hàng của hộ, chốt kỳ quyết toán và ghi chi trả đòi đăng nhập bằng mật khẩu trong 15 phút gần nhất, nếu không API trả 401 `REAUTH_REQUIRED` và không ghi gì. Công tắc được đọc mỗi yêu cầu; đổi giá trị thì tạo lại container `web`. Giao diện chưa có hộp thoại đăng nhập lại: người dùng chỉ thấy dòng báo lỗi và phải đăng xuất rồi đăng nhập lại. Chủ dự án bật công tắc; không bật trên stack smoke, vì các script smoke dùng cookie giả không có `auth_time`.
+
 ### Việc còn lại đã biết
 
 Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.
