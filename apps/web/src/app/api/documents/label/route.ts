@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { DOCUMENT_LEVELS, documentLabelKey } from '@/domain/document/document-classification'
 import { FOLDER_MARKER } from '@/domain/document/document-key'
-import { assertInDocumentRoot, documentRoot } from '@/domain/document/document-namespace'
+import { assertInDocumentRoot, documentRoot, isSystemFolderKey } from '@/domain/document/document-namespace'
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { setDocumentLabel } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
@@ -29,6 +29,7 @@ export const PUT = withErrorHandler(async (req: Request) => {
     key.endsWith(`/${FOLDER_MARKER}`) || key !== documentLabelKey(key)) {
     throw new ValidationError('Cần chọn một tệp tài liệu gốc.')
   }
+  if (isSystemFolderKey(key, htxCode)) throw new ValidationError('Ảnh bệnh hại nằm trong thư mục hệ thống, không phân loại được.')
   if (!await new MinioDocumentAdapter().statDocument(key)) throw new NotFoundError('Không tìm thấy tài liệu')
 
   await setDocumentLabel(htxCode, key, classification, userId)

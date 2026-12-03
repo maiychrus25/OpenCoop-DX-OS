@@ -8,6 +8,8 @@ import type { LotTraceData } from '@/domain/entities/lot-trace-data'
 import { NotFoundError } from '@/domain/errors'
 import { localDay } from '@/domain/shared/local-day'
 import { logger } from '@/lib/logger'
+import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prisma-lot-trace-repository'
 import { PrismaLotVerificationRepository } from '@/infrastructure/db/repositories/prisma-lot-verification-repository'
 import { publicView } from '@/domain/lot/public-view'
@@ -58,6 +60,16 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
   }
   if (trace.status !== 'QR_EXPORTED') return null
   const { showNames, htxCode } = await htxOf(code)
+  // With classification on, a file the public may not be signed leaves no name and no dead link on the page. Flag off: untouched.
+  if (isDocumentClassificationEnabled()) {
+    const keys = [...(trace.certificates ?? []).map((c) => c.file_key), ...trace.certificate_keys]
+    const signable = htxCode ? await signableDocumentKeys(htxCode, keys, 'public') : new Set<string>()
+    trace = {
+      ...trace,
+      ...(trace.certificates ? { certificates: trace.certificates.filter((c) => signable.has(c.file_key)) } : {}),
+      certificate_keys: trace.certificate_keys.filter((key) => signable.has(key)),
+    }
+  }
   return {
     trace: publicView(trace, showNames),
     today: localDay(new Date()),

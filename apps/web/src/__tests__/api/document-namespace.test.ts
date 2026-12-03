@@ -22,6 +22,7 @@ import * as lots from '@/app/api/lots/route'
 import * as journal from '@/app/api/journal/route'
 import * as certificate from '@/app/api/lot/[lot_code]/certificate/route'
 import * as certificateFile from '@/app/api/certificates/[id]/file/route'
+import * as certificates from '@/app/api/certificates/route'
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
@@ -145,14 +146,36 @@ describe('document classification', () => {
     expect((await label.PUT(labelRequest(FILE), {})).status).toBe(200)
     expect(tx.$queryRaw.mock.calls[0].slice(1)).toEqual(['TC', FILE])
     expect(tx.$queryRaw.mock.calls[1].slice(1)).toEqual([expect.any(String), 'TC', FILE, 'SECRET', 'u1'])
-    expect(tx.$executeRaw.mock.calls[0][1]).toBe('user:u1')
-    expect(tx.$executeRaw.mock.calls[1][0].join('')).toContain("audit.record_event('web', 'document.classification.changed'")
-    expect(tx.$executeRaw.mock.calls[1].slice(1)).toEqual(['label-1', JSON.stringify({
+    expect(tx.$executeRaw.mock.calls[0][0].join('')).toContain('pg_advisory_xact_lock')
+    expect(tx.$executeRaw.mock.calls[1][1]).toBe('user:u1')
+    expect(tx.$executeRaw.mock.calls[2][0].join('')).toContain("audit.record_event('web', 'document.classification.changed'")
+    expect(tx.$executeRaw.mock.calls[2].slice(1)).toEqual(['label-1', JSON.stringify({
       htx_code: 'TC', classification: 'SECRET', previous_classification: 'INTERNAL', label_id: 'label-1',
     })])
     tx.$queryRaw.mockReset().mockResolvedValueOnce([{ level: 'SECRET' }]).mockResolvedValueOnce([])
     expect((await label.PUT(labelRequest(FILE), {})).status).toBe(200)
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(2)
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(4) // three writes of the first change, then only the lock of the unchanged one
+  })
+
+  // System folders: their photos are signed by routes that never read a label, so no label may be written on them.
+  test.each([
+    'para/TC/Archives/Disease_Photos/1700000000-leaf.jpg',
+    'para/TC/Areas/Telegram/Disease/leaf.jpg',
+  ])('the label route refuses the system folder key %s and writes nothing', async (key) => {
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    const response = await label.PUT(labelRequest(key), {})
+    expect(response.status).toBe(400)
+    expect(JSON.stringify(await response.json())).toContain('thư mục hệ thống')
+    expect(storage.statDocument).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  test('the label route still accepts a normal key next to the system folders', async () => {
+    mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'manager', htxCode: 'TC' } })
+    mock(prisma.$transaction).mockImplementation(async (callback) => callback({ $queryRaw: jest.fn().mockResolvedValue([]), $executeRaw: jest.fn() }))
+    for (const key of ['para/TC/Archives/contract.pdf', 'para/TC/Areas/Telegram/notes.pdf', 'para/TC/Areas/Journal/2026/p.jpg']) {
+      expect((await label.PUT(labelRequest(key), {})).status).toBe(200)
+    }
   })
 
   test('manager writes are gated and constrained to existing source files in the active HTX', async () => {
@@ -477,6 +500,13 @@ describe('signing routes apply the document label (issue #280)', () => {
       expect(await photoUrl()).toBe('https://signed')
       expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
     })
+    test('the officer certificate list keeps every file name and reads no label', async () => {
+      mock(prisma.htxCertificate.findMany).mockResolvedValue([cert({ file_name: 'secret-name.pdf' })])
+      labelled(PUBLIC_FILE, 'SECRET')
+      const body = await (await certificates.GET(new Request('http://localhost/api/certificates'), {})).json()
+      expect(body.data[0].file_name).toBe('secret-name.pdf')
+      expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+    })
     test('the document list keeps every name and reads no label', async () => {
       labelled(PUBLIC_FILE, 'SECRET')
       storage.listDocuments.mockResolvedValue([{ key: PUBLIC_FILE, name: 'c1.pdf', uploadDate: new Date(), isDir: false }])
@@ -539,6 +569,38 @@ describe('signing routes apply the document label (issue #280)', () => {
       as('manager')
       const manager = (await (await list.GET(listRequest('para/TC/Certificates/'), {})).json()).data
       expect(manager.documents).toHaveLength(3)
+    })
+    test('the labels are read with the cooperative of the lot on the public route and of the tenant on the file route', async () => {
+      const lbKey = 'para/LB/Certificates/x.pdf'
+      mock(prisma.lot.findUnique).mockResolvedValue({ status: 'QR_EXPORTED', certificate_keys: [lbKey], htx_profile: { htx_code: 'LB' } })
+      expect((await getPublic(lbKey)).status).toBe(302)
+      expect(prisma.documentLabel.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { htx_code: 'LB', object_key: { in: [lbKey] } } }))
+      expect((await getFile()).status).toBe(302)
+      expect(prisma.documentLabel.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { htx_code: 'TC', object_key: { in: [PUBLIC_FILE] } } }))
+    })
+    test('a failing label read gives no URL on every changed route (fails closed)', async () => {
+      mock(prisma.documentLabel.findMany).mockRejectedValue(new Error('db down'))
+      const outcome = (call: () => Promise<Response>) => call().then((r) => r.status, () => 'threw')
+      lotWith([PUBLIC_FILE])
+      expect(['threw', 500]).toContain(await outcome(() => getPublic(PUBLIC_FILE)))
+      expect(['threw', 500]).toContain(await outcome(getFile))
+      journalPhoto()
+      expect(['threw', 500]).toContain(await outcome(listJournal))
+      storage.listDocuments.mockResolvedValue([{ key: PUBLIC_FILE, name: 'c1.pdf', uploadDate: new Date(), isDir: false }])
+      expect(['threw', 500]).toContain(await outcome(() => list.GET(listRequest('para/TC/Certificates/'), {})))
+      expect(['threw', 500]).toContain(await outcome(() => url.GET(urlRequest(PUBLIC_FILE), {})))
+      expect(signCertificate).not.toHaveBeenCalled()
+      expect(storage.generateDownloadUrl).not.toHaveBeenCalled()
+    })
+    test('the officer certificate list blanks the file name of a SECRET file and the manager sees it', async () => {
+      const open = 'para/TC/Certificates/open.pdf'
+      mock(prisma.htxCertificate.findMany).mockResolvedValue([cert({ file_name: 'secret-name.pdf' }), cert({ id: 'c2', file_key: open, file_name: 'open.pdf' })])
+      labelled(PUBLIC_FILE, 'SECRET')
+      const names = async () => (await (await certificates.GET(new Request('http://localhost/api/certificates'), {})).json()).data.map((c: { file_name: string | null }) => c.file_name)
+      expect(await names()).toEqual([null, 'open.pdf'])
+      expect(prisma.documentLabel.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { htx_code: 'TC', object_key: { in: [PUBLIC_FILE, open] } } }))
+      as('manager')
+      expect(await names()).toEqual(['secret-name.pdf', 'open.pdf'])
     })
     test('the label route answers in Vietnamese when the file does not exist', async () => {
       as('manager')
