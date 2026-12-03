@@ -71,6 +71,14 @@ test('the folder marker keeps its exact key and is never refused as a duplicate'
   expect(port.generateUploadPolicy).toHaveBeenCalledWith(grant.key, { contentType: 'application/x-directory', maxBytes: 0, expiresIn: 900 })
 })
 
+test('an ordinary file cannot declare the directory type: only the name .folder may carry it', async () => {
+  const refused = run('a.pdf', 'para/TC/Projects/', 'application/x-directory')
+  await expect(refused).rejects.toBeInstanceOf(ValidationError)
+  await expect(refused).rejects.toMatchObject({ code: 'DOCUMENT_TYPE_NOT_ALLOWED' })
+  expect(port.generateUploadPolicy).not.toHaveBeenCalled()
+  await expect(run('.folder', 'para/TC/Projects/', 'application/x-directory')).resolves.toBeDefined()
+})
+
 test('creating the same folder twice gives the same exact key both times', async () => {
   const one = await run('.folder', 'para/TC/Projects/Docs/', 'application/x-directory')
   const two = await run('.folder', 'para/TC/Projects/Docs/', 'application/x-directory')

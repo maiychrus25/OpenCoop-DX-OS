@@ -161,6 +161,16 @@ test('upload tells the user when the file type is not allowed', async () => {
   expect(storageCalls()).toHaveLength(0)
 })
 
+test.each([
+  ['DOCUMENT_NAME_TOO_LONG', 'Tên tệp quá dài. Hãy rút ngắn tên tệp rồi tải lên lại.'],
+  ['DOCUMENT_NAME_RESERVED', 'Tên .folder được dành cho thư mục. Hãy đổi tên tệp rồi tải lên lại.'],
+])('upload tells the user what to change for %s', async (code, message) => {
+  mockApis({ ok: false, status: 400, json: async () => ({ error: { code, message: 'x' } }) }, { ok: true })
+  await openUpload()
+  expect(await screen.findByText(message)).toBeInTheDocument()
+  expect(storageCalls()).toHaveLength(0)
+})
+
 test('each click on a document asks /api/documents/url again, so an old tab never reuses an expired URL', async () => {
   const open = jest.spyOn(window, 'open').mockImplementation(() => null)
   let n = 0

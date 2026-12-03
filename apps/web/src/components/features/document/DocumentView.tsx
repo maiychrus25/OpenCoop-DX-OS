@@ -180,6 +180,8 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         const code = (await res.json().catch(() => null))?.error?.code
         if (code === 'DOCUMENT_EXISTS') throw new Error('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')
         if (code === 'DOCUMENT_TYPE_NOT_ALLOWED') throw new Error('Loại tệp này không được phép tải lên.')
+        if (code === 'DOCUMENT_NAME_TOO_LONG') throw new Error('Tên tệp quá dài. Hãy rút ngắn tên tệp rồi tải lên lại.')
+        if (code === 'DOCUMENT_NAME_RESERVED') throw new Error('Tên .folder được dành cho thư mục. Hãy đổi tên tệp rồi tải lên lại.')
         throw new Error('Không thể tạo URL tải lên')
       }
       
