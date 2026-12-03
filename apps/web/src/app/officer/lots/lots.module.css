@@ -118,6 +118,12 @@
   box-shadow: var(--shadow-modal);
 }
 
+/* Workspace shell only: the Dock sits over the bottom 106 px of the screen at 1151-1599 px (WorkspaceShell.module.css .dockWrap);
+   the form scrolls inside itself instead of running under the Dock. */
+:global([data-workspace-route]) .modal {
+  max-height: calc(100vh - 244px);
+}
+
 .modalTitle {
   font-size: 1.25rem;
   font-weight: 700;
