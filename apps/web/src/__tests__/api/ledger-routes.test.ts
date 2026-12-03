@@ -193,6 +193,16 @@ describe('money step-up on the bank route', () => {
     expect(guard.household).not.toHaveBeenCalled()
   })
 
+  it('flag on: a caller without the role gets 403, not a re-authentication request', async () => {
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 16 * 60 })
+    for (const role of ['officer', 'farmer']) {
+      signIn(role)
+      expect((await putBank(bankBody)).status).toBe(403)
+    }
+    expect(auth).not.toHaveBeenCalled()
+  })
+
   it('flag on: a sign-in within fifteen minutes stores the account as before', async () => {
     process.env.DXOS_MONEY_STEP_UP = 'true'
     signIn('accountant')

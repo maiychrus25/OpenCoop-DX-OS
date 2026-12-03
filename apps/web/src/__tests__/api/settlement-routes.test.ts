@@ -153,6 +153,21 @@ describe('money step-up on close and payout', () => {
     expect(auth).not.toHaveBeenCalled()
   })
 
+  it('flag on: a caller without the role gets 403 on close and payout, not a re-authentication request', async () => {
+    const period = await draftPeriod()
+    const lineId = (await (await closeRoute.POST(req('POST', closeBody), ctx(period.id))).json()).data.lines[0].id
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 16 * 60 })
+    for (const role of ['officer', 'farmer']) {
+      signIn(role)
+      expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(403)
+      expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))).status).toBe(403)
+    }
+    signIn('accountant')
+    expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(403)
+    expect(auth).not.toHaveBeenCalled()
+  })
+
   it('flag on: close answers 401 REAUTH_REQUIRED for an old or missing auth_time and the period stays a draft', async () => {
     const period = await draftPeriod()
     process.env.DXOS_MONEY_STEP_UP = '1'

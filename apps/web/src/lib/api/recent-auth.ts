@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { auth } from '@/auth'
-import { ReauthRequiredError } from '@/application/agent/autopilot/AutopilotService'
+import { ReauthRequiredError } from '@/domain/errors'
 
 /** A money action needs a sign-in with credentials at most this old (PO answer 5: fifteen minutes). */
 export const MONEY_REAUTH_MAX_AGE_SECONDS = 15 * 60
