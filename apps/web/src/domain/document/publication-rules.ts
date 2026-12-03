@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { isPublishableLevel } from '@/domain/document/effective-level'
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { VersionRecord } from '@/domain/document/document-lifecycle'
 
@@ -38,8 +39,8 @@ export function reviewProblem(version: Reviewable, reviewerId: string): 'NOT_SUB
 }
 
 /** Publishing asks the same of the person: the author of a version never publishes it. A SECRET document is never published. */
-export function publishProblem(version: Reviewable, actorId: string, level: DocumentLevel): 'NOT_APPROVED' | 'SELF_PUBLISH' | 'SECRET' | null {
+export function publishProblem(version: Reviewable, actorId: string, level: DocumentLevel): 'NOT_APPROVED' | 'SELF_PUBLISH' | 'NOT_PUBLISHABLE' | null {
   if (version.reviewState !== 'APPROVED') return 'NOT_APPROVED'
   if (version.createdById === actorId) return 'SELF_PUBLISH'
-  return level === 'SECRET' ? 'SECRET' : null
+  return isPublishableLevel(level) ? null : 'NOT_PUBLISHABLE'
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { DOCUMENT_LEVELS, levelOf, type DocumentLevel } from '@/domain/document/document-classification'
+import { canSignDocument, DOCUMENT_LEVELS, levelOf, type DocumentAudience, type DocumentLevel } from '@/domain/document/document-classification'
 
 /**
  * What decides the level of a document. A managed document (a row of core.documents) carries its own `classification`; a file
@@ -32,4 +32,22 @@ export function stricterLevel(a: DocumentLevel, b: DocumentLevel): DocumentLevel
 export function effectiveFlatLevel(key: string, label: DocumentLevel | null | undefined, adoptedClassification?: DocumentLevel | null): DocumentLevel {
   const own = effectiveDocumentLevel({ managed: false, key, label })
   return adoptedClassification ? stricterLevel(own, adoptedClassification) : own
+}
+
+/** Whether `next` is a lower (less strict) level than `current`. */
+export function isLowerLevel(next: DocumentLevel, current: DocumentLevel): boolean {
+  return DOCUMENT_LEVELS.indexOf(next) < DOCUMENT_LEVELS.indexOf(current)
+}
+
+/** SECRET is never published; every other level may be. */
+export function isPublishableLevel(level: DocumentLevel): boolean {
+  return level !== 'SECRET'
+}
+
+/** The level of a document adopted from a seed template (path and sha256 match). */
+export const SEED_TEMPLATE_LEVEL: DocumentLevel = 'INTERNAL'
+
+/** The levels `audience` may sign, for a query that must filter by level in SQL: the list comes from the rule, never written in the query. */
+export function levelsSignableBy(audience: DocumentAudience): DocumentLevel[] {
+  return DOCUMENT_LEVELS.filter((level) => canSignDocument(level, audience))
 }

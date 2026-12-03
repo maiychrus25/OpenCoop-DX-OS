@@ -8,15 +8,21 @@ import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentL
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
 import { isDocLifecycleEnabled } from '@/lib/flags/doc-lifecycle'
 
-/** The keys of `keys` that may be signed for `audience`. Classification off: all of them, and the database is not read. */
+/**
+ * The keys of `keys` that may be signed for `audience`. Both switches off: all of them, and the database is not read. Classification
+ * off and lifecycle on: only a key that a managed document adopted is judged (by the stricter rule); the others stay signable.
+ */
 export async function signableDocumentKeys(htxCode: string, keys: string[], audience: DocumentAudience): Promise<ReadonlySet<string>> {
-  if (!isDocumentClassificationEnabled() || keys.length === 0) return new Set(keys)
+  const classified = isDocumentClassificationEnabled()
+  const lifecycle = isDocLifecycleEnabled()
+  if ((!classified && !lifecycle) || keys.length === 0) return new Set(keys)
   const sources = keys.map(documentLabelKey)
-  const labels = await loadDocumentLabels(htxCode, sources)
+  const labels = classified ? await loadDocumentLabels(htxCode, sources) : new Map<string, never>()
   // Lifecycle on: a file that a managed document adopted is as strict as the stricter of its own label and that document's classification.
-  const adopted = isDocLifecycleEnabled() ? await loadAdoptedLevels(htxCode, sources) : new Map<string, never>()
+  const adopted = lifecycle ? await loadAdoptedLevels(htxCode, sources) : new Map<string, never>()
   return new Set(keys.filter((key) => {
     const source = documentLabelKey(key)
+    if (!classified && !adopted.has(source)) return true
     return canSignDocument(effectiveFlatLevel(source, labels.get(source), adopted.get(source)), audience)
   }))
 }

@@ -125,7 +125,7 @@ describe('review and publication rules', () => {
     expect(publishProblem(approved, 'manager-1', 'INTERNAL')).toBeNull()
     expect(publishProblem(approved, 'officer-1', 'INTERNAL')).toBe('SELF_PUBLISH')
     expect(publishProblem(version(), 'manager-1', 'INTERNAL')).toBe('NOT_APPROVED')
-    expect(publishProblem(approved, 'manager-1', 'SECRET')).toBe('SECRET')
+    expect(publishProblem(approved, 'manager-1', 'SECRET')).toBe('NOT_PUBLISHABLE')
   })
 
   test('the key is looked up before the precondition (design 4.5 step 2)', () => {

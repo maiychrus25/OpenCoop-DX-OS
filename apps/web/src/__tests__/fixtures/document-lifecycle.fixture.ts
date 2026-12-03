@@ -9,12 +9,12 @@ import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentRecord, VersionRecord } from '@/domain/document/document-lifecycle'
 import type { CatalogRow, DocumentLifecyclePort, PublicationRow, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
 import type { DocumentObjectStore, ScanStatus } from '@/domain/document/ports/document-object-store.port'
-import type { ApprovePhaseOutcome, ApprovePhaseResult, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
+import type { ApprovePhaseOutcome, ApprovePhaseResult, DocumentRagPhasePort, RagMeasureReads, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
 import { isAdjacentPhase, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { decidePublication } from '@/domain/document/publication-rules'
 import { ConflictError, NotFoundError } from '@/domain/errors'
 
-type StoredVersion = VersionRecord & { adoptedFromKey: string | null; changeNote: string | null }
+type StoredVersion = VersionRecord & { changeNote: string | null }
 type StoredPublication = PublicationRow & { documentId: string; htxProfileId: string; idempotencyKey: string; requestHash: string; versionNo: number | null }
 
 export class FakeObjectStore implements DocumentObjectStore {
@@ -98,7 +98,7 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
   private newVersion(input: { htxProfileId: string; documentId: string; versionNo: number; storageKey: string; fileName: string; contentType: string; actorId: string }): StoredVersion {
     const version: StoredVersion = {
       id: randomUUID(), documentId: input.documentId, htxProfileId: input.htxProfileId, versionNo: input.versionNo, storageKey: input.storageKey, fileName: input.fileName,
-      contentType: input.contentType, sizeBytes: null, sha256: null, etag: null, reviewState: 'DRAFT', createdById: input.actorId, createdAt: new Date(), reviewedById: null, adoptedFromKey: null, changeNote: null,
+      contentType: input.contentType, sizeBytes: null, sha256: null, etag: null, reviewState: 'DRAFT', createdById: input.actorId, createdAt: new Date(Date.now() - 1000 * 1000), reviewedById: null, adoptedFromKey: null, changeNote: null,
     }
     this.versions.push(version)
     return version
@@ -108,6 +108,10 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
     if (!doc || doc.state === 'ARCHIVED') return null
     const versionNo = this.versions.filter((v) => v.documentId === doc.id).length + 1
     return this.newVersion({ ...input, versionNo, storageKey: input.keyOf(versionNo) })
+  }
+  async adoptedLevelOf(htx: string, fromKey: string) {
+    const version = this.versions.find((v) => v.htxProfileId === htx && v.adoptedFromKey === fromKey)
+    return version ? this.documents.find((d) => d.id === version.documentId)?.classification ?? null : null
   }
   async adoptDocument(input: Parameters<DocumentLifecyclePort['adoptDocument']>[0]) {
     if (this.versions.some((v) => v.htxProfileId === input.htxProfileId && v.adoptedFromKey === input.fromKey)) return null
@@ -179,6 +183,8 @@ export class FakeRagPhasePort implements DocumentRagPhasePort {
   changes: (RagPhaseChange & { htxProfileId: string })[] = []
   labelledFlatFiles = 0
   adopted = new Map<string, DocumentLevel>()
+  /** What the approving transaction reads the catalogue through (the lifecycle fake, set by the test). */
+  catalog: () => Promise<CatalogRow[]> = async () => []
 
   async currentPhase(htx: string): Promise<RagPhase> { return this.changes.filter((c) => c.htxProfileId === htx).at(-1)?.toPhase ?? 'A' }
   async pendingRequest(htx: string) { return this.requests.find((r) => r.htxProfileId === htx && r.status === 'PENDING') ?? null }
@@ -190,7 +196,7 @@ export class FakeRagPhasePort implements DocumentRagPhasePort {
     this.requests.push(request)
     return request
   }
-  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase) => Promise<RagDifference> }): Promise<ApprovePhaseResult> {
+  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase, reads: RagMeasureReads) => Promise<RagDifference> }): Promise<ApprovePhaseResult> {
     const refused = (outcome: ApprovePhaseOutcome): ApprovePhaseResult => ({ outcome, from: null, difference: null })
     const request = await this.findRequest(input.htxProfileId, input.requestId)
     if (!request) return refused('not_found')
@@ -198,7 +204,7 @@ export class FakeRagPhasePort implements DocumentRagPhasePort {
     if (request.requestedById === input.approverId) return refused('self_approval')
     const from = await this.currentPhase(input.htxProfileId)
     if (!isAdjacentPhase(from, request.toPhase)) return refused('not_adjacent')
-    const difference = await input.measure(from, request.toPhase)
+    const difference = await input.measure(from, request.toPhase, { catalog: this.catalog, countLabelledFlatFiles: async () => this.labelledFlatFiles })
     this.changes.push({ id: randomUUID(), htxProfileId: input.htxProfileId, seq: this.changes.length + 1, fromPhase: from, toPhase: request.toPhase, requestedById: request.requestedById, approvedById: input.approverId, approvedAt: new Date(), difference })
     request.status = 'APPROVED'
     return { outcome: 'approved', from, difference }

@@ -68,8 +68,17 @@ describe('phase steps and differences', () => {
     expect(ragDifference('C', 'B', inScope, 7)).toMatchObject({ legacy_files_entering: 7, legacy_files_leaving: 0, entering: [], leaving: [] })
     expect(ragDifference('B', 'A', inScope, 7)).toMatchObject({ leaving: [inScope[1], inScope[0]], entering: [], legacy_files_entering: 0 })
   })
-  test('a published, AI-allowed SECRET document among the candidates is a problem; CONFIDENTIAL is only out of scope', () => {
-    expect(enteringProblem([{ id: 'a', level: 'PUBLIC' }, { id: 'b', level: 'CONFIDENTIAL' }, { id: 'c', level: 'INTERNAL' }])).toBeNull()
-    expect(enteringProblem([{ id: 'a', level: 'PUBLIC' }, { id: 'x', level: 'SECRET' }])).toBe('x')
+  describe('enteringProblem looks at the levels that enter, and only on a step that adds scope', () => {
+    const levels = new Map<string, DocumentLevel>([['a', 'PUBLIC'], ['b', 'INTERNAL'], ['c', 'CONFIDENTIAL'], ['s', 'SECRET']])
+    test('A to B and C to B: refused unless every entering document is PUBLIC or INTERNAL (a missing one is refused too)', () => {
+      expect(enteringProblem('A', 'B', ['a', 'b'], levels)).toBeNull()
+      expect(enteringProblem('A', 'B', ['a', 'c'], levels)).toBe('c')
+      expect(enteringProblem('C', 'B', ['s'], levels)).toBe('s')
+      expect(enteringProblem('A', 'B', ['gone'], levels)).toBe('gone')
+    })
+    test('B to A and B to C only remove scope: never refused, whatever the levels', () => {
+      expect(enteringProblem('B', 'A', ['s', 'c'], levels)).toBeNull()
+      expect(enteringProblem('B', 'C', ['s'], levels)).toBeNull()
+    })
   })
 })

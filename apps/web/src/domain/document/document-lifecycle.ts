@@ -95,4 +95,6 @@ export interface VersionRecord {
   createdById: string
   createdAt: Date
   reviewedById: string | null
+  /** The flat key this version was copied from (adopt); such a version never had an upload policy. */
+  adoptedFromKey: string | null
 }

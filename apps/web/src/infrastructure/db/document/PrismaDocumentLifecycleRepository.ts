@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import type { DocumentLevel } from '@/domain/document/document-classification'
+import { effectiveDocumentLevel, isPublishableLevel, levelsSignableBy } from '@/domain/document/effective-level'
 import type { DocumentKind, DocumentRecord, DocumentZone, ReviewState, VersionRecord } from '@/domain/document/document-lifecycle'
 import type { CatalogRow, CloseSpaceInput, DocumentLifecyclePort, PublicationInput, PublicationOutcome, PublicationRow, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
 import { decidePublication } from '@/domain/document/publication-rules'
@@ -19,7 +20,7 @@ interface DocumentRow {
 }
 interface VersionRow {
   id: string; document_id: string; htx_profile_id: string; version_no: number; storage_key: string; file_name: string; content_type: string
-  size_bytes: bigint | null; sha256: string | null; etag: string | null; review_state: ReviewState; created_by_id: string; created_at: Date; reviewed_by_id: string | null
+  size_bytes: bigint | null; sha256: string | null; etag: string | null; review_state: ReviewState; created_by_id: string; created_at: Date; reviewed_by_id: string | null; adopted_from_key: string | null
 }
 interface PublicationDbRow {
   id: string; action: 'PUBLISH' | 'WITHDRAW'; version_id: string | null; previous_version_id: string | null; actor_id: string; at: Date; note: string | null
@@ -29,7 +30,7 @@ interface PublicationDbRow {
 const DOCUMENT_COLUMNS = Prisma.sql`d.id, d.htx_profile_id, d.space_id, d.zone::text AS zone, d.title, d.doc_kind::text AS doc_kind,
   d.classification::text AS classification, d.ai_allowed, d.owner_user_id, d.current_version_id, d.state::text AS state, d.created_by_id`
 const VERSION_COLUMNS = Prisma.sql`v.id, v.document_id, v.htx_profile_id, v.version_no, v.storage_key, v.file_name, v.content_type, v.size_bytes,
-  v.sha256, v.etag, v.review_state::text AS review_state, v.created_by_id, v.created_at, v.reviewed_by_id`
+  v.sha256, v.etag, v.review_state::text AS review_state, v.created_by_id, v.created_at, v.reviewed_by_id, v.adopted_from_key`
 
 const toDocument = (r: DocumentRow): DocumentRecord => ({
   id: r.id, htxProfileId: r.htx_profile_id, spaceId: r.space_id, zone: r.zone, title: r.title, docKind: r.doc_kind, classification: r.classification,
@@ -38,7 +39,7 @@ const toDocument = (r: DocumentRow): DocumentRecord => ({
 const toVersion = (r: VersionRow): VersionRecord => ({
   id: r.id, documentId: r.document_id, htxProfileId: r.htx_profile_id, versionNo: r.version_no, storageKey: r.storage_key, fileName: r.file_name,
   contentType: r.content_type, sizeBytes: r.size_bytes === null ? null : Number(r.size_bytes), sha256: r.sha256, etag: r.etag, reviewState: r.review_state,
-  createdById: r.created_by_id, createdAt: r.created_at, reviewedById: r.reviewed_by_id,
+  createdById: r.created_by_id, createdAt: r.created_at, reviewedById: r.reviewed_by_id, adoptedFromKey: r.adopted_from_key,
 })
 const toPublication = (r: PublicationDbRow): PublicationRow & { requestHash: string; versionNo: number | null } => ({
   id: r.id, action: r.action, versionId: r.version_id, previousVersionId: r.previous_version_id, actorId: r.actor_id, at: r.at, note: r.note,
@@ -49,6 +50,8 @@ function isUniqueViolation(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
   return error.code === 'P2002' || (error.code === 'P2010' && String((error.meta as { code?: string } | undefined)?.code) === '23505')
 }
+
+type Reader = Pick<Tx, '$queryRaw'>
 
 /** Runs the writes in one transaction whose audit events (the row triggers) name the person who acted. */
 async function asActor<T>(actorId: string, work: (tx: Tx) => Promise<T>): Promise<T> {
@@ -71,14 +74,37 @@ export async function loadAdoptedLevels(htxCode: string, keys: string[]): Promis
 }
 
 /** Every flat key of the cooperative that a managed document holds a copy of, with that document's classification (the assistant reads these through the copy). */
-export async function loadAllAdoptedLevels(htxCode: string): Promise<ReadonlyMap<string, DocumentLevel>> {
-  const rows = await prisma.$queryRaw<{ adopted_from_key: string; classification: DocumentLevel }[]>`
+export async function loadAllAdoptedLevels(htxCode: string, db: Reader = prisma): Promise<ReadonlyMap<string, DocumentLevel>> {
+  const rows = await db.$queryRaw<{ adopted_from_key: string; classification: DocumentLevel }[]>`
     SELECT v.adopted_from_key, d.classification::text AS classification
       FROM core.document_versions v
       JOIN core.documents d ON d.id = v.document_id AND d.htx_profile_id = v.htx_profile_id
       JOIN core.htx_profiles h ON h.id = v.htx_profile_id
      WHERE h.htx_code = ${htxCode} AND v.adopted_from_key IS NOT NULL`
   return new Map(rows.map((row) => [row.adopted_from_key, row.classification]))
+}
+
+/** The catalogue of a cooperative; `db` is the global client, or the transaction that approves a phase change. */
+export async function catalogRows(db: Reader, htxProfileId: string): Promise<CatalogRow[]> {
+  const rows = await db.$queryRaw<(DocumentRow & {
+    cur_no: number | null; cur_file: string | null; cur_type: string | null; cur_key: string | null; cur_etag: string | null; published_at: Date | null
+    last_id: string | null; last_no: number | null; last_state: ReviewState | null; last_by: string | null
+  })[]>`
+    SELECT ${DOCUMENT_COLUMNS}, cv.version_no AS cur_no, cv.file_name AS cur_file, cv.content_type AS cur_type, cv.storage_key AS cur_key, cv.etag AS cur_etag,
+           (SELECT max(p.at) FROM core.document_publications p WHERE p.document_id = d.id AND p.version_id = d.current_version_id AND p.action = 'PUBLISH'::core.document_publication_action) AS published_at,
+           lv.id AS last_id, lv.version_no AS last_no, lv.review_state::text AS last_state, lv.created_by_id AS last_by
+      FROM core.documents d
+      LEFT JOIN core.document_versions cv ON cv.id = d.current_version_id AND cv.document_id = d.id
+      LEFT JOIN LATERAL (SELECT id, version_no, review_state, created_by_id FROM core.document_versions WHERE document_id = d.id ORDER BY version_no DESC LIMIT 1) lv ON true
+     WHERE d.htx_profile_id = ${htxProfileId} ORDER BY d.created_at, d.id`
+  return rows.map((r) => ({
+    id: r.id, title: r.title, zone: r.zone, docKind: r.doc_kind, classification: r.classification, aiAllowed: r.ai_allowed, state: r.state, spaceId: r.space_id,
+    createdById: r.created_by_id,
+    current: r.current_version_id && r.cur_key
+      ? { versionId: r.current_version_id, versionNo: r.cur_no ?? 0, fileName: r.cur_file ?? '', contentType: r.cur_type ?? '', storageKey: r.cur_key, etag: r.cur_etag, publishedAt: r.published_at }
+      : null,
+    latest: r.last_id ? { versionId: r.last_id, versionNo: r.last_no ?? 0, reviewState: r.last_state ?? 'DRAFT', createdById: r.last_by ?? '' } : null,
+  }))
 }
 
 export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort {
@@ -113,6 +139,8 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
 
   async closeSpace(input: CloseSpaceInput): Promise<{ missing: string[] } | null> {
     return asActor(input.actorId, async (tx) => {
+      // The cooperative row first (the order approval uses), shared: a phase approval measuring the difference waits for this change, and this waits for it.
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR SHARE`
       const [space] = await tx.$queryRaw<{ status: string }[]>`
         SELECT status::text AS status FROM core.document_spaces WHERE id = ${input.spaceId} AND htx_profile_id = ${input.htxProfileId} FOR UPDATE`
       if (!space) throw new NotFoundError('Space not found')
@@ -152,7 +180,7 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
       const [row] = await tx.$queryRaw<DocumentRow[]>`
         INSERT INTO core.documents AS d (id, htx_profile_id, space_id, zone, title, doc_kind, classification, state, owner_user_id, created_by_id, updated_at)
         VALUES (${randomUUID()}, ${input.htxProfileId}, ${input.spaceId}, ${input.zone}::core.document_zone, ${input.title}, ${input.docKind}::core.document_kind,
-                ${input.classification ?? 'CONFIDENTIAL'}::core.document_classification, ${input.state ?? 'ACTIVE'}::core.document_state, ${input.ownerUserId}, ${input.actorId}, CURRENT_TIMESTAMP)
+                ${effectiveDocumentLevel({ managed: true, classification: input.classification })}::core.document_classification, ${input.state ?? 'ACTIVE'}::core.document_state, ${input.ownerUserId}, ${input.actorId}, CURRENT_TIMESTAMP)
         RETURNING ${DOCUMENT_COLUMNS}`
       return toDocument(row)
     })
@@ -163,30 +191,15 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
     return rows[0] ? toDocument(rows[0]) : null
   }
 
-  async listCatalog(htxProfileId: string): Promise<CatalogRow[]> {
-    const rows = await prisma.$queryRaw<(DocumentRow & {
-      cur_no: number | null; cur_file: string | null; cur_type: string | null; cur_key: string | null; cur_etag: string | null; published_at: Date | null
-      last_id: string | null; last_no: number | null; last_state: ReviewState | null; last_by: string | null
-    })[]>`
-      SELECT ${DOCUMENT_COLUMNS}, cv.version_no AS cur_no, cv.file_name AS cur_file, cv.content_type AS cur_type, cv.storage_key AS cur_key, cv.etag AS cur_etag,
-             (SELECT max(p.at) FROM core.document_publications p WHERE p.document_id = d.id AND p.version_id = d.current_version_id AND p.action = 'PUBLISH'::core.document_publication_action) AS published_at,
-             lv.id AS last_id, lv.version_no AS last_no, lv.review_state::text AS last_state, lv.created_by_id AS last_by
-        FROM core.documents d
-        LEFT JOIN core.document_versions cv ON cv.id = d.current_version_id AND cv.document_id = d.id
-        LEFT JOIN LATERAL (SELECT id, version_no, review_state, created_by_id FROM core.document_versions WHERE document_id = d.id ORDER BY version_no DESC LIMIT 1) lv ON true
-       WHERE d.htx_profile_id = ${htxProfileId} ORDER BY d.created_at, d.id`
-    return rows.map((r) => ({
-      id: r.id, title: r.title, zone: r.zone, docKind: r.doc_kind, classification: r.classification, aiAllowed: r.ai_allowed, state: r.state, spaceId: r.space_id,
-      createdById: r.created_by_id,
-      current: r.current_version_id && r.cur_key
-        ? { versionId: r.current_version_id, versionNo: r.cur_no ?? 0, fileName: r.cur_file ?? '', contentType: r.cur_type ?? '', storageKey: r.cur_key, etag: r.cur_etag, publishedAt: r.published_at }
-        : null,
-      latest: r.last_id ? { versionId: r.last_id, versionNo: r.last_no ?? 0, reviewState: r.last_state ?? 'DRAFT', createdById: r.last_by ?? '' } : null,
-    }))
+  listCatalog(htxProfileId: string): Promise<CatalogRow[]> {
+    return catalogRows(prisma, htxProfileId)
   }
+
 
   async setClassification(input: Parameters<DocumentLifecyclePort['setClassification']>[0]): Promise<{ previous: DocumentLevel } | null> {
     return asActor(input.actorId, async (tx) => {
+      // The cooperative row first (the order approval uses), shared: a phase approval measuring the difference waits for this change, and this waits for it.
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR SHARE`
       const [before] = await tx.$queryRaw<{ level: DocumentLevel }[]>`
         SELECT classification::text AS level FROM core.documents WHERE id = ${input.documentId} AND htx_profile_id = ${input.htxProfileId} FOR UPDATE`
       if (!before) return null
@@ -218,6 +231,14 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
         RETURNING ${VERSION_COLUMNS}`
       return toVersion(row)
     })
+  }
+
+  async adoptedLevelOf(htxProfileId: string, fromKey: string): Promise<DocumentLevel | null> {
+    const rows = await prisma.$queryRaw<{ classification: DocumentLevel }[]>`
+      SELECT d.classification::text AS classification
+        FROM core.document_versions v JOIN core.documents d ON d.id = v.document_id AND d.htx_profile_id = v.htx_profile_id
+       WHERE v.htx_profile_id = ${htxProfileId} AND v.adopted_from_key = ${fromKey}`
+    return rows[0]?.classification ?? null
   }
 
   async adoptDocument(input: Parameters<DocumentLifecyclePort['adoptDocument']>[0]): Promise<{ document: DocumentRecord; version: VersionRecord } | null> {
@@ -293,6 +314,8 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
 
   async applyPublication(input: PublicationInput): Promise<PublicationOutcome> {
     return asActor(input.actorId, async (tx) => {
+      // The cooperative row first (the order approval uses), shared: a phase approval measuring the difference waits for this change, and this waits for it.
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR SHARE`
       const [document] = await tx.$queryRaw<{ current_version_id: string | null; state: string; classification: string }[]>`
         SELECT current_version_id, state::text AS state, classification::text AS classification FROM core.documents WHERE id = ${input.documentId} AND htx_profile_id = ${input.htxProfileId} FOR UPDATE`
       if (!document) throw new NotFoundError('Document not found')
@@ -311,7 +334,7 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
       }
       if (document.state === 'ARCHIVED') throw new ConflictError('DOCUMENT_ARCHIVED', 'An archived document is read-only.')
       // Read under the row lock, so a raise to SECRET that raced this publish is seen here.
-      if (input.action === 'PUBLISH' && document.classification === 'SECRET') throw new ForbiddenError('A SECRET document is never published.', 'SECRET_NOT_PUBLISHABLE')
+      if (input.action === 'PUBLISH' && !isPublishableLevel(document.classification as DocumentLevel)) throw new ForbiddenError('A SECRET document is never published.', 'SECRET_NOT_PUBLISHABLE')
 
       let versionNo: number | null = null
       if (input.action === 'PUBLISH') {
@@ -352,7 +375,7 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
       SELECT d.id AS document_id, v.version_no, v.etag FROM core.documents d
         JOIN core.document_versions v ON v.id = d.current_version_id AND v.document_id = d.id
         JOIN core.htx_profiles h ON h.id = d.htx_profile_id
-       WHERE h.htx_code = ${htxCode} AND v.storage_key = ${key} AND d.classification = 'PUBLIC'::core.document_classification
+       WHERE h.htx_code = ${htxCode} AND v.storage_key = ${key} AND d.classification::text = ANY(${levelsSignableBy('public')}::text[])
          AND d.state = 'ACTIVE'::core.document_state AND v.review_state = 'APPROVED'::core.document_review_state LIMIT 1`
     return rows[0] ? { documentId: rows[0].document_id, versionNo: rows[0].version_no, etag: rows[0].etag } : null
   }

@@ -84,6 +84,8 @@ export interface DocumentLifecyclePort {
 
   /** The number and the key are allocated under a lock on the document, so two uploads never share either. */
   createDraftVersion(input: { htxProfileId: string; documentId: string; actorId: string; fileName: string; contentType: string; changeNote: string | null; keyOf: (versionNo: number) => string }): Promise<VersionRecord | null>
+  /** The classification of the managed document that adopted this flat key, or null when it was not adopted. */
+  adoptedLevelOf(htxProfileId: string, fromKey: string): Promise<DocumentLevel | null>
   /** Creates the document and its first version together (adopting a file); null when the key was adopted before. */
   adoptDocument(input: { htxProfileId: string; zone: DocumentZone; title: string; ownerUserId: string; actorId: string; classification: DocumentLevel; fromKey: string; storageKey: string; fileName: string; contentType: string; sha256: string; sizeBytes: number; etag: string; documentId: string }): Promise<{ document: DocumentRecord; version: VersionRecord } | null>
   findVersion(htxProfileId: string, documentId: string, versionId: string): Promise<VersionRecord | null>

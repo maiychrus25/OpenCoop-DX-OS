@@ -55,4 +55,26 @@ describe('the level of a document', () => {
       .filter((file) => new RegExp(`\\b${name}\\b`).test(fs.readFileSync(path.join(SRC, file), 'utf8')))
     expect(users.filter((file) => !allowed.includes(file))).toEqual([])
   })
+
+  // Where a level name is written out, a reader decides a level on its own. Only these files may name one:
+  //   rag-scope.ts, effective-level.ts, document-classification.ts: the rules themselves.
+  // Comments are not code and are skipped; a quote of either kind, in `includes`, `case`, `===` or SQL `IN (...)`, counts.
+  const MAY_NAME_A_LEVEL = new Set(['domain/document/rag-scope.ts', 'domain/document/effective-level.ts', 'domain/document/document-classification.ts'])
+  const code = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
+  const rel = (file: string) => path.relative(SRC, file).split(path.sep).join('/')
+
+  test('no reader writes a level name in quotes, in code or in SQL', () => {
+    const offenders = sourceFiles(SRC).map(rel)
+      .filter((file) => /^(application|infrastructure|lib|app|domain)\//.test(file) && !MAY_NAME_A_LEVEL.has(file))
+      .filter((file) => /['"](PUBLIC|INTERNAL|CONFIDENTIAL|SECRET)['"]/.test(code(file)))
+    expect(offenders).toEqual([])
+  })
+
+  // core.document_labels is read by the label repository, and by the count of labelled flat files for a phase change (it asks the rule
+  // for the levels). Nobody else reads the table or the Prisma model.
+  test('the label table and model are touched only by the label repository and the phase repository', () => {
+    const allowed = ['infrastructure/db/document/PrismaDocumentLabelRepository.ts', 'infrastructure/db/document/PrismaDocumentRagPhaseRepository.ts']
+    const users = sourceFiles(SRC).map(rel).filter((file) => /\bdocumentLabel\.|\bdocument_labels\b/.test(code(file)))
+    expect(users.filter((file) => !allowed.includes(file))).toEqual([])
+  })
 })

@@ -139,7 +139,7 @@ describe('lifecycle off: the old routes behave as before and read nothing more, 
     expect((await listed.json()).data.documents.map((d: { key: string }) => d.key)).toEqual(['para/TC/Areas/'])
     expect((await url.GET(urlRequest(STORE_KEY), {})).status).toBe(404)
     expect((await list.GET(listRequest('para/TC/_store/'), {})).status).toBe(404)
-    expect((await upload.POST(uploadRequest('para/TC/_store/'), {})).status).toBeGreaterThanOrEqual(400)
+    expect((await upload.POST(uploadRequest('para/TC/_store/'), {})).status).toBe(404)
     expect((await url.GET(urlRequest('para/TC/Areas/a.pdf'), {})).status).toBe(200)
     expect((await upload.POST(uploadRequest('para/TC/Areas/'), {})).status).toBe(200)
     expect(prisma.$queryRaw).not.toHaveBeenCalled()
@@ -153,5 +153,38 @@ describe('lifecycle off: the old routes behave as before and read nothing more, 
 
   test('a store-looking segment deeper in the tree is still an ordinary key while the switch is off (the wide check is behind the switch)', async () => {
     expect((await url.GET(urlRequest('para/TC/Areas/_store/a.pdf'), {})).status).toBe(200)
+  })
+})
+
+describe('lifecycle on, classification off (both defaults): the stricter level still applies to an adopted flat file (B1)', () => {
+  const FLAT = 'para/TC/Areas/legal/orig.pdf'
+  beforeEach(() => {
+    process.env.DXOS_DOC_LIFECYCLE = '1'
+    mock(auth).mockResolvedValue({ user: { id: 'o1', role: 'officer', htxCode: 'TC', name: 'O' } })
+    storage.listDocuments.mockResolvedValue([
+      { name: 'orig.pdf', size: 1, uploadDate: new Date(), key: FLAT, isDir: false },
+      { name: 'other.pdf', size: 1, uploadDate: new Date(), key: 'para/TC/Areas/legal/other.pdf', isDir: false },
+    ])
+    mock(prisma.$queryRaw).mockResolvedValue([{ adopted_from_key: FLAT, classification: 'SECRET' }])
+  })
+
+  test('an officer gets no URL for the flat original of a SECRET document, and a key that was not adopted is signed as before', async () => {
+    expect((await url.GET(urlRequest(FLAT), {})).status).toBe(403)
+    expect(storage.generateDownloadUrl).not.toHaveBeenCalled()
+    expect((await url.GET(urlRequest('para/TC/Areas/legal/other.pdf'), {})).status).toBe(200)
+  })
+
+  test('the listing leaves that file out for an officer and keeps it for a manager', async () => {
+    const officer = await (await list.GET(listRequest('para/TC/Areas/legal/'), {})).json()
+    expect(officer.data.documents.map((d: { name: string }) => d.name)).toEqual(['other.pdf'])
+    mock(auth).mockResolvedValue({ user: { id: 'm1', role: 'manager', htxCode: 'TC', name: 'M' } })
+    const manager = await (await list.GET(listRequest('para/TC/Areas/legal/'), {})).json()
+    expect(manager.data.documents).toHaveLength(2)
+  })
+
+  test('the Telegram tool lists no flat file at all (files come from the catalogue)', async () => {
+    mock(prisma.$queryRaw).mockResolvedValue([])
+    const out = await documentsTool.run({ tenant: { userId: 'o1', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }, userName: 'O', householdId: null, telegramUserId: '1', chatId: 1 }, {}, new Date())
+    expect(out.lines.join('\n')).not.toMatch(/orig\.pdf/)
   })
 })

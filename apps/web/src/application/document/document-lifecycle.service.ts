@@ -6,7 +6,7 @@ import { canSignDocument, documentLabelKey, type DocumentLevel } from '@/domain/
 import { FOLDER_MARKER, documentDisplayName } from '@/domain/document/document-key'
 import { assertNotStoreKey, isDocumentStaff, safeFileName, storeKey, zoneOfKey, type DocumentKind, type DocumentRecord, type DocumentZone, type SpaceZone, type VersionRecord } from '@/domain/document/document-lifecycle'
 import { isAllowedDocumentType } from '@/domain/document/document-types'
-import { effectiveDocumentLevel } from '@/domain/document/effective-level'
+import { effectiveDocumentLevel, effectiveFlatLevel, isLowerLevel, SEED_TEMPLATE_LEVEL } from '@/domain/document/effective-level'
 import { assertInDocumentRoot } from '@/domain/document/document-namespace'
 import type { CatalogRow, DocumentLifecyclePort, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
 import type { DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
@@ -118,7 +118,7 @@ export class DocumentLifecycleService {
   async classify(actor: LifecycleActor, documentId: string, input: { classification: DocumentLevel; aiAllowed?: boolean; reason?: string }) {
     this.assertManager(actor)
     const document = await this.documentOf(actor, documentId)
-    const lowering = (['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'SECRET'] as const).indexOf(input.classification) < (['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'SECRET'] as const).indexOf(document.classification)
+    const lowering = isLowerLevel(input.classification, document.classification)
     if (lowering && !input.reason?.trim()) throw new ValidationError('Hạ mức phân loại cần nêu lý do.', 'REASON_REQUIRED')
     // One person cannot write a version and then lower its level: the author of any version needs another manager for that (raising is open).
     if (lowering && (await this.port.listVersions(actor.htxProfileId, documentId)).some((version) => version.createdById === actor.userId)) {
@@ -139,13 +139,16 @@ export class DocumentLifecycleService {
     if (!zone || input.key.endsWith('/') || last === FOLDER_MARKER || input.key !== documentLabelKey(input.key)) {
       throw new ValidationError('Cần chọn một tệp tài liệu gốc trong Projects, Areas, Resources hoặc Archives.', 'ADOPT_NOT_ALLOWED')
     }
-    // A caller who could not read the flat file at its current level gets the answer of an unknown key, before storage is touched.
+    // A missing key, a key the caller may not read and a key adopted into a document the caller may not read all do the same three reads
+    // and get the same answer. The level is the stricter of the label and the document the file was adopted into (effectiveFlatLevel).
+    const source = await this.store.stat(input.key)
     const label = (await this.loadLabels(actor.htxCode, [input.key])).get(input.key)
-    if (!canSignDocument(effectiveDocumentLevel({ managed: false, key: input.key, label }), actor.role === 'manager' ? 'manager' : 'member')) {
+    const adoptedLevel = await this.port.adoptedLevelOf(actor.htxProfileId, input.key)
+    if (!source || !canSignDocument(effectiveFlatLevel(input.key, label, adoptedLevel), actor.role === 'manager' ? 'manager' : 'member')) {
       throw new NotFoundError('Không tìm thấy tài liệu')
     }
-    const source = await this.store.stat(input.key)
-    if (!source) throw new NotFoundError('Không tìm thấy tài liệu')
+    // Answered before anything is copied, so no orphan copy is left.
+    if (adoptedLevel) throw new ConflictError('ALREADY_ADOPTED', 'Tệp này đã được nhận nuôi thành tài liệu quản lý.')
     if (source.size > DOCUMENT_MAX_BYTES) throw new UnprocessableError('FILE_TOO_LARGE', 'Tệp lớn hơn giới hạn của kho tài liệu.')
 
     const documentId = randomUUID()
@@ -159,7 +162,7 @@ export class DocumentLifecycleService {
     const sha256 = sha256Of(bytes)
 
     // An existing label becomes the classification; without one the file is CONFIDENTIAL, except a seed template (path and sha256).
-    const level = label ?? (isSeedTemplate(seedPathOf(input.key, actor.htxCode), sha256) ? 'INTERNAL' : effectiveDocumentLevel({ managed: false, key: input.key }))
+    const level = label ?? (isSeedTemplate(seedPathOf(input.key, actor.htxCode), sha256) ? SEED_TEMPLATE_LEVEL : effectiveDocumentLevel({ managed: false, key: input.key }))
     const adopted = await this.port.adoptDocument({
       htxProfileId: actor.htxProfileId, zone, title: input.title ?? documentDisplayName(last), ownerUserId: actor.userId, actorId: actor.userId, classification: level,
       fromKey: input.key, storageKey: target, fileName, contentType: source.contentType || 'application/octet-stream', sha256, sizeBytes: bytes.length, etag: copied.etag, documentId,
@@ -270,7 +273,12 @@ export class DocumentLifecycleService {
       const problem = publishProblem(version, actor.userId, document.classification)
       if (problem === 'NOT_APPROVED') throw new ConflictError('VERSION_NOT_APPROVED', 'Chỉ phiên bản đã được duyệt mới được công bố.')
       if (problem === 'SELF_PUBLISH') throw new ForbiddenError('Người soạn không được tự công bố phiên bản của mình.', 'SELF_APPROVAL_FORBIDDEN')
-      if (problem === 'SECRET') throw new ForbiddenError('Tài liệu Tối mật không được công bố.', 'SECRET_NOT_PUBLISHABLE')
+      if (problem === 'NOT_PUBLISHABLE') throw new ForbiddenError('Tài liệu Tối mật không được công bố.', 'SECRET_NOT_PUBLISHABLE')
+      // The upload policy of this version may still be valid (900 s): nothing is published while an overwrite is possible.
+      const opensAt = new Date(version.createdAt.getTime() + UPLOAD_SECONDS * 1000)
+      if (!version.adoptedFromKey && opensAt > new Date()) {
+        throw new ConflictError('UPLOAD_WINDOW_OPEN', 'Chính sách tải lên của phiên bản này còn hiệu lực; hãy công bố sau thời điểm được nêu.', { opens_at: opensAt.toISOString() })
+      }
       await this.assertIntact(version)
     }
 
@@ -329,7 +337,9 @@ export class DocumentLifecycleService {
 
   private listedFor(row: CatalogRow, actor: LifecycleActor): boolean {
     if (actor.role === 'manager') return true
-    if (row.state !== 'ACTIVE' || !this.visibleTo(row.classification, actor)) return false
+    if (row.state === 'ARCHIVED' || !this.visibleTo(row.classification, actor)) return false
+    // A withdrawn document stays findable, so that a new version can be added to it; it has no effective version to read.
+    if (row.state === 'WITHDRAWN') return true
     return row.current !== null || row.latest?.createdById === actor.userId || row.createdById === actor.userId
   }
 

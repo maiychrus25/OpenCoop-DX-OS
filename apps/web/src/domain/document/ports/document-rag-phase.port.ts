@@ -2,7 +2,14 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { DocumentLevel } from '@/domain/document/document-classification'
+import type { CatalogRow } from '@/domain/document/ports/document-lifecycle.port'
 import type { RagDifference, RagPhase } from '@/domain/document/rag-scope'
+
+/** What a difference is measured from. At approval these read through the approving transaction, so they see what that transaction sees. */
+export interface RagMeasureReads {
+  catalog(): Promise<CatalogRow[]>
+  countLabelledFlatFiles(): Promise<number>
+}
 
 export interface RagPhaseRequest {
   id: string
@@ -42,11 +49,11 @@ export interface DocumentRagPhasePort {
   /** Makes an older pending request SUPERSEDED and stores this one, in one transaction. */
   createRequest(input: { htxProfileId: string; toPhase: RagPhase; requestedById: string; difference: RagDifference }): Promise<RagPhaseRequest>
   /**
-   * Locks the cooperative, rechecks the request, the step and the two people, then calls `measure` (still under the lock and inside the
-   * transaction) and writes the change with what it returned, so the stored difference is the one that was true at approval. If `measure`
+   * Locks the cooperative, rechecks the request, the step and the two people, then calls `measure` (still under the lock, inside the
+   * transaction, reading through it) and writes the change with what it returned, so the stored difference is the one that was true at approval. If `measure`
    * throws, nothing is written.
    */
-  approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase) => Promise<RagDifference> }): Promise<ApprovePhaseResult>
+  approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase, reads: RagMeasureReads) => Promise<RagDifference> }): Promise<ApprovePhaseResult>
   /** Flat files with an explicit PUBLIC or INTERNAL label in Areas or Resources that no managed document has adopted. */
   countLabelledFlatFiles(htxCode: string): Promise<number>
   /** Flat keys a managed document holds a copy of, with that document's classification: phase B reads the copy, and the level is the stricter of the two. */

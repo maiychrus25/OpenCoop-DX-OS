@@ -251,6 +251,8 @@ Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Trigger `document
 
 Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Không đổi giai đoạn nào mà không có một dòng ở đây.
 
+Hoàn tác migration `20261204063500_document_lifecycle` (danh sách câu lệnh theo đúng thứ tự nằm ở đầu tệp migration; trước hết `pg_dump -t` sáu bảng vì hoàn tác xóa dữ liệu). **Migration nhãn `20261203160000_document_labels` không hoàn tác được trước migration này:** `core.documents.classification` dùng kiểu `core.document_classification`, nên `DROP TYPE` của migration nhãn báo lỗi chừng nào các bảng vòng đời còn. Hoàn tác vòng đời trước, rồi mới hoàn tác nhãn; áp lại theo thứ tự ngược (nhãn trước). Hai bộ kiểm Postgres dùng chung một danh sách câu lệnh này.
+
 ### `households`
 **Schema:** `core`
 Nông hộ thành viên HTX.
@@ -1096,7 +1098,7 @@ Tạo bởi `platform/postgres/init/15-core-outbox.sql` (idempotent, không qua 
 - Hàm `core.emit_event(p_topic, p_htx_code, p_subject, p_payload) RETURNS bigint`: kiểm chủ đề khớp `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$` (2 đến 4 đoạn) và `p_payload::text` không quá 4096 byte (không thì `RAISE EXCEPTION`, mã `22023`), chèn một dòng, gọi `pg_notify('core_outbox', id)` và trả `id`. `pg_notify` chỉ tới nơi khi giao dịch commit, nên sự kiện của giao dịch bị hoàn tác không có dòng và không đánh thức ai. Web gọi nó qua `emitEvent(tx, ...)` (`apps/web/src/infrastructure/db/outbox/emit-event.ts`) với client giao dịch của chính thay đổi nghiệp vụ.
 - Tải trọng chỉ gồm mã định danh và trường phân loại, không dữ liệu cá nhân. Danh sách chủ đề và khoá `payload` ở [miniapps.md](./miniapps.md) mục "Sự kiện của plugin".
 - Phép kiểm drift của `database-layout-postgres.integration.test.ts` nêu tên bốn bảng này là chênh lệch có chủ ý với `schema.prisma`: `prisma migrate diff` muốn xoá chúng vì chúng nằm trong schema `core` mà Prisma theo dõi. Vì vậy `prisma migrate dev` (chỉ dùng khi phát triển, không phải `migrate deploy`) sẽ đề nghị `DROP TABLE` cho chúng; đừng nhận phần đó vào migration.
-- Chỉ mục duy nhất riêng phần `document_rag_phase_requests_one_pending_key` (`WHERE status = 'PENDING'`) Prisma không biểu diễn được, nên `prisma migrate diff` đề nghị `DROP INDEX` cho nó; phép kiểm drift cho phép đúng câu lệnh đó. Không nhận kết quả của `prisma migrate dev` cho chỉ mục này.
+- Chỉ mục duy nhất riêng phần `document_rag_phase_requests_one_pending_key` (`WHERE status = 'PENDING'`): Prisma không nhìn thấy chỉ mục riêng phần (truy vấn chỉ mục của nó loại chúng ra), nên `prisma migrate diff` không in gì cho nó; mục cho phép trong phép kiểm drift là một chốt phòng khi Prisma đời sau thấy được. Không nhận kết quả của `prisma migrate dev` cho chỉ mục này.
 
 ## Indexing Strategy
 

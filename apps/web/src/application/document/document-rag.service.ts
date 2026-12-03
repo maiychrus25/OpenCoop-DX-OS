@@ -6,7 +6,7 @@ import { isDocumentStaff } from '@/domain/document/document-lifecycle'
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentLifecyclePort, CatalogRow } from '@/domain/document/ports/document-lifecycle.port'
 import type { DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
-import type { DocumentRagPhasePort } from '@/domain/document/ports/document-rag-phase.port'
+import type { DocumentRagPhasePort, RagMeasureReads } from '@/domain/document/ports/document-rag-phase.port'
 import { enteringProblem, inRagScope, isAdjacentPhase, ragDifference, type RagAudience, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
@@ -47,19 +47,22 @@ export class DocumentRagService {
   }
 
   /**
-   * What a phase change does now, for a manager and the cooperative's own model. `candidates` are all published, AI-allowed documents of
-   * Areas and Resources before the level filter: `enteringProblem` looks at those, so it does not depend on the filter it checks.
+   * What a phase change does, for a manager and the cooperative's own model, measured through `reads` (the approving transaction at approval).
+   * On a step that adds reading scope the level of every document that would enter, read again through `reads`, must still be PUBLIC or
+   * INTERNAL: that includes those the request named, so a document raised after the request blocks the approval. A step that only removes
+   * scope is never refused. The labelled flat files that enter are counted from the same read, so they are exactly those labelled PUBLIC or INTERNAL.
    */
-  private async differenceFor(actor: LifecycleActor, from: RagPhase, to: RagPhase): Promise<RagDifference> {
-    const rows = await this.lifecycle.listCatalog(actor.htxProfileId)
-    const asCandidate = (row: CatalogRow) => ({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed })
-    const candidates = rows.filter((row) => (row.zone === 'AREAS' || row.zone === 'RESOURCES') && isPublished(row) && row.aiAllowed).map((row) => ({ id: row.id, level: rowLevel(row) }))
-    const problem = enteringProblem(candidates)
-    if (problem) throw new ConflictError('UNLABELLED_WOULD_ENTER', 'Có tài liệu Tối mật đang công bố và cho AI đọc; hãy tắt quyền AI hoặc rút lại trước khi đổi phạm vi đọc.', { document_id: problem })
+  private async differenceFor(from: RagPhase, to: RagPhase, reads: RagMeasureReads, requested: RagDifference | null): Promise<RagDifference> {
+    const rows = await reads.catalog()
     const inScope = rows
-      .filter((row) => inRagScope(asCandidate(row), { role: 'manager', audience: 'local_model' }))
+      .filter((row) => inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: 'manager', audience: 'local_model' }))
       .map((row) => ({ id: row.id, level: rowLevel(row) }))
-    return ragDifference(from, to, inScope, await this.phases.countLabelledFlatFiles(actor.htxCode))
+    const difference = ragDifference(from, to, inScope, await reads.countLabelledFlatFiles())
+    const levels = new Map(rows.map((row) => [row.id, rowLevel(row)]))
+    const ids = Array.from(new Set([...difference.entering, ...(requested?.entering ?? [])].map((entry) => entry.id)))
+    const problem = enteringProblem(from, to, ids, levels)
+    if (problem) throw new ConflictError('UNLABELLED_WOULD_ENTER', 'Một tài liệu sắp vào phạm vi đọc không còn là PUBLIC hoặc INTERNAL; hãy xem lại rồi yêu cầu lại.', { document_id: problem })
+    return difference
   }
 
   async status(actor: LifecycleActor) {
@@ -79,7 +82,10 @@ export class DocumentRagService {
     this.assertManager(actor)
     const from = await this.phases.currentPhase(actor.htxProfileId)
     if (!isAdjacentPhase(from, toPhase)) throw new ConflictError('PHASE_STEP_NOT_ALLOWED', 'Phạm vi đọc đổi từng bước: A sang B, B sang A hoặc C, C sang B.', { current_phase: from })
-    const difference = await this.differenceFor(actor, from, toPhase)
+    const difference = await this.differenceFor(from, toPhase, {
+      catalog: () => this.lifecycle.listCatalog(actor.htxProfileId),
+      countLabelledFlatFiles: () => this.phases.countLabelledFlatFiles(actor.htxCode),
+    }, null)
     const created = await this.phases.createRequest({ htxProfileId: actor.htxProfileId, toPhase, requestedById: actor.userId, difference })
     return { id: created.id, from_phase: from, to_phase: created.toPhase, difference: created.difference }
   }
@@ -90,7 +96,7 @@ export class DocumentRagService {
     const request = await this.phases.findRequest(actor.htxProfileId, requestId)
     if (!request) throw new NotFoundError('Không tìm thấy yêu cầu')
     if (request.requestedById === actor.userId) throw new ForbiddenError('Người yêu cầu không được tự duyệt.', 'SELF_APPROVAL_FORBIDDEN')
-    const result = await this.phases.approveRequest({ htxProfileId: actor.htxProfileId, requestId, approverId: actor.userId, measure: (from, to) => this.differenceFor(actor, from, to) })
+    const result = await this.phases.approveRequest({ htxProfileId: actor.htxProfileId, requestId, approverId: actor.userId, measure: (from, to, reads) => this.differenceFor(from, to, reads, request.difference) })
     if (result.outcome === 'not_found') throw new NotFoundError('Không tìm thấy yêu cầu')
     if (result.outcome === 'self_approval') throw new ForbiddenError('Người yêu cầu không được tự duyệt.', 'SELF_APPROVAL_FORBIDDEN')
     if (result.outcome === 'not_pending') throw new ConflictError('REQUEST_NOT_PENDING', 'Yêu cầu này không còn chờ duyệt.')

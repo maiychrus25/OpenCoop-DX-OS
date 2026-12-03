@@ -12,7 +12,7 @@ import { FakeLifecyclePort, FakeObjectStore, FakeRagPhasePort } from '../fixture
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
-  prisma: { htxProfile: { findUnique: jest.fn() }, htxMembership: { upsert: jest.fn() } },
+  prisma: { htxProfile: { findUnique: jest.fn() }, htxMembership: { upsert: jest.fn() }, $queryRaw: jest.fn() },
 }))
 jest.mock('@/lib/api/document-lifecycle', () => ({ ...jest.requireActual('@/lib/api/document-lifecycle'), ragService: jest.fn() }))
 
@@ -32,6 +32,7 @@ beforeEach(() => {
   process.env.DXOS_DOC_LIFECYCLE = '1'
   lifecycle = new FakeLifecyclePort()
   phases = new FakeRagPhasePort()
+  phases.catalog = () => lifecycle.listCatalog('htx-tc')
   store = new FakeObjectStore()
   mock(ragService).mockImplementation(() => new DocumentRagService(phases, lifecycle, store))
   mock(prisma.htxProfile.findUnique).mockImplementation(async ({ where }: { where: { htx_code: string } }) => ({ id: IDS[where.htx_code], htx_code: where.htx_code, name: 'HTX', crop_types: [] }))
@@ -72,7 +73,11 @@ describe('who may touch the phase', () => {
 
   test('the routes do not exist while the switch is off, and need a sign-in', async () => {
     process.env.DXOS_DOC_LIFECYCLE = ''
+    mock(auth).mockResolvedValue(null) // no session at all: still 404, the switch is looked at first
     expect([(await call(phaseRoute.GET)).status, (await request('B')).status, (await approve('r')).status]).toEqual([404, 404, 404])
+    expect(auth).not.toHaveBeenCalled()
+    expect(prisma.htxProfile.findUnique).not.toHaveBeenCalled()
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
     process.env.DXOS_DOC_LIFECYCLE = '1'
     mock(auth).mockResolvedValue(null)
     expect((await call(phaseRoute.GET)).status).toBe(401)
@@ -84,7 +89,7 @@ describe('changing the phase', () => {
     const internal = await addDocument({ level: 'INTERNAL' })
     const open = await addDocument({ level: 'PUBLIC', zone: 'AREAS' })
     await addDocument({ level: 'CONFIDENTIAL' })
-    await addDocument({ level: 'SECRET', aiAllowed: false }) // a published SECRET document with the assistant allowed would stop the change (below)
+    await addDocument({ level: 'SECRET' }) // published and AI-allowed, yet never in the difference and it does not stop the step
     await addDocument({}) // no classification: CONFIDENTIAL
     await addDocument({ level: 'INTERNAL', zone: 'PROJECTS' })
     await addDocument({ level: 'INTERNAL', published: false })
@@ -226,23 +231,40 @@ describe('what the assistant may read from the catalogue', () => {
   })
 })
 
-describe('a SECRET document that is still published for the assistant stops a phase change', () => {
-  test('the request is refused with UNLABELLED_WOULD_ENTER, and so is an approval when it became true after the request', async () => {
-    const doc = await addDocument({ level: 'PUBLIC' })
-    const asked = await request('B')
-    expect(asked.status).toBe(201)
-    doc.classification = 'SECRET' // raised between the request and the approval
-    asUser('manager', 'mgr-2')
-    const refused = await approve(asked.body!.data.id)
-    expect([refused.status, refused.body!.error!.code]).toEqual([409, 'UNLABELLED_WOULD_ENTER'])
-    expect(phases.changes).toHaveLength(0)
-    asUser('manager', 'mgr-1')
-    expect((await request('B')).body!.error!.code).toBe('UNLABELLED_WOULD_ENTER')
-  })
-
+describe('a published document that is not PUBLIC or INTERNAL does not stop a step', () => {
   test('a CONFIDENTIAL or unlabelled published document does not block: it is only out of scope', async () => {
     await addDocument({ level: 'CONFIDENTIAL' })
     await addDocument({})
     expect((await request('B')).status).toBe(201)
+  })
+})
+
+describe('the step is judged by the levels that enter, read again at approval (C3)', () => {
+  const step = async (to: string, by = 'mgr-1', approver = 'mgr-2') => {
+    asUser('manager', by); const asked = await request(to)
+    asUser('manager', approver)
+    return { asked, done: await approve(asked.body!.data.id) }
+  }
+
+  test('with a published, AI-allowed SECRET document present, B to A and B to C pass', async () => {
+    await addDocument({ level: 'PUBLIC' })
+    expect((await step('B')).done.status).toBe(200)
+    await addDocument({ level: 'SECRET' })
+    expect((await step('C')).done.status).toBe(200)
+    expect((await step('B')).done.status).toBe(200)
+    expect((await step('A')).done.status).toBe(200)
+  })
+
+  test('A to B is refused at approval when an entering document was raised to CONFIDENTIAL after the request, and nothing is written', async () => {
+    const doc = await addDocument({ level: 'INTERNAL' })
+    asUser('manager', 'mgr-1')
+    const asked = await request('B')
+    expect(asked.body!.data.difference.entering.map((e: { id: string }) => e.id)).toEqual([doc.id])
+    doc.classification = 'CONFIDENTIAL'
+    asUser('manager', 'mgr-2')
+    const refused = await approve(asked.body!.data.id)
+    expect([refused.status, refused.body!.error!.code]).toEqual([409, 'UNLABELLED_WOULD_ENTER'])
+    expect(phases.changes).toHaveLength(0)
+    expect(phases.requests[0].status).toBe('PENDING')
   })
 })

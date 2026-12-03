@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { DocumentLevel } from '@/domain/document/document-classification'
+import { DOCUMENT_LEVELS, type DocumentLevel } from '@/domain/document/document-classification'
 import { isDocumentStaff, type DocumentZone } from '@/domain/document/document-lifecycle'
 
 /** A: the flat files, as before. B: the catalogue and the labelled flat files that are not adopted. C: the catalogue only. */
@@ -44,6 +44,11 @@ export function levelAdmitted(level: DocumentLevel | null, audience: RagAudience
   return level === 'INTERNAL' && audience === 'local_model' && internalAllowed
 }
 
+/** The levels the gate admits for a reader, for a query that must filter by level in SQL. */
+export function ragAdmittedLevels(audience: RagAudience, internalAllowed: boolean): DocumentLevel[] {
+  return DOCUMENT_LEVELS.filter((level) => levelAdmitted(level, audience, internalAllowed))
+}
+
 export interface RagDifferenceEntry { id: string; level: DocumentLevel }
 
 /** What a phase change would add to or take out of the assistant's reach: managed documents by id and level, and a count of flat files. */
@@ -71,12 +76,17 @@ export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagD
   }
 }
 
+/** A step ADDS reading scope when it opens the catalogue (A to B) or brings the labelled flat files back (C to B); B to A and B to C only remove. */
+export function addsReadingScope(from: RagPhase, to: RagPhase): boolean {
+  return (from === 'A' && to === 'B') || (from === 'C' && to === 'B')
+}
+
 /**
- * An independent check on what a phase change would add: `candidates` are ALL published, AI-allowed documents of Areas and Resources,
- * before the level filter. A SECRET document that is still published with the assistant allowed is a mistake somebody must fix first,
- * so the change is refused (the id of the first one is returned). CONFIDENTIAL, which is also what an unlabelled document is, stays out
- * of the scope by the gate and does not block.
+ * The independent check on a step that adds scope: `levels` are the levels of the documents that enter, read again from the database in the
+ * transaction that approves, and every one must still be PUBLIC or INTERNAL (what the gate admits at most). Returns the id of the first that
+ * is not, or is missing. A step that only removes scope is never refused here.
  */
-export function enteringProblem(candidates: RagDifferenceEntry[]): string | null {
-  return candidates.find((entry) => entry.level === 'SECRET')?.id ?? null
+export function enteringProblem(from: RagPhase, to: RagPhase, enteringIds: string[], levels: ReadonlyMap<string, DocumentLevel>): string | null {
+  if (!addsReadingScope(from, to)) return null
+  return enteringIds.find((id) => !levelAdmitted(levels.get(id) ?? null, 'local_model', true)) ?? null
 }

@@ -704,3 +704,69 @@ describe('a document cannot join a closed space (I-8)', () => {
     await expect(port.createDocument({ htxProfileId: 'htx-tc', spaceId: space.id, zone: 'PROJECTS', title: 'x', docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o' })).rejects.toMatchObject({ code: 'SPACE_CLOSED' })
   })
 })
+
+describe('nothing is published while the upload policy of the version is still valid (C1)', () => {
+  test('a version made seconds ago is refused with UPLOAD_WINDOW_OPEN and the time it opens; once the window has passed it is published', async () => {
+    const ids = await approved()
+    const version = port.versions.find((v) => v.id === ids.versionId)!
+    const created = new Date(); version.createdAt = created
+    asUser('manager', 'mgr-1')
+    const refused = await publishCall(ids.documentId, ids.versionId, null)
+    expect([refused.status, refused.body!.error!.code]).toEqual([409, 'UPLOAD_WINDOW_OPEN'])
+    expect((refused.body!.error as { opens_at?: string }).opens_at).toBe(new Date(created.getTime() + 900 * 1000).toISOString())
+    expect(port.publications).toEqual([])
+    version.createdAt = new Date(Date.now() - 901 * 1000)
+    expect((await publishCall(ids.documentId, ids.versionId, null)).status).toBe(200)
+  })
+
+  test('a version made by adopt has no upload policy and is exempt', async () => {
+    const ids = await approved()
+    const version = port.versions.find((v) => v.id === ids.versionId)!
+    version.createdAt = new Date()
+    Object.assign(version, { adoptedFromKey: 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556699-old.md' })
+    asUser('manager', 'mgr-1')
+    expect((await publishCall(ids.documentId, ids.versionId, null)).status).toBe(200)
+  })
+})
+
+describe('adopting twice (C2)', () => {
+  const key = 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556670-plan.md'
+
+  test('the second adopt is 409 ALREADY_ADOPTED and copies nothing', async () => {
+    store.put(key, 'plan')
+    asUser('officer', 'off-1')
+    expect((await call(adopt.POST, { body: { key } })).status).toBe(201)
+    expect(store.copies).toHaveLength(1)
+    const again = await call(adopt.POST, { body: { key } })
+    expect([again.status, again.body!.error!.code]).toEqual([409, 'ALREADY_ADOPTED'])
+    expect(store.copies).toHaveLength(1)
+  })
+
+  test('when the document it was adopted into is above the caller, the answer is the 404 of an unknown key', async () => {
+    store.put(key, 'plan')
+    asUser('officer', 'off-1')
+    const adopted = await call(adopt.POST, { body: { key } })
+    port.documents.find((d) => d.id === adopted.body!.data.document_id)!.classification = 'SECRET'
+    const refused = await call(adopt.POST, { body: { key } })
+    const unknown = await call(adopt.POST, { body: { key: 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556671-none.md' } })
+    expect([refused.status, refused.body]).toEqual([unknown.status, unknown.body])
+    expect(store.copies).toHaveLength(1)
+  })
+})
+
+describe('an officer finds a withdrawn document, and still cannot read its old version (C8)', () => {
+  test('the catalogue lists ACTIVE and WITHDRAWN, never ARCHIVED; reading a version needs the document to be ACTIVE', async () => {
+    const ids = await approved()
+    asUser('manager', 'mgr-1')
+    expect((await publishCall(ids.documentId, ids.versionId, null)).status).toBe(200)
+    expect((await call(withdraw.POST, { params: { id: ids.documentId }, body: { expected_current_version_id: ids.versionId }, headers: { 'idempotency-key': 'wd-c8-001' } })).status).toBe(200)
+    asUser('officer', 'off-2')
+    const listed = (await call(catalog.GET)).body!.data
+    expect(listed.map((d: { id: string; state: string }) => [d.id, d.state])).toEqual([[ids.documentId, 'WITHDRAWN']])
+    expect((await call(versionUrl.GET, { params: { id: ids.documentId, vid: ids.versionId } })).status).toBe(404)
+    // a new version can be added to it
+    expect((await call(versions.POST, { params: { id: ids.documentId }, body: { file_name: 'v2.md', content_type: 'text/markdown' } })).status).toBe(201)
+    port.documents.find((d) => d.id === ids.documentId)!.state = 'ARCHIVED'
+    expect((await call(catalog.GET)).body!.data).toEqual([])
+  })
+})
