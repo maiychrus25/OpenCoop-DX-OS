@@ -249,7 +249,7 @@ jobs:
           npx playwright test --project=release --reporter=list release-session 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
 
       # Household personal data through the web product: the TC manager creates a household, changes its phone and address and sets its bank
-      # account (needs the cooperatives of release-auth and tea-core, which release-public enabled). Last, so the audit trail check below
+      # account (needs the cooperatives of release-auth; the spec turns tea-core on for TC itself). Last, so the audit trail check below
       # also covers every event the earlier probes wrote.
       - name: Browser probes (release project, household writes for the audit trail)
         shell: bash

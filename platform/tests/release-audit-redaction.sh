@@ -33,7 +33,7 @@ check "the household row holds the raw phone, address and bank account (the prod
   "$(sql "SELECT count(*) FROM core.households WHERE id = '$HID' AND phone = '0900000146' AND address = '146 Probe Street, Release Gate' AND bank_bin = '970436' AND bank_account = '1460000000146' AND bank_account_name = 'PROBE ACCOUNT 146'")" 1
 
 # One boolean per event. A personal field is '<redacted>' when it has a value and JSON null when it has none; _redacted_changed
-# exists on UPDATE only and lists, in table order, the personal fields that changed.
+# exists on UPDATE only and lists the personal fields that changed, in the order of the trigger's own field list (03-audit-triggers.sql), not in table order.
 NULL5="w -> 'bank_bin' = 'null'::jsonb AND w -> 'bank_account' = 'null'::jsonb AND w -> 'bank_account_name' = 'null'::jsonb"
 RED2="w ->> 'phone' = '<redacted>' AND w ->> 'address' = '<redacted>'"
 flags="$(sql "WITH e AS (

@@ -33,7 +33,7 @@ test.beforeAll(async ({ browser }) => {
   manager = await (await browser.newContext({ baseURL: BASE_URL })).newPage()
   await loginAs(manager, COOPS.TC.managerPhone, releasePassword(), 'manager')
 })
-test.afterAll(async () => { await manager.context().close() })
+test.afterAll(async () => { await manager?.context().close() })
 
 test('the manager creates a household: POST /api/farm/households answers 201 (an INSERT on core.households)', async () => {
   const res = await manager.request.post('/api/farm/households', {
