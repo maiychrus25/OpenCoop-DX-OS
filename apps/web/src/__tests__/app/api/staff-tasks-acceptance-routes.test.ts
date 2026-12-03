@@ -69,16 +69,22 @@ describe('staff task acceptance API', () => {
     expect((await list(req('/api/staff-tasks?scope=accept'), {})).status).toBe(403)
   })
 
-  test('submit works without a body, refuses an unknown field (400) and a non-assignee (403)', async () => {
+  test('submit needs the result of the check: missing, empty or blank is 422 OUTCOME_REQUIRED; an unknown field or a long text is 400; a non-assignee is 403', async () => {
     as('accountant', 'a1')
     repo.find.mockResolvedValue(row({ submittedAt: null }))
     repo.submit.mockResolvedValue(row())
-    expect((await submit(new Request('http://web/x', { method: 'POST' }), ctx)).status).toBe(200)
-    expect(repo.submit).toHaveBeenLastCalledWith('TC', ID, 'a1', null, 'user:a1')
+    for (const body of [undefined, {}, { outcome_vi: '' }, { outcome_vi: '   ' }]) {
+      const res = await submit(body === undefined ? new Request('http://web/x', { method: 'POST' }) : req('/x', body), ctx)
+      expect(res.status).toBe(422)
+      expect((await res.json()).error.code).toBe('OUTCOME_REQUIRED')
+    }
+    expect(repo.submit).not.toHaveBeenCalled()
+    expect((await submit(req('/x', { outcome_vi: ' Khớp ' }), ctx)).status).toBe(200)
+    expect(repo.submit).toHaveBeenLastCalledWith('TC', ID, 'a1', 'Khớp', 'user:a1')
     expect((await submit(req('/x', { nope: 1 }), ctx)).status).toBe(400)
     expect((await submit(req('/x', { outcome_vi: 'x'.repeat(301) }), ctx)).status).toBe(400)
     as('accountant', 'a2')
-    expect((await submit(req('/x', {}), ctx)).status).toBe(403)
+    expect((await submit(req('/x', { outcome_vi: 'Khớp' }), ctx)).status).toBe(403)
   })
 
   test('done on a task that needs acceptance is 403 ACCEPTANCE_REQUIRED, from the assignee and from a manager', async () => {
@@ -181,5 +187,28 @@ describe('staff task acceptance API', () => {
     expect((await reject(req('/x', { reason_vi: 'sai' }), bad)).status).toBe(400)
     as('accountant', 'a1')
     expect((await submit(req('/x', {}), bad)).status).toBe(400)
+  })
+
+  test('reassign of a pilot step task follows the role of the step: another accountant yes, a manager no; the assignee list takes ?task_id', async () => {
+    listUsersByRole.mockImplementation(async (role: string) =>
+      role === 'accountant' ? [{ id: 'a2', full_name: 'Kế toán 2', is_active: true }] : role === 'manager' ? [{ id: 'm1', full_name: 'Quản lý 1', is_active: true }] : [])
+    as('manager', 'm1', 'T-S7')
+    repo.find.mockResolvedValue(row({ assigneeRef: 'a1', submittedAt: null }))
+    repo.reassign.mockResolvedValue(row({ assigneeRef: 'a2', submittedAt: null }))
+    expect((await reassign(req('/x', { assignee_ref: 'user:a2' }), ctx)).status).toBe(200)
+    expect((await reassign(req('/x', { assignee_ref: 'user:m1' }), ctx)).status).toBe(422)
+    expect(repo.reassign).toHaveBeenCalledTimes(1)
+    const res = await assignees(req(`/api/staff-tasks/assignees?task_id=${ID}`), {})
+    expect((await res.json()).assignees).toEqual([{ ref: 'user:a2', name: 'Kế toán 2', role: 'accountant' }])
+    expect((await assignees(req('/api/staff-tasks/assignees?task_id=nope'), {})).status).toBe(400)
+    repo.find.mockResolvedValue(null)
+    expect((await assignees(req(`/api/staff-tasks/assignees?task_id=${ID}`), {})).status).toBe(404)
+  })
+
+  test('scope=all marks a waiting task with acceptance_degraded', async () => {
+    as('manager', 'm1', 'T-DEG')
+    repo.list.mockResolvedValue([row()])
+    const res = await list(req('/api/staff-tasks?scope=all'), {})
+    expect((await res.json()).tasks[0]).toMatchObject({ awaiting_acceptance: true, acceptance_degraded: true, no_acceptor: false })
   })
 })

@@ -4,6 +4,7 @@
 import { z } from 'zod'
 import { StaffAssigneeDirectory } from '@/application/agent/staff/StaffAssigneeDirectory'
 import { AcceptorResolver } from '@/application/agent/staff/AcceptorResolver'
+import { StepOwnerService } from '@/application/agent/staff/StepOwnerService'
 import { StaffTaskService } from '@/application/agent/staff/StaffTaskService'
 import { ValidationError } from '@/domain/errors'
 import { PostgresStaffTaskRepository } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
@@ -14,6 +15,10 @@ import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.ad
 export function staffTaskService(): StaffTaskService {
   const directory = new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository())
   return new StaffTaskService(new PostgresStaffTaskRepository(), directory, new AcceptorResolver(new PostgresStepOwnerRepository(), directory))
+}
+
+export function stepOwnerService(): StepOwnerService {
+  return new StepOwnerService(new PostgresStepOwnerRepository(), new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository()))
 }
 
 const taskIdSchema = z.string().uuid()

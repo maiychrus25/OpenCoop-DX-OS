@@ -45,6 +45,8 @@ const staffTaskPayloadSchema = staffTaskPayloadObject
   .refine((p) => (p.step_code ? p.source.kind === pilotSourceKind(p.step_code) : !p.source.kind.startsWith('pilot.')), 'step_code and the pilot source go together')
   .refine((p) => !p.step_code || parseAssigneeRef(p.assignee_ref).kind === 'user', 'a step task goes to a web user')
   .refine((p) => !p.subject || p.step_code !== undefined, 'a subject needs its step')
+  // A chat session closing finishes its tasks as source_closed, which would skip the acceptance of a step task.
+  .refine((p) => !p.step_code || !p.source.session_id, 'a step task has no chat session source')
 
 export type StaffTaskCreatePayload = z.infer<typeof staffTaskPayloadObject>
 

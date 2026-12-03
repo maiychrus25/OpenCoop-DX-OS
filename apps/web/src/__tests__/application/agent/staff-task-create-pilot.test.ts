@@ -64,6 +64,7 @@ describe('staff.task.create with the 5 RÕ fields', () => {
     ['a step with a field source', { source: { kind: 'harvest.approve' } }],
     ['a pilot source without a step', { step_code: undefined, subject: undefined, source: { kind: 'pilot.S7' } }],
     ['a step task for a roster person', { assignee_ref: 'E1' }],
+    ['a step task with a chat session source (closing it would skip the acceptance)', { source: { kind: 'pilot.S7', session_id: '00000000-0000-4000-8000-0000000000b2' } }],
     ['a malformed goal key', { goal_key: 'Not A Key' }],
     ['an extra key in the subject', { subject: { kind: 'settlement_period', id: 'p', extra: 1 } }],
   ])('refuses %s', (_why, patch) => {

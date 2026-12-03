@@ -17,17 +17,19 @@
 --   3. DROP INDEX IF EXISTS platform.staff_tasks_one_open_per_subject;
 --   4. ALTER TABLE platform.staff_tasks DROP CONSTRAINT IF EXISTS staff_tasks_subject_check, then DROP COLUMN IF EXISTS
 --      step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key, goal_plan_id, data_status;
---   5. DROP TABLE IF EXISTS core.step_owners (and remove 'step_owners' from 03-audit-triggers.sql).
+--   5. DROP TABLE IF EXISTS core.step_owners (and remove 'step_owners' from 03-audit-triggers.sql);
+--   6. DELETE FROM public._prisma_migrations WHERE migration_name = '20261204061000_step_owners_and_task_acceptance'; without that row removed,
+--      a later `prisma migrate deploy` believes the migration already ran and will not apply it again.
 --   Do the same in 08-agent.sql, or the init scripts add the staff task columns back.
 
 CREATE TABLE IF NOT EXISTS core.step_owners (
-  id                  TEXT         NOT NULL,
+  id                  TEXT         NOT NULL DEFAULT (gen_random_uuid())::text,
   htx_profile_id      TEXT         NOT NULL,
   step_code           TEXT         NOT NULL,
   accountable_user_id TEXT         NOT NULL,
   backup_user_id      TEXT,
   created_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at          TIMESTAMP(3) NOT NULL,
+  updated_at          TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
   CONSTRAINT step_owners_pkey PRIMARY KEY (id),
   CONSTRAINT step_owners_step_code_check CHECK (step_code IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10')),
@@ -65,9 +67,17 @@ BEGIN
       IF OLD.status = 'in_progress' AND NEW.status = 'open' THEN
         RAISE EXCEPTION 'staff task % cannot go back to open', OLD.id USING ERRCODE = 'DX409';
       END IF;
-      IF NEW.status = 'done' AND OLD.status <> 'done' AND NEW.needs_acceptance AND NEW.submitted_at IS NULL
+      -- Whether a task needs acceptance is fixed when it is written.
+      IF NEW.needs_acceptance IS DISTINCT FROM OLD.needs_acceptance THEN
+        RAISE EXCEPTION 'staff task % cannot change whether it needs acceptance', OLD.id USING ERRCODE = 'DX409';
+      END IF;
+      IF NEW.status = 'done' AND OLD.status <> 'done' AND OLD.needs_acceptance AND NEW.submitted_at IS NULL
          AND NEW.closed_reason IS DISTINCT FROM 'source_closed' THEN
         RAISE EXCEPTION 'staff task % needs acceptance before it is done', OLD.id USING ERRCODE = 'DX409';
+      END IF;
+      -- A submitted task keeps the person who submitted it: a task that changes hands must be submitted again by its new assignee.
+      IF NEW.submitted_at IS NOT NULL AND (NEW.assignee_ref <> OLD.assignee_ref OR NEW.assignee_kind <> OLD.assignee_kind) THEN
+        RAISE EXCEPTION 'staff task % cannot change hands while it is submitted', OLD.id USING ERRCODE = 'DX409';
       END IF;
       RETURN NEW;
     END $fn$;

@@ -130,15 +130,15 @@ Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đ�
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `id` | text | Khóa chính, mặc định `gen_random_uuid()::text` ở cơ sở dữ liệu |
 | `htx_profile_id` | text | FK `core.htx_profiles(id)`, ON DELETE RESTRICT |
 | `step_code` | text | `S1`..`S10` (CHECK): bước của luồng pilot |
 | `accountable_user_id` | text | ID Keycloak của người chịu trách nhiệm (A) của bước |
 | `backup_user_id` | text | ID Keycloak của người thay thế; null được; CHECK khác `accountable_user_id` |
 | `created_at` | timestamp(3) | Thời điểm tạo |
-| `updated_at` | timestamp(3) | Thời điểm đổi gần nhất |
+| `updated_at` | timestamp(3) | Thời điểm đổi gần nhất, mặc định `CURRENT_TIMESTAMP` |
 
-Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục duy nhất `step_owners_htx_profile_id_step_code_key`). Nguồn duy nhất của "A bây giờ là ai" cho việc có nghiệm thu: web tra lúc nghiệm thu (người được ghi nếu còn hoạt động, rồi người thay thế, rồi trưởng HTX bất kỳ). Người dùng thuộc HTX nào được kiểm lúc tra qua danh bạ Keycloak, không kiểm ở cơ sở dữ liệu. Có trigger kiểm toán `dxos_audit_row` (từ `03-audit-triggers.sql`). Chưa có API ghi: hàng do người vận hành đặt cho tới khi có màn quản trị.
+Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục duy nhất `step_owners_htx_profile_id_step_code_key`). Nguồn duy nhất của "A bây giờ là ai" cho việc có nghiệm thu: web tra lúc nghiệm thu (người được ghi nếu còn hoạt động, rồi người thay thế, rồi trưởng HTX bất kỳ). Người dùng thuộc HTX nào được kiểm lúc tra qua danh bạ Keycloak, không kiểm ở cơ sở dữ liệu. Có trigger kiểm toán `dxos_audit_row` (từ `03-audit-triggers.sql`). Ghi qua `PUT /api/step-owners/[stepCode]` (upsert theo cặp khoá duy nhất, chỉ trưởng HTX của chính HTX). Trigger `staff_tasks_guard` trên `platform.staff_tasks` từ chối đổi `needs_acceptance`, chặn `done` theo `OLD.needs_acceptance`, và từ chối đổi người nhận khi `submitted_at` còn đặt.
 
 ### `households`
 **Schema:** `core`

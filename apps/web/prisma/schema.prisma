@@ -173,14 +173,14 @@ model DocumentLabel {
 // Who is accountable (A) for a pilot step of one cooperative, and who stands in (WP05-01 D2). Read when somebody accepts or rejects a
 // task; the user ids are Keycloak subs and are checked against the cooperative's directory at that moment.
 model StepOwner {
-  id                  String     @id @default(uuid())
+  id                  String     @id @default(dbgenerated("(gen_random_uuid())::text"))
   htx_profile_id      String
   htx_profile         HtxProfile @relation(fields: [htx_profile_id], references: [id])
   step_code           String // S1..S10 (CHECK in the migration)
   accountable_user_id String
   backup_user_id      String? // CHECK: not the accountable user
   created_at          DateTime   @default(now())
-  updated_at          DateTime   @updatedAt
+  updated_at          DateTime   @default(now()) @updatedAt
 
   @@unique([htx_profile_id, step_code])
   @@map("step_owners")

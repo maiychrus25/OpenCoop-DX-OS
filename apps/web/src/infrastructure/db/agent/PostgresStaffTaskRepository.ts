@@ -201,7 +201,8 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return this.write(htxCode, id, actor, 'staff.task.reassigned', (tx) =>
       tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks
-        SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, updated_at = now()
+        -- a task that changes hands is submitted again by its new assignee (the guard refuses an assignee change on a submitted task)
+        SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, submitted_at = NULL, updated_at = now()
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status <> 'done'
         RETURNING ${COLUMNS}
       `

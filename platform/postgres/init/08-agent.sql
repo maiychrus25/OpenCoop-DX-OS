@@ -485,9 +485,17 @@ BEGIN
   IF OLD.status = 'in_progress' AND NEW.status = 'open' THEN
     RAISE EXCEPTION 'staff task % cannot go back to open', OLD.id USING ERRCODE = 'DX409';
   END IF;
-  IF NEW.status = 'done' AND OLD.status <> 'done' AND NEW.needs_acceptance AND NEW.submitted_at IS NULL
+  -- Whether a task needs acceptance is fixed when it is written.
+  IF NEW.needs_acceptance IS DISTINCT FROM OLD.needs_acceptance THEN
+    RAISE EXCEPTION 'staff task % cannot change whether it needs acceptance', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF NEW.status = 'done' AND OLD.status <> 'done' AND OLD.needs_acceptance AND NEW.submitted_at IS NULL
      AND NEW.closed_reason IS DISTINCT FROM 'source_closed' THEN
     RAISE EXCEPTION 'staff task % needs acceptance before it is done', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  -- A submitted task keeps the person who submitted it: a task that changes hands must be submitted again by its new assignee.
+  IF NEW.submitted_at IS NOT NULL AND (NEW.assignee_ref <> OLD.assignee_ref OR NEW.assignee_kind <> OLD.assignee_kind) THEN
+    RAISE EXCEPTION 'staff task % cannot change hands while it is submitted', OLD.id USING ERRCODE = 'DX409';
   END IF;
   RETURN NEW;
 END $fn$;
