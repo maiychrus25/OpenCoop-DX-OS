@@ -4,6 +4,8 @@
 import { NotFoundError, ValidationError } from '@/domain/errors'
 import type { CertificatePort } from '@/domain/certificate/ports/CertificatePort'
 import { localDay } from '@/domain/shared/local-day'
+import { hasStoreSegment } from '@/domain/document/document-lifecycle'
+import { isDocLifecycleEnabled } from '@/lib/flags/doc-lifecycle'
 
 // Object keys are flat, so an encoded or relative step is refused rather than resolved.
 const UNSAFE = /[\\\0]|%2e|%2f|%5c/i
@@ -13,6 +15,8 @@ export const MARKET_REPORTS_ROOT = 'para/Archives/Market_Reports/'
 
 function hasSafeSegments(key: string): boolean {
   if (UNSAFE.test(key)) return false
+  // Document lifecycle on: the immutable store of managed documents is reached only through the lifecycle routes (design 4.3a).
+  if (isDocLifecycleEnabled() && hasStoreSegment(key)) return false
   return !key.replace(/\/$/, '').split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
 }
 
@@ -23,7 +27,17 @@ export function documentRoot(htxCode: string): string {
 
 /** True when a key or folder sits inside the document tree of the HTX. */
 export function isInDocumentRoot(key: string, htxCode: string): boolean {
-  return `${key.replace(/\/$/, '')}/`.startsWith(documentRoot(htxCode)) && hasSafeSegments(key)
+  return `${key.replace(/\/$/, '')}/`.startsWith(documentRoot(htxCode)) && !isStoreRoot(key, htxCode) && hasSafeSegments(key)
+}
+
+/**
+ * The immutable store of the cooperative, `para/<htx>/_store/`: refused whatever the switch says, because turning DXOS_DOC_LIFECYCLE
+ * off is the rollback and must not open it. Nothing else can sit there: an upload only accepts the four PARA folders. The wider check
+ * (any segment named `_store`, any encoding) stays behind the switch in `hasSafeSegments`.
+ */
+function isStoreRoot(key: string, htxCode: string): boolean {
+  const store = `${documentRoot(htxCode)}_store`
+  return key === store || key.startsWith(`${store}/`)
 }
 
 /** A key outside the namespace answers 404, so keys of other HTXs are not revealed. */

@@ -9,6 +9,7 @@
 
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { LIFECYCLE_MIGRATION, LIFECYCLE_ROLLBACK, lifecycleStatementsOf } from '../fixtures/document-lifecycle-rollback.fixture'
 
 export {}
 
@@ -91,7 +92,7 @@ maybe('document labels on a real Postgres', () => {
     await setDocumentLabel(A, key, 'INTERNAL', 'user-1')
     await expect(prisma.$executeRaw`
       INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
-      VALUES (${`dup-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`).rejects.toThrow(/unique|duplicate/i)
+      VALUES (${`dup-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`).rejects.toThrow(/23505/)
     expect(await rowsOf(A, key)).toHaveLength(1)
   })
 
@@ -145,16 +146,23 @@ maybe('document labels on a real Postgres', () => {
       .filter((s) => s && s !== 'BEGIN' && s !== 'COMMIT')
     expect(up).toHaveLength(3)
 
+    // core.documents.classification depends on the type, so while the lifecycle tables exist their rollback comes first
+    // (the label migration cannot be rolled back before the lifecycle one), and both are applied again in order.
+    const lifecycleSql = readFileSync(join(__dirname, '..', '..', '..', 'prisma', 'migrations', LIFECYCLE_MIGRATION, 'migration.sql'), 'utf8')
+    const hasLifecycle = (await prisma.$queryRaw<{ t: string | null }[]>`SELECT to_regclass('core.documents')::text AS t`)[0].t !== null
+
     const before = Number((await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM core.document_labels`)[0].n)
     const rollback = new Error('rolled back on purpose')
     const seen: Record<string, unknown> = {}
     await expect(prisma.$transaction(async (tx) => {
+      if (hasLifecycle) for (const statement of LIFECYCLE_ROLLBACK) await tx.$executeRawUnsafe(statement)
       for (const statement of ROLLBACK.slice(0, 2)) await tx.$executeRawUnsafe(statement)
       seen.migrationRowsDeleted = await tx.$executeRawUnsafe(ROLLBACK[2])
       seen.tableGone = (await tx.$queryRaw<{ t: string | null }[]>`SELECT to_regclass('core.document_labels')::text AS t`)[0].t
       seen.typeGone = (await tx.$queryRaw<{ t: string | null }[]>`SELECT to_regtype('core.document_classification')::text AS t`)[0].t
 
       for (const statement of up) await tx.$executeRawUnsafe(statement)
+      if (hasLifecycle) for (const statement of lifecycleStatementsOf(lifecycleSql)) await tx.$executeRawUnsafe(statement)
       await tx.$executeRaw`
         INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
         VALUES (${`again-${run}`}, ${A}, 'k', 'SECRET'::core.document_classification, 'u', CURRENT_TIMESTAMP)`

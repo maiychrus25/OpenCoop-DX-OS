@@ -208,6 +208,12 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     }
   }
 
+  /** Copies one object inside the bucket, on the server; the copy keeps the stored content type. */
+  async copyDocument(fromKey: string, toKey: string): Promise<void> {
+    await this.ensureBucketExists()
+    await this.minioClient.copyObject(this.bucketName, toKey, `/${this.bucketName}/${fromKey}`)
+  }
+
   /** Removes one object; a key that is already gone is not an error (S3 answers success). */
   async deleteDocument(key: string): Promise<void> {
     await this.ensureBucketExists()

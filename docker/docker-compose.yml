@@ -205,6 +205,8 @@ services:
       DXOS_EMERGENCY_SELF_APPROVAL: ${DXOS_EMERGENCY_SELF_APPROVAL:-}
       DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND: ${DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND:-}
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
+      # Document lifecycle (versions, review, publish, the _store/ fence, the assistant's reading scope). Off unless "1" or "true".
+      DXOS_DOC_LIFECYCLE: ${DXOS_DOC_LIFECYCLE:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:

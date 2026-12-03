@@ -91,7 +91,7 @@ maybe('database layout on a real Postgres', () => {
     const modelsIn = (schema: string) => modelTables().filter((m) => m.schema === schema).map((m) => m.table)
     expect(await at('public')).toEqual(['_prisma_migrations', 'spatial_ref_sys'])
     expect(await at('core')).toEqual([...modelsIn('core'), ...outbox].sort())
-    expect(modelsIn('core')).toHaveLength(13) // the 8 moved tables, document_labels, legal_holds, step_owners, metric_definitions and metric_observations
+    expect(modelsIn('core')).toHaveLength(19) // the 8 moved tables, document_labels, legal_holds, step_owners, the 2 metric tables and the 6 document lifecycle tables
     const tea = await at('app_tea')
     expect(tea).toEqual(modelsIn('app_tea').sort())
     expect(tea).toHaveLength(28)
@@ -144,16 +144,20 @@ maybe('database layout on a real Postgres', () => {
 
   // Drift check: `prisma migrate diff` needs no shadow database when it compares a live database with the datamodel. The URL
   // reaches it through DATABASE_URL (the datasource), never through argv.
-  // The database and schema.prisma agree exactly except for the four statements named below, so nothing else is tolerated: any
+  // The database and schema.prisma agree exactly except for the statements named below, so nothing else is tolerated: any
   // other statement fails and the whole output is shown. A later task that has to tolerate a difference must name it here on purpose.
   // Named on purpose: the four tables of platform/postgres/init/15-core-outbox.sql sit in schema core, which schema.prisma covers,
   // but they are made by SQL and have no model (like audit.* and platform.*, which sit outside the schemas Prisma looks at), so
   // the diff wants to drop them. Nothing else is tolerated.
   const OUTBOX_DROPS = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions'].map((t) => `DROP TABLE "core"."${t}";`)
+  // WP07-02: Prisma does not see partial indexes at all (its index query filters them), so the diff prints nothing for the
+  // one-pending-request index of core.document_rag_phase_requests; this entry is a guard in case a later Prisma does, and
+  // `prisma migrate dev` output must never be accepted for it.
+  const PARTIAL_INDEX_DROPS = ['DROP INDEX "core"."document_rag_phase_requests_one_pending_key";']
   it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
       { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })
-    const statements = driftStatements(out).filter((statement) => !OUTBOX_DROPS.includes(statement))
+    const statements = driftStatements(out).filter((statement) => !OUTBOX_DROPS.includes(statement) && !PARTIAL_INDEX_DROPS.includes(statement))
     expect({ statements, output: out }).toEqual({ statements: [], output: out })
   })
 })

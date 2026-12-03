@@ -55,8 +55,13 @@ Trả lời ngắn gọn bằng tiếng Việt.`
 
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 import { documentRoot } from '@/domain/document/document-namespace'
-import { documentLabelKey, levelOf, type DocumentLevel } from '@/domain/document/document-classification'
+import { documentLabelKey, type DocumentLevel } from '@/domain/document/document-classification'
+import { effectiveFlatLevel } from '@/domain/document/effective-level'
+import { zoneOfKey } from '@/domain/document/document-lifecycle'
+import { levelAdmitted } from '@/domain/document/rag-scope'
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import type { RagAudience } from '@/domain/document/rag-scope'
+import type { RagSource } from '@/application/document/document-rag.service'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
 
 const AI_IGNORE_FILE = '.ai-ignore'
@@ -83,6 +88,8 @@ export class ChatbotUseCase {
     private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>,
     private snapshots?: CooperativeSnapshotPort,
     private loadLabels?: (htxCode: string, keys: string[]) => Promise<ReadonlyMap<string, DocumentLevel>>,
+    /** With the document lifecycle on: the phase (A, B, C) and the catalogue documents the single gate admits for this reader. */
+    private ragSource?: (audience: RagAudience) => Promise<RagSource>,
   ) {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
@@ -302,17 +309,38 @@ export class ChatbotUseCase {
   /** The passages that match the question, from the HTX's Resources and Areas, plus a note for each unreadable PDF. */
   private async technicalContext(question: string, storage: DocumentStoragePort, htxCode: string): Promise<{ text: string; sources: string[] }> {
     const root = documentRoot(htxCode)
-    const classify = isDocumentClassificationEnabled()
-    const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify)))
-    const files = folders.flat().sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+    // The outside model exists only with DXOS_EXTERNAL_LLM on and a key (the constructor), so the audience follows the client.
+    const rag = this.ragSource ? await this.ragSource(this.client ? 'external_model' : 'local_model') : null
+    const phase = rag?.phase ?? 'A'
+    // Lifecycle on: a flat file is read only with a label, so a file nobody labelled never reaches the assistant.
+    const classify = isDocumentClassificationEnabled() || rag !== null
+    const folders = phase === 'C' ? [] : await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify, rag)))
+    // From phase B a file that a managed document holds a copy of is read through the copy only.
+    const everyFile = folders.flat()
+    const files = everyFile.filter(f => !(rag && phase !== 'A' && rag.adoptedLevels.has(f.key))).sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+    if (rag && phase === 'A') {
+      // Shadow run of phase B: numbers only, never names or keys, so the owner can see the change before approving it.
+      const left = everyFile.filter(f => rag.adoptedLevels.has(f.key)).length
+      logger.info('RAG shadow: phase B compared with phase A', { phase, old_set: everyFile.length, new_set: everyFile.length - left + rag.managed.length, would_enter: rag.managed.length, would_leave: left })
+    }
     const keys = new Set(files.map(f => f.key))
     const candidates = files
       .filter(f => f.name.endsWith('.pdf') || ((f.name.endsWith('.txt') || f.name.endsWith('.md')) && !f.name.endsWith(PDF_SIDECAR_SUFFIX)))
       .slice(0, MAX_DOCS)
+    // shortcut: a managed PDF is not read (its text sidecar would be written inside the immutable store); only .md and .txt versions, until the extraction is moved out.
+    const managed = phase === 'A' || !rag ? [] : rag.managed.filter(doc => /\.(md|txt)$/i.test(doc.fileName)).slice(0, MAX_DOCS)
 
     let extractions = 0
     const docs: PassageDoc[] = []
     const unreadable: string[] = []
+    await Promise.all(managed.map(async doc => {
+      try {
+        const text = await storage.getDocumentContent(doc.key)
+        docs.push({ key: doc.key, name: `${doc.title} (bản ${doc.versionNo})`, text, ai: !hasAiOptOut(text) })
+      } catch (err) {
+        logger.error(`Failed to read managed doc ${doc.documentId}`, { error: err })
+      }
+    }))
     await Promise.all(candidates.map(async file => {
       try {
         if (!file.name.endsWith('.pdf')) {
@@ -342,22 +370,23 @@ export class ChatbotUseCase {
   }
 
   /** Files under a folder and its subfolders; a folder holding a `.ai-ignore` file is left out with everything below it. */
-  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean): Promise<DocumentItem[]> {
+  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean, rag: RagSource | null): Promise<DocumentItem[]> {
     const items = await storage.listDocuments(folder)
     if (items.some(i => !i.isDir && i.name === AI_IGNORE_FILE)) return []
     let files = items.filter(i => !i.isDir)
     if (files.length && (classify || this.client)) {
       const labels = await this.loadLabels?.(htxCode, files.map(file => documentLabelKey(file.key)))
+      const audience: RagAudience = this.client ? 'external_model' : 'local_model'
       files = files.filter(file => {
         const key = documentLabelKey(file.key)
-        const label = labels?.get(key)
-        if (this.client) return label === 'PUBLIC'
-        const level = levelOf(key, label)
-        return level === 'PUBLIC' || level === 'INTERNAL'
+        // Lifecycle on: a system folder (journal photos, disease reports, certificates, archives of those) is never read, whatever its label.
+        if (rag && zoneOfKey(key, htxCode) === null) return false
+        // The one rule for a flat file (stricter of its label and the document that adopted it) and the one gate for what a model may read.
+        return levelAdmitted(effectiveFlatLevel(key, labels?.get(key), rag?.adoptedLevels.get(key)), audience, rag?.internalAllowed ?? true)
       })
     }
     if (depth >= MAX_FOLDER_DEPTH) return files
-    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify)))
+    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify, rag)))
     return [...files, ...nested.flat()]
   }
 

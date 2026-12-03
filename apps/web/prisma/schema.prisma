@@ -132,6 +132,12 @@ model HtxProfile {
   certificates       HtxCertificate[]
   sales_orders       SalesOrder[]
   step_owners        StepOwner[]
+  // WP07-02 document lifecycle (back-relations of the constraints that name the cooperative)
+  document_spaces       DocumentSpace[]
+  managed_documents     ManagedDocument[]
+  document_versions     DocumentVersion[]
+  document_rag_requests DocumentRagPhaseRequest[]
+  document_rag_changes  DocumentRagPhaseChange[]
   // Phase 2: names of people reach the public trace page only when the cooperative allows it.
   public_show_names  Boolean             @default(false)
   // GĐ4-B: off by default; only the head turns it on. Confirmed photos of a consenting cooperative may train the tea model.
@@ -263,6 +269,239 @@ model MetricObservation {
   @@unique([htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of], map: "metric_observations_key")
   @@index([htx_profile_id, metric_id, as_of])
   @@map("metric_observations")
+  @@schema("core")
+}
+
+// Document lifecycle (WP07-02): a managed document is a row here, its level is `classification`, and every version is a
+// new immutable object key under para/<htx>/_store/. Every link between these tables is a composite key with the tenant
+// column, so an id from the client can never point into another document or cooperative. The foreign keys to
+// htx_profiles(id) and the triggers (immutable keys and hashes, append-only publications and phase changes, no
+// self-approval) are in the migration; Prisma does not model them.
+enum DocumentZone {
+  PROJECTS
+  AREAS
+  RESOURCES
+  ARCHIVES
+
+  @@map("document_zone")
+  @@schema("core")
+}
+
+enum DocumentKind {
+  GENERAL
+  SOP
+  FORM
+  RECORD
+
+  @@map("document_kind")
+  @@schema("core")
+}
+
+enum DocumentState {
+  ACTIVE
+  ARCHIVED
+  WITHDRAWN
+
+  @@map("document_state")
+  @@schema("core")
+}
+
+enum DocumentSpaceStatus {
+  ACTIVE
+  CLOSED
+
+  @@map("document_space_status")
+  @@schema("core")
+}
+
+enum DocumentReviewState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+
+  @@map("document_review_state")
+  @@schema("core")
+}
+
+enum DocumentPublicationAction {
+  PUBLISH
+  WITHDRAW
+
+  @@map("document_publication_action")
+  @@schema("core")
+}
+
+enum DocumentRagPhase {
+  A
+  B
+  C
+
+  @@map("document_rag_phase")
+  @@schema("core")
+}
+
+enum DocumentRagRequestStatus {
+  PENDING
+  APPROVED
+  SUPERSEDED
+
+  @@map("document_rag_request_status")
+  @@schema("core")
+}
+
+model DocumentSpace {
+  id             String              @id
+  htx_profile_id String
+  zone           DocumentZone
+  name           String
+  slug           String
+  owner_user_id  String
+  due_on         DateTime?           @db.Date
+  status         DocumentSpaceStatus @default(ACTIVE)
+  closed_at      DateTime?
+  closed_by_id   String?
+  close_note     String?
+  created_by_id  String
+  created_at     DateTime            @default(now())
+  updated_at     DateTime            @updatedAt
+
+  htx_profile HtxProfile        @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  documents   ManagedDocument[]
+
+  @@unique([htx_profile_id, zone, slug])
+  @@unique([id, htx_profile_id])
+  @@map("document_spaces")
+  @@schema("core")
+}
+
+model ManagedDocument {
+  id                      String                 @id
+  htx_profile_id          String
+  space_id                String?
+  zone                    DocumentZone
+  title                   String
+  doc_kind                DocumentKind           @default(GENERAL)
+  classification          DocumentClassification @default(CONFIDENTIAL)
+  ai_allowed              Boolean                @default(true)
+  owner_user_id           String?
+  curator_id              String?
+  current_version_id      String?
+  state                   DocumentState          @default(ACTIVE)
+  archived_at             DateTime?
+  derived_from_version_id String?
+  created_by_id           String
+  created_at              DateTime               @default(now())
+  updated_at              DateTime               @updatedAt
+
+  htx_profile          HtxProfile            @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  space                DocumentSpace?        @relation(fields: [space_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+  versions             DocumentVersion[]     @relation("VersionOfDocument")
+  publications         DocumentPublication[]
+  // The effective version must be a version of this very document, and the source of a promotion one of this cooperative.
+  current_version      DocumentVersion?      @relation("CurrentVersion", fields: [current_version_id, id], references: [id, document_id], onDelete: Restrict, onUpdate: Restrict)
+  derived_from_version DocumentVersion?      @relation("DerivedFromVersion", fields: [derived_from_version_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, htx_profile_id])
+  @@index([htx_profile_id, zone, state])
+  @@map("documents")
+  @@schema("core")
+}
+
+model DocumentVersion {
+  id               String              @id
+  document_id      String
+  htx_profile_id   String
+  version_no       Int
+  storage_key      String              @unique
+  adopted_from_key String?
+  file_name        String
+  content_type     String
+  size_bytes       BigInt?
+  sha256           String?             @db.Char(64)
+  etag             String?
+  review_state     DocumentReviewState @default(DRAFT)
+  change_note      String?
+  created_by_id    String
+  created_at       DateTime            @default(now())
+  completed_at     DateTime?
+  submitted_at     DateTime?
+  reviewed_by_id   String?
+  reviewed_at      DateTime?
+  review_note      String?
+
+  htx_profile HtxProfile            @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  document    ManagedDocument       @relation("VersionOfDocument", fields: [document_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+  current_of  ManagedDocument[]     @relation("CurrentVersion")
+  derived     ManagedDocument[]     @relation("DerivedFromVersion")
+  published   DocumentPublication[] @relation("PublishedVersion")
+  superseded  DocumentPublication[] @relation("PreviousVersion")
+
+  @@unique([document_id, version_no])
+  @@unique([id, document_id])
+  @@unique([id, htx_profile_id])
+  @@unique([htx_profile_id, adopted_from_key])
+  @@map("document_versions")
+  @@schema("core")
+}
+
+model DocumentPublication {
+  id                  String                    @id
+  document_id         String
+  htx_profile_id      String
+  version_id          String?
+  previous_version_id String?
+  action              DocumentPublicationAction
+  actor_id            String
+  at                  DateTime                  @default(now())
+  note                String?
+  idempotency_key     String
+  request_hash        String                    @db.Char(64)
+
+  document         ManagedDocument  @relation(fields: [document_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+  version          DocumentVersion? @relation("PublishedVersion", fields: [version_id, document_id], references: [id, document_id], onDelete: Restrict, onUpdate: Restrict)
+  previous_version DocumentVersion? @relation("PreviousVersion", fields: [previous_version_id, document_id], references: [id, document_id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([document_id, idempotency_key])
+  @@map("document_publications")
+  @@schema("core")
+}
+
+model DocumentRagPhaseRequest {
+  id              String                   @id
+  htx_profile_id  String
+  to_phase        DocumentRagPhase
+  status          DocumentRagRequestStatus @default(PENDING)
+  requested_by_id String
+  requested_at    DateTime                 @default(now())
+  difference      Json
+
+  htx_profile HtxProfile               @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  changes     DocumentRagPhaseChange[]
+
+  @@unique([id, htx_profile_id])
+  @@map("document_rag_phase_requests")
+  @@schema("core")
+}
+
+model DocumentRagPhaseChange {
+  id              String           @id
+  htx_profile_id  String
+  seq             Int              @default(autoincrement())
+  request_id      String           @unique
+  from_phase      DocumentRagPhase
+  to_phase        DocumentRagPhase
+  requested_by_id String
+  requested_at    DateTime
+  approved_by_id  String
+  approved_at     DateTime         @default(now())
+  difference      Json
+
+  htx_profile HtxProfile              @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  request     DocumentRagPhaseRequest @relation(fields: [request_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([htx_profile_id, seq])
+  @@map("document_rag_phase_changes")
   @@schema("core")
 }
 
