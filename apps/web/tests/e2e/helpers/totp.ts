@@ -23,7 +23,9 @@ export function base32Decode(text: string): Buffer {
   let value = 0
   const bytes: number[] = []
   for (const char of text.replace(/[\s=]/g, '').toUpperCase()) {
-    value = (value << 5) | alphabet.indexOf(char)
+    const index = alphabet.indexOf(char)
+    if (index < 0) throw new Error('not a base32 secret')
+    value = (value << 5) | index
     bits += 5
     if (bits >= 8) {
       bytes.push((value >>> (bits - 8)) & 0xff)
