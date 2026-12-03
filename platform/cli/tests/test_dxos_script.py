@@ -392,14 +392,14 @@ def test_para_seed_uploads_only_missing_files_and_never_overwrites():
             self.reply({"data": {"documents": names, "count": len(names)}})
 
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.startswith("/put/"):  # the storage form, not the web API
+                puts.append((self.path, self.headers["Content-Type"], raw))
+                return self.reply({})
+            body = json.loads(raw)
             posts.append(body)
-            self.reply({"data": {"uploadUrl": f"http://127.0.0.1:{self.server.server_port}/put/{body['fileName']}", "key": body["pathPrefix"] + body["fileName"]}})
-
-        def do_PUT(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
-            puts.append(self.path)
-            self.reply({})
+            key = body["pathPrefix"] + body["fileName"]
+            self.reply({"data": {"uploadUrl": f"http://127.0.0.1:{self.server.server_port}/put/{body['fileName']}", "fields": {"key": key, "Content-Type": body["contentType"]}, "key": key}})
 
     server = HTTPServer(("127.0.0.1", 0), Api)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -411,6 +411,10 @@ def test_para_seed_uploads_only_missing_files_and_never_overwrites():
     assert run.returncode == 0, run.stderr
     assert not any(p["fileName"] == "officer-pesticide-reference.md" for p in posts)
     assert len(posts) == len(puts) > 60 and "bỏ qua 1 tệp đã có" in run.stdout
+    # the storage gets a multipart form: the policy fields first, the file last
+    path, content_type, form = puts[0]
+    assert content_type.startswith("multipart/form-data; boundary=")
+    assert form.index(b'name="key"') < form.index(b'name="file"')
 
 
 def run_demo_accounts(tmp_path, *args):

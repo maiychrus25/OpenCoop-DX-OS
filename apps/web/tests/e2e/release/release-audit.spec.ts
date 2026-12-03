@@ -72,3 +72,36 @@ test('the manager asks for a document download URL: GET /api/documents/url answe
   const url = ((await res.json()) as { data: { url: string } }).data.url
   expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('900')
 })
+
+// W3-36: a document upload is a POST policy on the real S3 store, and a name already in the folder is refused.
+const UPLOAD = { fileName: 'upload-probe-146.txt', pathPrefix: `para/${COOPS.TC.code}/Areas/`, contentType: 'text/plain' }
+type Grant = { uploadUrl: string; fields: Record<string, string>; key: string }
+let grant: Grant
+
+test('the manager asks to upload a new document: POST /api/documents/upload answers a POST policy locked to the key and the type', async () => {
+  const res = await manager.request.post('/api/documents/upload', { data: UPLOAD })
+  expect(res.status()).toBe(200)
+  grant = ((await res.json()) as { data: Grant }).data
+  expect(grant.key).toBe(`${UPLOAD.pathPrefix}${UPLOAD.fileName}`)
+  expect(grant.fields).toMatchObject({ key: grant.key, 'Content-Type': 'text/plain' })
+})
+
+test('the storage refuses the form when the content type is not the one the policy names', async () => {
+  const res = await manager.request.post(grant.uploadUrl, {
+    multipart: { ...grant.fields, 'Content-Type': 'text/html', file: { name: UPLOAD.fileName, mimeType: 'text/html', buffer: Buffer.from('x') } },
+  })
+  expect(res.status()).toBe(403)
+})
+
+test('the storage takes the form with the policy fields: the document is stored (204)', async () => {
+  const res = await manager.request.post(grant.uploadUrl, {
+    multipart: { ...grant.fields, file: { name: UPLOAD.fileName, mimeType: 'text/plain', buffer: Buffer.from('probe 146') } },
+  })
+  expect(res.status()).toBe(204)
+})
+
+test('a second upload of the same name in the same folder is refused: POST /api/documents/upload answers 409 DOCUMENT_EXISTS', async () => {
+  const res = await manager.request.post('/api/documents/upload', { data: UPLOAD })
+  expect(res.status()).toBe(409)
+  expect(((await res.json()) as { code: string }).code).toBe('DOCUMENT_EXISTS')
+})

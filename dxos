@@ -745,9 +745,15 @@ for folder, name, path in plan:
         skipped += 1
         print(f"đã có, bỏ qua {folder}{name}")
         continue
-    grant = json.loads(call(f"{base}/api/documents/upload", "POST", json.dumps({"fileName": name, "pathPrefix": folder}).encode()))["data"]
+    ctype = TYPES[os.path.splitext(name)[1]]
+    grant = json.loads(call(f"{base}/api/documents/upload", "POST", json.dumps({"fileName": name, "pathPrefix": folder, "contentType": ctype}).encode()))["data"]
+    # The grant is a POST policy: the form carries its fields and then the file; the storage takes no session cookie.
+    boundary = "dxos" + os.urandom(8).hex()
+    parts = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in grant["fields"].items())
     with open(path, "rb") as fh:
-        call(grant["uploadUrl"], "PUT", fh.read(), TYPES[os.path.splitext(name)[1]])
+        parts += f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n'.encode() + fh.read() + f"\r\n--{boundary}--\r\n".encode()
+    storage = urllib.request.Request(grant["uploadUrl"], data=parts, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    urllib.request.urlopen(storage, timeout=60).read()
     sent += 1
     print(f"đã chép {grant['key']}")
 print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ qua {skipped} tệp đã có")

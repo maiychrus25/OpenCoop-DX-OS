@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-import { Client } from 'minio'
+import { Client, PostPolicy } from 'minio'
 import { minioEndpoint } from './minio-endpoint'
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 
@@ -76,6 +76,26 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
       url: presignedUrl,
       key: path,
     }
+  }
+
+  /** A POST policy (multipart form) that accepts one object: this key, this content type, at most maxBytes. */
+  async generateUploadPolicy(
+    key: string,
+    { contentType, maxBytes, expiresIn }: { contentType: string; maxBytes: number; expiresIn: number },
+  ): Promise<{ url: string; fields: Record<string, string>; key: string }> {
+    await this.ensureBucketExists()
+    const policy = new PostPolicy()
+    policy.setBucket(this.bucketName)
+    policy.setKey(key)
+    policy.setContentType(contentType)
+    policy.setContentLengthRange(0, maxBytes)
+    policy.setExpires(new Date(Date.now() + expiresIn * 1000))
+    const { postURL, formData } = await this.minioPublicClient.presignedPostPolicy(policy)
+    return { url: postURL, fields: formData, key }
+  }
+
+  async documentExists(key: string): Promise<boolean> {
+    return (await this.statDocument(key)) !== null
   }
 
   async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 900): Promise<string> {

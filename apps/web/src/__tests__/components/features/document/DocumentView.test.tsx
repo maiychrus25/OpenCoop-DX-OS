@@ -88,19 +88,22 @@ test('keeps the empty state for an empty folder', async () => {
 
 // The grant is what the upload route answers: `{ data: <use case result> }`, built by the real use case.
 async function realUploadGrant() {
-  const port = { generateUploadUrl: async (key: string) => ({ url: 'https://storage.test/put?sig=1', key }) }
-  const data = await new GenerateDocumentUploadUrlUseCase(port as never).execute({ fileName: 'a b.pdf', pathPrefix: 'para/TC/Projects/', htxCode: 'TC' })
+  const port = {
+    documentExists: async () => false,
+    generateUploadPolicy: async (key: string, o: { contentType: string }) => ({ url: 'https://storage.test/bucket', fields: { key, 'Content-Type': o.contentType, policy: 'p' }, key }),
+  }
+  const data = await new GenerateDocumentUploadUrlUseCase(port as never).execute({ fileName: 'a b.pdf', pathPrefix: 'para/TC/Projects/', htxCode: 'TC', contentType: 'application/pdf' })
   return { ok: true, json: async () => ({ data }) }
 }
 
 function mockApis(grant: unknown, put: unknown) {
   global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') return grant
-    if (init?.method === 'PUT') return put
+    if (init?.method === 'POST') return _url === '/api/documents/upload' ? grant : put
     return { ok: true, json: async () => ({ data: { documents: [] } }) }
   }) as unknown as typeof fetch
 }
-const calls = (method: string) => (global.fetch as jest.Mock).mock.calls.filter(([, init]) => init?.method === method)
+// the POST to the storage form (the grant request goes to /api/documents/upload)
+const storageCalls = () => (global.fetch as jest.Mock).mock.calls.filter(([url, init]) => init?.method === 'POST' && url !== '/api/documents/upload')
 
 async function openUpload() {
   render(<DocumentView htxCode="TC" />)
@@ -119,11 +122,15 @@ async function createFolder() {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tạo mới' })) })
 }
 
-test('upload PUTs the file to the uploadUrl the route answers', async () => {
+test('upload POSTs the policy fields and then the file to the uploadUrl the route answers', async () => {
   mockApis(await realUploadGrant(), { ok: true })
   await openUpload()
-  await waitFor(() => expect(calls('PUT')).toHaveLength(1))
-  expect(calls('PUT')[0][0]).toBe('https://storage.test/put?sig=1')
+  await waitFor(() => expect(storageCalls()).toHaveLength(1))
+  expect(storageCalls()[0][0]).toBe('https://storage.test/bucket')
+  const form = storageCalls()[0][1].body as FormData
+  expect(form.get('key')).toBe('para/TC/Projects/a_b.pdf')
+  expect(form.get('Content-Type')).toBe('application/pdf')
+  expect(Array.from(form.keys()).pop()).toBe('file')
   expect(screen.queryByText('Không nhận được URL tải lên')).not.toBeInTheDocument()
 })
 
@@ -131,20 +138,27 @@ test('upload shows an error when the upload URL request fails', async () => {
   mockApis({ ok: false, json: async () => ({ error: 'Unauthorized' }) }, { ok: true })
   await openUpload()
   expect(await screen.findByText('Không thể tạo URL tải lên')).toBeInTheDocument()
-  expect(calls('PUT')).toHaveLength(0)
+  expect(storageCalls()).toHaveLength(0)
 })
 
-test('upload shows an error when the PUT to storage fails', async () => {
+test('upload shows an error when the POST to storage fails', async () => {
   mockApis(await realUploadGrant(), { ok: false })
   await openUpload()
   expect(await screen.findByText('Tải lên thất bại')).toBeInTheDocument()
 })
 
-test('new folder PUTs the marker to the uploadUrl the route answers and closes', async () => {
+test('upload tells the user to rename when the name is already in the folder', async () => {
+  mockApis({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'DOCUMENT_EXISTS' }) }, { ok: true })
+  await openUpload()
+  expect(await screen.findByText('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')).toBeInTheDocument()
+  expect(storageCalls()).toHaveLength(0)
+})
+
+test('new folder POSTs the marker to the uploadUrl the route answers and closes', async () => {
   mockApis(await realUploadGrant(), { ok: true })
   await createFolder()
-  await waitFor(() => expect(calls('PUT')).toHaveLength(1))
-  expect(calls('PUT')[0][0]).toBe('https://storage.test/put?sig=1')
+  await waitFor(() => expect(storageCalls()).toHaveLength(1))
+  expect(storageCalls()[0][0]).toBe('https://storage.test/bucket')
   await waitFor(() => expect(screen.queryByText('Tạo thư mục mới')).not.toBeInTheDocument())
 })
 
@@ -155,7 +169,7 @@ test('new folder shows an error and stays open when the upload URL request fails
   expect(screen.getByText('Tạo thư mục mới')).toBeInTheDocument()
 })
 
-test('new folder shows an error when the PUT to storage fails', async () => {
+test('new folder shows an error when the POST to storage fails', async () => {
   mockApis(await realUploadGrant(), { ok: false })
   await createFolder()
   expect(await screen.findByText('Không thể tạo thư mục. Vui lòng thử lại.')).toBeInTheDocument()

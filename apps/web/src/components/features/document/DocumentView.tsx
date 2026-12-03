@@ -146,6 +146,14 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
     alert(`Tính năng di chuyển tài liệu đang phát triển: ${key}`)
   }
 
+  // The grant is a POST policy: the form carries its fields (key, type, policy, signature) and the file last.
+  const postToStorage = (grant: { uploadUrl: string; fields: Record<string, string> }, body: Blob) => {
+    const form = new FormData()
+    Object.entries(grant.fields).forEach(([name, value]) => form.append(name, value))
+    form.append('file', body)
+    return fetch(grant.uploadUrl, { method: 'POST', body: form })
+  }
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!uploadFile) return
@@ -163,24 +171,24 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         body: JSON.stringify({
           fileName: uploadFile.name,
           pathPrefix: currentPath,
+          contentType: uploadFile.type || 'application/octet-stream',
         }),
       })
       
+      if (res.status === 409) {
+        throw new Error('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')
+      }
       if (!res.ok) {
         throw new Error('Không thể tạo URL tải lên')
       }
       
       const json = await res.json()
-      const uploadUrl = json.data?.uploadUrl
-      if (!uploadUrl) throw new Error('Không nhận được URL tải lên')
+      const grant = json.data
+      if (!grant?.uploadUrl) throw new Error('Không nhận được URL tải lên')
       
-      // Step 2: Upload file directly to MinIO via pre-signed URL
+      // Step 2: Upload file directly to MinIO with the POST policy
       setUploadProgress(30)
-      const putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        body: uploadFile,
-        headers: { 'Content-Type': uploadFile.type || 'application/octet-stream' },
-      })
+      const putRes = await postToStorage(grant, uploadFile)
       
       if (!putRes.ok) throw new Error('Tải lên thất bại')
       
@@ -212,16 +220,13 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         body: JSON.stringify({
           fileName: '.folder',
           pathPrefix: folderKey,
+          contentType: 'application/x-directory',
         }),
       })
-      const uploadUrl = res.ok ? (await res.json()).data?.uploadUrl : null
-      if (!uploadUrl) throw new Error('no upload URL')
-      const putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        body: '',
-        headers: { 'Content-Type': 'application/x-directory' },
-      })
-      if (!putRes.ok) throw new Error('PUT failed')
+      const grant = res.ok ? (await res.json()).data : null
+      if (!grant?.uploadUrl) throw new Error('no upload URL')
+      const putRes = await postToStorage(grant, new Blob(['']))
+      if (!putRes.ok) throw new Error('POST failed')
     } catch {
       setFolderError('Không thể tạo thư mục. Vui lòng thử lại.')
       return

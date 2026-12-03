@@ -18,6 +18,18 @@ export interface DocumentStoragePort {
   generateUploadUrl(path: string, expiresIn?: number): Promise<{ url: string; key: string }>
 
   /**
+   * Generates a POST policy (multipart form) for uploading one document: the policy accepts exactly this key,
+   * this content type and at most maxBytes, until expiresIn seconds pass
+   */
+  generateUploadPolicy(
+    key: string,
+    options: { contentType: string; maxBytes: number; expiresIn: number },
+  ): Promise<{ url: string; fields: Record<string, string>; key: string }>
+
+  /** True when an object is stored under the key */
+  documentExists(key: string): Promise<boolean>
+
+  /**
    * Generates a pre-signed URL for downloading/viewing a document
    * @param key The key of the document in storage
    * @param download If true, forces the browser to download the file instead of opening it

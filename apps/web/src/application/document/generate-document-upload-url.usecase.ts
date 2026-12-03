@@ -4,8 +4,18 @@
 import { DocumentStoragePort } from '@/domain/document/ports/document-storage.port'
 import { documentRoot, isInDocumentRoot } from '@/domain/document/document-namespace'
 
+/** The size cap the upload policy enforces (shortcut: one cap for every type; the Tech Lead's proposal, tune per type if needed). */
+export const DOCUMENT_MAX_BYTES = 50 * 1024 * 1024
+
+export class DocumentAlreadyExistsError extends Error {
+  constructor() {
+    super('A document with this name already exists in the folder. Rename the file and upload it again.')
+  }
+}
+
 export interface GenerateDocumentUploadUrlCommand {
   fileName: string
+  contentType?: string
   pathPrefix: string // e.g., 'para/TC/Projects/'
   htxCode: string
 }
@@ -35,13 +45,21 @@ export class GenerateDocumentUploadUrlUseCase {
       throw new Error('Invalid path prefix. Must stay inside the HTX folder.')
     }
     
-    // Expire in 15 mins (900s)
-    const result = await this.storagePort.generateUploadUrl(path, 900)
-    
+    // The display name is the last segment of the key, so a name in use is refused instead of overwritten.
+    if (await this.storagePort.documentExists(path)) throw new DocumentAlreadyExistsError()
+
+    // Expire in 15 mins (900s); the form must carry this content type and a file of at most DOCUMENT_MAX_BYTES
+    const result = await this.storagePort.generateUploadPolicy(path, {
+      contentType: command.contentType || 'application/octet-stream',
+      maxBytes: DOCUMENT_MAX_BYTES,
+      expiresIn: 900,
+    })
+
     return {
       uploadUrl: result.url,
+      fields: result.fields,
       key: result.key,
-      expiresIn: 900
+      expiresIn: 900,
     }
   }
 }

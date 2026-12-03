@@ -39,7 +39,7 @@ jest.mock('@/application/journal/CreateJournalEntryUseCase', () => ({ CreateJour
 jest.mock('@/application/journal/ListJournalEntriesUseCase', () => ({ ListJournalEntriesUseCase: jest.fn() }))
 
 const mock = (fn: unknown) => fn as jest.Mock
-const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadUrl: jest.fn() }
+const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn(), documentExists: jest.fn() }
 const exportExecute = jest.fn()
 const createExecute = jest.fn()
 const journalCreate = jest.fn()
@@ -87,7 +87,8 @@ beforeEach(() => {
   journalCreate.mockResolvedValue({ id: 'e1' })
   storage.listDocuments.mockResolvedValue([])
   storage.generateDownloadUrl.mockResolvedValue('https://signed')
-  storage.generateUploadUrl.mockImplementation(async (key: string) => ({ url: 'https://signed', key }))
+  storage.documentExists.mockResolvedValue(false)
+  storage.generateUploadPolicy.mockImplementation(async (key: string) => ({ url: 'https://signed', fields: { key }, key }))
   exportExecute.mockResolvedValue({ qr: 'x' })
   createExecute.mockResolvedValue({ id: 'lot-1' })
 })
@@ -112,7 +113,7 @@ describe('document routes keep a caller inside the namespace of their HTX', () =
   })
   test.each(OUTSIDE)('upload refuses %s', async (pathPrefix) => {
     expect((await upload.POST(uploadRequest(pathPrefix), {})).status).toBe(404)
-    expect(storage.generateUploadUrl).not.toHaveBeenCalled()
+    expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
   })
 
   test('list reads the folder of the caller', async () => {
@@ -126,14 +127,21 @@ describe('document routes keep a caller inside the namespace of their HTX', () =
   test('upload signs a key inside the PARA folders of the caller', async () => {
     const response = await upload.POST(uploadRequest('para/TC/Areas/'), {})
     expect(response.status).toBe(200)
-    expect(storage.generateUploadUrl).toHaveBeenCalledWith('para/TC/Areas/a.pdf', 900)
+    expect(storage.generateUploadPolicy).toHaveBeenCalledWith('para/TC/Areas/a.pdf', expect.objectContaining({ expiresIn: 900 }))
+  })
+  test('upload answers 409 DOCUMENT_EXISTS when the name is already in the folder and signs nothing', async () => {
+    storage.documentExists.mockResolvedValue(true)
+    const response = await upload.POST(uploadRequest('para/TC/Areas/'), {})
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'DOCUMENT_EXISTS' })
+    expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
   })
   test('upload refuses a folder outside the PARA categories', async () => {
     expect((await upload.POST(uploadRequest('para/TC/Secret/'), {})).status).toBe(400)
   })
   test('upload refuses a file name that walks out of the folder', async () => {
     expect((await upload.POST(uploadRequest('para/TC/Areas/', '..'), {})).status).toBe(400)
-    expect(storage.generateUploadUrl).not.toHaveBeenCalled()
+    expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
   })
   test('a user without an HTX is refused', async () => {
     mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: null, name: 'U' } })
@@ -294,7 +302,7 @@ describe('market reports are one read-only folder shared by every HTX', () => {
   })
   test('upload refuses it', async () => {
     expect((await upload.POST(uploadRequest(SHARED), {})).status).toBe(404)
-    expect(storage.generateUploadUrl).not.toHaveBeenCalled()
+    expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
   })
   test('certificate keys refuse it', async () => {
     expect((await exportQr.POST(post({ certificate_keys: [`${SHARED}a.json`] }), ctx)).status).toBe(400)
