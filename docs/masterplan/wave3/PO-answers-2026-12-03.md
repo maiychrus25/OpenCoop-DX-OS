@@ -105,3 +105,11 @@ Chủ dự án đồng ý cả hai phán quyết dưới đây (2026-12-03, lờ
 
 - Trả lời 5 bắt buộc xác thực lại khi đổi số tài khoản ngân hàng. Quy tắc bàn giao của PO cấm bật cờ trước cổng nghiệm thu. Hai điều này được áp như sau: step-up ra sau cờ `DXOS_MONEY_STEP_UP` mặc định tắt (W3-27, W3-28); bật cờ sau cổng SG-STEPUP là điều kiện bắt buộc của go-live pilot. Chưa bật thì không dùng luồng đổi số tài khoản với dữ liệu thật. Nếu chủ dự án muốn riêng route đổi số tài khoản luôn bắt buộc xác thực lại, không qua cờ, thì bỏ cờ ở route đó (thay đổi nhỏ).
 - Mặc định "tệp chưa gắn nhãn coi là Mật" khi bật cờ phân loại (điểm 10) không được trả lời 8 nêu tên, nên vẫn mở cùng thẩm định pháp lý (điểm 16). Phần đã quyết: tệp chưa phân loại không bao giờ tự công khai hay gửi sang LLM ngoài.
+
+**Vòng 3 (2026-12-03, lời trong phiên làm việc: "đồng ý cả 3")**
+
+Chủ dự án đồng ý ba điểm Tech Lead hỏi sau khi CI của repo UI còn một job đỏ:
+
+1. Workspace v4 giữ khung của nó (không sidebar, không thanh dưới). Bốn phép kiểm e2e của Core về sidebar và thanh dưới được kiểm trên phần tương ứng của Workspace: danh sách trang trong launcher đánh dấu trang đang mở (`aria-current`), các phép kiểm của nông dân chuyển sang dock, thứ tự mục kiểm trên danh sách của launcher. Điểm 3 của danh sách 35 điểm vẫn mở cho các thay đổi bố cục khác.
+2. Ẩn nút tắt "Tổng quan" trên thanh hệ thống ở chiều rộng ≤520 px.
+3. Image phát hành giữ tên `ghcr.io/maiychrus25/opencoop-dx-os-*`; mặc định của compose phát hành và README đã sửa theo tên này (PR #240).
