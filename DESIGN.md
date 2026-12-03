@@ -442,6 +442,8 @@ Một họ chữ: **Be Vietnam Pro** (tải từ file woff2 trong repo qua `next
 
 Lưới khoảng cách 4px (`spacing`). Lề trang 16px trên điện thoại, 24px từ 1024px. Sidebar 240px, topbar 56px. Breakpoint: dưới 768px là điện thoại (một cột, điều hướng đáy cho nông hộ), từ 1024px hiện sidebar cố định. Không được tràn ngang trang ở 390px. Vùng chạm tối thiểu 44px.
 
+Nội dung trong cửa sổ route giữ khoảng cách với Dock qua shell token `--ws-dock-clearance` (Workspace v4); cửa sổ ứng dụng iframe không có token và không bị ảnh hưởng.
+
 ## Elevation & Depth
 
 Độ sâu nhẹ, chủ yếu bằng viền `border`/`border-subtle`; bóng chỉ cho thẻ nổi và hộp thoại.

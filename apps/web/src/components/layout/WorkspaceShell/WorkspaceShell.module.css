@@ -4,6 +4,8 @@
 .desktopRoot {
   --ws-viewport-width: calc(100vw / var(--ws-scale));
   --ws-viewport-height: calc(100dvh / var(--ws-scale));
+  /* Height of the strip the Dock covers at the bottom of the screen: its bottom offset plus its height (87 px desktop, 68 px phone). */
+  --ws-dock-clearance: calc(19px + 87px);
   zoom: var(--ws-scale);
   position: fixed;
   inset: 0;
@@ -2038,6 +2040,10 @@
 }
 
 @media (min-width: 1600px) {
+  .desktopRoot {
+    --ws-dock-clearance: calc(25px + 87px);
+  }
+
   .systemBar {
     left: 24px;
     right: 24px;
@@ -2103,6 +2109,10 @@
 }
 
 @media (max-width: 800px) {
+  .desktopRoot {
+    --ws-dock-clearance: calc(max(10px, env(safe-area-inset-bottom)) + 68px);
+  }
+
   .systemBar {
     top: 10px;
     left: 10px;
