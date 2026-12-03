@@ -72,7 +72,7 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 ### Tài khoản quản trị nền tảng và TOTP (Keycloak)
 
-Vai `platform_admin` không thuộc HTX nào và không có thuộc tính `htx_code`. Trên môi trường thật, tạo `platform_admin` đầu tiên bằng `kcadm` trong container Keycloak (cùng quy trình mục Bản phát hành trong [README.md](../README.md); chạy từ ngoài container thì thêm `$COMPOSE exec keycloak /opt/keycloak/bin/` trước mỗi lệnh):
+Vai `platform_admin` không thuộc HTX nào và không có thuộc tính `htx_code`. Trên môi trường thật, tạo `platform_admin` đầu tiên bằng `kcadm` trong container Keycloak (cùng quy trình mục Bản phát hành trong [README.md](../README.md); chạy từ ngoài container thì thêm `$COMPOSE exec keycloak /opt/keycloak/bin/` trước mỗi lệnh; riêng lệnh đầu dùng dạng `sh -c '…'` như ở README để `$KEYCLOAK_ADMIN` được đọc trong container):
 
 ```bash
 kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"   # hỏi mật khẩu admin Keycloak
@@ -81,10 +81,10 @@ kcadm.sh set-password -r agrimarket --username quantri   # hỏi mật khẩu m�
 kcadm.sh add-roles -r agrimarket --uusername quantri --rolename platform_admin
 ```
 
-Từ 1.46.0, các vai `platform_admin`, `manager` và `accountant` bắt buộc dùng TOTP khi đăng nhập trình duyệt (nếu chưa có thông tin xác thực `otp`, Keycloak tự mở `CONFIGURE_TOTP` ở lần đăng nhập đầu để người dùng thiết lập ứng dụng xác thực); `farmer` và `officer` vẫn tuỳ chọn (chỉ hỏi nếu tài khoản đã gắn `otp`; nếu còn treo `CONFIGURE_TOTP` từ bản cũ ở hai vai này thì gỡ bằng `kcadm.sh update users/<user-id> -r agrimarket -s 'requiredActions=[]'`). Khi người dùng thật mất thiết bị xác thực, đặt lại TOTP bằng ba bước (lần đăng nhập kế tiếp, Keycloak tự mở lại `CONFIGURE_TOTP` để thiết lập thiết bị mới):
+Từ bản phát hành sau 1.46.0, trên cài mới (realm được nhập ở lần khởi động đầu), các vai `platform_admin`, `manager` và `accountant` bắt buộc dùng TOTP khi đăng nhập trình duyệt (bản 1.46.0 chưa có luồng này, và một cài đang chạy được nâng cấp giữ realm cũ nên không tự đổi; nếu chưa có thông tin xác thực `otp`, Keycloak tự mở `CONFIGURE_TOTP` ở lần đăng nhập đầu để người dùng thiết lập ứng dụng xác thực); `farmer` và `officer` vẫn tuỳ chọn (chỉ hỏi nếu tài khoản đã gắn `otp`; nếu còn treo `CONFIGURE_TOTP` từ bản cũ ở hai vai này thì gỡ bằng `kcadm.sh update users/<user-id> -r agrimarket -s 'requiredActions=[]'`). Khi người dùng thật mất thiết bị xác thực: trước hết xác minh đúng người qua một kênh khác, rồi đặt lại TOTP bằng ba bước dưới đây. Với ba vai bắt buộc, lần đăng nhập kế tiếp Keycloak tự mở lại `CONFIGURE_TOTP` để thiết lập thiết bị mới; với `farmer` và `officer`, xoá thông tin xác thực `otp` là bỏ luôn lớp thứ hai của tài khoản đó. Sau bước ba, kết thúc các phiên đang mở của người dùng (`kcadm.sh create users/<user-id>/logout -r agrimarket -s realm=agrimarket -s user=<user-id>`) và đặt lại mật khẩu nếu thiết bị mất có lưu mật khẩu:
 
 ```bash
-kcadm.sh get users -r agrimarket -q username=<username> --fields id,username
+kcadm.sh get users -r agrimarket -q username=<username> -q exact=true --fields id,username
 kcadm.sh get users/<user-id>/credentials -r agrimarket --fields id,type,userLabel
 kcadm.sh delete users/<user-id>/credentials/<otp-credential-id> -r agrimarket
 ```

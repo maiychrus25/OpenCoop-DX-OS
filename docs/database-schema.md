@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`. Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
