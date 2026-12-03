@@ -286,7 +286,7 @@ Provider bên ngoài (Anthropic, OpenAI) tắt mặc định và chỉ bật cho
 | Ngân sách tháng | Quản lý HTX đặt bằng USD; để trống nghĩa là không có trần | Tổng `cost_estimate` của các lần chạy trong tháng theo lịch Việt Nam |
 | Cảnh báo | 80% ngân sách tháng | Gửi một tin Telegram cho quản lý và hiện biểu ngữ trong hộp thư; mỗi ngưỡng chỉ báo một lần mỗi tháng |
 | Dừng gọi provider | 100% ngân sách tháng | Agent không gọi provider bên ngoài cho phần còn lại của tháng và dùng Ollama |
-| Che dữ liệu | Số điện thoại (`0` hoặc `+84` theo sau 9–10 chữ số, có thể có dấu cách hoặc dấu chấm), e-mail, số CCCD 9 hoặc 12 chữ số | Thay bằng `[đã ẩn]` trước khi gửi |
+| Che dữ liệu | Số điện thoại (`0` hoặc `+84` theo sau 9–10 chữ số, có thể có dấu cách hoặc dấu chấm), e-mail, số CCCD 9 hoặc 12 chữ số; số tài khoản 6–19 chữ số đứng ngay sau từ `STK`, `số tài khoản`, `số TK`, `tài khoản`, `account` hoặc `TK`; cặp toạ độ vĩ độ trước, cả hai số có ít nhất 4 chữ số thập phân. Danh sách tiền, số kg và mã lô không bị che. Giới hạn đã biết (che thừa sau từ tài khoản, bỏ sót số có gạch nối và toạ độ kinh độ trước) được ghim trong test | Thay bằng `[đã ẩn]` trước khi gửi |
 | Dữ liệu gửi đi | Chỉ các trường agent đã gửi cho Ollama; không gửi ảnh, tên hay số điện thoại của nông hộ | Ghi chú của nông hộ là dữ liệu không đáng tin, không bao giờ là mệnh lệnh |
 | Kiểm toán | Mỗi lần chạy có gọi provider bên ngoài ghi một sự kiện `agent.external_call` | Ghi provider, model, agent và số dòng bằng chứng; không ghi nội dung |
 

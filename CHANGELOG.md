@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Security fixes that need no owner decision (Wave 2).** Plan `docs/plans/2026-12-03-wave2-security-small-fixes.md`.
   - **App file download URLs live 300 seconds.** The download URL of a mini-app file (`POST /api/internal/app-core/<app>/files/download-url`) now lives 300 seconds, like its upload URL; it lived 3600 seconds.
   - **Raw certificate keys must be files of valid certificates.** `POST /api/lots` and `POST /api/lots/[id]/export-qr` accept a raw `certificate_keys` entry only when it is the file of a certificate of the caller's cooperative that is valid today (the rule of `certificate_ids`); otherwise 400 `VALIDATION_ERROR`. Lots that already carry other keys keep serving them.
+  - **Account numbers and coordinates are masked before external AI providers.** Prompts to external AI providers also mask bank account numbers written after an account word and latitude-longitude pairs (`platform/agent/dxos_agent/providers/redaction.py`); money amounts, money lists, kilograms and lot codes are left intact.
 
 ### Fixed
 
