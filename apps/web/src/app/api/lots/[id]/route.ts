@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
+import { signableTrace } from '@/lib/signable-documents'
 import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prisma-lot-trace-repository'
 import { CoreGatewayClient } from '@/infrastructure/core/core-gateway.client'
 import { GatewayLotReader } from '@/infrastructure/core/gateway-lot-reader'
@@ -33,7 +34,9 @@ async function getLotDetail(_request: Request, context: unknown) {
   const useCase = new GetLotTraceDataUseCase(traceRepo)
   const traceData = await useCase.execute(lot.lot_code)
 
-  return NextResponse.json({ data: { ...lot, trace: traceData } })
+  // With classification on, an officer gets no name or key of a file they may not be signed; the manager sees everything.
+  const trace = await signableTrace(traceData, (session.user as any).htxCode, role === 'manager' ? 'manager' : 'member')
+  return NextResponse.json({ data: { ...lot, trace } })
 }
 
 export const GET = withErrorHandler(getLotDetail)

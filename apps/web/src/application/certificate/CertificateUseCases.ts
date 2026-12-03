@@ -24,9 +24,12 @@ export function toCertificateView(c: CertificateRow, today = vnDayOf(new Date())
 
 export class ListCertificates {
   constructor(private readonly certificates: CertificatePort) {}
-  async execute(actor: CertificateActor): Promise<CertificateView[]> {
+  /** `signable` says which file keys the caller may be signed; a file that fails it keeps its row but loses its name (a name can give away the content). Without it nothing is blanked. */
+  async execute(actor: CertificateActor, signable?: (keys: string[]) => Promise<ReadonlySet<string>>): Promise<CertificateView[]> {
     const today = vnDayOf(new Date())
-    return (await this.certificates.list(actor.htxProfileId)).map((c) => toCertificateView(c, today))
+    const rows = await this.certificates.list(actor.htxProfileId)
+    const allowed = signable ? await signable(rows.map((c) => c.file_key)) : null
+    return rows.map((c) => ({ ...toCertificateView(c, today), ...(allowed && !allowed.has(c.file_key) ? { file_name: null } : {}) }))
   }
 }
 

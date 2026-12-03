@@ -38,6 +38,14 @@ export function assertReadableDocument(key: string, htxCode: string): void {
   }
 }
 
+// System folders hold files the app writes and signs itself (disease photos), through routes that never read a label.
+const SYSTEM_FOLDERS = ['Archives/Disease_Photos/', 'Areas/Telegram/Disease/'] as const
+
+/** True for a key inside a system folder of the HTX: it is not a document a manager classifies, so no label may be written on it. */
+export function isSystemFolderKey(key: string, htxCode: string): boolean {
+  return SYSTEM_FOLDERS.some((folder) => key.startsWith(`${documentRoot(htxCode)}${folder}`))
+}
+
 /** The folder that holds the journal photos of one HTX. */
 export function journalPhotoRoot(htxCode: string): string {
   return `${documentRoot(htxCode)}Areas/Journal/`

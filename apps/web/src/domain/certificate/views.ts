@@ -32,7 +32,7 @@ export interface CertificateView {
   issued_on: string
   expires_on: string
   scope_note: string | null
-  file_name: string
+  file_name: string | null
   file_mime: string
   file_size: number
   revoked_at: string | null

@@ -11,6 +11,7 @@ import { ListDocumentsUseCase } from '@/application/document/list-documents.usec
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,12 @@ async function listDocuments(req: Request) {
           }),
         },
       })
+    }
+    if (session.user.role !== 'manager') {
+      // A file name can give away the content, so a SECRET file is left out of the list (deny by default).
+      const signable = await signableDocumentKeys(htxCode, result.documents.filter(({ isDir }) => !isDir).map(({ key }) => key), 'member')
+      const documents = result.documents.filter(({ isDir, key }) => isDir || signable.has(key))
+      return NextResponse.json({ data: { ...result, documents, count: documents.length } })
     }
     return NextResponse.json({ data: result })
 
