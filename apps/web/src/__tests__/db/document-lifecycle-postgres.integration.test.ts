@@ -18,39 +18,7 @@ if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
 }
 const maybe = url ? describe : describe.skip
 
-const MIGRATION = '20261204063500_document_lifecycle'
-const TABLES = ['document_spaces', 'documents', 'document_versions', 'document_publications', 'document_rag_phase_requests', 'document_rag_phase_changes']
-// The rollback in the header of the migration, statement by statement, in its order (the keys of documents that name versions first).
-const ROLLBACK = [
-  'ALTER TABLE core.documents DROP CONSTRAINT documents_current_version_id_id_fkey, DROP CONSTRAINT documents_derived_from_version_id_htx_profile_id_fkey',
-  'DROP TABLE core.document_rag_phase_changes',
-  'DROP TABLE core.document_rag_phase_requests',
-  'DROP TABLE core.document_publications',
-  'DROP TABLE core.document_versions',
-  'DROP TABLE core.documents',
-  'DROP TABLE core.document_spaces',
-  'DROP FUNCTION core.document_versions_guard()',
-  'DROP FUNCTION core.document_append_only_guard()',
-  'DROP FUNCTION core.document_publication_actor_guard()',
-  ...['document_zone', 'document_kind', 'document_state', 'document_space_status', 'document_review_state', 'document_publication_action', 'document_rag_phase', 'document_rag_request_status']
-    .map((name) => `DROP TYPE core.${name}`),
-  `DELETE FROM public._prisma_migrations WHERE migration_name = '${MIGRATION}'`,
-]
-
-/** Splits the migration into statements; a `$$` body may hold semicolons, so a statement ends at a `;` only outside one. */
-function statementsOf(sql: string): string[] {
-  const statements: string[] = []
-  let current = ''
-  for (const line of sql.split('\n')) {
-    if (line.trimStart().startsWith('--')) continue
-    current += `${line}\n`
-    if (line.trimEnd().endsWith(';') && (current.match(/\$\$/g) ?? []).length % 2 === 0) {
-      statements.push(current.trim().replace(/;$/, ''))
-      current = ''
-    }
-  }
-  return statements.filter((statement) => statement && statement !== 'BEGIN' && statement !== 'COMMIT')
-}
+import { LIFECYCLE_MIGRATION as MIGRATION, LIFECYCLE_TABLES as TABLES, LIFECYCLE_ROLLBACK as ROLLBACK, lifecycleStatementsOf as statementsOf } from '../fixtures/document-lifecycle-rollback.fixture'
 
 maybe('document lifecycle on a real Postgres', () => {
   let prisma: import('@prisma/client').PrismaClient
@@ -155,7 +123,7 @@ maybe('document lifecycle on a real Postgres', () => {
       const second = await doc(htxA)
       await rejects(prisma.$executeRaw`
         INSERT INTO core.document_versions (id, document_id, htx_profile_id, version_no, storage_key, adopted_from_key, file_name, content_type, created_by_id)
-        VALUES (${id('ver')}, ${second}, ${htxA}, 1, ${id('k')}, ${key}, 'a.md', 'text/markdown', 'u')`, /unique|duplicate/i)
+        VALUES (${id('ver')}, ${second}, ${htxA}, 1, ${id('k')}, ${key}, 'a.md', 'text/markdown', 'u')`, /23505/)
     })
   })
 
@@ -263,7 +231,7 @@ maybe('document lifecycle on a real Postgres', () => {
       const versionId = await version(htxA, docId, 1, 'APPROVED')
       const key = id('k')
       await publication(htxA, docId, versionId, key)
-      await rejects(publication(htxA, docId, versionId, key), /unique|duplicate/i)
+      await rejects(publication(htxA, docId, versionId, key), /23505/)
       await rejects(publication(htxA, docId, versionId, id('k'), 'WITHDRAW'), /action_check|check constraint/i)
       await publication(htxA, docId, null, id('k'), 'WITHDRAW')
     })
@@ -284,7 +252,7 @@ maybe('document lifecycle on a real Postgres', () => {
       await rejects(change(htxA, requestId, 'A', 'C'), /one_step_check|check constraint/i)
       await rejects(change(htxA, requestId, 'A', 'B', 'm1', 'm1'), /two_people_check|check constraint/i)
       await change(htxA, requestId, 'A', 'B')
-      await rejects(change(htxA, requestId, 'B', 'C'), /unique|duplicate/i)
+      await rejects(change(htxA, requestId, 'B', 'C'), /23505/)
       await rejects(prisma.$executeRaw`UPDATE core.document_rag_phase_changes SET to_phase = 'C'::core.document_rag_phase WHERE request_id = ${requestId}`, /append-only/i)
       await rejects(prisma.$executeRaw`DELETE FROM core.document_rag_phase_changes WHERE request_id = ${requestId}`, /append-only/i)
     })
@@ -297,7 +265,7 @@ maybe('document lifecycle on a real Postgres', () => {
 
     it('allows one pending request per cooperative', async () => {
       await request(htxB, 'B', 'm1', 'PENDING')
-      await rejects(request(htxB, 'B', 'm3', 'PENDING'), /unique|duplicate/i)
+      await rejects(request(htxB, 'B', 'm3', 'PENDING'), /23505/)
       await request(htxB, 'B', 'm3', 'SUPERSEDED')
     })
   })
@@ -450,8 +418,8 @@ maybe('document lifecycle on a real Postgres', () => {
 
       for (const statement of up) await tx.$executeRawUnsafe(statement)
       await tx.$executeRaw`
-        INSERT INTO core.document_spaces (id, htx_profile_id, zone, name, slug, owner_user_id, created_by_id)
-        VALUES (${`again-${run}`}, ${htxA}, 'AREAS'::core.document_zone, 'n', 's', 'o', 'o')`
+        INSERT INTO core.document_spaces (id, htx_profile_id, zone, name, slug, owner_user_id, created_by_id, updated_at)
+        VALUES (${`again-${run}`}, ${htxA}, 'AREAS'::core.document_zone, 'n', 's', 'o', 'o', CURRENT_TIMESTAMP)`
       seen.tablesBack = (await tx.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS n FROM pg_tables WHERE schemaname = 'core' AND tablename = ANY(${TABLES}::text[])`)[0].n.toString()
       throw rollback

@@ -14,6 +14,8 @@
 --     core.document_publication_action, core.document_rag_phase, core.document_rag_request_status;
 --   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204063500_document_lifecycle';
 -- Objects under para/<htx>/_store/ stay where they are.
+-- Order with the earlier label migration 20261203160000_document_labels: core.documents.classification uses its type, so that migration
+-- cannot be rolled back (DROP TYPE core.document_classification fails) before this one has been.
 
 BEGIN;
 

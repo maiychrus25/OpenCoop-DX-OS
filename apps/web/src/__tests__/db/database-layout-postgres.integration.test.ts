@@ -150,8 +150,9 @@ maybe('database layout on a real Postgres', () => {
   // but they are made by SQL and have no model (like audit.* and platform.*, which sit outside the schemas Prisma looks at), so
   // the diff wants to drop them. Nothing else is tolerated.
   const OUTBOX_DROPS = ['outbox', 'outbox_cursors', 'outbox_failures', 'outbox_subscriptions'].map((t) => `DROP TABLE "core"."${t}";`)
-  // Named on purpose (WP07-02): Prisma cannot express a partial unique index, so the one-pending-request-per-cooperative index of
-  // core.document_rag_phase_requests exists only in SQL and the diff wants to drop it. `prisma migrate dev` output must never be accepted for it.
+  // WP07-02: Prisma does not see partial indexes at all (its index query filters them), so the diff prints nothing for the
+  // one-pending-request index of core.document_rag_phase_requests; this entry is a guard in case a later Prisma does, and
+  // `prisma migrate dev` output must never be accepted for it.
   const PARTIAL_INDEX_DROPS = ['DROP INDEX "core"."document_rag_phase_requests_one_pending_key";']
   it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
