@@ -146,7 +146,7 @@ Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đ
 
 ### Chế độ CI nhanh khi phát triển (`CI_DEV_FAST`)
 
-Mặc định, pull request có thay đổi code chạy đủ tám job dựng stack của CI Quality Gate (`db-integration`, `smoke-test-docker`, `platform-smoke`, `browser-core`, `browser-store`, `apps-smoke`, `builder-smoke`, `sector-acceptance`). Khi biến repository `CI_DEV_FAST` bằng `1`, pull request và push lên nhánh khác `main` chỉ chạy các job nhanh (lint, type check, unit test, build, kiểm tra cấu trúc, REUSE và secret scan, unit test của platform, SDK quickstart, Story 0.1); tám job dựng stack bị bỏ qua. Cổng đầy đủ vẫn chạy ở ba chỗ: push vào `main` (kết quả merge), tag phát hành (`release.yml` gọi `ci.yml`), và chạy tay cho nhánh bất kỳ.
+Mặc định, pull request có thay đổi code chạy đủ tám job dựng stack của CI Quality Gate (`db-integration`, `smoke-test-docker`, `platform-smoke`, `browser-core`, `browser-store`, `apps-smoke`, `builder-smoke`, `sector-acceptance`). Khi biến repository `CI_DEV_FAST` bằng `1`, pull request vào `main` chỉ chạy các job nhanh (lint, type check, unit test, build, kiểm tra cấu trúc, REUSE và secret scan, unit test của platform, SDK quickstart, Story 0.1); tám job dựng stack bị bỏ qua. Push lên nhánh khác `main` không chạy CI Quality Gate, dù có biến hay không. Cổng đầy đủ vẫn chạy ở ba chỗ: push vào `main` (kết quả merge), tag phát hành (`release.yml` gọi `ci.yml`), và chạy tay cho nhánh bất kỳ.
 
 - Bật: `gh variable set CI_DEV_FAST --body 1`. Tắt, tức bật lại cổng đầy đủ cho mọi pull request: `gh variable delete CI_DEV_FAST`. Không cần sửa code.
 - Chạy cổng đầy đủ cho một nhánh khi đang bật chế độ nhanh: `gh workflow run ci.yml --ref <nhánh>`.
