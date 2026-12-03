@@ -199,8 +199,8 @@ jobs:
 
       # Real logins and API calls against the running stack: project `release` exists only when RELEASE_E2E is set.
       # The Keycloak admin credentials reach the spec as environment variables and are never printed.
-      # Three runs in a fixed order: release-auth creates the cooperatives, the lots fixture needs them and release-public needs it, release-session (last:
-      # it changes the realm's access token lifespan for one test and puts it back) needs the staff tasks fixture.
+      # Runs in a fixed order: release-auth creates the cooperatives, the lots fixture needs them and release-public needs it, release-session (it changes
+      # the realm's access token lifespan for one test and puts it back) needs the staff tasks fixture, release-audit goes last and is followed by its database check.
       - name: Browser probes (release project, accounts)
         shell: bash
         working-directory: apps/web
@@ -247,6 +247,28 @@ jobs:
           set -a; source ../../docker/.env.local; set +a
           set -o pipefail
           npx playwright test --project=release --reporter=list release-session 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
+      # Household personal data through the web product: the TC manager creates a household, changes its phone and address and sets its bank
+      # account (needs the cooperatives of release-auth; the spec turns tea-core on for TC itself). Last, so the audit trail check below
+      # also covers every event the earlier probes wrote.
+      - name: Browser probes (release project, household writes for the audit trail)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -a; source ../../docker/.env.local; set +a
+          set -o pipefail
+          npx playwright test --project=release --reporter=list release-audit 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
+      # psql in the postgres container, as the fixture steps do: audit.events must hold only <redacted> for those writes, none of the raw
+      # values, and audit.verify_chain() must be clean. Prints PASS/FAIL lines only, never row contents.
+      - name: Check the audit trail for the household writes
+        shell: bash
+        run: |
+          set -o pipefail
+          bash platform/tests/release-audit-redaction.sh 2>&1 | tee -a "$RUNNER_TEMP/probe-output.txt"
 
       - name: Collect compose logs
         if: always()
