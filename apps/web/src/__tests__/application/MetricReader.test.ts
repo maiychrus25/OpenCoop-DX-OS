@@ -24,7 +24,7 @@ function fakeSource(over: Partial<MetricSource> = {}): MetricSource & { calls: s
       { leafVnd: big(300000), advancesVnd: big(0), outstandingVnd: big(-100000) },
       { leafVnd: big(20000), advancesVnd: big(70000), outstandingVnd: big(0) },
     ]),
-    periodLines: note('periodLines', { status: 'CLOSED' as const, total_vnd: big(1800000), paid_vnd: big(800000) }),
+    periodLines: note('periodLines', { status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: big(1800000), paid_vnd: big(800000) }),
     ...over,
   }
 }
@@ -104,7 +104,7 @@ describe('MetricReader', () => {
 
   it('finds a period of another cooperative as not found, and a draft period as missing', async () => {
     await expect(new MetricReader(fakeSource({ periodLines: async () => null })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:OTHER', null, AS_OF)).rejects.toBeInstanceOf(NotFoundError)
-    const draft = await new MetricReader(fakeSource({ periodLines: async () => ({ status: 'DRAFT', total_vnd: big(0), paid_vnd: big(0) }) })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:P2', null, AS_OF)
+    const draft = await new MetricReader(fakeSource({ periodLines: async () => ({ status: 'DRAFT', date_from: '2026-11-21', date_to: '2026-11-22', total_vnd: big(0), paid_vnd: big(0) }) })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:P2', null, AS_OF)
     expect(draft).toMatchObject({ state: 'missing', value: null })
     await expect(new MetricReader(fakeSource()).read(as('manager'), 'settlement.period_total_vnd', 1, 'htx', null, AS_OF)).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
   })

@@ -242,6 +242,29 @@ maybe('metric registry on a real Postgres', () => {
       expect(await read(caller(A.htx), 'settlement.period_total_vnd', `period:${A.draft}`, null)).toMatchObject({ state: 'missing', value: null })
     })
 
+    it('the reconciliation report puts the board number, the registry number and their -30.000 side by side, only with the shadow flag on', async () => {
+      const { ReconcileMetricsUseCase } = require('@/application/metrics/ReconcileMetricsUseCase')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaBoardSource } = require('@/infrastructure/db/board/PrismaBoardSource')
+      const boardSource = new PrismaBoardSource()
+      const useCase = new ReconcileMetricsUseCase(reader, new PrismaMetricSource(), board, boardSource)
+      const before = process.env.DXOS_METRIC_SHADOW
+      try {
+        delete process.env.DXOS_METRIC_SHADOW
+        expect(await useCase.execute(caller(A.htx, 'accountant'), A.period, NOW)).toBeNull()
+        process.env.DXOS_METRIC_SHADOW = '1'
+        const report = await useCase.execute(caller(A.htx, 'accountant'), A.period, NOW)
+        const by = Object.fromEntries(report.rows.map((r: { metric_id: string }) => [r.metric_id, r]))
+        expect(by['payable.open_total_vnd']).toMatchObject({ old_value: '970000', new_value: '1000000', difference: '-30000', state: 'ok' })
+        expect(by['payable.closed_unpaid_vnd']).toMatchObject({ old_value: '400000', new_value: '400000', difference: '0' })
+        expect(by['settlement.period_total_vnd']).toMatchObject({ old_value: '700000', new_value: '700000', difference: '0' })
+        await expect(useCase.execute(caller(B.htx, 'accountant'), A.period, NOW)).rejects.toBeInstanceOf(errors.NotFoundError)
+      } finally {
+        if (before === undefined) delete process.env.DXOS_METRIC_SHADOW
+        else process.env.DXOS_METRIC_SHADOW = before
+      }
+    })
+
     it('reads the north star as na', async () => {
       expect(await read(caller(A.htx), 'northstar.settlement_line_ok_rate', 'htx', null)).toMatchObject({ state: 'na', value: null })
     })
