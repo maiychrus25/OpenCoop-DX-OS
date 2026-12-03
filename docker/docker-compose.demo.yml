@@ -7,6 +7,11 @@
 # The dev realm file fixes the nextjs-web secret (it is not a placeholder): a fresh demo stack needs KEYCLOAK_CLIENT_SECRET left at
 # the example value of docker/.env.local.example; to use another value, rotate it in the Keycloak console too.
 services:
+  # Demo stack only: turns on the Workspace demo flag and replaces the production marker set by docker-compose.release.yml.
+  web:
+    environment:
+      DXOS_DEPLOYMENT: demo
+      DXOS_WORKSPACE_DEMO: "1"
   keycloak:
     environment:
       DXOS_DEMO_REALM: "1"

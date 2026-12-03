@@ -23,6 +23,9 @@ services:
       DXOS_TELEGRAM_CALLBACK_KEY: ${DXOS_TELEGRAM_CALLBACK_KEY:?Set DXOS_TELEGRAM_CALLBACK_KEY in docker/.env.local to a long random value}
       # Zalo is optional: without a key the web only refuses to store OA tokens. The dev default never applies here.
       DXOS_ZALO_TOKEN_KEY: ${DXOS_ZALO_TOKEN_KEY:-}
+      # Production marker: DXOS_WORKSPACE_DEMO has no effect while this is set. A literal value wins over env_file, so no
+      # env file can unset it; docker-compose.demo.yml overrides it.
+      DXOS_DEPLOYMENT: production
     entrypoint:
       - /bin/sh
       - -c

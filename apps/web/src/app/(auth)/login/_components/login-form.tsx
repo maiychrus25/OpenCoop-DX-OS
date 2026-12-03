@@ -24,7 +24,7 @@ const DEMO_ACCOUNTS = {
   ],
 } as const
 
-export function LoginForm() {
+export function LoginForm({ demo = false }: { demo?: boolean } = {}) {
   const [isLoading, setIsLoading] = useState(false)
   const [username, setUsername] = useState('')
   const searchParams = useSearchParams()
@@ -80,27 +80,29 @@ export function LoginForm() {
         </div>
       </div>
 
-      <section className={styles.demoBox} aria-label="Tài khoản trải nghiệm nhanh">
-        <p className={styles.demoTitle}>Tài khoản trải nghiệm nhanh</p>
-        <p className={styles.demoGroupLabel}>HTX sản xuất mẫu — Chè Tân Cương (TC)</p>
-        <div className={styles.demoGrid}>
-          {DEMO_ACCOUNTS.coop.map((acc) => (
-            <button
-              key={acc.user}
-              type="button"
-              className={styles.demoChip}
-              onClick={() => {
-                setUsername(acc.user)
-                void handleLogin(acc.user)
-              }}
-              data-testid={`demo-login-${acc.user}`}
-            >
-              <strong>{acc.role}</strong>
-              <span>{acc.user} · {acc.hint}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      {demo && (
+        <section className={styles.demoBox} aria-label="Tài khoản trải nghiệm nhanh">
+          <p className={styles.demoTitle}>Tài khoản trải nghiệm nhanh</p>
+          <p className={styles.demoGroupLabel}>HTX sản xuất mẫu — Chè Tân Cương (TC)</p>
+          <div className={styles.demoGrid}>
+            {DEMO_ACCOUNTS.coop.map((acc) => (
+              <button
+                key={acc.user}
+                type="button"
+                className={styles.demoChip}
+                onClick={() => {
+                  setUsername(acc.user)
+                  void handleLogin(acc.user)
+                }}
+                data-testid={`demo-login-${acc.user}`}
+              >
+                <strong>{acc.role}</strong>
+                <span>{acc.user} · {acc.hint}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <p className={styles.register}>
         Bạn chưa có tài khoản?{' '}

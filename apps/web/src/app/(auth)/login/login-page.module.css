@@ -338,3 +338,13 @@
   font-size: 11px;
   color: var(--color-ink-secondary);
 }
+
+/* Workspace demo band (DXOS_WORKSPACE_DEMO): one line in the warning tone above the sign-in card. */
+.demoBand {
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ws-tone-amber-ink);
+  background: var(--ws-tone-amber-bg);
+}

@@ -9,6 +9,10 @@ import { Suspense } from "react"
 import { LoginForm } from "./_components/login-form"
 import { ThemeToggle } from "@/components/ui/ThemeToggle"
 import { BRAND_NAME } from "@/lib/brand"
+import { isWorkspaceDemoEnabled } from "@/lib/workspace-demo"
+
+// Read the demo flag per request; a prerendered page would freeze it into the build.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Đăng nhập",
@@ -16,8 +20,10 @@ export const metadata: Metadata = {
 }
 
 export default function LoginPage() {
+  const demo = isWorkspaceDemoEnabled()
   return (
     <div className={styles.authShell} data-testid="auth-shell">
+      {demo && <div className={styles.demoBand} role="status">Chế độ trình diễn: dữ liệu mẫu</div>}
       <header className={styles.topbar}>
         <Link href="/" className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true" />
@@ -49,11 +55,11 @@ export default function LoginPage() {
             <div className={styles.cardHeader}>
               <span className={styles.cardIcon} aria-hidden="true"><ShieldCheck size={22} /></span>
               <h1 className={styles.cardTitle}>Đăng nhập</h1>
-              <p className={styles.cardDesc}>Chọn tài khoản mẫu bên dưới hoặc nhập tên đăng nhập để vào không gian làm việc.</p>
+              <p className={styles.cardDesc}>{demo ? 'Chọn tài khoản mẫu bên dưới hoặc nhập tên đăng nhập để vào không gian làm việc.' : 'Nhập tên đăng nhập để vào không gian làm việc.'}</p>
             </div>
 
             <Suspense fallback={<div className={styles.form}>Đang tải...</div>}>
-              <LoginForm />
+              <LoginForm demo={demo} />
             </Suspense>
           </div>
         </main>

@@ -89,6 +89,8 @@ export interface WorkspaceShellProps {
   htxName?: string
   htxLocation?: string
   phone?: string
+  /** Workspace demo mode: shows the "Chế độ trình diễn" band. Set by the server from DXOS_WORKSPACE_DEMO. */
+  demo?: boolean
 }
 
 type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'profile' | 'help' | null
@@ -247,6 +249,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   navItems,
   dashboardTitle,
   htxName,
+  demo = false,
 }) => {
   const pathname = usePathname()
   const namespace = useMemo(
@@ -881,9 +884,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       data-wallpaper={prefs.wallpaper}
       data-reduced-motion={prefs.reducedMotion ? 'true' : undefined}
       data-has-window={displayedWindows.length > 0 ? 'true' : 'false'}
+      data-demo={demo ? 'true' : undefined}
       data-testid="workspace-shell"
     >
       <div className={styles.wallpaper} aria-hidden="true" />
+      {demo && <div className={styles.demoBand} role="status">Chế độ trình diễn: dữ liệu mẫu</div>}
 
       <header className={styles.systemBar}>
         <div className={styles.brandArea}>

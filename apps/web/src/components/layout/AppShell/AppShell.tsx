@@ -39,6 +39,8 @@ export interface AppShellProps {
   htxCode?: string | null
   navItems: NavItem[]
   hideSidebar?: boolean
+  /** Workspace demo mode (DXOS_WORKSPACE_DEMO), decided on the server. */
+  demo?: boolean
   dashboardTitle?: string
   htxName?: string
   htxLocation?: string
@@ -55,6 +57,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   htxCode,
   navItems,
   hideSidebar = false,
+  demo = false,
   dashboardTitle,
   htxName,
   htxLocation,
@@ -114,6 +117,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           htxName={htxName}
           htxLocation={htxLocation}
           phone={phone}
+          demo={demo}
         >
           {children}
         </WorkspaceShell>

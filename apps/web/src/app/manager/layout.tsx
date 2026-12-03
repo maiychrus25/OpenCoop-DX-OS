@@ -4,6 +4,7 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
+import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -40,6 +41,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
   return (
     <AppShell 
       role="manager"
+      demo={isWorkspaceDemoEnabled()}
       dashboardTitle="Bảng điều hành HTX"
       roles={session.user.roles}
       userId={session.user.id}

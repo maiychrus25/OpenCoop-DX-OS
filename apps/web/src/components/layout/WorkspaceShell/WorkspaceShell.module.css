@@ -2501,3 +2501,27 @@
     background: transparent;
   }
 }
+
+/* Workspace demo band: a fixed strip above the system bar. The bar moves down by the strip's height. */
+.demoBand {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 600;
+  height: 28px;
+  padding: 0 12px;
+  line-height: 28px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ws-tone-amber-ink);
+  background: var(--ws-tone-amber-bg);
+}
+
+.desktopRoot[data-demo='true'] .systemBar {
+  margin-top: 28px;
+}

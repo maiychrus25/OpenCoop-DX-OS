@@ -62,6 +62,12 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 `DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng còn đóng băng theo ADR 0005: MCP (`/api/mcp/tools*`), tạo lô từ thửa (`POST /api/lots`, thao tác chat `lot-create`, xuất QR lô không có mẻ) và các app đã hợp nhất vào lõi trong Kho ứng dụng. Từ 1.45.0 xưởng mini-app, agent chiến lược và việc của cán bộ (A12, A11, A8) không còn sau công tắc này, và từ 1.34.0 chế độ tự vận hành cũng vậy: chúng chạy cho mọi HTX. Compose truyền biến cho `web` và `dxos-agent`, nhưng từ 1.45.0 chỉ web còn đọc nó; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` sau khi đổi `.env`. Khi tắt, các route đóng băng trả 404. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
 
+### Công tắc `DXOS_WORKSPACE_DEMO`
+
+`DXOS_WORKSPACE_DEMO` (trong `docker/.env.local`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để hiện dải "Chế độ trình diễn" trên Workspace và trên màn đăng nhập, cùng hộp tài khoản mẫu ở màn đăng nhập. Cờ được đọc ở mỗi yêu cầu: đổi giá trị chỉ cần khởi động lại container `web`, không dựng lại image. Ở bản này cờ chưa điều khiển các cửa sổ dữ liệu mẫu của Workspace; phần đó đi theo WP01-04.
+
+Trên bản phát hành production (`docker/docker-compose.release.yml` đặt `DXOS_DEPLOYMENT=production`) cờ không có tác dụng dù được đặt. `make demo-up` thêm `docker/docker-compose.demo.yml`, đặt `DXOS_DEPLOYMENT=demo` và `DXOS_WORKSPACE_DEMO=1`. Chỉ bật trên máy trình diễn cô lập, không có dữ liệu thật.
+
 ### Việc còn lại đã biết
 
 Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.

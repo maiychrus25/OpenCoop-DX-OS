@@ -4,6 +4,7 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
+import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
@@ -34,6 +35,7 @@ export default async function AccountantLayout({ children }: { children: React.R
     <AppShell
       dashboardTitle="Không gian kế toán"
       role="accountant"
+      demo={isWorkspaceDemoEnabled()}
       roles={session.user.roles}
       userId={session.user.id}
       htxCode={session.user.htxCode}

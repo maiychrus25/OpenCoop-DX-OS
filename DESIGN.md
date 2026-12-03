@@ -593,6 +593,7 @@ Sáu trang Lô hàng, Quản lý thành viên, Bản đồ đối tác, Hồ sơ
 - **Khoảng cách màn AI:** Danh sách sự kiện có khoảng đệm ngang 16px. Trạng thái trống và lỗi dùng cùng khoảng đệm. Các khối ở hộp đề xuất, gồm thẻ chiến dịch và tiêu đề danh sách, cách nhau 16px.
 - **Xác thực và trang công khai:** Dùng các token sáng/tối và hành vi xác thực hiện có. Hồ sơ HTX chỉ chọn các trường cần công bố và liên kết tới QR lô đã xuất, gian hàng hoặc tour đủ điều kiện theo manifest. Giữ nút tư vấn từ cấu hình HTX. Trong bản in, chỉ cửa sổ Workspace đang hoạt động đi vào luồng in của từng màn.
 - **Phiên và bản nháp:** Cửa sổ giữ component và iframe đang mở khi bị thu nhỏ hoặc ẩn bởi workspace khác. Mở khóa kiểm tra ID tài khoản, vai trò và mã HTX của phiên đã mở. Ghi chú mới lưu theo ID tài khoản, mã HTX và vai trò. Dữ liệu ghi chú cũ vẫn ở trình duyệt, cần chủ tài khoản xác nhận nếu muốn khôi phục thủ công.
+- **Chế độ trình diễn:** Khi `DXOS_WORKSPACE_DEMO` bật (và không phải bản production), một dải `warning` (`--ws-tone-amber-bg`, chữ `--ws-tone-amber-ink`, đúng ở sáng và tối) ghi "Chế độ trình diễn: dữ liệu mẫu" nằm trên thanh hệ thống. Thanh hệ thống dịch xuống 28px để dải không che điều khiển nào. Dải luôn hiện khi bật, kể cả ở 390px; chữ là nguồn thông tin duy nhất, không dựa vào màu.
 
 ## Sơ đồ workflow và plugin doanh nghiệp
 
