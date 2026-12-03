@@ -364,7 +364,7 @@ maybe('document lifecycle on a real Postgres', () => {
       const pending = (await phases().pendingRequest(htxC))!
       const done = await approve(htxC, pending.id, 'm2')
       expect(done).toMatchObject({ outcome: 'approved', from: 'A', difference: difference('A', 'B') })
-      expect(measured).toHaveBeenCalledWith('A', 'B')
+      expect(measured).toHaveBeenCalledWith('A', 'B', expect.objectContaining({ catalog: expect.any(Function), countLabelledFlatFiles: expect.any(Function) }))
       expect(await phases().currentPhase(htxC)).toBe('B')
       const [change] = await phases().history(htxC)
       expect(change).toMatchObject({ fromPhase: 'A', toPhase: 'B', requestedById: 'm1', approvedById: 'm2', difference: difference('A', 'B') })

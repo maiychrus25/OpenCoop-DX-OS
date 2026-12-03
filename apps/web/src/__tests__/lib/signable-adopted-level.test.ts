@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { signableDocumentKeys } from '@/lib/signable-documents'
+import { signableDocumentKeys, signableTrace } from '@/lib/signable-documents'
 import { loadAdoptedLevels } from '@/infrastructure/db/document/PrismaDocumentLifecycleRepository'
 import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
 
@@ -34,5 +34,27 @@ describe('signing an adopted flat file (I-2)', () => {
     expect(await sign('INTERNAL', undefined, 'member')).toBe(true)
     expect(await sign(undefined, undefined, 'member')).toBe(true) // CONFIDENTIAL is within an officer's reach
     expect(await sign('SECRET', undefined, 'member')).toBe(false)
+  })
+})
+
+describe('the trace of a lot with classification off and the lifecycle on (round 4)', () => {
+  const trace = (key: string) => ({ certificates: [{ file_key: key, file_name: 'a-name.pdf' }], certificate_keys: [key] }) as never
+  type Out = { certificates: unknown[]; certificate_keys: string[]; certificates_withheld?: number }
+
+  test('a certificate adopted into a SECRET document is not named in the public or the officer trace', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = ''
+    ;(loadAdoptedLevels as jest.Mock).mockResolvedValue(new Map([[KEY, 'SECRET']]))
+    for (const audience of ['public', 'member'] as const) {
+      const out = await signableTrace(trace(KEY), 'TC', audience) as unknown as Out
+      expect([out.certificates, out.certificate_keys, out.certificates_withheld]).toEqual([[], [], 1])
+    }
+  })
+
+  test('an adopted PUBLIC document keeps its old lot key, and a key that was not adopted is kept', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = ''
+    ;(loadAdoptedLevels as jest.Mock).mockResolvedValue(new Map([[KEY, 'PUBLIC']]))
+    expect((await signableTrace(trace(KEY), 'TC', 'public') as unknown as Out).certificate_keys).toEqual([KEY])
+    ;(loadAdoptedLevels as jest.Mock).mockResolvedValue(new Map())
+    expect((await signableTrace(trace(KEY), 'TC', 'public') as unknown as Out).certificate_keys).toEqual([KEY])
   })
 })

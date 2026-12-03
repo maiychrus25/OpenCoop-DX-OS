@@ -21,9 +21,12 @@ jest.mock('@/infrastructure/db/lineage/PrismaLineageRepository', () => ({
     publicShowNames: async () => false,
   })),
 }))
+let currentTrace: unknown = { lot_code: 'TC-L1', parcels: [], journal_summaries: [] }
 jest.mock('@/infrastructure/db/repositories/prisma-lot-trace-repository', () => ({
-  PrismaLotTraceRepository: jest.fn(() => ({ getLotByCode: async () => ({ lot_code: 'TC-L1', parcels: [], journal_summaries: [] }) as unknown as LotTraceData })),
+  PrismaLotTraceRepository: jest.fn(() => ({ getLotByCode: async () => currentTrace as LotTraceData })),
 }))
+const mockFindMany = jest.fn()
+jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { documentLabel: { findMany: (...args: unknown[]) => mockFindMany(...args) } } }))
 
 const env = process.env as Record<string, string | undefined>
 const savedEnv = env.NODE_ENV
@@ -74,6 +77,39 @@ describe('GET /api/lineage/bundle', () => {
     expect(await res.json()).toMatchObject({ schema: 'opentea.evidence.v1', lot_code: 'TC-L1' })
     signIn('accountant')
     expect((await get(bundle.GET, 'lot=TC-L1')).status).toBe(403)
+  })
+  describe('document classification (issue #280)', () => {
+    const SECRET = 'para/TC/Certificates/secret-name.pdf'
+    const OPEN = 'para/TC/Certificates/open.pdf'
+    const cert = (file_key: string) => ({ id: file_key, kind: 'VIETGAP', number: '1', issuer: 'x', issued_on: '2026-01-01', expires_on: '2027-01-01', file_key, revoked_at: null })
+    const before = process.env.DXOS_DOC_CLASSIFICATION
+    beforeEach(() => {
+      mockFindMany.mockReset().mockResolvedValue([{ object_key: SECRET, classification: 'SECRET' }])
+      currentTrace = { lot_code: 'TC-L1', parcels: [], journal_summaries: [], certificates: [cert(SECRET), cert(OPEN)], certificate_keys: [SECRET, OPEN] }
+    })
+    afterEach(() => {
+      currentTrace = { lot_code: 'TC-L1', parcels: [], journal_summaries: [] }
+      if (before === undefined) delete process.env.DXOS_DOC_CLASSIFICATION; else process.env.DXOS_DOC_CLASSIFICATION = before
+    })
+
+    it('flag on: the route uses the public audience, so the bundle holds only the PUBLIC certificate and counts the withheld one', async () => {
+      process.env.DXOS_DOC_CLASSIFICATION = '1'
+      signIn('manager')
+      const body = await (await get(bundle.GET, 'lot=TC-L1')).json()
+      expect(body.trace.certificates.map((c: { file_key: string }) => c.file_key)).toEqual([OPEN])
+      expect(body.trace.certificate_keys).toEqual([OPEN])
+      expect(body.trace.certificates_withheld).toBe(1)
+      expect(JSON.stringify(body)).not.toContain('secret-name')
+    })
+
+    it('flag off: both certificates stay and there is no count', async () => {
+      delete process.env.DXOS_DOC_CLASSIFICATION
+      signIn('manager')
+      const body = await (await get(bundle.GET, 'lot=TC-L1')).json()
+      expect(body.trace.certificates).toHaveLength(2)
+      expect(body.trace).not.toHaveProperty('certificates_withheld')
+      expect(mockFindMany).not.toHaveBeenCalled()
+    })
   })
   it('answers 503 in production without a key, and the public key route answers 404', async () => {
     signIn('officer')

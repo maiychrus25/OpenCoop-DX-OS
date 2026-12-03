@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { requireRole } from '@/lib/api/route-helpers'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 import { certificateFieldsSchema } from '@/lib/validations/certificate.schema'
 import { CERTIFICATE_MAX_BYTES, FileRejectedError } from '@/domain/certificate/file-check'
 import { CreateCertificate, ListCertificates } from '@/application/certificate/CertificateUseCases'
@@ -19,7 +20,10 @@ const MAX_BODY_BYTES = CERTIFICATE_MAX_BYTES + 64 * 1024
 async function listCertificates() {
   const tenant = await requireTenant()
   requireRole(tenant, 'officer', 'manager')
-  return NextResponse.json({ data: await new ListCertificates(new PrismaCertificateRepository()).execute(tenant) })
+  const audience = tenant.role === 'manager' ? 'manager' : 'member'
+  return NextResponse.json({
+    data: await new ListCertificates(new PrismaCertificateRepository()).execute(tenant, (keys) => signableDocumentKeys(tenant.htxCode, keys, audience)),
+  })
 }
 
 async function createCertificate(request: Request) {

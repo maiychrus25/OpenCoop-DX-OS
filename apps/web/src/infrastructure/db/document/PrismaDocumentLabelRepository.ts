@@ -17,7 +17,9 @@ export async function loadDocumentLabels(htxCode: string, keys: string[]): Promi
 /** The audit event carries levels and ids only: no object key and no file name, because audit events hold no names. */
 export async function setDocumentLabel(htxCode: string, key: string, classification: DocumentLevel, userId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    // The previous level is read under a row lock, so it is the one this write replaces (null: the file had no label).
+    // One writer at a time per file: the advisory lock also covers a file with no row yet, which FOR UPDATE cannot lock, so the
+    // second of two first labels sees the first one's level as its previous level (null means the file had no label).
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${htxCode}/${key}`}, 0))`
     const [before] = await tx.$queryRaw<{ level: DocumentLevel }[]>`
       SELECT classification::text AS level FROM core.document_labels WHERE htx_code = ${htxCode} AND object_key = ${key} FOR UPDATE
     `

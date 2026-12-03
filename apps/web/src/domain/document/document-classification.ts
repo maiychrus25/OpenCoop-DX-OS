@@ -6,7 +6,8 @@ export type DocumentLevel = typeof DOCUMENT_LEVELS[number]
 
 /**
  * The classification policy applies at the caller's discretion. An explicit label overrides the default.
- * PUBLIC under `Certificates/` is a reading default, not a permission to publish: nothing may treat it as consent to expose the file.
+ * An unlabelled file under `Certificates/` reads as PUBLIC, which lets the public certificate route serve a certificate that a manager
+ * attached to a QR-exported lot. The attachment to an exported lot is the consent; the default alone is not a permission to publish.
  */
 export function levelOf(key: string, label?: DocumentLevel | null): DocumentLevel {
   return label ?? (/^(?:para\/[^/]+\/)?Certificates\//.test(key) ? 'PUBLIC' : 'CONFIDENTIAL')

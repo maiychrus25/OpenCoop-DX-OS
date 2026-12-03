@@ -112,6 +112,32 @@ maybe('document labels on a real Postgres', () => {
     expect((await eventsOf(rowB.id))[0].new_data).toMatchObject({ htx_code: B, previous_classification: null })
   })
 
+  // Deterministic: the first writer holds the per-file lock and has inserted the first label in a transaction that is still open. Without
+  // the lock the second writer would read "no row" and record a null previous level; with it, it waits and sees the first writer's level.
+  it('makes a second first-label writer wait for the first and record the first one\'s level as its previous level', async () => {
+    const key = keyOf(A, `lock-${run}.pdf`)
+    let second: Promise<void> = Promise.resolve()
+    let secondDone = false
+    let waited = false
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${A}/${key}`}, 0))`
+      await tx.$executeRaw`
+        INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
+        VALUES (${`first-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`
+      second = setDocumentLabel(A, key, 'PUBLIC', 'user-2').then(() => { secondDone = true })
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      waited = !secondDone
+    }, { timeout: 30000 })
+    await second
+
+    expect(waited).toBe(true)
+    const [row] = await rowsOf(A, key)
+    expect(row.classification).toBe('PUBLIC')
+    const events = await eventsOf(row.id)
+    expect(events).toHaveLength(1)
+    expect(events[0].new_data).toMatchObject({ classification: 'PUBLIC', previous_classification: 'SECRET' })
+  })
+
   // Last on purpose: the DDL below holds a lock on core.document_labels until the transaction is rolled back at the end.
   it('rolls back and applies again the migration inside a transaction that is never committed', async () => {
     const sql = readFileSync(join(__dirname, '..', '..', '..', 'prisma', 'migrations', MIGRATION, 'migration.sql'), 'utf8')
@@ -131,7 +157,7 @@ maybe('document labels on a real Postgres', () => {
     await expect(prisma.$transaction(async (tx) => {
       if (hasLifecycle) for (const statement of LIFECYCLE_ROLLBACK) await tx.$executeRawUnsafe(statement)
       for (const statement of ROLLBACK.slice(0, 2)) await tx.$executeRawUnsafe(statement)
-      expect(await tx.$executeRawUnsafe(ROLLBACK[2])).toBe(1)
+      seen.migrationRowsDeleted = await tx.$executeRawUnsafe(ROLLBACK[2])
       seen.tableGone = (await tx.$queryRaw<{ t: string | null }[]>`SELECT to_regclass('core.document_labels')::text AS t`)[0].t
       seen.typeGone = (await tx.$queryRaw<{ t: string | null }[]>`SELECT to_regtype('core.document_classification')::text AS t`)[0].t
 
@@ -140,11 +166,13 @@ maybe('document labels on a real Postgres', () => {
       await tx.$executeRaw`
         INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
         VALUES (${`again-${run}`}, ${A}, 'k', 'SECRET'::core.document_classification, 'u', CURRENT_TIMESTAMP)`
-      seen.indexBack = (await tx.$queryRaw<{ t: string | null }[]>`SELECT to_regclass('core.document_labels_htx_code_object_key_key')::text AS t`)[0].t
+      // pg_indexes names the schema, so the check does not depend on the connection's search path.
+      seen.indexRows = (await tx.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'document_labels' AND indexname = 'document_labels_htx_code_object_key_key'`)[0].n
       throw rollback
     }, { timeout: 30000 })).rejects.toBe(rollback)
 
-    expect(seen).toEqual({ tableGone: null, typeGone: null, indexBack: 'core.document_labels_htx_code_object_key_key' })
+    expect({ ...seen, indexRows: Number(seen.indexRows) }).toEqual({ migrationRowsDeleted: 1, tableGone: null, typeGone: null, indexRows: 1 })
     // Nothing of it survived: the table, its rows and the migration record are as they were.
     expect(Number((await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM core.document_labels`)[0].n)).toBe(before)
     expect(Number((await prisma.$queryRaw<{ n: bigint }[]>`
