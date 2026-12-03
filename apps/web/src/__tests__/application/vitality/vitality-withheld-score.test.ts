@@ -46,7 +46,7 @@ const thinEvidence = (): VitalityRawSignals => {
   return s
 }
 
-const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY', 'DXOS_VITALITY_COMPOSITE'] as const
+const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY'] as const
 const savedEnv: Record<string, string | undefined> = {}
 beforeEach(() => {
   for (const k of envKeys) savedEnv[k] = process.env[k]
@@ -73,27 +73,33 @@ async function modelPayload(snapshot: ReturnType<typeof computeVitalitySnapshot>
 
 describe('VitalityLlmAdapter: the model never sees a withheld score', () => {
   it('sends no overall_score key and null pillars as no_data with their reason (never 0) when the composite is withheld', async () => {
-    const snapshot = computeVitalitySnapshot(thinEvidence()) // flag off
+    const snapshot = computeVitalitySnapshot(thinEvidence())
     expect(snapshot.overallScore).toBeNull()
     const payload = await modelPayload(snapshot)
     expect(Object.keys(payload)).not.toContain('overall_score')
-    expect(payload.pillars_with_evidence).toBe('2/5')
+    expect(payload.data_status).toBe('Chưa đủ dữ liệu vận hành')
+    expect(payload.measured_pillars).toBe('2/5')
     const pillars = payload.pillars as Record<string, unknown>[]
     const operations = pillars.find((p) => p.name === 'Vận hành & Tài sản')!
-    expect(operations).toMatchObject({ status: 'no_data', reason: 'no_assets_or_records' })
+    expect(operations).toMatchObject({ status: 'no_data', reason_code: 'no_assets_or_records', data_status: 'insufficient_evidence' })
     expect(Object.keys(operations)).not.toContain('score')
     for (const p of pillars.filter((x) => x.status === 'no_data')) expect(p.score).toBeUndefined()
   })
 
-  it('withholds the composite below three pillars even with the flag on', async () => {
-    const payload = await modelPayload(computeVitalitySnapshot(thinEvidence(), { composite: true }))
-    expect(Object.keys(payload)).not.toContain('overall_score')
+  it('sends a source_error pillar as no data with its code, never as a score', async () => {
+    const raw = fiveEvidence()
+    raw.finance = { ...raw.finance, hasData: false, sourceError: true }
+    const payload = await modelPayload(computeVitalitySnapshot(raw))
+    const finance = (payload.pillars as Record<string, unknown>[]).find((p) => p.name === 'Tài chính & Dòng tiền')!
+    expect(finance).toMatchObject({ status: 'no_data', reason_code: 'source_error' })
+    expect(Object.keys(finance)).not.toContain('score')
   })
 
-  it('sends the composite only when it was published (flag on, five pillars)', async () => {
-    const snapshot = computeVitalitySnapshot(fiveEvidence(), { composite: true })
+  it('sends the composite, labelled as not official, only when it was published (five pillars)', async () => {
+    const snapshot = computeVitalitySnapshot(fiveEvidence())
     const payload = await modelPayload(snapshot)
     expect(payload.overall_score).toBe(snapshot.overallScore)
+    expect(payload.overall_score_note).toBe('không phải điểm chính thức')
     expect(snapshot.overallScore).not.toBeNull()
   })
 })
@@ -144,25 +150,20 @@ describe('GenerateVitalityStrategyUseCase: a withheld score is not hashed or sto
     return { inputHash, reasonVi, out }
   }
 
-  it('flag off: the snapshot has no composite, the proposal reason has no score and the hash ignores it', async () => {
-    delete process.env.DXOS_VITALITY_COMPOSITE
-    const off = await run(fiveEvidence())
-    expect(off.out.snapshot.overallScore).toBeNull()
-    expect(off.out.snapshot.coverage).toEqual({ withEvidence: 5, total: 5 })
-    expect(off.reasonVi).not.toMatch(/\/100/)
-    expect(off.reasonVi).not.toContain('—')
-    process.env.DXOS_VITALITY_COMPOSITE = '1'
-    const on = await run(fiveEvidence())
-    expect(on.out.snapshot.overallScore).not.toBeNull()
-    expect(on.reasonVi).toContain(`${on.out.snapshot.overallScore}/100`)
-    expect(on.inputHash).not.toBe(off.inputHash) // the published composite is part of the hash only when it exists
+  it('five measured pillars: the stored reason carries the composite with the not-official label', async () => {
+    const full = await run(fiveEvidence())
+    expect(full.out.snapshot.overallScore).not.toBeNull()
+    expect(full.reasonVi).toContain(`${full.out.snapshot.overallScore}/100, Đo trên 5/5 trụ cột — chưa phải điểm chính thức`)
   })
 
-  it('flag on but below three pillars: still no composite in the stored reason', async () => {
-    process.env.DXOS_VITALITY_COMPOSITE = '1'
+  it('below three measured pillars: no composite in the stored reason and none in the hash', async () => {
     const thin = await run(thinEvidence())
+    const full = await run(fiveEvidence())
     expect(thin.out.snapshot.overallScore).toBeNull()
+    expect(thin.out.snapshot.coverage.measuredPillars).toBe(2)
     expect(thin.reasonVi).not.toMatch(/\/100/)
+    expect(thin.reasonVi).not.toContain('—')
+    expect(thin.inputHash).not.toBe(full.inputHash)
   })
 })
 

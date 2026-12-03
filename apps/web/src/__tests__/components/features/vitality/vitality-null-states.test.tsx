@@ -23,23 +23,50 @@ const raw = (): VitalityRawSignals => ({
   governance: { hasData: false, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null },
 })
 
-const overview = (composite: boolean): VitalityOverview => ({
+const overview = (snapshot: ReturnType<typeof computeVitalitySnapshot>): VitalityOverview => ({
   htxCode: 'DN',
   orgName: 'HTX thử',
   season: '2026-Q4',
-  snapshot: computeVitalitySnapshot(raw(), { composite }),
+  snapshot,
   adoptedPlan: null,
   draftPlan: null,
   pendingProposalId: null,
 })
 
+const measured = (): VitalityRawSignals => ({
+  finance: { hasData: true, income30dVnd: 100, expense30dVnd: 50, netCashflow30dVnd: 50, postingCount30d: 3, overdueSettlements: 0 },
+  people: { hasData: true, activeMembers: 4, totalMembers: 4, linkedAccounts: 4, departmentCount: 2 },
+  operations: { hasData: true, totalAssets: 2, assignedAssets: 1, overdueMaintenanceAssets: 0, enabledAppCount: 5, validOpsRecords30d: 5, totalOpsRecords30d: 5 },
+  market: { hasData: true, salesCount30d: 5, prevSalesCount30d: 4, customerSessions30d: 1, unattendedHandoffs: 0 },
+  governance: { hasData: true, proposalsDecided30d: 3, proposalsApproved30d: 3, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: 2 },
+})
+
 describe('VitalityStrategyPanel', () => {
-  test('a withheld composite shows "Chưa đủ dữ liệu", and every pillar without a score shows it too', () => {
-    render(<VitalityStrategyPanel initialData={overview(true)} />)
+  test('a withheld composite shows "Chưa đủ dữ liệu", the 0/5 badge and "Chưa có dữ liệu" per pillar', () => {
+    const snapshot = computeVitalitySnapshot(raw()) // operations has only an app count: 0 measured pillars
+    render(<VitalityStrategyPanel initialData={overview(snapshot)} />)
     expect(screen.queryByText(/null/)).toBeNull()
     expect(screen.queryByText(/95/)).toBeNull()
-    // badge + five pillars
-    expect(screen.getAllByText('Chưa đủ dữ liệu')).toHaveLength(6)
+    expect(screen.getByText('Chưa đủ dữ liệu')).toBeInTheDocument() // the composite badge
+    expect(screen.getByText('0/5 trụ cột')).toBeInTheDocument()
+    expect(screen.getAllByText('Chưa có dữ liệu')).toHaveLength(5)
+    expect(screen.queryByText(/chưa phải điểm chính thức/)).toBeNull()
+  })
+
+  test('partial evidence reads "Chưa đủ bằng chứng", and a failed pillar source reads "Không đọc được dữ liệu"', () => {
+    const r = measured()
+    r.finance = { ...r.finance, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0 } // postings but no income
+    r.people = { ...r.people, hasData: false, sourceError: true }
+    render(<VitalityStrategyPanel initialData={overview(computeVitalitySnapshot(r))} />)
+    expect(screen.getByText('Chưa đủ bằng chứng')).toBeInTheDocument()
+    expect(screen.getByText('Không đọc được dữ liệu')).toBeInTheDocument()
+    expect(screen.getByText('3/5 trụ cột')).toBeInTheDocument()
+  })
+
+  test('a composite is always shown with the label "Đo trên X/5 trụ cột — chưa phải điểm chính thức" (also at 5/5)', () => {
+    render(<VitalityStrategyPanel initialData={overview(computeVitalitySnapshot(measured()))} />)
+    expect(screen.getByText('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')).toBeInTheDocument()
+    expect(screen.getByText('5/5 trụ cột')).toBeInTheDocument()
   })
 
   test('a failed source shows "Không đọc được dữ liệu" and no propose button', () => {
@@ -58,9 +85,14 @@ describe('CoreDashboard vitality pulse bar (accountant and officer)', () => {
   const props = { userName: 'Lan', htxName: 'HTX', cards: [] }
 
   test('a withheld composite shows "Chưa đủ dữ liệu", never null/100', () => {
-    render(<CoreDashboard role="officer" {...props} vitalityData={overview(false)} />)
+    render(<CoreDashboard role="officer" {...props} vitalityData={overview(computeVitalitySnapshot(raw()))} />)
     expect(screen.getByText(/Sức sống tổ chức: Chưa đủ dữ liệu/)).toBeInTheDocument()
     expect(screen.queryByText(/null/)).toBeNull()
+  })
+
+  test('a published composite carries the not-official label', () => {
+    render(<CoreDashboard role="accountant" {...props} vitalityData={overview(computeVitalitySnapshot(measured()))} />)
+    expect(screen.getByText(/chưa phải điểm chính thức/)).toBeInTheDocument()
   })
 
   test('a failed source shows "Không đọc được dữ liệu"', () => {

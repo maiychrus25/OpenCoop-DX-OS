@@ -7,7 +7,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { Activity, ArrowRight, CheckCircle2, RefreshCw, Sparkles } from 'lucide-react'
 import type { SerializedStrategyPlan, VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
-import { formatVndCompact, isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
+import { compositeLabelVi, formatVndCompact, isVitalityUnavailable, pillarNoScoreLabelVi, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import styles from './VitalityStrategyPanel.module.css'
 
 const KIND_LABELS: Record<string, string> = {
@@ -101,6 +101,8 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
             <span className={styles.scoreBadge}>
               {snapshot.overallScore !== null ? `${snapshot.overallScore}/100` : 'Chưa đủ dữ liệu'}
             </span>
+            <span className={styles.modelMeta}>{snapshot.coverage.measuredPillars}/{snapshot.coverage.totalPillars} trụ cột</span>
+            {snapshot.overallScore !== null && <span className={styles.modelMeta}>{compositeLabelVi(snapshot.coverage)}</span>}
             <span className={styles.statePill} data-state={snapshot.state}>
               {snapshot.stateLabelVi}
             </span>
@@ -137,7 +139,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
           <article key={pillar.key} className={styles.pillarCard} data-status={pillar.status}>
             <div className={styles.pillarTop}>
               <span className={styles.pillarName}>{pillar.nameVi}</span>
-              <span className={styles.pillarScore}>{pillar.score !== null ? `${pillar.score}/100` : 'Chưa đủ dữ liệu'}</span>
+              <span className={styles.pillarScore}>{pillar.score !== null ? `${pillar.score}/100` : pillarNoScoreLabelVi(pillar)}</span>
             </div>
             <div className={styles.barTrack} aria-hidden="true">
               <div className={styles.barFill} style={{ width: `${pillar.score ?? 0}%` }} />

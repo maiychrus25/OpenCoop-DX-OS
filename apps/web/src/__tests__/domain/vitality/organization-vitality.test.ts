@@ -4,7 +4,9 @@
 
 import {
   buildDeterministicStrategy,
+  compositeLabelVi,
   computeVitalitySnapshot,
+  pillarNoScoreLabelVi,
   type VitalityRawSignals,
 } from '@/domain/vitality/organization-vitality'
 import { toFiniteNumber } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
@@ -53,36 +55,35 @@ const healthySignals = (): VitalityRawSignals => ({
 
 describe('organization-vitality domain', () => {
   it('computes thriving vitality snapshot when all five pillars are healthy', () => {
-    // The composite is published only behind the flag (WP04-03): the assertions on overallScore need composite: true.
-    const snap = computeVitalitySnapshot(healthySignals(), { composite: true })
+    const snap = computeVitalitySnapshot(healthySignals())
     expect(snap.overallScore).not.toBeNull()
     expect(snap.overallScore!).toBeGreaterThanOrEqual(80)
     expect(snap.state).toBe('thriving')
-    expect(snap.coverage).toEqual({ withEvidence: 5, total: 5 })
+    expect(snap.coverage).toEqual({ measuredPillars: 5, totalPillars: 5, labelVi: '5/5 trụ cột có dữ liệu' })
     expect(snap.pillars).toHaveLength(5)
-    expect(snap.pillars.every((p) => p.score !== null && p.score >= 70 && p.reason === null)).toBe(true)
+    expect(snap.pillars.every((p) => p.score !== null && p.score >= 70 && p.reasonCode === null && p.dataStatus === 'real')).toBe(true)
   })
 
-  it('publishes no composite with the flag off even when all five pillars have evidence, but keeps the pillars and the state', () => {
+  it('a published composite is never an official score, even with five measured pillars', () => {
     const snap = computeVitalitySnapshot(healthySignals())
-    expect(snap.overallScore).toBeNull()
-    expect(snap.coverage).toEqual({ withEvidence: 5, total: 5 })
-    expect(snap.pillars.every((p) => p.score !== null)).toBe(true)
-    expect(snap.state).toBe('thriving')
-    expect(snap.diagnosisVi).not.toMatch(/\d+\/100\)? \(/) // no composite number in the text
+    expect(snap.isOfficialScore).toBe(false)
+    expect(snap.dataStatus).toBe('real')
+    expect(compositeLabelVi(snap.coverage)).toBe('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')
+    expect(compositeLabelVi({ measuredPillars: 3, totalPillars: 5, labelVi: '' })).toBe('Đo trên 3/5 trụ cột — chưa phải điểm chính thức')
   })
 
-  it('withholds the composite below three pillars with evidence even with the flag on', () => {
+  it('withholds the composite below three measured pillars', () => {
     const sig = healthySignals()
     sig.finance.hasData = false
     sig.people.hasData = false
     sig.market.hasData = false
-    const snap = computeVitalitySnapshot(sig, { composite: true })
-    expect(snap.coverage.withEvidence).toBe(2)
+    const snap = computeVitalitySnapshot(sig)
+    expect(snap.coverage.measuredPillars).toBe(2)
     expect(snap.overallScore).toBeNull()
     expect(snap.state).toBe('foundational')
-    const three = computeVitalitySnapshot({ ...sig, people: healthySignals().people }, { composite: true })
-    expect(three.coverage.withEvidence).toBe(3)
+    expect(snap.dataStatus).toBe('insufficient_evidence')
+    const three = computeVitalitySnapshot({ ...sig, people: healthySignals().people })
+    expect(three.coverage.measuredPillars).toBe(3)
     expect(three.overallScore).not.toBeNull()
   })
 
@@ -93,8 +94,9 @@ describe('organization-vitality domain', () => {
     sig.operations.totalOpsRecords30d = 0
     sig.market.prevSalesCount30d = 0
     sig.governance.proposalsDecided30d = 0
-    const pillars = computeVitalitySnapshot(sig, { composite: true }).pillars
-    expect(pillars.map((p) => [p.key, p.score, p.status, p.reason])).toEqual([
+    const pillars = computeVitalitySnapshot(sig).pillars
+    expect(pillars.every((p) => p.dataStatus === 'insufficient_evidence' && !p.degradedError && p.reasonVi)).toBe(true)
+    expect(pillars.map((p) => [p.key, p.score, p.status, p.reasonCode])).toEqual([
       ['finance', null, 'no_data', 'no_income'],
       ['people', null, 'no_data', 'no_departments'],
       ['operations', null, 'no_data', 'no_assets_or_records'],
@@ -111,14 +113,31 @@ describe('organization-vitality domain', () => {
       market: { hasData: false, salesCount30d: 0, prevSalesCount30d: 0, customerSessions30d: 0, unattendedHandoffs: 0 },
       governance: { hasData: false, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null },
     })
-    expect(empty.pillars.map((p) => p.reason)).toEqual([
+    expect(empty.pillars.map((p) => p.reasonCode)).toEqual([
       'no_finance_records',
       'no_members',
       'no_assets_or_records',
       'no_market_activity',
       'nothing_decided',
     ])
-    expect(empty.coverage).toEqual({ withEvidence: 0, total: 5 })
+    expect(empty.coverage).toEqual({ measuredPillars: 0, totalPillars: 5, labelVi: '0/5 trụ cột có dữ liệu' })
+  })
+
+  it('a pillar whose source failed is no_data / source_error / degradedError and the other four score normally', () => {
+    const sig = healthySignals()
+    sig.people = { ...sig.people, hasData: false, sourceError: true }
+    const snap = computeVitalitySnapshot(sig)
+    expect(snap.pillars[1]).toMatchObject({ status: 'no_data', score: null, reasonCode: 'source_error', degradedError: true, dataStatus: 'insufficient_evidence' })
+    expect(snap.pillars.filter((p) => p.score !== null)).toHaveLength(4)
+    expect(snap.coverage.measuredPillars).toBe(4)
+    expect(pillarNoScoreLabelVi(snap.pillars[1])).toBe('Không đọc được dữ liệu')
+  })
+
+  it('assigns the no-score texts: nothing recorded = Chưa có dữ liệu, partial = Chưa đủ bằng chứng', () => {
+    expect(pillarNoScoreLabelVi({ reasonCode: 'no_members' })).toBe('Chưa có dữ liệu')
+    expect(pillarNoScoreLabelVi({ reasonCode: 'no_assets_or_records' })).toBe('Chưa có dữ liệu')
+    expect(pillarNoScoreLabelVi({ reasonCode: 'no_income' })).toBe('Chưa đủ bằng chứng')
+    expect(pillarNoScoreLabelVi({ reasonCode: 'no_prior_period' })).toBe('Chưa đủ bằng chứng')
   })
 
   it('diagnoses cash_strained and generates cash recovery strategy when cashflow is negative', () => {

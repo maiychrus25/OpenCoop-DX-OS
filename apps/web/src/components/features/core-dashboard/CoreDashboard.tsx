@@ -5,7 +5,7 @@ import React from 'react'
 import Link from 'next/link'
 import { ArrowRight, LayoutGrid } from 'lucide-react'
 import type { VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
-import { isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
+import { compositeLabelVi, isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import { EmptyState } from '@/components/ui'
 import { NoticesAndWeather } from '@/components/features/dashboard/NoticesAndWeather'
 import { VitalityStrategyPanel } from '@/components/features/vitality/VitalityStrategyPanel'
@@ -195,7 +195,7 @@ export function CoreDashboard({
         <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
           <div className={styles.pulseInfo}>
             <strong>
-              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100` : 'Chưa đủ dữ liệu'} ·{' '}
+              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100 (${compositeLabelVi(vitalityData.snapshot.coverage)})` : 'Chưa đủ dữ liệu'} ·{' '}
               {vitalityData.snapshot.stateLabelVi}
             </strong>
             <span>{vitalityData.snapshot.diagnosisVi}</span>

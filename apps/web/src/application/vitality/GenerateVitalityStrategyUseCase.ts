@@ -13,11 +13,10 @@ import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository
 import type { StrategyPlanRepository } from '@/domain/agent/ports/StrategyPlanRepository'
 import type { EvidenceRow } from '@/domain/agent/proposal'
 import { seasonOfDay, type StrategyPlan } from '@/domain/agent/strategy'
-import { computeVitalitySnapshot, type VitalitySnapshot } from '@/domain/vitality/organization-vitality'
+import { compositeLabelVi, computeVitalitySnapshot, type VitalitySnapshot } from '@/domain/vitality/organization-vitality'
 import type { VitalityStrategyAdvisor } from '@/infrastructure/ai/VitalityLlmAdapter'
 import type { OrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { isVitalityCompositeEnabled } from '@/lib/vitality-composite'
 
 export interface SerializedStrategyPlan {
   id: string
@@ -154,7 +153,7 @@ export class GetOrganizationVitalityUseCase {
       this.plans.adoptedFor(htxCode, season),
       this.findOpenDraft(htxCode, season),
     ])
-    const snapshot = computeVitalitySnapshot(raw, { composite: isVitalityCompositeEnabled() })
+    const snapshot = computeVitalitySnapshot(raw)
     return {
       htxCode,
       orgName,
@@ -180,7 +179,7 @@ export class GenerateVitalityStrategyUseCase {
     const now = input.now ?? new Date()
     const season = seasonOfDay(vnDayOf(now))
     const raw = await this.deps.reader.read(input.htxCode, now)
-    const snapshot = computeVitalitySnapshot(raw, { composite: isVitalityCompositeEnabled() })
+    const snapshot = computeVitalitySnapshot(raw)
 
     const findOpenDraft = this.deps.findOpenDraft ?? defaultFindOpenDraft
     const supersedeOpenDraft = this.deps.supersedeOpenDraft ?? defaultSupersedeOpenDraft
@@ -209,7 +208,7 @@ export class GenerateVitalityStrategyUseCase {
         htxCode: input.htxCode,
         season,
         ...(snapshot.overallScore !== null ? { score: snapshot.overallScore } : {}),
-        coverage: snapshot.coverage.withEvidence,
+        coverage: snapshot.coverage.measuredPillars,
         state: snapshot.state,
       }),
     )
@@ -277,7 +276,7 @@ export class GenerateVitalityStrategyUseCase {
         agent: 'strategy',
         kind: 'strategy.adopt',
         payload: { plan_id: plan.id },
-        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore !== null ? `${snapshot.overallScore}/100 · ` : ''}${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
+        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore !== null ? `${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)} · ` : ''}${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
         evidence: { rows: [row], sha256: evidenceDigest([row]) },
         origin: 'agent',
         now,
