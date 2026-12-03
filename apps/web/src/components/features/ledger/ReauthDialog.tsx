@@ -47,8 +47,8 @@ export function ReauthDialog({ open, onLater, onSignIn }: ReauthDialogProps) {
       <p id={bodyId}>Thao tác liên quan đến tiền cần anh/chị đăng nhập lại trong vòng {REAUTH_WINDOW_MINUTES} phút gần nhất. Thông tin đang nhập được giữ nguyên.</p>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.reauthActions}>
-        <Button variant="secondary" disabled={busy} onClick={later}>Để sau</Button>
         <Button isLoading={busy} onClick={signIn}>Đăng nhập lại</Button>
+        <Button variant="secondary" disabled={busy} onClick={later}>Để sau</Button>
       </div>
     </Modal>
   )
