@@ -53,7 +53,7 @@ import {
 import {
   CORE_APP_TITLES,
   EMPTY_NOTE_DATA,
-  buildStorageNamespace,
+  clearWorkspaceDemoData,
   isDemoWindowId,
   computeStageMetrics,
   DEMO_BAND_HEIGHT,
@@ -255,11 +255,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   demo = false,
 }) => {
   const pathname = usePathname()
-  const namespace = useMemo(
-    () => buildStorageNamespace(role, userName, htxName),
-    [role, userName, htxName],
-  )
-  const noteNamespace = userId ? `account:${JSON.stringify([userId, htxCode ?? null, role])}` : namespace
+  // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage.
+  const noteNamespace = `account:${JSON.stringify([userId ?? null, htxCode ?? null, role])}`
   const windowNamespace = useRef(noteNamespace)
   const isDashboardRoute = Boolean(dashboardTitle && pathname === `/${role}/dashboard`)
   const chatItem = navItems.find((item) => !item.hidden && item.href === `/${role}/chat`)
@@ -335,7 +332,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const vh = window.innerHeight
     setViewport({ w: vw, h: vh })
 
-    const loaded = loadWorkspacePreferences(namespace, vw, vh, bandOffset, demo)
+    const loaded = loadWorkspacePreferences(noteNamespace, vw, vh, bandOffset, demo)
     const stage = computeStageMetrics(vw, vh, loaded.scalePercent, bandOffset)
     const routeWindow = loaded.windows.find((window) => window.id === 'route')
     if (subRouteTitle && routeWindow?.title !== subRouteTitle) {
@@ -369,7 +366,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     setLocked(window.location.hash === '#lock')
     setNow(new Date())
     setMounted(true)
-  }, [namespace, noteNamespace, subRouteTitle, isChatRoute, routePreset, bandOffset, demo])
+  }, [noteNamespace, subRouteTitle, isChatRoute, routePreset, bandOffset, demo])
 
   // Keep local state in sync with <html data-theme / data-palette>
   useEffect(() => {
@@ -394,8 +391,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   // Persist workspace preferences
   useEffect(() => {
     if (!mounted) return
-    saveWorkspacePreferences(namespace, prefs, demo)
-  }, [mounted, namespace, prefs, demo])
+    saveWorkspacePreferences(noteNamespace, prefs, demo)
+  }, [mounted, noteNamespace, prefs, demo])
 
   // Viewport resize listener & hashchange (#lock)
   useEffect(() => {
@@ -1467,6 +1464,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         htxDisplay={htxDisplay}
         onOpenSettings={() => openOverlay('control')}
         onLockScreen={triggerLock}
+        onSignOut={() => clearWorkspaceDemoData(noteNamespace)}
         onClose={closeOverlay}
       />
 

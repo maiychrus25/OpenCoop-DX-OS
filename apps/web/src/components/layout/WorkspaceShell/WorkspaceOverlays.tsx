@@ -779,6 +779,7 @@ interface ProfileModalProps {
   htxDisplay: string
   onOpenSettings: () => void
   onLockScreen: () => void
+  onSignOut: () => void
   onClose: () => void
 }
 
@@ -791,6 +792,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   htxDisplay,
   onOpenSettings,
   onLockScreen,
+  onSignOut,
   onClose,
 }) => {
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -888,6 +890,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             type="button"
             className={`${styles.secondaryBtn} ${styles.profileDangerBtn}`}
             onClick={() => {
+              onSignOut()
               void signOutAction()
             }}
           >

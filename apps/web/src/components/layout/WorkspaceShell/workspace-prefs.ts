@@ -84,7 +84,6 @@ export interface StageMetrics {
   stageH: number
 }
 
-const PREFS_VERSION = 'v3'
 const NOTES_VERSION = 'v3'
 const memoryPrefs = new Map<string, WorkspacePreferences>()
 const memoryNotes = new Map<string, WorkspaceNoteData>()
@@ -121,11 +120,6 @@ export function normalizeSearchText(value: string): string {
     .replace(/đ/gi, 'd')
     .toLowerCase()
     .trim()
-}
-
-export function buildStorageNamespace(role: string, userName: string, htxName?: string): string {
-  const safeHtx = htxName?.trim() || 'core'
-  return `${PREFS_VERSION}:${role}:${safeHtx}:${userName}`
 }
 
 /** The localStorage key the shell reads and writes for a namespace. Tests seed state through it. */
@@ -357,6 +351,24 @@ export function loadWorkspacePreferences(
     }
   } catch {
     return fallback
+  }
+}
+
+/** Sign-out: removes only the demo fields of this account's stored preferences. Layout and personal notes stay. */
+export function clearWorkspaceDemoData(namespace: string): void {
+  const remembered = memoryPrefs.get(namespace)
+  if (remembered) memoryPrefs.set(namespace, { ...remembered, installedDemos: [], decisions: {} })
+  try {
+    const key = prefsStorageKey(namespace)
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return
+    const stored = JSON.parse(raw) as Record<string, unknown>
+    delete stored.installedDemos
+    delete stored.decisions
+    delete stored.readAll
+    window.localStorage.setItem(key, JSON.stringify(stored))
+  } catch {
+    // Storage unavailable: nothing was stored to clear.
   }
 }
 
