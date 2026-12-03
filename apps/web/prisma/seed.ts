@@ -99,12 +99,9 @@ const [A3_PREVIOUS_ROUND, A3_CURRENT_ROUND] = roundLabels([ago(75), ago(28)])
 type Tx = Prisma.TransactionClient
 
 async function upsertHousehold(tx: Tx, htxId: string, h: HouseholdSeed) {
-  const existing = await tx.household.findUnique({ where: { phone: h.phone } })
-  if (existing && existing.htx_profile_id !== htxId) {
-    throw new Error(`Household phone ${h.phone} already belongs to another HTX; the seed only changes TC and LB rows`)
-  }
+  // A phone is unique per cooperative, so this key reaches only this cooperative's row and never another one's.
   const data = { name: h.name, address: h.address, htx_profile_id: htxId, keycloak_user_id: h.keycloakUserId }
-  return tx.household.upsert({ where: { phone: h.phone }, update: data, create: { phone: h.phone, ...data } })
+  return tx.household.upsert({ where: { htx_profile_id_phone: { htx_profile_id: htxId, phone: h.phone } }, update: data, create: { phone: h.phone, ...data } })
 }
 
 async function upsertParcel(tx: Tx, householdId: string, p: ParcelSeed) {

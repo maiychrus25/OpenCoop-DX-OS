@@ -17,7 +17,7 @@ jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn(), findFirst: jest.fn() },
-    household: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() },
+    household: { create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
     notification: { create: jest.fn(), createManyAndReturn: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
   },
@@ -73,6 +73,7 @@ beforeEach(() => {
   })
   global.fetch = fetchMock as unknown as typeof fetch
   ;(prisma.htxProfile.findUnique as jest.Mock).mockResolvedValue({ id: 'htx-tc', name: 'HTX Tân Cương', htx_code: 'TC' })
+  ;(prisma.household.findMany as jest.Mock).mockResolvedValue([])
 })
 
 function signInAs(role: string, htxCode: string | null = 'TC') {
@@ -216,11 +217,9 @@ describe('account creation', () => {
         {}
       )
     const holdBy = (household: { htx_profile_id: string | null; keycloak_user_id: string | null }) =>
-      (prisma.household.findUnique as jest.Mock).mockResolvedValue(household)
+      (prisma.household.findMany as jest.Mock).mockResolvedValue([household])
 
     const refusals: [string, { htx_profile_id: string | null; keycloak_user_id: string | null }][] = [
-      ['an orphan of another HTX', { htx_profile_id: 'htx-lb', keycloak_user_id: null }],
-      ['a linked household of another HTX', { htx_profile_id: 'htx-lb', keycloak_user_id: 'someone' }],
       ['an orphan with no HTX', { htx_profile_id: null, keycloak_user_id: null }],
       ['a linked household of the same HTX', { htx_profile_id: 'htx-tc', keycloak_user_id: 'someone' }],
     ]
@@ -240,6 +239,19 @@ describe('account creation', () => {
       expect(response.status).toBe(400)
       expect(requestsTo('POST', /\/users$/)).toHaveLength(0)
       expect(prisma.household.update).not.toHaveBeenCalled()
+    })
+
+    // A phone is unique per cooperative: a household of another HTX no longer refuses (the query leaves it out), so the invitation goes on.
+    test.each([['an orphan', null], ['a linked household', 'someone']])('invite accepts a phone that %s of another HTX holds, asking only this HTX and the unassigned', async () => {
+      signInAs('manager')
+      ;(prisma.household.findMany as jest.Mock).mockResolvedValue([])
+      ;(prisma.household.create as jest.Mock).mockResolvedValue({ id: 'household-new', name: 'A', phone: '0901234567', address: null, parcels: [], keycloak_user_id: null })
+      expect((await invite()).status).toBe(201)
+      expect((prisma.household.findMany as jest.Mock).mock.calls[0][0].where).toEqual({
+        phone: '0901234567',
+        OR: [{ htx_profile_id: 'htx-tc' }, { htx_profile_id: null }],
+      })
+      expect(prisma.household.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ phone: '0901234567', htx_profile_id: 'htx-tc' }) }))
     })
 
     const orphan = { id: 'household-tc', name: 'A', phone: '0901234567', address: null, parcels: [], keycloak_user_id: null }

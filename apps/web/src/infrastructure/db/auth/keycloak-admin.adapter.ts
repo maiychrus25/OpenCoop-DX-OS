@@ -91,7 +91,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
 
     // 1. Create User
     const userPayload = {
-      username: data.phone,
+      username: data.phone, // PRODUCT DECISION PENDING: the login name is the phone and is unique in the realm, so a second cooperative cannot give an account to a phone that already has one (409 below)
       enabled: enabled,
       firstName: data.fullName.split(' ').slice(0, -1).join(' ') || data.fullName,
       lastName: data.fullName.split(' ').slice(-1)[0] || '',

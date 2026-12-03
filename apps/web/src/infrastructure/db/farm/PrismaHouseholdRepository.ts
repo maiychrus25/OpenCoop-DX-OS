@@ -127,11 +127,12 @@ export class PrismaHouseholdRepository implements HouseholdPort {
     }
   }
   async isPhoneTaken(phone: string, htxProfileId: string): Promise<boolean> {
-    const h = await prisma.household.findUnique({
-      where: { phone },
+    // A phone is unique per cooperative: only this cooperative and the households that belong to none can hold it.
+    const rows = await prisma.household.findMany({
+      where: { phone, OR: [{ htx_profile_id: htxProfileId }, { htx_profile_id: null }] },
       select: { htx_profile_id: true, keycloak_user_id: true },
     })
-    return h != null && (h.htx_profile_id !== htxProfileId || h.keycloak_user_id !== null)
+    return rows.some((h) => h.htx_profile_id === null || h.keycloak_user_id !== null)
   }
 
   async findOrphanedByPhone(phone: string, htxProfileId: string): Promise<HouseholdSummary | null> {

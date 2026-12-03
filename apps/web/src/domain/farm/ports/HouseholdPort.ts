@@ -31,7 +31,7 @@ export interface HouseholdPort {
   findById(id: string): Promise<HouseholdSummary | null>
   findByKeycloakUserId(userId: string): Promise<HouseholdSummary | null>
   findOrphanedByPhone(phone: string, htxProfileId: string): Promise<HouseholdSummary | null>
-  /** True when a household holds this phone and is not an unlinked household of this HTX. */
+  /** True when a linked household of this HTX, or a household that belongs to no HTX, holds this phone. Other HTXs may hold it. */
   isPhoneTaken(phone: string, htxProfileId: string): Promise<boolean>
   create(data: CreateHouseholdData): Promise<HouseholdSummary>
   update(id: string, data: UpdateHouseholdData): Promise<HouseholdSummary>

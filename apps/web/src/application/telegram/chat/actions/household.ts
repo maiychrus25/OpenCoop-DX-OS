@@ -13,7 +13,7 @@ import { MAX_CHOICES, clip, inCooperative, notFound } from './scope'
 
 const PHONE_TAKEN_VI = 'Số điện thoại này đã được đăng ký!'
 
-/** The phone column is unique across cooperatives, so the database is the one check that cannot miss a holder. */
+/** The phone is unique per cooperative, so the database is the one check that cannot miss a holder in this cooperative. */
 async function writingPhone<T>(write: Promise<T>): Promise<T> {
   try {
     return await write

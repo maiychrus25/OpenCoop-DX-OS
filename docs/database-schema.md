@@ -133,7 +133,7 @@ Nông hộ thành viên HTX.
 |--------|------|-------------|-------------|
 | id | TEXT | PK |  |
 | name | TEXT | NOT NULL | Tên chủ hộ |
-| phone | TEXT | NOT NULL, UNIQUE | Dùng làm mã hộ |
+| phone | TEXT | NOT NULL, UNIQUE cùng `htx_profile_id` | Dùng làm mã hộ; duy nhất trong từng HTX, không còn duy nhất toàn hệ thống (`20261204062000_household_phone_per_htx_unique`) |
 | address | TEXT | nullable |  |
 | keycloak_user_id | TEXT | nullable | Gắn sau khi tạo tài khoản nông dân |
 | bank_bin | TEXT | nullable | BIN ngân hàng nhận tiền; `CHECK` `^[0-9]{6}$` (`20261128150000_member_ledger`, GĐ1 S4) |
@@ -143,7 +143,7 @@ Nông hộ thành viên HTX.
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
 | htx_profile_id | TEXT | nullable, FK → htx_profiles (SET NULL) | Nullable: thêm bởi `20260814102205_add_htx_relations`, dòng cũ cần backfill (`scripts/backfill-htx-profile-id.sql`) |
 
-**Index:** `htx_profile_id`
+**Index:** `htx_profile_id`; khoá duy nhất `(htx_profile_id, phone)` (`households_htx_profile_id_phone_key`); chỉ mục duy nhất từng phần `(phone) WHERE htx_profile_id IS NULL` (`households_phone_unassigned_key`, chỉ có trong SQL, Prisma không biểu diễn được) giữ cho hộ chưa thuộc HTX nào số điện thoại không trùng nhau, vì khoá thường coi các `NULL` là khác nhau. Đường lùi (ghi trong migration) sẽ lỗi khi hai HTX đã dùng chung một số.
 
 ---
 

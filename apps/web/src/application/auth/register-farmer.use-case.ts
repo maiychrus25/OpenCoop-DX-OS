@@ -27,7 +27,7 @@ export class RegisterFarmerUseCase {
       throw new Error('Hợp tác xã không được để trống')
     }
 
-    // The phone is globally unique: refuse here, before the Keycloak user exists.
+    // The phone is unique per cooperative (the Keycloak login name stays unique, so it still answers 409 for a phone with an account): refuse here, before the Keycloak user exists.
     if (await this.householdPort.isPhoneTaken(data.phone, data.htxId)) {
       throw new ValidationError('Số điện thoại này đã được đăng ký!')
     }

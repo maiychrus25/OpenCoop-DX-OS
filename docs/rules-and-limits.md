@@ -250,6 +250,7 @@ Rule: Cannot delete parcel with active crop cycle
 - Trang `/manager/households`, `/officer/households` và API `/api/farm/households`, `/api/farm/households/<id>` là lõi cho mọi HTX, không thuộc gói ngành (`CORE_PATHS` trong `domain/packs/pack-paths.ts`). Chi tiết hộ có thửa vẫn là trang của gói chè.
 - Tạo hộ: `manager`, `officer`. Sửa hộ: `manager`, `officer`, `farmer` (chỉ hộ của mình); `accountant` không sửa được.
 - Hộ đã nối tài khoản (`keycloak_user_id`) không đổi được số điện thoại: `PUT` trả 409 `HOUSEHOLD_PHONE_LOCKED`. Lệnh chat `household.edit` cũng bị chặn bằng cùng luật.
+- Số điện thoại của nông hộ duy nhất trong từng HTX (khoá `(htx_profile_id, phone)`), không còn duy nhất toàn hệ thống; hộ chưa thuộc HTX nào vẫn duy nhất toàn hệ thống (chỉ mục từng phần). Trùng số trong cùng HTX: tạo hoặc sửa hộ trả 409 `CONFLICT`, lời mời và đăng ký trả 400 với câu cũ. Tên đăng nhập Keycloak chính là số điện thoại và duy nhất trong cả realm, nên một số đã có tài khoản vẫn không cấp được tài khoản thứ hai ở HTX khác (chờ quyết định sản phẩm).
 - Thêm hộ qua chat (`household.add`): `officer`, `manager`.
 ```
 
