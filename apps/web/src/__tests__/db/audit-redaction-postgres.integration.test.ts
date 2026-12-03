@@ -19,6 +19,7 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
   const phone = '0900-redact-test-phone'
   const bankAccount = '999888777666'
   const parcelId = 'audit-redact-parcel'
+  const deleteId = 'audit-redact-hh-delete'
 
   type Row = { op: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }
   const events = (table: string, rowId: string) =>
@@ -35,6 +36,7 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     // The parcel first: parcels_household_id_fkey is ON DELETE RESTRICT.
     await prisma.$executeRawUnsafe(`DELETE FROM app_tea.parcels WHERE id = $1`, parcelId)
     await prisma.$executeRawUnsafe(`DELETE FROM core.households WHERE id = $1`, id)
+    await prisma.$executeRawUnsafe(`DELETE FROM core.households WHERE id = $1`, deleteId)
     await prisma.$disconnect()
   })
 
@@ -84,6 +86,32 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
         WHERE ((table_name = 'households' AND row_id = $1) OR (table_name = 'parcels' AND row_id = $2))
           AND hash IS DISTINCT FROM audit.event_hash(prev_hash, id, occurred_at, source, table_name, op, row_id, actor, old_data, new_data)`,
       id, parcelId)
+    expect(Number(bad)).toBe(0)
+  })
+
+  it('delete keeps the marker in old_data, no new_data, an empty change list and a valid hash', async () => {
+    // A household without dependants (the main one has a parcel, and parcels_household_id_fkey is RESTRICT).
+    const delPhone = '0900-redact-delete-phone'
+    const delAccount = '555444333222'
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO core.households (id, name, phone, address, bank_bin, bank_account, bank_account_name, updated_at)
+       VALUES ($1, 'Audit Delete', $2, '34 Delete Street', '970415', $3, 'AUDIT DELETE', now())`, deleteId, delPhone, delAccount)
+    expect((await events('households', deleteId)).map((e) => e.op)).toEqual(['INSERT'])
+    await prisma.$executeRawUnsafe(`DELETE FROM core.households WHERE id = $1`, deleteId)
+    const rows = await events('households', deleteId)
+    expect(rows.map((e) => e.op)).toEqual(['INSERT', 'DELETE'])
+    const del = rows[1]
+    expect(del.new_data).toBeNull()
+    expect(del.old_data).toMatchObject({ id: deleteId, name: 'Audit Delete', phone: '<redacted>', address: '<redacted>', bank_bin: '<redacted>', bank_account: '<redacted>', bank_account_name: '<redacted>' })
+    expect(del.old_data?._redacted_changed).toEqual([])
+    const text = JSON.stringify(del)
+    for (const raw of [delPhone, delAccount, '34 Delete Street', '970415', 'AUDIT DELETE']) expect(text).not.toContain(raw)
+    // Only this household's events (other suites tamper with the shared chain): each stored hash matches its row's columns.
+    const [{ bad, total }] = await prisma.$queryRawUnsafe<{ bad: bigint; total: bigint }[]>(
+      `SELECT count(*) FILTER (WHERE hash IS DISTINCT FROM audit.event_hash(prev_hash, id, occurred_at, source, table_name, op, row_id, actor, old_data, new_data)) AS bad,
+              count(*) AS total
+         FROM audit.events WHERE table_name = 'households' AND row_id = $1`, deleteId)
+    expect(Number(total)).toBe(2)
     expect(Number(bad)).toBe(0)
   })
 })

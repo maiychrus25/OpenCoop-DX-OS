@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Audit redaction DELETE case on a real Postgres.** `audit-redaction-postgres.integration.test.ts` now deletes a household without dependants and asserts the event: `old_data` carries `<redacted>` for phone, address and the three bank fields, `new_data` is NULL, `_redacted_changed` is `[]`, no raw value appears, and the stored hash matches. Test only; no product change.
 - **Release Acceptance workflow.** `.github/workflows/release-acceptance.yml` builds the ten images from the commit under test, boots the release stack (`docker-compose.release.yml`, no demo overlay, production Keycloak realm, random secrets) and runs `platform/tests/release-acceptance.sh`, which prints `PASS` or `FAIL` per probe: Keycloak started with `start` and not `start-dev`, the realm has no users, the `nextjs-web` secret and redirect URI match the environment, web `/api/health` and `/login` answer 200, and `compose config` without `KEYCLOAK_CLIENT_SECRET` or `AUTH_URL` prints the "Set ... in docker/.env.local" message. It runs on `workflow_dispatch` (input `ref`), on a pull request with the label `release-gate` and on pushes to `release/**`; compose logs and probe output are kept as an artifact. CI only; no product change.
 
 ## [1.46.0] - 2026-12-03
