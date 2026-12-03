@@ -6,9 +6,8 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import * as loginPage from '@/app/(auth)/login/page'
-import { LoginForm } from '@/app/(auth)/login/_components/login-form'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell/WorkspaceShell'
-import { buildStorageNamespace } from '@/components/layout/WorkspaceShell/workspace-prefs'
+import { buildStorageNamespace, prefsStorageKey } from '@/components/layout/WorkspaceShell/workspace-prefs'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { menuFor, type Role } from '@/lib/navigation/role-menus'
 
@@ -51,7 +50,30 @@ const navFor = (role: Role, withNotificationsRoute = true) =>
 const homeRegion = () => screen.getByRole('region', { name: 'Không gian làm việc' })
 
 const prefsKey = (role: string, userName: string, htxName = HTX) =>
-  `opencoop-ws-v2:${buildStorageNamespace(role, userName, htxName)}`
+  prefsStorageKey(buildStorageNamespace(role, userName, htxName))
+
+// Sample windows are identified by the shell's data-window-id, not by their label.
+const windowById = (id: string) => document.querySelector(`[data-window-id="${id}"]`)
+
+// Clicks every home tile in a snapshot, so the case does not depend on which tiles exist.
+const openEveryHomeTile = () => {
+  Array.from(homeRegion().querySelectorAll('button')).forEach((button) => fireEvent.click(button))
+}
+
+// Renders the real login page with the flag env set, restoring the env afterwards.
+const renderLoginPage = (flag: string, deployment: string) => {
+  const saved = { flag: process.env.DXOS_WORKSPACE_DEMO, deployment: process.env.DXOS_DEPLOYMENT }
+  process.env.DXOS_WORKSPACE_DEMO = flag
+  process.env.DXOS_DEPLOYMENT = deployment
+  try {
+    return render(<loginPage.default />)
+  } finally {
+    if (saved.flag === undefined) delete process.env.DXOS_WORKSPACE_DEMO
+    else process.env.DXOS_WORKSPACE_DEMO = saved.flag
+    if (saved.deployment === undefined) delete process.env.DXOS_DEPLOYMENT
+    else process.env.DXOS_DEPLOYMENT = saved.deployment
+  }
+}
 
 const openSpotlight = (query: string) => {
   fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
@@ -78,7 +100,7 @@ describe('WorkspaceShell in production mode', () => {
     fireEvent.click(within(homeRegion()).getByRole('button', { name: /^Tài liệu/ }))
 
     expect(document.querySelector('iframe[src="/manager/documents"]')).not.toBeNull()
-    expect(screen.queryByRole('region', { name: 'Tài liệu' })).toBeNull()
+    expect(windowById('files')).toBeNull()
     expect(screen.queryByText('Kế hoạch hoạt động tuần')).toBeNull()
   })
 
@@ -92,10 +114,12 @@ describe('WorkspaceShell in production mode', () => {
 
     // Type only: Enter would run the first option and close the list this case reads.
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Tìm ứng dụng hoặc thao tác' }), { target: { value: 'tai lieu' } })
-
-    const sampleOptions = screen.queryAllByRole('option').filter((option) => option.textContent?.includes('Bản mẫu'))
-    expect(sampleOptions).toHaveLength(0)
+    const input = screen.getByRole('combobox', { name: 'Tìm ứng dụng hoặc thao tác' })
+    for (const query of ['', 'tai lieu', 'thanh vien', 'xuong ai', 'kho ung dung']) {
+      fireEvent.change(input, { target: { value: query } })
+      const sampleOptions = screen.queryAllByRole('option').filter((option) => option.textContent?.includes('Bản mẫu'))
+      expect(sampleOptions).toHaveLength(0)
+    }
   })
 
   it('farmer home has no Thành viên tile', () => {
@@ -107,6 +131,8 @@ describe('WorkspaceShell in production mode', () => {
     )
 
     expect(within(homeRegion()).queryByRole('button', { name: /^Thành viên/ })).toBeNull()
+    openEveryHomeTile()
+    expect(windowById('members')).toBeNull()
     expect(screen.queryByText('Nguyễn Minh Hà')).toBeNull()
   })
 
@@ -124,7 +150,7 @@ describe('WorkspaceShell in production mode', () => {
       </WorkspaceShell>,
     )
 
-    expect(screen.queryByRole('region', { name: 'Thành viên' })).toBeNull()
+    expect(windowById('members')).toBeNull()
   })
 
   it('no sample approve action reachable', () => {
@@ -136,6 +162,8 @@ describe('WorkspaceShell in production mode', () => {
     )
 
     expect(within(homeRegion()).queryByRole('button', { name: /^Xưởng AI/ })).toBeNull()
+    openEveryHomeTile()
+    expect(windowById('agent')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Đồng ý mẫu' })).toBeNull()
     expect(screen.queryByText(/trong bản mẫu/)).toBeNull()
   })
@@ -150,8 +178,8 @@ describe('WorkspaceShell in production mode', () => {
 
     openSpotlight('kho ung dung')
 
+    expect(windowById('store')).toBeNull()
     expect(screen.queryAllByRole('button', { name: 'Cài thử' })).toHaveLength(0)
-    expect(localStorage.getItem(prefsKey('accountant', 'Ca Cài Thử')) ?? '').not.toContain('"installedDemos":["')
   })
 
   it('home shows no fake recent rows', () => {
@@ -188,14 +216,16 @@ describe('WorkspaceShell in production mode', () => {
 
     fireEvent.click(within(homeRegion()).getByRole('button', { name: /^Tài liệu/ }))
 
+    expect(windowById('files')).toBeNull()
     expect(screen.queryAllByText('Dữ liệu minh họa')).toHaveLength(0)
   })
 
-  it('login page is dynamic and hides demo accounts when the flag is off', () => {
+  it('login page is dynamic and hides demo accounts when the flag is on in production', () => {
     expect(loginPage.dynamic).toBe('force-dynamic')
 
-    render(<LoginForm />)
+    renderLoginPage('1', 'production')
     expect(document.querySelector('[data-testid^="demo-login-"]')).toBeNull()
+    expect(screen.queryByText('Chế độ trình diễn: dữ liệu mẫu')).toBeNull()
 
     const source = readFileSync(
       join(__dirname, '..', '..', 'app', '(auth)', 'login', '_components', 'login-form.tsx'),
@@ -244,8 +274,12 @@ describe('WorkspaceShell in production mode', () => {
       </WorkspaceShell>,
     )
 
-    expect(screen.queryByRole('region', { name: 'Xưởng AI' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Đã cài thử' })).toBeNull()
+    expect(windowById('agent')).toBeNull()
+    // The shell saves after mount; the saved state must not carry the old demo fields.
+    const saved = JSON.parse(localStorage.getItem(prefsKey('manager', 'Ca Bản Cũ')) ?? 'null') as Record<string, unknown> | null
+    expect(saved).not.toBeNull()
+    expect(saved).not.toHaveProperty('installedDemos')
+    expect(saved).not.toHaveProperty('readAll')
   })
 
   it('demo=true keeps every sample screen', () => {

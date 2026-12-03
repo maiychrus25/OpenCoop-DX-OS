@@ -3,6 +3,7 @@
 
 import React from 'react'
 import { render, screen } from '@testing-library/react'
+import * as loginPage from '@/app/(auth)/login/page'
 import { LoginForm } from '@/app/(auth)/login/_components/login-form'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell/WorkspaceShell'
 import { toNavItems } from '@/lib/navigation/nav-items'
@@ -34,6 +35,21 @@ jest.mock('@/app/actions/signout-action', () => ({
 }))
 
 const BAND_TEXT = 'Chế độ trình diễn: dữ liệu mẫu'
+
+// Renders the real login page with the server env set, then restores it.
+const renderLoginPage = (flag: string, deployment: string) => {
+  const saved = { flag: process.env.DXOS_WORKSPACE_DEMO, deployment: process.env.DXOS_DEPLOYMENT }
+  process.env.DXOS_WORKSPACE_DEMO = flag
+  process.env.DXOS_DEPLOYMENT = deployment
+  try {
+    return render(<loginPage.default />)
+  } finally {
+    if (saved.flag === undefined) delete process.env.DXOS_WORKSPACE_DEMO
+    else process.env.DXOS_WORKSPACE_DEMO = saved.flag
+    if (saved.deployment === undefined) delete process.env.DXOS_DEPLOYMENT
+    else process.env.DXOS_DEPLOYMENT = saved.deployment
+  }
+}
 
 describe('workspace demo flag', () => {
   const navItems = toNavItems(menuFor('manager', ['tea-core']))
@@ -72,5 +88,19 @@ describe('workspace demo flag', () => {
 
     expect(screen.getByText('Tài khoản trải nghiệm nhanh')).toBeInTheDocument()
     expect(screen.getByTestId('demo-login-manager_tc')).toBeInTheDocument()
+  })
+
+  it('the login page passes the server flag through: band and box on in demo', () => {
+    renderLoginPage('1', 'demo')
+
+    expect(screen.getByText(BAND_TEXT)).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('demo-login-manager_tc')).toBeInTheDocument()
+  })
+
+  it('the login page shows neither band nor box in production, even with the flag on', () => {
+    renderLoginPage('1', 'production')
+
+    expect(screen.queryByText(BAND_TEXT)).toBeNull()
+    expect(document.querySelector('[data-testid^="demo-login-"]')).toBeNull()
   })
 })
