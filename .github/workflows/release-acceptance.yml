@@ -168,6 +168,48 @@ jobs:
         shell: bash
         run: bash platform/tests/release-acceptance.sh 2>&1 | tee "$RUNNER_TEMP/probe-output.txt"
 
+      # README "Triển khai một bản phát hành": the four kcadm commands as written, run after the probes (the "no users" probe needs an
+      # empty realm). kcadm asks for each password on stdin, so it is piped in; -T because there is no terminal. The password is
+      # random, masked, kept in secrets.txt for the scrub, and handed to the browser spec through RELEASE_E2E_PASSWORD.
+      - name: Create the first platform admin with the README kcadm steps
+        shell: bash
+        run: |
+          COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+          # Same rule as rnd() above: set the mask on its own line, never inside $( ).
+          PW="$(openssl rand -hex 24)"; echo "::add-mask::$PW"; echo "$PW" >> "$RUNNER_TEMP/secrets.txt"
+          echo "RELEASE_E2E_PASSWORD=$PW" >> "$GITHUB_ENV"
+          set -a; source docker/.env.local; set +a
+          # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN must expand inside the container, as in the README
+          printf '%s\n' "$KEYCLOAK_ADMIN_PASSWORD" | $COMPOSE exec -T keycloak sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"'
+          $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s username=release_admin -s enabled=true
+          printf '%s\n%s\n' "$PW" "$PW" | $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username release_admin
+          $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername release_admin --rolename platform_admin
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install web test dependencies and Chromium
+        working-directory: apps/web
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # Real logins and API calls against the running stack: project `release` exists only when RELEASE_E2E is set.
+      # The Keycloak admin credentials reach the spec as environment variables and are never printed.
+      - name: Browser probes (release project)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -a; source ../../docker/.env.local; set +a
+          set -o pipefail
+          npx playwright test --project=release --reporter=list 2>&1 | tee "$RUNNER_TEMP/browser-output.txt"
+
       - name: Collect compose logs
         if: always()
         run: |
@@ -183,11 +225,23 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt; do
+          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
           done
+          # Playwright traces (failures only) are zip files that record what was typed: unpack, blank, check, repack.
+          T="apps/web/test-results"
+          if [ -d "$T" ]; then
+            while IFS= read -r z; do
+              d="$RUNNER_TEMP/unzipped"; rm -rf "$d"; mkdir -p "$d"
+              unzip -q "$z" -d "$d"
+              while read -r v; do [ -n "$v" ] && grep -rlF "$v" "$d" | xargs -r sed -i "s/$v/***/g"; done < "$RUNNER_TEMP/secrets.txt"
+              if grep -rqFf "$RUNNER_TEMP/secrets.txt" "$d"; then echo "secret still present in $z" >&2; exit 1; fi
+              rm -f "$z"; (cd "$d" && zip -qr "$OLDPWD/$z" .)
+            done < <(find "$T" -name '*.zip')
+            rm -rf "$RUNNER_TEMP/unzipped"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.scrub.outcome == 'success'
@@ -197,6 +251,8 @@ jobs:
             ${{ runner.temp }}/compose.log
             ${{ runner.temp }}/compose-ps.txt
             ${{ runner.temp }}/probe-output.txt
+            ${{ runner.temp }}/browser-output.txt
+            apps/web/test-results/
           if-no-files-found: warn
 
       - name: Tear down
