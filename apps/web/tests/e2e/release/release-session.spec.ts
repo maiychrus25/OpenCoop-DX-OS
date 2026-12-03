@@ -141,13 +141,16 @@ test('after an administrator ends a session and the access token expires, GET /a
     const before = await dead.page.request.get('/api/lots')
     expect(before.status(), 'before the logout the same request answers 200').toBe(200)
     expect(Array.isArray(((await before.json()) as { data: unknown }).data)).toBe(true)
+    // Anchor for the "no data" check below: an officer reads the fixture lots of TC through the gateway (app_tea_lots.yaml select permission).
+    expect(await before.text(), 'the 200 answer holds the fixture lots').toContain('REL-PROBE')
 
     const users = await findUsers(OFFICER_C.phone)
     expect(users).toHaveLength(1)
     await endUserSessions(users[0].id)
 
-    // The cookie still holds an unexpired access token, so the API keeps answering 200 until the token is within 30 s of its end; then the refresh is
-    // tried, Keycloak refuses it and the route answers 401. Poll (bounded) instead of sleeping a fixed time; the other session must stay 200 throughout.
+    // The cookie holds an access token that is still valid, so the API keeps answering 200 until it has really expired (about 60 s after the sign-in):
+    // a refresh that Keycloak refuses inside the last 30 s keeps the valid token (token-refresh.ts:93-94). Then the refresh fails and the session is
+    // dropped. Poll (bounded) instead of sleeping a fixed time; the other session must stay 200 throughout.
     let last = before
     const deadline = Date.now() + 90_000
     while (Date.now() < deadline) {
@@ -156,9 +159,17 @@ test('after an administrator ends a session and the access token expires, GET /a
       if (last.status() !== 200) break
       await dead.page.waitForTimeout(3_000)
     }
-    // middleware.ts answers a failed refresh with this exact body; requireTenant() (tenant.ts:29) would answer UNAUTHORIZED too.
-    await expectError(last, 401, { code: 'UNAUTHORIZED', message: 'Unauthorized access' }, 'ended session after the access token expired')
-    expect(await last.text()).not.toContain('REL-PROBE')
+    // A poll that straddles the expiry second may be refused by requireTenant, the core token or the gateway with another message: only status and code here.
+    expect(last.status(), 'the ended session is refused within 90 s').toBe(401)
+    expect(((await last.json()) as { error: { code: string } }).error.code).toBe('UNAUTHORIZED')
+    // After expiry the failed refresh is on the token, so the middleware answers: the whole body, with no data member.
+    const after = await dead.page.request.get('/api/lots')
+    expect(after.status()).toBe(401)
+    expect(await after.json()).toEqual({ error: { code: 'UNAUTHORIZED', message: 'Unauthorized access' } })
+    expect(await after.text()).not.toContain('REL-PROBE')
+    // The cause: the session endpoint of Auth.js reports the failed refresh (auth.ts session callback copies token.error).
+    const session = await dead.page.request.get('/api/auth/session')
+    expect(((await session.json()) as { error?: string }).error).toBe('RefreshFailed')
 
     // The page of the officer area no longer opens either: back to the login page.
     await dead.page.goto('/officer')
