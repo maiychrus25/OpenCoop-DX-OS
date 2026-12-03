@@ -54,6 +54,9 @@ export class GenerateDocumentUploadUrlUseCase {
     // The folder marker keeps its exact key (an empty object, creating a folder twice is harmless); a document gets <uuid>-name, so no upload can replace another.
     // Only the directory type may carry the marker name: any other file named .folder would replace the marker and be hidden from the listing.
     const isMarker = safeFileName === FOLDER_MARKER && contentType === FOLDER_MARKER_TYPE
+    if (contentType === FOLDER_MARKER_TYPE && safeFileName !== FOLDER_MARKER) {
+      throw new ValidationError('This file type cannot be uploaded to the document store.', 'DOCUMENT_TYPE_NOT_ALLOWED')
+    }
     if (safeFileName === FOLDER_MARKER && !isMarker) {
       throw new ValidationError('This file name is reserved for folders.', 'DOCUMENT_NAME_RESERVED')
     }
