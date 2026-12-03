@@ -362,8 +362,18 @@ phase_rollback() {
   check "rollback: the redacted row of the candidate keeps its redacted values" \
     "$(q "select (new_data->>'phone') || '|' || (new_data->>'bank_account') from audit.events where table_name = 'households' and row_id = '$HH_ID' and op = 'UPDATE' order by id limit 1")" '<redacted>|<redacted>'
   chain_ok "rollback: audit.verify_chain reports no bad row"
-  # Block C leaves the redacting audit function in place: 1.45.0 accepts it and new household events stay redacted.
-  household_update "rollback: a household change on 1.45.0" 0900777888 5555555555
+  # Documented behaviour (README, CHANGELOG Rollback note): block C runs the 1.45.x platform-init too (`up -d` starts the one-shot
+  # service again), which restores the old audit.capture_row(): a household change on 1.45.0 is stored unredacted again.
+  local id
+  q "update core.households set phone = '0900777888', bank_account = '5555555555' where id = '$HH_ID'" >/dev/null || die "rollback: household update failed"
+  id="$(q "select max(id) from audit.events where table_name = 'households' and row_id = '$HH_ID' and op = 'UPDATE'")"
+  [ -n "$id" ] || die "rollback: the household change wrote no audit row"
+  check "rollback: a household change on 1.45.0 is stored unredacted again, as the upgrade notes say (new image)" \
+    "$(q "select (new_data->>'phone') || '|' || (new_data->>'address') || '|' || (new_data->>'bank_bin') || '|' || (new_data->>'bank_account') || '|' || (new_data->>'bank_account_name') from audit.events where id = $id")" \
+    '0900777888|12 Rehearsal Street|970436|5555555555|NGUYEN VAN A'
+  check "rollback: ... and the old image of that row is unredacted too" \
+    "$(q "select (old_data->>'phone') || '|' || (old_data->>'bank_account') from audit.events where id = $id")" '0900654321|9876543210'
+  check "rollback: ... and the row has no _redacted_changed" "$(q "select new_data ? '_redacted_changed' from audit.events where id = $id")" f
   chain_ok "rollback: audit.verify_chain reports no bad row after a change on 1.45.0"
 }
 
