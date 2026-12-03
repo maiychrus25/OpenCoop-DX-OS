@@ -116,6 +116,27 @@ Retrieve chat history.
 - `GET /api/documents/url?key=<object_key>&download=true` cấp URL ký sẵn có hiệu lực 15 phút. Khi cờ bật, yêu cầu của cán bộ cho tệp `SECRET` hoặc bản trích văn bản của tệp đó trả 403 `FORBIDDEN` trước khi ký URL. Khóa ngoài phạm vi đọc của HTX trả 404.
 - `PUT /api/documents/label` nhận `{ "key": "<object_key>", "classification": "PUBLIC" }` với một trong bốn mức `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET`. Chỉ quản lý của HTX hiện tại được ghi. Thành công trả 200 `{ "data": { "key": "...", "classification": "PUBLIC" } }`. Vai trò khác trả 403. Cờ tắt, khóa ngoài HTX hoặc tệp không tồn tại trả 404. Thân sai, thư mục hoặc bản trích văn bản trả 400. Khi tệp không tồn tại, thông điệp lỗi là "Không tìm thấy tài liệu". Mỗi lần tạo hoặc đổi nhãn ghi sự kiện `document.classification.changed` với người thực hiện (`user:<id>`), `htx_code`, `label_id` (cũng là `row_id` của sự kiện), `classification` mới và `previous_classification` (`null` khi tệp chưa có nhãn). Sự kiện không có khóa đối tượng và không có tên tệp. Gửi lại nhãn hiện tại là thao tác không đổi dữ liệu.
 
+**Vòng đời tài liệu (WP07-02, sau cờ `DXOS_DOC_LIFECYCLE`).** Cờ tắt thì mọi route dưới đây trả 404 `NOT_FOUND` "Tính năng này chưa mở." (kiểm sau đăng nhập; chưa đăng nhập vẫn 401). Chỉ quản lý và cán bộ; kế toán, nông dân và quản trị nền tảng trả 403. Lỗi dùng khung chung `{ "error": { "code", "message", ... } }`. Id của HTX khác luôn là 404.
+
+| Route | Vai | Ghi chú |
+|---|---|---|
+| `POST /api/documents/create` | quản lý, cán bộ | `{ title, zone: AREAS\|RESOURCES\|PROJECTS, space_id?, doc_kind? }` → 201 `{ data: { id, ... } }`. `ZONE_MISMATCH`, `SPACE_CLOSED` 409 |
+| `GET, POST /api/documents/spaces` | quản lý ghi; hai vai đọc | `{ zone: AREAS\|PROJECTS, name, due_on? }`; dự án bắt buộc `due_on` (`DUE_DATE_REQUIRED`) |
+| `POST /api/documents/spaces/{id}/close` | quản lý | `{ decisions: [{ document_id, decision: ARCHIVE\|DISCARD_REQUEST }], note? }`; thiếu quyết định → 409 `DECISION_MISSING` kèm `missing`; chỉ dự án (`ONLY_PROJECTS_CLOSE`); đóng rồi → `SPACE_CLOSED`. Lưu trữ hết, không xóa gì; `DISCARD_REQUEST` chỉ ghi sự kiện kiểm toán |
+| `GET /api/documents/catalog` | cả hai | quản lý thấy tất cả; cán bộ thấy phiên bản hiệu lực và bản nháp của mình, không thấy `SECRET` |
+| `POST /api/documents/adopt` | cả hai | `{ key }` tệp phẳng; sao chép sang `_store/` (không trỏ vào khóa phẳng), băm bản sao, nhãn sẵn có thành mức, tệp mẫu `para seed` (khớp đường dẫn và sha256) là `INTERNAL`, còn lại `CONFIDENTIAL`; thành bản nháp 1 của người nhận. Nhận lần hai → 409 `ALREADY_ADOPTED`; thư mục hệ thống, dấu thư mục, tệp `.txt` đi kèm, khóa `_store` hoặc HTX khác bị từ chối |
+| `POST /api/documents/{id}/versions` | cả hai | `{ file_name, content_type }` → 201 `{ version_id, key, upload }` (chính sách tải lên có chữ ký, khóa mới cho mỗi phiên bản) |
+| `POST .../versions/{vid}/complete` | tác giả | máy chủ tự đọc đối tượng, tính sha256 và kích thước; `UPLOAD_MISSING` 409; gọi lại trả kết quả đầu |
+| `POST .../versions/{vid}/submit` | tác giả | cần quét sạch (`SCAN_NOT_CLEAN` 409) và đối tượng chưa đổi (`OBJECT_CHANGED`) |
+| `POST .../versions/{vid}/review` | quản lý, khác tác giả | `{ decision: APPROVED\|REJECTED, note? }`; từ chối cần lý do; tác giả duyệt → 403 `SELF_APPROVAL_FORBIDDEN`; bản bị từ chối là cuối, cần phiên bản mới |
+| `GET .../versions/{vid}/url` | theo vai | URL ký; cần quét sạch |
+| `POST /api/documents/{id}/publish` | quản lý, khác tác giả | `{ version_id, expected_current_version_id: string\|null, note? }` và header `Idempotency-Key` (8 đến 200 ký tự in được; thiếu → 400 `IDEMPOTENCY_KEY_REQUIRED`). Cũ → 409 `STALE_EXPECTED_VERSION` kèm `current_version_id`; cùng khóa, thân khác → 409 `IDEMPOTENCY_KEY_REUSED`; cùng khóa, cùng thân → 200 kết quả đầu với `replayed: true`. `SECRET` không công bố (`SECRET_NOT_PUBLISHABLE`) |
+| `POST /api/documents/{id}/withdraw` | quản lý | cùng quy tắc khóa và phiên bản mong đợi; tài liệu không còn phiên bản hiệu lực |
+| `GET /api/documents/{id}/history` | theo vai | các lần công bố theo thời gian và các phiên bản vai đó được thấy |
+| `PUT /api/documents/{id}/classification` | quản lý | `{ classification, ai_allowed?, reason? }`; hạ mức cần `reason` (`REASON_REQUIRED` 400); ghi sự kiện `document.classification.changed` có mức cũ và mới |
+
+Route công khai `GET /api/lot/{lot_code}/certificate?key=`: khi cờ bật, khóa `_store/` chỉ được phục vụ nếu nằm trong `certificate_keys` của lô, là phiên bản hiệu lực đã duyệt của tài liệu `PUBLIC` và quét sạch; ngược lại 403. Khóa `_store/` vẫn bị từ chối lúc gắn vào lô.
+
 ## Partner Map (Manager)
 
 Mọi route `/api/partners*` chỉ trả và chỉ sửa đối tác của HTX trong phiên (`htx_profile_id` lấy từ phiên). Đối tác của HTX khác trả 404.

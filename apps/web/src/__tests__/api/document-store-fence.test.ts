@@ -102,7 +102,8 @@ describe('lifecycle on: every old path refuses _store/', () => {
     }
   })
 
-  test('the public certificate route does not sign a _store/ key, also when it was attached to the lot', async () => {
+  test('the public certificate route does not sign a _store/ key, also when it was attached to the lot, unless it is a published PUBLIC version', async () => {
+    mock(prisma.$queryRaw).mockResolvedValue([])
     const response = await certificate.GET(certificateRequest(STORE_KEY), certificateContext)
     expect(response.status).toBe(403)
     expect(sign).not.toHaveBeenCalled()

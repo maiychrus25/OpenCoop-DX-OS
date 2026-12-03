@@ -80,7 +80,7 @@ export interface DocumentLifecyclePort {
   createDocument(input: { htxProfileId: string; spaceId: string | null; zone: DocumentZone; title: string; docKind: DocumentKind; ownerUserId: string; actorId: string; classification?: DocumentLevel; state?: DocumentRecord['state'] }): Promise<DocumentRecord>
   findDocument(htxProfileId: string, id: string): Promise<DocumentRecord | null>
   listCatalog(htxProfileId: string): Promise<CatalogRow[]>
-  setClassification(input: { htxProfileId: string; documentId: string; classification: DocumentLevel; aiAllowed: boolean | undefined; actorId: string }): Promise<{ previous: DocumentLevel } | null>
+  setClassification(input: { htxProfileId: string; documentId: string; classification: DocumentLevel; aiAllowed: boolean | undefined; actorId: string; reason: string | null }): Promise<{ previous: DocumentLevel } | null>
 
   /** The number and the key are allocated under a lock on the document, so two uploads never share either. */
   createDraftVersion(input: { htxProfileId: string; documentId: string; actorId: string; fileName: string; contentType: string; changeNote: string | null; keyOf: (versionNo: number) => string }): Promise<VersionRecord | null>

@@ -185,6 +185,12 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
         UPDATE core.documents SET classification = ${input.classification}::core.document_classification,
                ai_allowed = coalesce(${input.aiAllowed}::boolean, ai_allowed), updated_at = CURRENT_TIMESTAMP
          WHERE id = ${input.documentId} AND htx_profile_id = ${input.htxProfileId}`
+      if (before.level !== input.classification) {
+        // Levels and ids only: an audit event holds no file name.
+        await tx.$executeRaw`
+          SELECT audit.record_event('web', 'document.classification.changed', ${input.documentId},
+            ${JSON.stringify({ htx_profile_id: input.htxProfileId, classification: input.classification, previous_classification: before.level, reason: input.reason })}::jsonb)`
+      }
       return { previous: before.level }
     })
   }

@@ -252,6 +252,50 @@ maybe('document lifecycle on a real Postgres', () => {
     })
   })
 
+  describe('the repository: publication, adoption and classification', () => {
+    const repo = () => new (require('@/infrastructure/db/document/PrismaDocumentLifecycleRepository').PrismaDocumentLifecycleRepository)() as import('@/domain/document/ports/document-lifecycle.port').DocumentLifecyclePort
+    const publish = (htx: string, documentId: string, versionId: string, expected: string | null, key: string, hash = sha('c')) =>
+      repo().applyPublication({ htxProfileId: htx, documentId, versionId, action: 'PUBLISH', actorId: 'm', note: null, idempotencyKey: key, requestHash: hash, expectedCurrentVersionId: expected })
+
+    it('two publishes with the same expected version: exactly one wins, the other is stale', async () => {
+      const docId = await doc(htxA)
+      const v1 = await version(htxA, docId, 1, 'APPROVED')
+      const v2 = await version(htxA, docId, 2, 'APPROVED')
+      const results = await Promise.all([publish(htxA, docId, v1, null, id('k')), publish(htxA, docId, v2, null, id('k'))])
+      expect(results.map((r) => r.decision).sort()).toEqual(['apply', 'stale'])
+      const rows = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM core.document_publications WHERE document_id = ${docId}`
+      expect(Number(rows[0].n)).toBe(1)
+    })
+
+    it('the same key replays the first result, and the same key with another hash is refused', async () => {
+      const docId = await doc(htxA)
+      const v1 = await version(htxA, docId, 1, 'APPROVED')
+      const key = id('k')
+      const first = await publish(htxA, docId, v1, null, key)
+      expect(first.decision).toBe('apply')
+      expect((await publish(htxA, docId, v1, null, key)).decision).toBe('replay')
+      expect((await publish(htxA, docId, v1, null, key, sha('d'))).decision).toBe('key_reused')
+    })
+
+    it('a version that is not approved, or of another cooperative, is not published', async () => {
+      const docId = await doc(htxA)
+      const draft = await version(htxA, docId, 1, 'DRAFT')
+      await rejects(publish(htxA, docId, draft, null, id('k')), /approved/i)
+      await rejects(publish(htxB, docId, draft, null, id('k')), /not found/i)
+    })
+
+    it('a flat key is adopted once per cooperative, and a classification change leaves an audit event with both levels and the reason', async () => {
+      const docId = id('adopt')
+      const input = { htxProfileId: htxA, documentId: docId, zone: 'RESOURCES' as const, title: 't', ownerUserId: 'o', actorId: 'adopter', classification: 'INTERNAL' as const,
+        storageKey: `para/x/_store/${docId}/v0001/a.md`, fromKey: `para/x/Resources/${run}/a.md`, fileName: 'a.md', contentType: 'text/markdown', sha256: sha('e'), sizeBytes: 5, etag: 'e' }
+      expect(await repo().adoptDocument(input)).not.toBeNull()
+      expect(await repo().adoptDocument({ ...input, documentId: id('adopt'), storageKey: `para/x/_store/${docId}/v0001/b.md` })).toBeNull()
+      expect(await repo().setClassification({ htxProfileId: htxA, documentId: docId, actorId: 'm', classification: 'CONFIDENTIAL', aiAllowed: undefined, reason: 'wider than needed' })).toEqual({ previous: 'INTERNAL' })
+      const events = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit.events WHERE op = 'document.classification.changed' AND row_id = ${docId} AND actor = 'user:m' AND new_data::text LIKE '%wider than needed%'`
+      expect(Number(events[0].n)).toBeGreaterThanOrEqual(1)
+    })
+  })
+
   it('attaches the audit trigger to all six tables', async () => {
     const rows = await prisma.$queryRaw<{ relname: string }[]>`
       SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
