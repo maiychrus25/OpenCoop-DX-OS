@@ -109,7 +109,8 @@ kc() { # method path [curl args]: realm agrimarket
 client_id() { kc GET '/clients?clientId=nextjs-web' | jq -r '.[0].id // empty'; }
 
 # --- Web login: the browser flow of Auth.js and Keycloak, driven by curl ------------------------------------------------
-# Sets LOGIN_RESULT: ok | rejected (Keycloak refused the credentials) | no-session (credentials accepted, the web made no
+# Sets LOGIN_RESULT: ok | rejected (Keycloak showed its invalid-credentials message) | profile-form (accepted, then sent to the
+# "update profile" form) | no-session (credentials accepted, the web made no
 # session: what a wrong nextjs-web secret looks like) | flow:<stage> (the flow itself broke). LOGIN_ROLES holds the roles of the session.
 web_login() { # user password
   local jar csrf auth_url page action cb session
@@ -124,9 +125,19 @@ web_login() { # user password
   page="$(curl -sL --max-time 30 -c "$jar" -b "$jar" "$auth_url")"
   action="$(printf '%s' "$page" | grep -o 'action="[^"]*login-actions/authenticate[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')"
   [ -n "$action" ] || { rm -f "$jar"; return 1; }
-  cb="$(curl -s --max-time 30 -c "$jar" -b "$jar" -o /dev/null -w '%{redirect_url}' \
+  cb="$(curl -s --max-time 30 -c "$jar" -b "$jar" -o "$jar.body" -w '%{redirect_url}' \
     --data-urlencode "username=$1" --data-urlencode "password=$2" -d credentialId= "$action")"
-  case "$cb" in "$WEB/api/auth/callback/keycloak"*) ;; *) LOGIN_RESULT="rejected"; rm -f "$jar"; return 1;; esac
+  case "$cb" in
+    "$WEB/api/auth/callback/keycloak"*) ;;
+    *login-actions/required-action*)   # accepted, but Keycloak asks for something first
+      if curl -sL --max-time 30 -c "$jar" -b "$jar" "$cb" | grep -q 'kc-update-profile-form'; then LOGIN_RESULT="profile-form"; else LOGIN_RESULT="flow:required-action"; fi
+      rm -f "$jar" "$jar.body"; return 1;;
+    "")   # no redirect: Keycloak shows its own message; only the invalid-credentials one is a refusal
+      if grep -qE 'kc-feedback-text|input-error' "$jar.body"; then LOGIN_RESULT="rejected"; else LOGIN_RESULT="flow:credentials"; fi
+      rm -f "$jar" "$jar.body"; return 1;;
+    *) LOGIN_RESULT="flow:credentials"; rm -f "$jar" "$jar.body"; return 1;;
+  esac
+  rm -f "$jar.body"
   curl -s --max-time 30 -c "$jar" -b "$jar" -o /dev/null "$cb"
   session="$(curl -s --max-time 20 -c "$jar" -b "$jar" "$WEB/api/auth/session")"
   rm -f "$jar"
@@ -137,7 +148,11 @@ web_login() { # user password
 }
 expect_login_ok() { # name user password
   web_login "$2" "$3"
-  check "$1" "$LOGIN_RESULT" ok
+  if [ "$LOGIN_RESULT" = profile-form ]; then
+    bad "$1" "the admin created by the README steps is asked to complete the profile (email, names) at first login"
+  else
+    check "$1" "$LOGIN_RESULT" ok
+  fi
   check "$1: the session holds platform_admin" "$(printf '%s' "$LOGIN_ROLES" | jq 'index("platform_admin") != null')" true
 }
 demo_pw() { jq -r '.users[] | select(.username == "platform_admin") | .credentials[0].value // empty' "$OLD_DIR/docker/keycloak/realm-agrimarket.json"; }
@@ -156,7 +171,7 @@ household_update() { # name phone account: a change after the platform-init of t
   q "update core.households set phone = '$2', bank_account = '$3' where id = '$HH_ID'" >/dev/null || die "$1" "update failed"
   id="$(q "select max(id) from audit.events where table_name = 'households' and row_id = '$HH_ID' and op = 'UPDATE'")"
   [ -n "$id" ] || die "$1" "no audit row"
-  check "$1: all five personal fields are <redacted> in the new row" "$(q "select count(*) from audit.events e, jsonb_each_text(e.new_data) j where e.id = $id and j.key in ('phone','address','bank_bin','bank_account','bank_account_name') and j.value <> '<redacted>'")" 0
+  check "$1: all five personal fields are <redacted> in the new row" "$(q "select count(*) from audit.events e, jsonb_each_text(e.new_data) j where e.id = $id and j.key in ('phone','address','bank_bin','bank_account','bank_account_name') and j.value = '<redacted>'")" 5
   check "$1: the old image in the row is redacted too" "$(q "select old_data->>'phone' || '|' || (old_data->>'bank_account') from audit.events where id = $id")" '<redacted>|<redacted>'
   check "$1: _redacted_changed names phone and bank_account" "$(q "select (new_data->'_redacted_changed') = '[\"phone\",\"bank_account\"]'::jsonb from audit.events where id = $id")" t
 }
@@ -226,13 +241,12 @@ phase_prepare() {
   load_env "$OLD_DIR/docker/.env.local"; load_state
   local f="$OLD_DIR/docker/.env.local" cid s2 id username n
 
-  # README, "first administrator": kcadm in the Keycloak container (the password comes from the environment of the step, never
-  # from a prompt). Email and names are added so that no required action stands between the login and the session.
+  # README, "first administrator", exactly as written (username and enabled only); the passwords come from the environment of the
+  # step instead of the prompts. If the realm sends that user to an update-profile form, web_login reports it as profile-form.
   rnd; local admin_pw="$RND"; save_state ADMIN_PW "$admin_pw"
   # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN is expanded inside the container, on purpose
   run compose_old exec -T keycloak sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD"'
-  run compose_old exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$ADMIN_USER" -s enabled=true -s emailVerified=true \
-    -s email=upgrade.admin@example.invalid -s firstName=Upgrade -s lastName=Admin
+  run compose_old exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$ADMIN_USER" -s enabled=true
   run compose_old exec -T -e "ADMIN_PW=$admin_pw" keycloak sh -c "/opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username $ADMIN_USER --new-password \"\$ADMIN_PW\""
   run compose_old exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername "$ADMIN_USER" --rolename platform_admin
   expect_login_ok "1.45.0: web login of the new platform_admin works" "$ADMIN_USER" "$admin_pw"
@@ -329,7 +343,8 @@ phase_rollback() {
   load_env docker/.env.local
   local new_secret="$KEYCLOAK_CLIENT_SECRET"
   # README, "Lùi về bản trước", block C: stop web and n8n, go to the folder of 1.45.0, put its images back, restart hasura and apisix.
-  # CHANGELOG Rollback note: copy the new KEYCLOAK_CLIENT_SECRET into the docker/.env.local of the 1.45.x folder first.
+  # CHANGELOG Rollback note: copy the new KEYCLOAK_CLIENT_SECRET into the docker/.env.local of the 1.45.x folder first. In this
+  # order the 1.45.0 file already holds it (rotated there in phase 2), so the copy is not tested; phase 2 proves the note's claim.
   run compose_new stop web n8n
   set_env "$OLD_DIR/docker/.env.local" KEYCLOAK_CLIENT_SECRET "$new_secret"
   load_env "$OLD_DIR/docker/.env.local"
