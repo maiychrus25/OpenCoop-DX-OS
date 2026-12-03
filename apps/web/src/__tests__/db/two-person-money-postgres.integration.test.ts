@@ -194,6 +194,38 @@ maybe('two people for money on a real Postgres', () => {
     })
   })
 
+  describe('an approved adjustment whose status write was lost (interrupted)', () => {
+    it('reads as executed, and asking again is refused so the money is not written twice', async () => {
+      const { derivedRequestStatus } = require('@/application/agent/money-request-status')
+      const { isMoneyRequestWritten } = require('@/infrastructure/db/agent/PrismaMoneyRequestReader')
+      const s = await subject('ledger.adjust')
+      const id = await request(accountantA(), 'ledger.adjust', s.payload)
+      expect((await decide(managerB(), id)).outcome).toBe('executed')
+      // The state a crash between the money write and markExecuted leaves after failInterrupted ran.
+      await prisma.$executeRaw`UPDATE platform.agent_proposals SET status = 'failed', result = '{"error":"interrupted"}'::jsonb WHERE id = ${id}::uuid`
+      const stored = await row(id)
+      expect(stored).toMatchObject({ status: 'failed' })
+      expect(await derivedRequestStatus(stored, new Date(), isMoneyRequestWritten)).toBe('executed')
+      await expect(request(accountantA(), 'ledger.adjust', s.payload)).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DONE' })
+      expect(await s.state()).toMatchObject({ written: true, writes: 1 })
+    })
+  })
+
+  describe('a request that cannot run is refused at once', () => {
+    it('a voided ticket, a paid line and a second asker are refused, and nothing is stored', async () => {
+      const t = await subject('ticket.void')
+      await prisma.freshLeafTicket.update({ where: { id: t.subjectId }, data: { status: 'VOIDED' } })
+      await expect(request(accountantA(), 'ticket.void', t.payload)).rejects.toMatchObject({ code: 'TICKET_VOIDED' })
+      const p = await subject('settlement.payout')
+      await prisma.memberSettlement.update({ where: { id: p.subjectId }, data: { paid_at: new Date() } })
+      await expect(request(accountantA(), 'settlement.payout', p.payload)).rejects.toMatchObject({ code: 'ALREADY_PAID' })
+      const a = await subject('ledger.adjust')
+      const id = await request(accountantA(), 'ledger.adjust', a.payload)
+      await expect(request(managerM(), 'ledger.adjust', a.payload)).rejects.toMatchObject({ code: 'REQUEST_ALREADY_OPEN' })
+      expect(await request(accountantA(), 'ledger.adjust', a.payload)).toBe(id)
+    })
+  })
+
   describe('the use case itself refuses a direct call', () => {
     it('void, payout and adjustment each answer SECOND_PERSON_REQUIRED and write nothing', async () => {
       const t = await subject('ticket.void')

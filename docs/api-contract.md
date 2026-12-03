@@ -830,6 +830,7 @@ Approve or reject an open proposal (`manager`, `officer` or `accountant` with ma
 
 - **Request:** `{ "decision": "approve" | "reject", "note"?: string (1–500 required for reject), "edited_payload"?: Record<string, unknown> }` (approve only; edits restricted to `editableFields`).
 - **200** `{ "data": { "outcome": "executed" | "rejected" | "failed" | "stale" | "expired" | "already_decided", ... } }`. `failed` carries `error`: the domain message when the action raised one, otherwise a generic Vietnamese message (the detail is logged). `executed` is answered even when recording the execution fails afterwards (logged).
+- **401** `REAUTH_REQUIRED` — approving (not rejecting) a `ticket.void`, `settlement.payout` or `ledger.adjust` proposal on the web while `DXOS_MONEY_STEP_UP` is on and the session's `auth_time` is older than 15 minutes; the proposal stays `proposed`. On Telegram the same approval is refused as `policy_blocked` (no sign-in prompt there).
 - **403** `FORBIDDEN` — caller role cannot approve this action kind.
 - **404** `NOT_FOUND` — proposal not found in caller's HTX.
 - **409** `PROPOSAL_STALE` | `PROPOSAL_EXPIRED` | `ALREADY_DECIDED` — source rows changed, expired, or concurrently decided. A stale or expired mark that changes no row answers `ALREADY_DECIDED` with who decided and when. `PROPOSAL_STALE` carries the plugin's own `message` and is stored as `result.reason_vi` when a plugin check answered a clean `ok: false`.
@@ -1318,7 +1319,7 @@ Một phiếu. **Vai:** `manager`, `accountant`, `officer`, `farmer` (nông dân
 ### `POST /api/leaf-tickets/[id]/void`
 Huỷ một phiếu. **Vai:** `accountant`, `manager`. **Request:** `{ "reason": "Cân nhầm hộ" }` (3 đến 200 ký tự, sau khi cắt khoảng trắng). **Response:** `{ "data": <phiếu> }` với `status` `VOIDED` và `void_reason`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `TICKET_SETTLED` (phiếu đã vào kỳ quyết toán); 409 `TICKET_VOIDED` (đã huỷ).
 
-**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`, mặc định tắt):** route không huỷ phiếu mà lưu một đề nghị (đề xuất loại `ticket.void`, người gửi là `accountant` hoặc `manager` đang gọi) và trả **202** `{ "pending": true, "proposal_id": "uuid" }`; phiếu chỉ bị huỷ khi một `manager` **khác** người gửi duyệt. Bấm lại khi còn đề nghị mở trả lại 202 với `proposal_id` cũ. Kiểm vai, thân yêu cầu và phiếu thuộc HTX chạy như trước (400, 403, 404). Xem `GET /api/agent/proposals/mine` và `POST /api/agent/proposals/[id]/withdraw`.
+**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`, mặc định tắt):** route không huỷ phiếu mà lưu một đề nghị (đề xuất loại `ticket.void`, người gửi là `accountant` hoặc `manager` đang gọi) và trả **202** `{ "pending": true, "proposal_id": "uuid" }`; phiếu chỉ bị huỷ khi một `manager` **khác** người gửi duyệt. Bấm lại (cùng người, cùng nội dung) khi còn đề nghị mở trả lại 202 với `proposal_id` cũ và không báo thêm; người khác hoặc nội dung khác trên cùng phiếu: **409** `REQUEST_ALREADY_OPEN`. Kiểm vai, thân yêu cầu và phiếu thuộc HTX chạy như trước (400, 403, 404), thêm **409** `TICKET_VOIDED` nếu phiếu đã huỷ (không lưu đề nghị). Xem `GET /api/agent/proposals/mine` và `POST /api/agent/proposals/[id]/withdraw`.
 
 ### `GET /api/leaf-tickets/mine`
 Tối đa 200 phiếu gần nhất của hộ người đăng nhập. **Vai:** `farmer`. **Response:** `{ "data": [ <phiếu> ] }`. **Errors:** 403 `FORBIDDEN`.
@@ -1442,7 +1443,7 @@ Chốt gom mọi phiếu cân và phiếu ứng `VALID` chưa quyết toán đ�
 ### `POST /api/settlements/[id]/lines/[lineId]/payout`
 Ghi đã trả cho một dòng của kỳ đã chốt. **Vai:** `accountant`, `manager`. **Request:** `{ "method": "TRANSFER" | "CASH", "ref": "..." }` (`ref` tuỳ chọn, tối đa 60 ký tự). Ghi một dòng sổ `PAYOUT` âm bằng `payable_vnd`. **Response:** `{ "data": <dòng quyết toán> }` với `paid_at`, `payment_method`, `payment_ref`. **Errors:** `401 REAUTH_REQUIRED` khi `auth_time` của phiên (claim của Keycloak, giây) cũ hơn 15 phút hoặc không có (chỉ khi bật `DXOS_MONEY_STEP_UP`; kiểm sau vai và trước mọi ghi); 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `NOTHING_TO_PAY` (`payable_vnd` bằng 0); 409 `ALREADY_PAID`.
 
-**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** như `POST /api/leaf-tickets/[id]/void`, đề xuất loại `settlement.payout`, trả **202** `{ "pending": true, "proposal_id": "uuid" }` và chưa ghi gì; khi manager khác duyệt thì mới ghi, với `paid_by_id` là người gửi và `paid_at` là giờ duyệt. Yêu cầu đăng nhập lại (`DXOS_MONEY_STEP_UP`) vẫn kiểm ở người gửi, trước khi lưu đề nghị.
+**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** như `POST /api/leaf-tickets/[id]/void`, đề xuất loại `settlement.payout`, trả **202** `{ "pending": true, "proposal_id": "uuid" }` và chưa ghi gì; khi manager khác duyệt thì mới ghi, với `paid_by_id` là người gửi và `paid_at` là giờ duyệt. Yêu cầu đăng nhập lại (`DXOS_MONEY_STEP_UP`) vẫn kiểm ở người gửi, trước khi lưu đề nghị. Lúc gửi thêm: 404 (kỳ không khớp), 409 `NOTHING_TO_PAY`, 409 `ALREADY_PAID` (không lưu đề nghị), 409 `REQUEST_ALREADY_OPEN` như `void`.
 
 ### `GET /api/settlements/[id]/lines/[lineId]/slip`
 Phiếu quyết toán của một dòng. **Vai:** `manager`, `accountant`, `farmer` (chỉ dòng của hộ gắn với tài khoản mình; dòng của hộ khác trả 404).
@@ -1465,7 +1466,7 @@ Phiếu quyết toán của một dòng. **Vai:** `manager`, `accountant`, `farm
 ### `POST /api/ledger/adjustments`
 Sửa sai sổ bằng một dòng `ADJUSTMENT` (sổ không sửa hay xoá dòng cũ). **Vai:** `manager`. **Request:** `{ "household_id": "cuid", "amount_vnd": "-50000", "reason": "Sửa nhầm số lượng phiếu ứng" }`: `amount_vnd` là chuỗi số nguyên khác 0 (có thể âm, tối đa 15 chữ số), `reason` 5 đến 200 ký tự. **Response:** 201 `{ "data": <dòng sổ> }`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`.
 
-**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** `accountant` cũng được gọi (để đề nghị); route trả **202** `{ "pending": true, "proposal_id": "uuid" }` cho cả `accountant` lẫn `manager` (đề xuất loại `ledger.adjust`), chưa ghi dòng sổ nào; dòng `ADJUSTMENT` chỉ ghi khi một `manager` khác người gửi duyệt, với `created_by_id` là người gửi.
+**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** `accountant` cũng được gọi (để đề nghị); route trả **202** `{ "pending": true, "proposal_id": "uuid" }` cho cả `accountant` lẫn `manager` (đề xuất loại `ledger.adjust`), chưa ghi dòng sổ nào; dòng `ADJUSTMENT` chỉ ghi khi một `manager` khác người gửi duyệt, với `created_by_id` là người gửi. Lúc gửi thêm: 409 `REQUEST_ALREADY_OPEN` như `void`, và 409 `REQUEST_ALREADY_DONE` khi cùng người, hộ, số tiền, lý do với một đề nghị `interrupted` mà dòng sổ đã ghi (kiểm sổ cái trước khi gửi lại).
 
 ---
 

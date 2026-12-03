@@ -7,6 +7,7 @@ jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ Pris
 
 import { ACTION_CATALOG } from '@/application/agent/action-catalog'
 import { DecideProposalUseCase, EMERGENCY_NOTE_PREFIX } from '@/application/agent/DecideProposalUseCase'
+import { ReauthRequiredError } from '@/domain/errors'
 import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidence'
 import type { DecisionChannel, Proposal } from '@/domain/agent/proposal'
 
@@ -34,7 +35,7 @@ function proposalOf(kind: Kind, requestedBy = 'A'): Proposal {
   }
 }
 
-function setup(kind: Kind, requestedBy = 'A') {
+function setup(kind: Kind, requestedBy = 'A', stepUp?: () => Promise<void>) {
   const p = proposalOf(kind, requestedBy)
   const repo = {
     findById: jest.fn(async () => p),
@@ -44,13 +45,13 @@ function setup(kind: Kind, requestedBy = 'A') {
   }
   const execute = jest.fn(async () => ({ done: true }))
   const loaders = { [TABLES[kind]]: jest.fn(async () => values) }
-  const useCase = new DecideProposalUseCase(repo as never, loaders as never, execute)
-  const decide = (tenant: ReturnType<typeof tenantOf>, channel: DecisionChannel = 'web', note?: string) =>
-    useCase.execute({ proposalId: p.id, tenant, userName: tenant.userId, decision: 'approve', channel, note })
+  const useCase = new DecideProposalUseCase(repo as never, loaders as never, execute, undefined, undefined, undefined, undefined, stepUp)
+  const decide = (tenant: ReturnType<typeof tenantOf>, channel: DecisionChannel = 'web', note?: string, decision: 'approve' | 'reject' = 'approve') =>
+    useCase.execute({ proposalId: p.id, tenant, userName: tenant.userId, decision, channel, note })
   return { repo, execute, decide }
 }
 
-const KEYS = ['DXOS_TWO_PERSON_MONEY', 'DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND']
+const KEYS = ['DXOS_MONEY_STEP_UP', 'DXOS_TWO_PERSON_MONEY', 'DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND']
 const saved: Record<string, string | undefined> = {}
 beforeEach(() => {
   for (const k of KEYS) { saved[k] = process.env[k]; delete process.env[k] }
@@ -149,7 +150,7 @@ describe.each(KINDS)('%s: the emergency self-approval', (kind) => {
     expect(await setup(kind).decide(tenantOf('A'), 'web', REASON)).toEqual({ outcome: 'self_approval' })
   })
 
-  it.each([['no reason', undefined], ['blank', '          '], ['nine characters', 'ab cd efgh'.replace(/ /g, '').slice(0, 9)], ['spaces padding a short one', '  abc   def  ']])('refuses with %s', async (_n, note) => {
+  it.each([['no reason', undefined], ['blank', '          '], ['nine characters', 'ab cd efgh'.replace(/ /g, '').slice(0, 9)], ['spaces padding a short one', '  abc   def  '], ['zero-width characters padding a short one', 'abc\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200d\u2060']])('refuses with %s', async (_n, note) => {
     enable()
     amount(1)
     const { repo, decide } = setup(kind)
@@ -185,5 +186,86 @@ describe.each(KINDS)('%s: the emergency self-approval', (kind) => {
     expect((await decide(tenantOf('B'))).outcome).toBe('executed')
     expect(repo.claim).toHaveBeenCalledWith('TC', expect.any(String), expect.not.objectContaining({ emergency: expect.anything() }))
     expect(spy).not.toHaveBeenCalled()
+  })
+})
+
+describe.each(KINDS)('%s: the step-up stands at the approval', (kind) => {
+  const recent = () => jest.fn(async () => undefined)
+  const stale = () => jest.fn(async () => { throw new ReauthRequiredError() })
+  beforeEach(() => { process.env.DXOS_MONEY_STEP_UP = '1' })
+
+  it('web: an approval without a recent sign-in is refused before the claim and nothing is written', async () => {
+    const stepUp = stale()
+    const { repo, execute, decide } = setup(kind, 'A', stepUp)
+    await expect(decide(tenantOf('B'))).rejects.toBeInstanceOf(ReauthRequiredError)
+    expect(stepUp).toHaveBeenCalledTimes(1)
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('web: with a recent sign-in the money is written', async () => {
+    const stepUp = recent()
+    const { execute, decide } = setup(kind, 'A', stepUp)
+    expect((await decide(tenantOf('B'))).outcome).toBe('executed')
+    expect(stepUp).toHaveBeenCalledTimes(1)
+    expect(execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('web: a rejection needs no recent sign-in', async () => {
+    const stepUp = stale()
+    const { repo, decide } = setup(kind, 'A', stepUp)
+    repo.markRejected.mockResolvedValue({} as never)
+    expect((await decide(tenantOf('B'), 'web', 'Sai phiếu', 'reject')).outcome).toBe('rejected')
+    expect(stepUp).not.toHaveBeenCalled()
+  })
+
+  it('web: a use case with no step-up wired refuses (fails closed)', async () => {
+    const { repo, decide } = setup(kind)
+    expect((await decide(tenantOf('B'))).outcome).toBe('policy_blocked')
+    expect(repo.claim).not.toHaveBeenCalled()
+  })
+
+  it('web: the emergency self-approval needs it too', async () => {
+    process.env.DXOS_TWO_PERSON_MONEY = '1'
+    process.env.DXOS_EMERGENCY_SELF_APPROVAL = '1'
+    process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000000'
+    jest.spyOn(ACTION_CATALOG[kind], 'moneyAmountVnd').mockResolvedValue(BigInt(1))
+    const { repo, decide } = setup(kind, 'A', jest.fn(async () => { throw new ReauthRequiredError() }))
+    await expect(decide(tenantOf('A'), 'web', 'Mất điện, cần chi gấp')).rejects.toBeInstanceOf(ReauthRequiredError)
+    expect(repo.claim).not.toHaveBeenCalled()
+  })
+
+  it('Telegram: refused as a policy block pointing to the web; nothing claimed; the step-up is not asked', async () => {
+    const stepUp = recent()
+    const { repo, execute, decide } = setup(kind, 'A', stepUp)
+    const out = await decide(tenantOf('B'), 'telegram')
+    expect(out).toMatchObject({ outcome: 'policy_blocked' })
+    expect(JSON.stringify(out)).toContain('web')
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+    expect(stepUp).not.toHaveBeenCalled()
+  })
+
+  it('step-up off: Telegram approves and the step-up is never called, on either channel', async () => {
+    delete process.env.DXOS_MONEY_STEP_UP
+    const stepUp = stale()
+    expect((await setup(kind, 'A', stepUp).decide(tenantOf('B'), 'telegram')).outcome).toBe('executed')
+    expect((await setup(kind, 'A', stepUp).decide(tenantOf('B'), 'web')).outcome).toBe('executed')
+    expect(stepUp).not.toHaveBeenCalled()
+  })
+})
+
+describe('the step-up leaves other proposal kinds alone', () => {
+  it.each<DecisionChannel>(['web', 'telegram'])('a harvest.approve approval on %s with step-up on never calls it', async (channel) => {
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    const rows = [{ table: 'parcels', id: 'p1', sha256: sha256Hex(canonicalJson(values)) }]
+    const p = { ...proposalOf('ticket.void'), kind: 'harvest.approve', origin: 'agent' as const, requestedBy: null, payload: { parcel_id: 'p1' }, evidence: { rows, sha256: evidenceDigest(rows) } }
+    const repo = { findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(), markStale: jest.fn(), markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn() }
+    const stepUp = jest.fn(async () => { throw new ReauthRequiredError() })
+    const execute = jest.fn(async () => ({ done: true }))
+    const out = await new DecideProposalUseCase(repo as never, { parcels: async () => values } as never, execute, undefined, undefined, undefined, undefined, stepUp)
+      .execute({ proposalId: p.id, tenant: tenantOf('B'), userName: 'B', decision: 'approve', channel })
+    expect(out.outcome).toBe('executed')
+    expect(stepUp).not.toHaveBeenCalled()
   })
 })

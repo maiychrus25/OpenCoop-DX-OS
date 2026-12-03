@@ -11,10 +11,11 @@ import {
   isTwoPersonMoneyEnabled,
   requireSecondPerson,
 } from '@/lib/flags/two-person-money'
+import { secondPersonGrant } from '@/application/agent/actions/money-grant'
 import { FakeSettlementPort } from '../../../../__tests__/__mocks__/settlement-fakes'
 import { FakeTicketPort, NOW, actor } from '../../../../__tests__/__mocks__/weighing-fakes'
 
-const grant = { recordedBy: 'requester-1', proposalId: 'p-1' }
+const grant = secondPersonGrant({ requestedBy: { sub: 'requester-1', name: 'A', role: 'accountant', at: '' }, proposalId: 'p-1' })!
 const manager = { userId: 'mgr-2', role: 'manager', htxProfileId: 'htx-tc', htxCode: 'TC' }
 const accountant = { ...manager, userId: 'acc-1', role: 'accountant' }
 
@@ -48,7 +49,7 @@ describe('the switches', () => {
     expect(() => requireSecondPerson(undefined)).not.toThrow()
     process.env.DXOS_TWO_PERSON_MONEY = '1'
     expect(() => requireSecondPerson(grant)).not.toThrow()
-    for (const bad of [undefined, { recordedBy: '', proposalId: 'p' }, { recordedBy: 'u', proposalId: '' }]) {
+    for (const bad of [undefined, { recordedBy: '', proposalId: 'p' }, { recordedBy: 'u', proposalId: '' }]) { // built by hand on purpose: the refusal must not trust the shape
       const err = (() => { try { requireSecondPerson(bad as never) } catch (e) { return e as ForbiddenError } })()
       expect(err).toBeInstanceOf(ForbiddenError)
       expect(err!.code).toBe('SECOND_PERSON_REQUIRED')

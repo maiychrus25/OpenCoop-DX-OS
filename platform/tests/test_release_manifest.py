@@ -19,6 +19,7 @@ SERVICES = ["web", "disease-api", "postgres", "dxos-scanner", "migrate", "dxos-i
 FLAG_NAMES = {
     "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_EXTERNAL_LLM", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
     "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION",
+    "DXOS_TWO_PERSON_MONEY", "DXOS_EMERGENCY_SELF_APPROVAL", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND",
 }
 CANARY = "canary-secret-value-9f3a"
 BASE = ("--environment", "ci-release-acceptance", "--version", "1.46.0", "--commit", "a" * 40)
@@ -178,6 +179,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
         ("web", "DXOS_EXTERNAL_LLM"), ("dxos-agent", "DXOS_EXTERNAL_LLM"),
         ("web", "DXOS_DOC_CLASSIFICATION"),
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
+        ("web", "DXOS_TWO_PERSON_MONEY"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND"),
         ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
     }
     # the container says "true" where the compose config says "1": the container wins

@@ -7,6 +7,7 @@ import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agen
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
 import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
+import { isMoneyStepUpEnabled } from '@/lib/api/recent-auth'
 import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
@@ -16,6 +17,7 @@ import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emer
 
 /** Starts the decision note of a request its own requester approved under the emergency rule. */
 export const EMERGENCY_NOTE_PREFIX = 'Tự duyệt khẩn cấp: '
+const STEP_UP_TELEGRAM_VI = 'Duyệt tiền cần đăng nhập lại gần đây. Vui lòng duyệt trên web.'
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
 export interface DecideProposalInput {
@@ -61,7 +63,9 @@ export class DecideProposalUseCase {
     /** The plugin check of the policy layer (3 s, fails closed). */
     private readonly check: PolicyDeps['check'] = appActorCheck,
     /** Tells the sender of a user draft how it ended; never called for an auto-run. */
-    private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>
+    private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>,
+    /** The step-up of the channel (the web route's `requireRecentAuth`); an approval of a human money request calls it before the claim. */
+    private readonly stepUp?: () => Promise<void>
   ) {}
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
@@ -195,6 +199,14 @@ export class DecideProposalUseCase {
         return this.readConflict(input.tenant.htxCode, proposal.id)
       }
       return { outcome: 'rejected' }
+    }
+
+    // The approval is the act that writes the money, so the step-up stands here (not on a rejection, not on other kinds).
+    if (definition.money === true && definition.humanRequest === true && isMoneyStepUpEnabled()) {
+      if (input.channel === 'telegram') return { outcome: 'policy_blocked', reasons: [{ rule: 'money', reason_vi: STEP_UP_TELEGRAM_VI }] }
+      // Fail closed: a caller that cannot show a recent sign-in does not approve money.
+      if (!this.stepUp) return { outcome: 'policy_blocked', reasons: [{ rule: 'money', reason_vi: STEP_UP_TELEGRAM_VI }] }
+      await this.stepUp()
     }
 
     let effectiveRaw: Record<string, unknown> = { ...proposal.payload }

@@ -18,7 +18,7 @@ const farmer = { ...accountant, userId: 'f-1', role: 'farmer' as never }
 
 const loaders = {
   fresh_leaf_tickets: jest.fn(async (_h: string, id: string) => (id === 't1' ? { id: 't1', status: 'VALID' } : null)),
-  member_settlements: jest.fn(async (_h: string, id: string) => (id === 'l1' ? { id: 'l1', payable_vnd: '100' } : null)),
+  member_settlements: jest.fn(async (_h: string, id: string) => (id === 'l1' ? { id: 'l1', period_id: 'p1', payable_vnd: '100', paid_at: null } : null)),
   households: jest.fn(async (_h: string, id: string) => (id === 'hh1' ? { id: 'hh1', ledger_balance_vnd: '0' } : null)),
 }
 
@@ -28,12 +28,12 @@ function fakeRepo() {
     open,
     create: jest.fn(async (input: { kind: string; dedupeKey: string }) => {
       if (open.some((p) => p.kind === input.kind && p.dedupeKey === input.dedupeKey)) return null
-      const row = { id: `00000000-0000-0000-0000-00000000000${open.length + 1}`, kind: input.kind, dedupeKey: input.dedupeKey } as Proposal
+      const row = { id: `00000000-0000-0000-0000-00000000000${open.length + 1}`, kind: input.kind, dedupeKey: input.dedupeKey, status: 'proposed', requestedBy: (input as unknown as Proposal).requestedBy, payload: (input as unknown as Proposal).payload } as Proposal
       open.push(row)
       return { id: row.id }
     }),
     createdSince: jest.fn(async () => false),
-    list: jest.fn(async () => open),
+    list: jest.fn(async (_h: string, f: { statuses?: string[] }) => open.filter((p) => !f.statuses || f.statuses.includes(p.status))),
   }
 }
 
@@ -62,7 +62,9 @@ describe.each(Object.keys(PAYLOADS) as (keyof typeof PAYLOADS)[])('CreateMoneyRe
     const useCase = new CreateMoneyRequestUseCase(repo as never, loaders as never)
     const first = await useCase.execute({ tenant: accountant, userName: 'K', kind, payload: PAYLOADS[kind] })
     const second = await useCase.execute({ tenant: accountant, userName: 'K', kind, payload: PAYLOADS[kind] })
-    expect(second).toEqual(first)
+    expect(second.proposalId).toBe(first.proposalId)
+    expect(first.created).toBe(true)
+    expect(second.created).toBe(false)
     expect(repo.open).toHaveLength(1)
     expect(repo.list).toHaveBeenCalledWith('TC', expect.objectContaining({ statuses: ['proposed', 'approved'], kind }))
   })
@@ -73,6 +75,28 @@ describe.each(Object.keys(PAYLOADS) as (keyof typeof PAYLOADS)[])('CreateMoneyRe
     const bad = { ...PAYLOADS[kind], ...swap }
     await expect(new CreateMoneyRequestUseCase(repo as never, loaders as never).execute({ tenant: accountant, userName: 'K', kind, payload: bad })).rejects.toBeInstanceOf(NotFoundError)
     expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it('a second request for the same subject with another body is refused 409 REQUEST_ALREADY_OPEN, not silently dropped', async () => {
+    const repo = fakeRepo()
+    const useCase = new CreateMoneyRequestUseCase(repo as never, loaders as never)
+    await useCase.execute({ tenant: accountant, userName: 'K', kind, payload: PAYLOADS[kind] })
+    const other = { 'ticket.void': { reason: 'Lý do khác hẳn' }, 'settlement.payout': { method: 'TRANSFER' }, 'ledger.adjust': { reason: 'Một lý do khác' } }[kind]
+    const err = await useCase.execute({ tenant: accountant, userName: 'K', kind, payload: { ...PAYLOADS[kind], ...other } }).catch((e) => e)
+    expect(err).toBeInstanceOf(ConflictError)
+    expect(err.code).toBe('REQUEST_ALREADY_OPEN')
+    expect(err.message).toMatch(/đang chờ/)
+    expect(JSON.stringify(err.details)).not.toMatch(/acc-1|mgr-1|Lý do/)
+  })
+
+  it('the same body from another person is refused too, naming nothing of the first request', async () => {
+    const repo = fakeRepo()
+    const useCase = new CreateMoneyRequestUseCase(repo as never, loaders as never)
+    await useCase.execute({ tenant: accountant, userName: 'K', kind, payload: PAYLOADS[kind] })
+    const err = await useCase.execute({ tenant: manager, userName: 'Q', kind, payload: PAYLOADS[kind] }).catch((e) => e)
+    expect(err).toBeInstanceOf(ConflictError)
+    expect(err.code).toBe('REQUEST_ALREADY_OPEN')
+    expect(err.message).not.toMatch(/Kế toán|acc-1/)
   })
 
   it('a farmer cannot start one (policy rbac blocks it)', async () => {
@@ -147,5 +171,89 @@ describe('derivedRequestStatus', () => {
 
   it('final states are returned as they are', async () => {
     for (const status of ['rejected', 'failed', 'executed', 'stale'] as const) expect(await derivedRequestStatus(proposal({ status }), now, always)).toBe(status)
+  })
+})
+
+describe('CreateMoneyRequestUseCase refuses at request time what the switch-off path refuses at once', () => {
+  const make = (over: Partial<Record<keyof typeof loaders, unknown>>) => {
+    const repo = fakeRepo()
+    return { repo, useCase: new CreateMoneyRequestUseCase(repo as never, { ...loaders, ...over } as never) }
+  }
+  const pay = { ...PAYLOADS['settlement.payout'] }
+
+  it('a line that is already paid is 409 ALREADY_PAID', async () => {
+    const { repo, useCase } = make({ member_settlements: async () => ({ id: 'l1', period_id: 'p1', payable_vnd: '100', paid_at: '2026-12-01T00:00:00.000Z' }) })
+    await expect(useCase.execute({ tenant: accountant, userName: 'K', kind: 'settlement.payout', payload: pay })).rejects.toMatchObject({ code: 'ALREADY_PAID', message: 'Khoản này đã được ghi trả.' })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it.each(['0', '-5'])('a payable of %s is 409 NOTHING_TO_PAY', async (payable) => {
+    const { useCase } = make({ member_settlements: async () => ({ id: 'l1', period_id: 'p1', payable_vnd: payable, paid_at: null }) })
+    await expect(useCase.execute({ tenant: accountant, userName: 'K', kind: 'settlement.payout', payload: pay })).rejects.toMatchObject({ code: 'NOTHING_TO_PAY', message: 'Không có khoản chi trả.' })
+  })
+
+  it('a period_id that does not match the line is 404', async () => {
+    const { useCase } = make({})
+    await expect(useCase.execute({ tenant: accountant, userName: 'K', kind: 'settlement.payout', payload: { ...pay, period_id: 'other' } })).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it('a ticket that is already voided is 409 TICKET_VOIDED', async () => {
+    const { repo, useCase } = make({ fresh_leaf_tickets: async () => ({ id: 't1', status: 'VOIDED' }) })
+    await expect(useCase.execute({ tenant: accountant, userName: 'K', kind: 'ticket.void', payload: PAYLOADS['ticket.void'] })).rejects.toMatchObject({ code: 'TICKET_VOIDED', message: 'Phiếu này đã được huỷ.' })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('a ledger adjustment whose earlier request was interrupted after the money was written', () => {
+  const earlier = (over: Partial<Proposal> = {}): Proposal => proposal({
+    kind: 'ledger.adjust', payload: PAYLOADS['ledger.adjust'], status: 'failed', result: { error: 'interrupted' }, requestedBy: 'acc-1', decidedAt: new Date('2026-12-04T01:00:00Z'), ...over,
+  })
+  const run = async (rows: Proposal[], isWritten: boolean) => {
+    const repo = fakeRepo()
+    repo.list.mockImplementation(async (_h: string, f: { statuses?: string[] }) => rows.filter((p) => !f.statuses || f.statuses.includes(p.status)))
+    const written = jest.fn(async () => isWritten)
+    const out = new CreateMoneyRequestUseCase(repo as never, loaders as never, written).execute({ tenant: accountant, userName: 'K', kind: 'ledger.adjust', payload: PAYLOADS['ledger.adjust'] })
+    return { repo, written, out }
+  }
+
+  it('is refused 409 REQUEST_ALREADY_DONE when that money is written', async () => {
+    const { repo, out } = await run([earlier()], true)
+    await expect(out).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DONE' })
+    expect(repo.create).not.toHaveBeenCalled()
+  })
+
+  it('is stored when the earlier money was not written, was not interrupted, or was another household/amount/reason', async () => {
+    for (const [rows, w] of [
+      [[earlier()], false],
+      [[earlier({ result: { error: 'Phiếu đã vào kỳ' } })], true],
+      [[earlier({ payload: { ...PAYLOADS['ledger.adjust'], amount_vnd: '-1' } })], true],
+      [[earlier({ payload: { ...PAYLOADS['ledger.adjust'], household_id: 'hh9' } })], true],
+      [[earlier({ payload: { ...PAYLOADS['ledger.adjust'], reason: 'Lý do khác nữa' } })], true],
+    ] as const) {
+      const { repo, out } = await run([...rows], w)
+      await expect(out).resolves.toMatchObject({ created: true })
+      expect(repo.create).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('is not asked for the other two kinds', async () => {
+    const repo = fakeRepo()
+    const written = jest.fn(async () => true)
+    await new CreateMoneyRequestUseCase(repo as never, loaders as never, written).execute({ tenant: accountant, userName: 'K', kind: 'ticket.void', payload: PAYLOADS['ticket.void'] })
+    expect(written).not.toHaveBeenCalled()
+  })
+})
+
+describe('derivedRequestStatus for an interrupted request', () => {
+  const now = new Date('2026-12-05T00:00:00Z')
+  it.each(['ticket.void', 'settlement.payout', 'ledger.adjust'] as const)('%s: failed as interrupted with the money written reads as done; not written stays failed', async (kind) => {
+    const p = proposal({ kind, status: 'failed', result: { error: 'interrupted' } })
+    expect(await derivedRequestStatus(p, now, async () => true)).toBe('executed')
+    expect(await derivedRequestStatus(p, now, async () => false)).toBe('failed')
+  })
+  it('a failed request with any other error is never turned into done', async () => {
+    const written = jest.fn(async () => true)
+    expect(await derivedRequestStatus(proposal({ status: 'failed', result: { error: 'Phiếu đã vào kỳ' } }), now, written)).toBe('failed')
+    expect(written).not.toHaveBeenCalled()
   })
 })

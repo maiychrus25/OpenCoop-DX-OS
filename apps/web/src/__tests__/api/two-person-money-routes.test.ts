@@ -5,6 +5,8 @@
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
 import { answerWithMoneyRequest } from '@/lib/api/money-request'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
+import { ReauthRequiredError } from '@/domain/errors'
 import * as ticketVoid from '@/app/api/leaf-tickets/[id]/void/route'
 import * as payoutRoute from '@/app/api/settlements/[id]/lines/[lineId]/payout/route'
 import * as adjustments from '@/app/api/ledger/adjustments/route'
@@ -18,6 +20,7 @@ const guard = { household: jest.fn(), leafTicket: jest.fn() }
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/lib/api/tenant-guard', () => ({ TenantGuard: jest.fn(() => guard) }))
+jest.mock('@/lib/api/recent-auth', () => ({ requireRecentAuth: jest.fn() }))
 jest.mock('@/lib/api/money-request', () => ({ answerWithMoneyRequest: jest.fn() }))
 jest.mock('@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository', () => ({ PrismaFreshLeafTicketRepository: jest.fn(() => tickets) }))
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn(() => settlements) }))
@@ -36,6 +39,7 @@ const CALLS = {
 beforeEach(() => {
   jest.clearAllMocks()
   delete process.env.DXOS_TWO_PERSON_MONEY
+  ;(requireRecentAuth as jest.Mock).mockResolvedValue(undefined)
   guard.household.mockResolvedValue(undefined)
   guard.leafTicket.mockResolvedValue(undefined)
   tickets.voidOutcome = { kind: 'voided', ticket: { id: 't1', status: 'VOIDED' } as never }
@@ -77,7 +81,8 @@ describe('the switch off: the three routes behave exactly as before', () => {
 })
 
 describe('the switch on: a request instead of money', () => {
-  beforeEach(() => { process.env.DXOS_TWO_PERSON_MONEY = '1'; pending() })
+  let voidSpy: jest.SpyInstance
+  beforeEach(() => { process.env.DXOS_TWO_PERSON_MONEY = '1'; pending(); voidSpy = jest.spyOn(tickets, 'voidTicket') })
 
   it.each([
     ['ticket.void', 'accountant'], ['ticket.void', 'manager'],
@@ -89,7 +94,7 @@ describe('the switch on: a request instead of money', () => {
     expect(res.status).toBe(202)
     expect(await res.json()).toEqual({ pending: true, proposal_id: 'prop-1' })
     expect(answerWithMoneyRequest).toHaveBeenCalledWith(expect.objectContaining({ role }), kind, CALLS[kind].payload)
-    expect(tickets.voidOutcome.kind).toBe('voided')
+    expect(voidSpy).not.toHaveBeenCalled()
     expect(settlements.payLine).not.toHaveBeenCalled()
     expect(settlements.addAdjustment).not.toHaveBeenCalled()
   })
@@ -105,6 +110,20 @@ describe('the switch on: a request instead of money', () => {
   it.each(['ticket.void', 'settlement.payout', 'ledger.adjust'] as const)('%s: a bad body is still 400 and nothing is stored', async (kind) => {
     signIn('manager')
     expect((await CALLS[kind].call({ unknown: 1 })).status).toBe(400)
+    expect(answerWithMoneyRequest).not.toHaveBeenCalled()
+  })
+
+  it('the payout route asks for a recent sign-in before storing; a stale one answers 401 and stores nothing', async () => {
+    signIn('accountant')
+    const order: string[] = []
+    ;(requireRecentAuth as jest.Mock).mockImplementation(async () => { order.push('auth') })
+    ;(answerWithMoneyRequest as jest.Mock).mockImplementation(async () => { order.push('request'); return NextResponse.json({ pending: true, proposal_id: 'p' }, { status: 202 }) })
+    expect((await CALLS['settlement.payout'].call(CALLS['settlement.payout'].body)).status).toBe(202)
+    expect(order).toEqual(['auth', 'request'])
+    jest.clearAllMocks()
+    ;(requireRecentAuth as jest.Mock).mockRejectedValue(new ReauthRequiredError())
+    const res = await CALLS['settlement.payout'].call(CALLS['settlement.payout'].body)
+    expect(res.status).toBe(401)
     expect(answerWithMoneyRequest).not.toHaveBeenCalled()
   })
 

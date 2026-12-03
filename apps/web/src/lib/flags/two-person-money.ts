@@ -29,10 +29,14 @@ export function emergencySelfApprovalMaxVnd(): bigint | null {
   return limit > BigInt(0) ? limit : null
 }
 
+// A module-private brand: an object literal written anywhere else is a type error; only `actions/money-grant.ts` casts one.
+declare const grantBrand: unique symbol
+
 /** Proof that a money use case runs for an approved request: the requester is the recorded person. Only the proposal executor makes one. */
 export interface SecondPersonGrant {
   readonly recordedBy: string
   readonly proposalId: string
+  readonly [grantBrand]: true
 }
 
 /** With the rule on, a direct call (no grant from the proposal executor) cannot write money. With it off this is a no-op. */
