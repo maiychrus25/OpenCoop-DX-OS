@@ -40,6 +40,22 @@ class ProductionRealmTest(unittest.TestCase):
             self.assertIn(key, PROD)
             self.assertEqual(PROD[key], DEV[key], key)
 
+    def test_production_realm_has_no_otp_credential_and_no_fixed_secret(self):
+        # The dev realm gives the money-role demo accounts a fixed TOTP secret so tests can log in; production never ships it.
+        secrets = {json.loads(c["secretData"])["value"] for u in DEV["users"] for c in u["credentials"] if c["type"] == "otp"}
+        self.assertEqual(len(secrets), 1)
+        text = (ROOT / "docker/keycloak/production/realm-agrimarket.json").read_text(encoding="utf-8")
+        self.assertNotIn(next(iter(secrets)), text)
+        self.assertEqual([c for u in PROD["users"] for c in u.get("credentials", []) if c["type"] == "otp"], [])
+        self.assertNotIn('"secretData"', text)
+
+    def test_production_keeps_the_otp_by_role_flow_and_one_time_codes(self):
+        self.assertEqual(PROD["authenticationFlows"], DEV["authenticationFlows"])
+        self.assertEqual(PROD["authenticatorConfig"], DEV["authenticatorConfig"])
+        self.assertEqual(PROD["browserFlow"], "browser")
+        self.assertIs(PROD["otpPolicyCodeReusable"], False)
+        self.assertEqual(PROD["otpPolicyLookAheadWindow"], 1)
+
     def test_production_realm_is_in_sync(self):
         done = subprocess.run([sys.executable, str(ROOT / "scripts/realm-production.py"), "--check"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

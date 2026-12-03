@@ -61,7 +61,7 @@ mm_direct_grant() {
 mm_web_token() {
   local secret; secret="$($COMPOSE exec -T web printenv KEYCLOAK_CLIENT_SECRET | tr -d '\r\n')"
   [ -n "$secret" ] || fail "the web container has no KEYCLOAK_CLIENT_SECRET (money smoke)"
-  curl -sf -K - -d grant_type=password -d client_id=nextjs-web -d "username=$1" -d "password=$SMOKE_PASSWORD" \
+  curl -sf -K - -d grant_type=password -d client_id=nextjs-web -d "username=$1" -d "password=$SMOKE_PASSWORD" -d "totp=$(totp_code)" \
     "$KC_REALM_URL/protocol/openid-connect/token" <<<"data-urlencode = \"client_secret=$secret\"" | jq -r .access_token
 }
 

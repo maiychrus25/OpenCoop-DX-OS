@@ -3,10 +3,17 @@
 
 // Real Keycloak login for specs that run against the stack (E2E_CORE=1, E2E_BASE_URL=http://localhost:3000).
 import type { Page } from '@playwright/test'
+import { devOtpKey, totpCode } from './totp'
 
 /** smoke_ users get this password from `make platform-smoke`; demo users (prisma seed + realm) use DEMO_PASSWORD. */
 export const SMOKE_PASSWORD = 'Smoke-Pass-1'
 export const DEMO_PASSWORD = 'Test1234!'
+
+/** The realm asks a manager for a one-time code after the password (W3-24); the dev accounts share one fixed secret. */
+export async function submitDevOtp(page: Page) {
+  await page.locator('#otp').fill(totpCode(devOtpKey()))
+  await page.locator('#kc-login').click()
+}
 
 /** Logs in through the Keycloak form and waits for the role's dashboard. */
 export async function keycloakLogin(page: Page, username: string, password: string, role: 'farmer' | 'officer' | 'manager') {
@@ -15,5 +22,6 @@ export async function keycloakLogin(page: Page, username: string, password: stri
   await page.locator('#username').fill(username)
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
+  if (role === 'manager') await submitDevOtp(page)
   await page.waitForURL(`**/${role}/dashboard`)
 }
