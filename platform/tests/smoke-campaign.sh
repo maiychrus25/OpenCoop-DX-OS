@@ -96,7 +96,7 @@ psql_app "update platform.agent_proposals set policy = '{\"verdicts\":[{\"rule\"
 
 # The agent starts with the stub as its provider; its first cycle files today's campaign (A9 at 06:00 and on start).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 wait_psql "select count(*) from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M7_DAY_SQL and i.proposal_id in ('$M7_NOTICE','$M7_HARVEST','$M7_NOTICE2')" "3" 90 \
   || fail "no TC campaign for today with both proposals within 180 s"

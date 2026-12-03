@@ -112,7 +112,7 @@ Next.js READS these tables; it NEVER writes them.
 
 5. **MinIO = pre-signed URLs.** Never expose MinIO endpoint to browser. Generate URLs in API routes.
 
-6. **CSS = Tailwind CSS v4 + CSS Custom Properties.** No inline styles. Design tokens trong `src/styles/globals.css`. Xem chi tiet: `docs/DESIGN.md`
+6. **CSS = Tailwind CSS v4 + CSS Custom Properties.** No inline styles. Design tokens trong `apps/web/src/styles/globals.css`. Xem chi tiet: `DESIGN.md`
 
 7. **n8n owns data ingestion.** Never add USDA/WTO/Open-Meteo calls in Next.js code.
 
@@ -127,17 +127,18 @@ Next.js READS these tables; it NEVER writes them.
 ## Environment Variables (Key ones)
 
 ```bash
-OLLAMA_MODEL=llama-3.1-8b-instant  # Groq Free Tier model
-GROQ_API_KEY=your_groq_api_key     # https://console.groq.com (Free Tier, no cost)
+OLLAMA_MODEL=qwen2.5:0.5b          # local model; a Groq model name (llama-3.1-8b-instant) needs the switch below
+GROQ_API_KEY=your_groq_api_key     # https://console.groq.com (Free Tier); used only when DXOS_EXTERNAL_LLM=true
+DXOS_EXTERNAL_LLM=                 # empty = off (default); only the exact word true sends data to Groq/Anthropic/OpenAI
 DATABASE_URL=postgresql://...
 AUTH_SECRET=...
 KEYCLOAK_ISSUER=http://keycloak:8080/realms/agrimarket
 MINIO_ENDPOINT=minio:9000
 ```
 
-> **Note:** Dự án sử dụng Groq API Free Tier thay vì tự host Ollama.
-> Client library `openai` (npm, Apache 2.0) tương thích OpenAI/Groq.
-> Không đặt `GROQ_API_KEY` thì chatbot dùng LLM nội bộ qua gateway (`CORE_GATEWAY_URL`).
+> **Note:** Client library `openai` (npm, Apache 2.0) tương thích OpenAI/Groq.
+> Chatbot dùng LLM nội bộ qua gateway (`CORE_GATEWAY_URL`) trừ khi có `GROQ_API_KEY` **và** `DXOS_EXTERNAL_LLM=true`;
+> công tắc tắt (mặc định) thì khoá Groq không được dùng.
 
 Full list: `.env.example`
 

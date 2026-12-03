@@ -3,8 +3,13 @@
 
 // Shared by the Release Acceptance browser specs (project `release`), which run against the release stack that
 // .github/workflows/release-acceptance.yml has booted. release-auth.spec.ts creates the accounts below; later specs log in as them.
-import type { Page } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { BrowserContext, Page } from '@playwright/test'
+import { decode, encode } from 'next-auth/jwt'
 import { homeFor, type HumanRole } from '../../../src/lib/auth/roles'
+import { base32Decode, totpCode } from '../helpers/totp'
 
 const KEYCLOAK = 'http://localhost:8080'
 const WEB_ORIGIN = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:3000').origin
@@ -26,6 +31,40 @@ export const COOPS = {
 /** The farmer registered with a good PIN (the one value the brief fixes); the account has no other use. */
 export const GOOD_PIN_FARMER = { phone: '0900000010', pin: '482915' }
 
+/** The roles whose login asks for a one-time code (W3-24). The production realm has no fixed secret: the first login sets one up. */
+const OTP_ROLES: readonly HumanRole[] = ['manager', 'accountant', 'platform_admin']
+const OTP_FILE = path.join(os.tmpdir(), 'dxos-release-otp.json')  // outside the repo and the uploaded artifact; the stack is throwaway
+const OTP_PERIOD_MS = 30_000
+type OtpState = Record<string, { secret: string; lastStep: number }>
+const readOtpState = (): OtpState => (fs.existsSync(OTP_FILE) ? (JSON.parse(fs.readFileSync(OTP_FILE, 'utf-8')) as OtpState) : {})
+
+/**
+ * Answers the OTP step after the password. A user with no authenticator yet gets Keycloak's "configure" page: the helper reads the secret
+ * from its manual mode, keeps it for the next login of that user and submits the first code. The production realm refuses a code it has
+ * already accepted, so a second login in the same 30 s step waits for the next one.
+ */
+async function answerOtp(page: Page, username: string) {
+  await page.locator('#otp, #totp').first().waitFor()
+  const state = readOtpState()
+  const enrolling = await page.locator('#totp').count() > 0
+  if (enrolling) {
+    await page.locator('#mode-manual').click()
+    const secret = (await page.locator('#kc-totp-secret-key').innerText()).replace(/\s/g, '')
+    state[username] = { secret, lastStep: 0 }
+  }
+  const entry = state[username]
+  if (!entry) throw new Error(`no OTP secret is known for ${username}`)
+  let now = Date.now()
+  if (Math.floor(now / OTP_PERIOD_MS) <= entry.lastStep) {
+    await page.waitForTimeout(OTP_PERIOD_MS - (now % OTP_PERIOD_MS) + 500)
+    now = Date.now()
+  }
+  entry.lastStep = Math.floor(now / OTP_PERIOD_MS)
+  fs.writeFileSync(OTP_FILE, JSON.stringify(state), { mode: 0o600 })
+  await page.locator(enrolling ? '#totp' : '#otp').fill(totpCode(base32Decode(entry.secret), now))
+  await page.locator(enrolling ? '#saveTOTPBtn' : '#kc-login').click()
+}
+
 /** Logs in through the real login page and the Keycloak form; waits for the role's own home page, so /unauthorized (no role) times out and fails. */
 export async function loginAs(page: Page, username: string, password: string, role: HumanRole) {
   await page.goto('/login')
@@ -33,6 +72,7 @@ export async function loginAs(page: Page, username: string, password: string, ro
   await page.locator('#username').fill(username)
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
+  if (OTP_ROLES.includes(role)) await answerOtp(page, username)
   await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }
 
@@ -87,4 +127,59 @@ export async function setAccessTokenLifespan(seconds: number): Promise<number> {
 export async function endUserSessions(id: string) {
   const res = await fetch(`${REALM_URL}/users/${id}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${await adminToken()}` } })
   if (!res.ok) throw new Error(`Keycloak user logout failed with ${res.status}`)
+}
+
+/**
+ * Signs in again through the Keycloak SSO cookie of the page's context: no password and no one-time code are asked, so no form must appear.
+ * The realm's `browser` flow starts with `auth-cookie` (ALTERNATIVE): a live SSO session skips the `forms` subflow, where the password and the
+ * OTP of the money roles are required. A forced re-authentication (`prompt=login`, `max_age`: W3-28) does reach `forms`; that is `loginAs`, which answers both.
+ */
+export async function ssoRelogin(page: Page, role: HumanRole) {
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
+}
+
+// The Auth.js session cookie: `authjs.session-token` over http (the release stack serves http://localhost), `__Secure-` over https.
+const SESSION_COOKIE = /^(__Secure-)?authjs\.session-token$/
+
+async function sessionCookie(context: BrowserContext) {
+  const found = (await context.cookies()).filter((cookie) => SESSION_COOKIE.test(cookie.name))
+  if (found.length !== 1) throw new Error(`expected one session cookie, found ${found.length}`)
+  return found[0]
+}
+
+function authSecret(): string {
+  const value = process.env.AUTH_SECRET
+  if (!value) throw new Error('AUTH_SECRET is not set')
+  return value
+}
+
+/** The session JWT behind the cookie, decoded with the stack's AUTH_SECRET (the cookie name is the salt, as in Auth.js). */
+export async function readSession(context: BrowserContext): Promise<Record<string, unknown>> {
+  const cookie = await sessionCookie(context)
+  const token = await decode({ token: cookie.value, secret: authSecret(), salt: cookie.name })
+  if (!token) throw new Error('the session cookie could not be decoded')
+  return token
+}
+
+/** Forgets the web session only: the Keycloak SSO cookies of the context stay. */
+export async function dropWebSession(context: BrowserContext) {
+  await context.clearCookies({ name: SESSION_COOKIE })
+}
+
+/**
+ * Runs `action` while the context carries the real session re-encoded with only `authTime` changed (the stack's own AUTH_SECRET and salt),
+ * then puts the real cookie back. Not a waited 15 minutes: it shows what the server does with an old auth_time, not how Keycloak ages one.
+ */
+export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: () => Promise<T>): Promise<T> {
+  const real = await sessionCookie(context)
+  const session = await readSession(context)
+  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
+  await context.addCookies([{ ...real, value: forged }])
+  try {
+    return await action()
+  } finally {
+    await context.addCookies([real])
+  }
 }

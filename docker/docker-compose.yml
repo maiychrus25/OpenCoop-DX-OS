@@ -193,8 +193,12 @@ services:
       HOSTNAME: "0.0.0.0"
       # Default provider shown when a cooperative has not picked one per agent (only used when reported by dxos-agent).
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
+      # The one switch for external LLMs, as in dxos-agent and n8n: on only for the exact value true.
+      DXOS_EXTERNAL_LLM: ${DXOS_EXTERNAL_LLM:-}
       # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
+      # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
+      DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
@@ -226,6 +230,8 @@ services:
       # env_file loads .env.local into this service; the provider keys belong to dxos-agent only (ADR 0004)
       - ANTHROPIC_API_KEY=
       - OPENAI_API_KEY=
+      # The bulletin workflow calls Groq only when this is exactly true; otherwise it asks the local Ollama.
+      - DXOS_EXTERNAL_LLM=${DXOS_EXTERNAL_LLM:-}
       - DB_TYPE=postgresdb
       - DB_POSTGRESDB_HOST=postgres
       - DB_POSTGRESDB_PORT=5432
@@ -530,6 +536,8 @@ services:
       DXOS_AGENT_ENV_DIR: /run/dxos-agent
       DXOS_LLM_MODEL: ${DXOS_LLM_MODEL:-qwen2.5:0.5b}
       # External LLM providers (ADR 0004). The keys exist only in this container; empty keys leave every agent on Ollama.
+      # The one switch for external LLMs (web and n8n read it too). Off by default: the keys below send nothing.
+      DXOS_EXTERNAL_LLM: ${DXOS_EXTERNAL_LLM:-}
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

@@ -16,6 +16,7 @@ make benchmark PROVIDER=ollama MODEL=<id model>
 ```
 
 - `PROVIDER` mặc định là `replay`. Replay trả lời từ chính dữ liệu kịch bản: không gọi mạng, không tốn tiền, chạy được trên mọi máy có `uv`.
+- `anthropic` và `openai` còn cần `DXOS_EXTERNAL_LLM=true`; khi công tắc tắt, lệnh dừng trước khi chạy ca nào và không ghi gì vào bảng.
 - `anthropic` cần biến môi trường `ANTHROPIC_API_KEY`. `ANTHROPIC_API_BASE` là tùy chọn.
 - `openai` cần `OPENAI_API_KEY` và `MODEL`, vì không có model mặc định. `OPENAI_API_BASE` là tùy chọn.
 - `ollama` đi qua cổng gateway: đặt `DXOS_GATEWAY_URL` và `DXOS_BENCH_TOKEN` (token bearer của tài khoản agent).

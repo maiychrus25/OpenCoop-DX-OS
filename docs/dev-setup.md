@@ -62,9 +62,13 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 `DXOS_LABS` (trong `.env`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để mở các tính năng còn đóng băng theo ADR 0005: MCP (`/api/mcp/tools*`), tạo lô từ thửa (`POST /api/lots`, thao tác chat `lot-create`, xuất QR lô không có mẻ) và các app đã hợp nhất vào lõi trong Kho ứng dụng. Từ 1.45.0 xưởng mini-app, agent chiến lược và việc của cán bộ (A12, A11, A8) không còn sau công tắc này, và từ 1.34.0 chế độ tự vận hành cũng vậy: chúng chạy cho mọi HTX. Compose truyền biến cho `web` và `dxos-agent`, nhưng từ 1.45.0 chỉ web còn đọc nó; web đọc giá trị lúc gọi nên không cần dựng lại ảnh, chỉ cần tạo lại container `web` sau khi đổi `.env`. Khi tắt, các route đóng băng trả 404. Workflow đã xoá ở GĐ0 (`vietnam_market_sync`, `worldbank_sync`, `faostat_sync`, `nasa_power_sync`, `wto_tariffs`) không còn trong danh sách import.
 
+### Công tắc `DXOS_MONEY_STEP_UP`
+
+`DXOS_MONEY_STEP_UP` (mẫu ở `.env.example` và `docker/.env.local.example`) mặc định trống, tức tắt. Đặt đúng `1` hoặc `true` (không phân biệt hoa thường; `on`, `yes`, `0` hay chữ gõ sai đều là tắt, như `DXOS_LABS`) thì đổi tài khoản ngân hàng của hộ, chốt kỳ quyết toán và ghi chi trả đòi đăng nhập bằng mật khẩu trong 15 phút gần nhất, nếu không API trả 401 `REAUTH_REQUIRED` và không ghi gì. Công tắc được đọc mỗi yêu cầu; đổi giá trị thì tạo lại container `web`. Giao diện chưa có hộp thoại đăng nhập lại: người dùng chỉ thấy dòng báo lỗi và phải đăng xuất rồi đăng nhập lại. Chủ dự án bật công tắc; không bật trên stack smoke, vì các script smoke dùng cookie giả không có `auth_time`.
+
 ### Việc còn lại đã biết
 
-Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.
+Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/e2e/tools/store-screenshots.spec.ts` khi có stack đang chạy.
 
 ### Tài khoản quản trị nền tảng và TOTP (Keycloak)
 
@@ -139,6 +143,18 @@ Cần docker và `apps/web/node_modules` (đã `npm install` và `npx prisma gen
 Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đường lùi của hai lần dời bảng (schema `core` từ v1.30.0, schema `app_tea` từ v1.31.0): thêm một dòng vào mỗi bảng còn trống trong tám bảng lõi và hai mươi tám bảng chè, chụp số dòng và md5 từng bảng, kiểm script lõi từ chối khi `app_tea` còn bảng, áp `scripts/schema-move-rollback-tea.sql`, so lại, áp `scripts/schema-move-rollback-core.sql`, so lại, chạy `prisma migrate deploy` lần nữa, so lại, rồi mới chạy jest. Khác một chữ là script thất bại và nêu tên bảng.
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
+
+### Chế độ CI nhanh khi phát triển (`CI_DEV_FAST`)
+
+Mặc định, pull request có thay đổi code chạy đủ tám job dựng stack của CI Quality Gate (`db-integration`, `smoke-test-docker`, `platform-smoke`, `browser-core`, `browser-store`, `apps-smoke`, `builder-smoke`, `sector-acceptance`). Khi biến repository `CI_DEV_FAST` bằng `1`, pull request và push lên nhánh khác `main` chỉ chạy các job nhanh (lint, type check, unit test, build, kiểm tra cấu trúc, REUSE và secret scan, unit test của platform, SDK quickstart, Story 0.1); tám job dựng stack bị bỏ qua. Cổng đầy đủ vẫn chạy ở ba chỗ: push vào `main` (kết quả merge), tag phát hành (`release.yml` gọi `ci.yml`), và chạy tay cho nhánh bất kỳ.
+
+- Bật: `gh variable set CI_DEV_FAST --body 1`. Tắt, tức bật lại cổng đầy đủ cho mọi pull request: `gh variable delete CI_DEV_FAST`. Không cần sửa code.
+- Chạy cổng đầy đủ cho một nhánh khi đang bật chế độ nhanh: `gh workflow run ci.yml --ref <nhánh>`.
+- Release Acceptance (nhãn `release-gate`) là workflow riêng, không đổi: thay đổi về tiền, bảo mật, dữ liệu cá nhân vẫn cần lượt chạy này trước khi merge.
+- Hệ quả phải biết: khi bật, một lỗi chỉ các job dựng stack bắt được sẽ lộ ra sau khi merge, ở lượt chạy trên `main`, không phải trước. Chỉ dùng trong giai đoạn phát triển dồn dập; tắt trước khi chốt bản phát hành.
+- Một push mới lên pull request huỷ lượt CI của push trước đó của chính pull request ấy.
+
+Logic nằm ở bước "Change Scope" của `.github/workflows/ci.yml`; `platform/tests/test_ci_change_scope.py` ghim hành vi.
 
 ### Release Acceptance (stack bản phát hành thật)
 

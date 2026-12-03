@@ -328,7 +328,7 @@ Bo góc vừa phải: 6px cho điều khiển nhỏ, 10px cho nút và ô nhập
 
 - **Nút:** `button-primary` cho một hành động chính mỗi màn hình; `button-accent` cho điểm nhấn phụ; `button-danger` cho xóa. Cao tối thiểu 44px.
 - **Thẻ:** nền `card`, viền `border`, bo 14px, đệm 16px.
-- **Sidebar:** nền `sidebar-bg`, chữ `sidebar-foreground`, cùng màu ở hai chế độ.
+- **Sidebar:** nền `sidebar-bg`, chữ `sidebar-foreground`, cùng màu ở hai chế độ. Trạng thái thu gọn được nhớ trong trình duyệt, ở `localStorage` khóa `opentea-menu-collapsed` (`1` là thu gọn); không đọc được bộ nhớ thì menu mở.
 - **Nút giao diện (`ThemeToggle`):** xoay vòng Sáng → Tối → Theo hệ thống, lưu ở `localStorage` khóa `opentea-theme`. Có tên truy cập, viền focus `border-focus`, dùng được bằng bàn phím. Có ở topbar, trang chủ và trang đăng nhập.
 - **Nút lọc (App Store):** viên thuốc cao tối thiểu 44px, bo `full`, viền `border`. Là nút bật tắt có `aria-pressed`; khi bật nền `primary-subtle`, viền và chữ `primary`, chữ đậm (không chỉ đổi màu). Các nút xếp hàng và xuống dòng, không cuộn ngang trang.
 - **Tiến trình theo bước (App Store):** danh sách có thứ tự, mỗi bước là một chấm tròn 24px kèm tên. Bước xong có dấu ✓ trên `success-subtle`, bước đang chạy là chấm `primary` và đặt `aria-current="step"`, bước hỏng có dấu ! trên `danger-subtle` kèm chữ "Lỗi"; lý do và hướng xử lý nằm trong khối `danger-subtle` có `role="alert"`. Các bước xuống dòng ở 390px.

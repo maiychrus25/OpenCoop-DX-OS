@@ -32,6 +32,7 @@ beforeEach(() => {
   process.env = { ...env, CORE_GATEWAY_URL: 'http://gateway:9081' }
   delete process.env.OLLAMA_MODEL
   delete process.env.GROQ_API_KEY
+  delete process.env.DXOS_EXTERNAL_LLM
   create.mockResolvedValue((async function* () {})())
 })
 afterAll(() => {
@@ -62,8 +63,24 @@ describe('ChatbotUseCase client selection', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  test('with a Groq key still uses Groq and never asks for a token', async () => {
+  test('with a Groq key but the external switch off never builds a Groq client and uses the gateway', async () => {
     process.env.GROQ_API_KEY = 'gsk_real'
+    await run(new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1'))
+
+    expect(ctor).toHaveBeenCalledTimes(1)
+    expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
+  })
+
+  test.each(['', '0', 'false', 'yes', '1', 'TRUE', 'True', ' true'])('with a Groq key and DXOS_EXTERNAL_LLM=%j the switch is off', async (value) => {
+    process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = value
+    await run(new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1'))
+    expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
+  })
+
+  test('with a Groq key and the external switch on uses Groq and never asks for a token', async () => {
+    process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = 'true'
     const getToken = jest.fn()
 
     await run(new ChatbotUseCase(undefined, undefined, undefined, getToken))
@@ -106,6 +123,7 @@ describe('ChatbotUseCase gateway failures', () => {
 
   test('the Groq path keeps the unavailable message even on 401', async () => {
     process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = 'true'
     failWith(401)
     expect(await readAll(await run(new ChatbotUseCase()))).toContain('không khả dụng')
   })
