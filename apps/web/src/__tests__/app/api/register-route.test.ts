@@ -10,7 +10,7 @@ import { POST as register } from '@/app/api/register/route'
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     htxProfile: { findUnique: jest.fn() },
-    household: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn() },
+    household: { create: jest.fn(), update: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), findMany: jest.fn() },
   },
 }))
 
@@ -32,6 +32,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(prisma.htxProfile.findUnique as jest.Mock).mockResolvedValue({ htx_code: 'TC' })
   ;(prisma.household.findUnique as jest.Mock).mockResolvedValue(null)
+  ;(prisma.household.findMany as jest.Mock).mockResolvedValue([])
   jest.spyOn(logger, 'error').mockImplementation(() => undefined)
 })
 
@@ -105,6 +106,49 @@ describe('POST /api/register weak PIN', () => {
     const response = await post('203.0.113.11', { ...body, pin: '482915' })
     expect(response.status).toBe(200)
     expect((await response.json()).success).toBe(true)
+  })
+})
+
+// Public registration keeps the wide rule: a phone another cooperative holds cannot be registered here, because the Keycloak login name is the phone.
+describe('POST /api/register phone held by a household', () => {
+  const held = (rows: Array<{ htx_profile_id: string | null; keycloak_user_id: string | null }>) =>
+    (prisma.household.findMany as jest.Mock).mockResolvedValue(rows)
+  const refused = async (ip: string) => {
+    keycloak(201)
+    const response = await post(ip, { ...body, pin: '482915' })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error.message).toBe('Số điện thoại này đã được đăng ký!')
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(prisma.household.create).not.toHaveBeenCalled()
+  }
+  test('is refused when another cooperative holds the phone without an account', async () => {
+    held([{ htx_profile_id: 'htx-lb', keycloak_user_id: null }])
+    await refused('203.0.113.21')
+  })
+  test('is refused when another cooperative holds the phone with an account', async () => {
+    held([{ htx_profile_id: 'htx-lb', keycloak_user_id: 'someone' }])
+    await refused('203.0.113.22')
+  })
+  test('is refused when a household of no cooperative holds the phone', async () => {
+    held([{ htx_profile_id: null, keycloak_user_id: null }])
+    await refused('203.0.113.23')
+  })
+  test('is refused when this cooperative holds a linked household', async () => {
+    held([{ htx_profile_id: 'htx-tc', keycloak_user_id: 'someone' }])
+    await refused('203.0.113.24')
+  })
+  test('is accepted when only this cooperative holds an unlinked household: the registration claims it', async () => {
+    held([{ htx_profile_id: 'htx-tc', keycloak_user_id: null }])
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/protocol/openid-connect/token')) return new Response(JSON.stringify({ access_token: 't', expires_in: 60 }))
+      if (url.endsWith('/users')) return new Response(null, { status: 201, headers: { location: 'http://kc/users/new-user' } })
+      return new Response(JSON.stringify({ id: 'role-1', name: 'farmer' }), { status: 200 })
+    }) as unknown as typeof fetch
+    ;(prisma.household.findFirst as jest.Mock).mockResolvedValue({ id: 'household-tc', name: 'A', phone: '0901234567', address: null, parcels: [], keycloak_user_id: null })
+    const response = await post('203.0.113.25', { ...body, pin: '482915' })
+    expect(response.status).toBe(200)
+    expect(prisma.household.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'household-tc' }, data: { keycloak_user_id: 'new-user' } }))
+    expect(prisma.household.create).not.toHaveBeenCalled()
   })
 })
 

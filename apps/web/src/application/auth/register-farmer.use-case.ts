@@ -27,8 +27,8 @@ export class RegisterFarmerUseCase {
       throw new Error('Hợp tác xã không được để trống')
     }
 
-    // The phone is globally unique: refuse here, before the Keycloak user exists.
-    if (await this.householdPort.isPhoneTaken(data.phone, data.htxId)) {
+    // Public registration keeps the wide rule: the login name is the phone and unique in the realm, so another cooperative's household must not be squatted. Refuse here, before the Keycloak user exists.
+    if (await this.householdPort.isPhoneTakenInAnyHtx(data.phone, data.htxId)) {
       throw new ValidationError('Số điện thoại này đã được đăng ký!')
     }
 

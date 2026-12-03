@@ -193,7 +193,7 @@ model LegalHold {
 model Household {
   id                String   @id @default(cuid())
   name              String
-  phone             String   @unique
+  phone             String
   address           String?
   keycloak_user_id  String? // linked after farmer account created
   // Payout account for the settlement slip. Personal data: never sent to Telegram, agents or logs.
@@ -214,6 +214,9 @@ model Household {
   htx_profile_id String?
   htx_profile    HtxProfile? @relation(fields: [htx_profile_id], references: [id])
 
+  // A phone is unique per cooperative. Households with no cooperative (htx_profile_id NULL) keep a global rule through the partial
+  // unique index households_phone_unassigned_key (migration 20261204062000), which Prisma cannot express.
+  @@unique([htx_profile_id, phone])
   @@index([htx_profile_id])
   @@map("households")
 
