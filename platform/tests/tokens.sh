@@ -88,8 +88,9 @@ ensure_client() {
 user_id() { ADMIN_T="$(kc_admin_token)"; _kc GET "/users?username=$1&exact=true" | jq -r '.[0].id // empty'; }
 
 # ensure_user <username> <role> [htx_code]: resets the password and required actions, so only smoke_ users. A user of a money role
-# (manager, accountant, platform_admin) is created with the fixed dev OTP credential, because the browser flow asks that role for a code
-# and Keycloak cannot add an OTP credential to an existing user; a smoke user that exists without one is deleted and created again.
+# (manager, accountant, platform_admin) gets the fixed dev OTP credential, because the browser flow asks that role for a code: sent with
+# the create, or with the update of an existing user that has none (Keycloak 24 UserResource.updateUser creates credentials that are
+# not yet stored), so an existing smoke user keeps its id.
 ensure_user() {
   local u="$1" role="$2" htx="${3:-}" ADMIN_T id attrs='{}' otp='' body
   case "$u" in smoke_*) ;; *) fail "ensure_user manages only smoke_ users, not $u (demo users keep their password and TOTP)" ;; esac
@@ -100,16 +101,17 @@ ensure_user() {
     [ -n "$otp" ] || fail "the dev realm file has no OTP fixture for manager_tc" ;;
   esac
   id="$(_kc GET "/users?username=$u&exact=true" | jq -r '.[0].id // empty')"
-  if [ -n "$id" ] && [ -n "$otp" ] && [ "$(_kc GET "/users/$id/credentials" | jq -r 'any(.[]; .type == "otp")')" != true ]; then
-    _kc DELETE "/users/$id" >/dev/null; id=""
-  fi
   if [ -z "$id" ]; then
     body="{\"username\":\"$u\",\"email\":\"$u@example.test\",\"firstName\":\"$u\",\"lastName\":\"Smoke\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}"
     [ -z "$otp" ] || body="$(jq -c --argjson c "$otp" '. + {credentials: [$c]}' <<<"$body")"
     ALLOW_409=1 _kc POST /users "$body" >/dev/null
     id="$(_kc GET "/users?username=$u&exact=true" | jq -r '.[0].id')"
   else
-    _kc PUT "/users/$id" "{\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}" >/dev/null
+    body="{\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}"
+    if [ -n "$otp" ] && [ "$(_kc GET "/users/$id/credentials" | jq -r 'any(.[]; .type == "otp")')" != true ]; then
+      body="$(jq -c --argjson c "$otp" '. + {credentials: [$c]}' <<<"$body")"
+    fi
+    _kc PUT "/users/$id" "$body" >/dev/null
   fi
   _kc PUT "/users/$id/reset-password" "{\"type\":\"password\",\"value\":\"$SMOKE_PASSWORD\",\"temporary\":false}" >/dev/null
   local role_json; role_json="$(_kc GET "/roles/$role")"
