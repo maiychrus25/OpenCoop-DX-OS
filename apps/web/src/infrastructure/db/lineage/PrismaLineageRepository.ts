@@ -126,6 +126,11 @@ export class PrismaLineageRepository implements LineageReader {
     return (await prisma.lot.count({ where: { lot_code: lotCode, htx_profile_id: htxProfileId } })) > 0
   }
 
+  async publicShowNames(htxProfileId: string): Promise<boolean> {
+    const htx = await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { public_show_names: true } })
+    return htx?.public_show_names ?? false
+  }
+
   /** The audit chain head, or null when the audit schema is not installed (a bare dev database). */
   async auditChainHead(): Promise<{ seq: number; hash: string } | null> {
     try {

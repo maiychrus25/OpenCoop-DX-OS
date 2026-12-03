@@ -102,7 +102,7 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | total_area_ha | DOUBLE PRECISION | NOT NULL, DEFAULT 0 | Tổng diện tích (ha) |
 | created_at | TIMESTAMP(3) | NOT NULL, DEFAULT now() |  |
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
-| public_show_names | BOOLEAN | NOT NULL, DEFAULT false | Hiện tên người (hộ, người ghi nhật ký, thợ sao) trên trang QR công khai; ẩn lúc dựng trang khi `false` (`20261128160100_certificates_and_public_names`, GĐ2) |
+| public_show_names | BOOLEAN | NOT NULL, DEFAULT false | Hiện tên người (hộ, người ghi nhật ký, thợ sao) trên trang QR công khai và trong gói bằng chứng đã ký `/api/lineage/bundle`; ẩn lúc dựng trang (và trước khi ký gói) khi `false` (`20261128160100_certificates_and_public_names`, GĐ2) |
 | disease_training_consent | BOOLEAN | NOT NULL, DEFAULT false | Cho phép dùng ảnh ca bệnh đã xác nhận để huấn luyện mô hình chè; mặc định tắt, chỉ trưởng HTX (`manager`) bật (`20261128180100_disease_training_consent`, GĐ4-B). Bảng có trigger kiểm toán nên mỗi lần bật/tắt để lại sự kiện kèm người làm |
 | disease_training_consent_at | TIMESTAMP(3) | nullable | Lần đổi gần nhất của công tắc trên |
 | disease_training_consent_by | TEXT | nullable | Mã người dùng đổi công tắc gần nhất |
