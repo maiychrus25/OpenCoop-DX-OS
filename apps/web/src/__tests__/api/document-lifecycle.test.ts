@@ -139,8 +139,12 @@ describe('every new route', () => {
 
   test.each(ROUTES)('%s: does not exist while the switch is off', async (_name, run) => {
     process.env.DXOS_DOC_LIFECYCLE = ''
+    mock(auth).mockResolvedValue(null) // no session at all: still 404, because the switch is looked at first
     expect((await run()).status).toBe(404)
     expect(mock(lifecycleService)).not.toHaveBeenCalled()
+    expect(auth).not.toHaveBeenCalled()
+    expect(prisma.htxProfile.findUnique).not.toHaveBeenCalled()
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
   })
 
   test.each(ROUTES)('%s: needs a signed-in user', async (_name, run) => {
@@ -601,5 +605,102 @@ describe('the public certificate route and a stored version (the one exception t
     const draft = await draftBy(OFFICER, 'later', { documentId: ids.documentId })
     lotWith([draft.key])
     expect((await get(draft.key)).status).toBe(403)
+  })
+})
+
+describe('the bytes of a published version cannot change after the upload window (I-1)', () => {
+  const overwrite = (key: string) => store.put(key, 'replaced through the old upload policy', 'text/markdown', 'clean')
+
+  test('the version URL answers 409 VERSION_BYTES_CHANGED, and the warning names the document and the number only', async () => {
+    const warn = jest.spyOn(require('@/lib/logger').logger, 'warn').mockImplementation(() => undefined)
+    const ids = await approved()
+    asUser('manager', 'mgr-1')
+    await publishCall(ids.documentId, ids.versionId, null)
+    overwrite(ids.key)
+    for (const [role, id] of [['manager', 'mgr-1'], ['officer', 'off-2']] as const) {
+      asUser(role, id)
+      const refused = await call(versionUrl.GET, { params: { id: ids.documentId, vid: ids.versionId } })
+      expect([refused.status, refused.body!.error!.code]).toEqual([409, 'VERSION_BYTES_CHANGED'])
+    }
+    expect(warn).toHaveBeenCalledWith('document version bytes changed', { document_id: ids.documentId, version_no: 1 })
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/quy_trinh|_store/)
+    warn.mockRestore()
+  })
+
+  test('the public certificate route answers 403 and signs nothing', async () => {
+    const ids = await approved()
+    asUser('manager', 'mgr-1')
+    await call(classification.PUT, { params: { id: ids.documentId }, method: 'PUT', body: { classification: 'PUBLIC', reason: 'đã soát nội dung' } })
+    await publishCall(ids.documentId, ids.versionId, null)
+    mock(prisma.lot.findUnique).mockResolvedValue({ status: 'QR_EXPORTED', certificate_keys: [ids.key], htx_profile: { htx_code: 'TC' } })
+    const get = () => certificate.GET(new Request(`http://localhost/api/lot/L1/certificate?key=${encodeURIComponent(ids.key)}`), { params: Promise.resolve({ lot_code: 'L1' }) })
+    expect((await get()).status).toBe(302)
+    overwrite(ids.key)
+    jest.spyOn(require('@/lib/logger').logger, 'warn').mockImplementation(() => undefined)
+    expect((await get()).status).toBe(403)
+  })
+})
+
+describe('lowering a level is not a one-person act (I-4)', () => {
+  const classify = (id: string, body: object) => call(classification.PUT, { params: { id }, method: 'PUT', body })
+
+  test('the author of any version cannot lower the level, with or without a reason; another manager can, with one', async () => {
+    const ids = await draftBy(MANAGER_1) // mgr-1 wrote version 1 of this document
+    asUser('manager', 'mgr-1')
+    expect((await classify(ids.documentId, { classification: 'INTERNAL' })).status).toBe(400) // the reason is asked first
+    expect((await classify(ids.documentId, { classification: 'INTERNAL', reason: 'đã soát nội dung' })).body!.error!.code).toBe('SELF_APPROVAL_FORBIDDEN')
+    expect(port.documents.find((d) => d.id === ids.documentId)?.classification).toBe('CONFIDENTIAL')
+    asUser('manager', 'mgr-2')
+    expect((await classify(ids.documentId, { classification: 'INTERNAL', reason: 'đã soát nội dung' })).status).toBe(200)
+    expect(port.classifications.at(-1)).toMatchObject({ classification: 'INTERNAL', reason: 'đã soát nội dung' })
+  })
+
+  test('raising the level stays open to the author', async () => {
+    const ids = await draftBy(MANAGER_1)
+    asUser('manager', 'mgr-1')
+    expect((await classify(ids.documentId, { classification: 'SECRET' })).status).toBe(200)
+  })
+
+  test('a manager who wrote no version can lower on their own', async () => {
+    const ids = await draftBy(OFFICER)
+    asUser('manager', 'mgr-1')
+    expect((await classify(ids.documentId, { classification: 'INTERNAL', reason: 'đã soát nội dung' })).status).toBe(200)
+  })
+})
+
+describe('adopting never reveals a key the caller could not read (m-9)', () => {
+  test('an officer adopting a SECRET-labelled file gets the answer of an unknown key and nothing is copied', async () => {
+    const key = 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556690-contract.md'
+    store.put(key, 'secret text')
+    labels.set(key, 'SECRET')
+    asUser('officer', 'off-1')
+    const refused = await call(adopt.POST, { body: { key } })
+    const unknown = await call(adopt.POST, { body: { key: 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556691-none.md' } })
+    expect([refused.status, refused.body]).toEqual([unknown.status, unknown.body])
+    expect(store.copies).toEqual([])
+    asUser('manager', 'mgr-1')
+    expect((await call(adopt.POST, { body: { key } })).body!.data.classification).toBe('SECRET')
+  })
+})
+
+describe('the catalogue of an officer lists active documents only (m-10)', () => {
+  test('an archived document is out for an officer and in for a manager', async () => {
+    const ids = await approved()
+    asUser('manager', 'mgr-1')
+    await publishCall(ids.documentId, ids.versionId, null)
+    port.documents.find((d) => d.id === ids.documentId)!.state = 'ARCHIVED'
+    asUser('officer', 'off-2')
+    expect((await call(catalog.GET)).body!.data).toEqual([])
+    asUser('manager', 'mgr-1')
+    expect((await call(catalog.GET)).body!.data).toHaveLength(1)
+  })
+})
+
+describe('a document cannot join a closed space (I-8)', () => {
+  test('creating in a closed space is 409 SPACE_CLOSED even when the service check was passed first', async () => {
+    const space = (await call(spaces.POST, { body: { zone: 'PROJECTS', name: 'Vụ thu', due_on: '2027-04-30' } })).body!.data
+    await call(closeSpace.POST, { params: { id: space.id }, body: { decisions: [] } })
+    // The repository refuses by itself (FOR SHARE on the active space), whatever the service saw before.
+    await expect(port.createDocument({ htxProfileId: 'htx-tc', spaceId: space.id, zone: 'PROJECTS', title: 'x', docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o' })).rejects.toMatchObject({ code: 'SPACE_CLOSED' })
   })
 })

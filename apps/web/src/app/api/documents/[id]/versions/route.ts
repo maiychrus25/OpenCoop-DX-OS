@@ -15,8 +15,8 @@ const versionSchema = z.object({
 
 /** A new DRAFT version with its own immutable key, and a signed POST policy (15 minutes) that accepts exactly that key and type. */
 export const POST = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id } = await context.params
   const body = versionSchema.parse(await req.json().catch(() => null))
   const data = await lifecycleService().startVersion(tenant, id, { fileName: body.file_name, contentType: body.content_type, changeNote: body.change_note ?? null })

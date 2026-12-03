@@ -31,10 +31,28 @@ describe('the level of a document', () => {
     expect(callers).toEqual([])
   })
 
-  test('the readers that sign, list, answer or tell go through effectiveDocumentLevel or signableDocumentKeys', () => {
-    const readers = ['lib/signable-documents.ts', 'application/chatbot/ChatbotUseCase.ts']
-    for (const file of readers) {
-      expect(fs.readFileSync(path.join(SRC, file), 'utf8')).toContain('effectiveDocumentLevel')
+  test('the readers that sign, list, answer or tell go through effectiveFlatLevel (the stricter of the label and the adopting document)', () => {
+    for (const file of ['lib/signable-documents.ts', 'application/chatbot/ChatbotUseCase.ts']) {
+      expect(fs.readFileSync(path.join(SRC, file), 'utf8')).toContain('effectiveFlatLevel')
     }
+  })
+
+  test('the assistant writes no level comparison of its own', () => {
+    const text = fs.readFileSync(path.join(SRC, 'application/chatbot/ChatbotUseCase.ts'), 'utf8')
+    expect(text).not.toMatch(/[=!]==?\s*'(PUBLIC|INTERNAL|CONFIDENTIAL|SECRET)'/)
+    expect(text).not.toMatch(/'(PUBLIC|INTERNAL|CONFIDENTIAL|SECRET)'\s*[=!]==?/)
+    expect(text).not.toMatch(/\blevelOf\s*\(|effectiveDocumentLevel/)
+  })
+
+  // The loaders read the labels and the adopted levels, so whoever calls them decides a level; only the shared readers may.
+  test.each([
+    ['loadDocumentLabels', ['app/api/chatbot/route.ts', 'app/api/documents/route.ts', 'lib/signable-documents.ts', 'lib/api/document-lifecycle.ts', 'infrastructure/db/document/PrismaDocumentLabelRepository.ts']],
+    ['loadAdoptedLevels', ['lib/signable-documents.ts', 'infrastructure/db/document/PrismaDocumentLifecycleRepository.ts']],
+    ['loadAllAdoptedLevels', ['infrastructure/db/document/PrismaDocumentLifecycleRepository.ts', 'infrastructure/db/document/PrismaDocumentRagPhaseRepository.ts']],
+  ])('%s is used only by %j', (name, allowed) => {
+    const users = sourceFiles(SRC)
+      .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
+      .filter((file) => new RegExp(`\\b${name}\\b`).test(fs.readFileSync(path.join(SRC, file), 'utf8')))
+    expect(users.filter((file) => !allowed.includes(file))).toEqual([])
   })
 })

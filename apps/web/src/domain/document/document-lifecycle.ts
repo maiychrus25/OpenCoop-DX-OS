@@ -27,7 +27,7 @@ export function hasStoreSegment(key: string): boolean {
     if (decoded === text) break
     text = decoded
   }
-  return [key, text].some((candidate) => candidate.split(/[\\/]+/).some((segment) => segment.trim().toLowerCase() === STORE_SEGMENT))
+  return [key, text].some((candidate) => candidate.split(/[\\/]+/).some((segment) => segment.replace(/[\s\0.]+$/, '').toLowerCase() === STORE_SEGMENT))
 }
 
 /** A key outside the namespace and a `_store` key answer the same 404, so the fence does not say what it hides. */

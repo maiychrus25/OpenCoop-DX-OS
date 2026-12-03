@@ -27,7 +27,7 @@ export interface CatalogRow {
   state: DocumentRecord['state']
   spaceId: string | null
   createdById: string
-  current: { versionId: string; versionNo: number; fileName: string; contentType: string; storageKey: string; publishedAt: Date | null } | null
+  current: { versionId: string; versionNo: number; fileName: string; contentType: string; storageKey: string; etag: string | null; publishedAt: Date | null } | null
   latest: { versionId: string; versionNo: number; reviewState: ReviewState; createdById: string } | null
 }
 
@@ -89,8 +89,8 @@ export interface DocumentLifecyclePort {
   findVersion(htxProfileId: string, documentId: string, versionId: string): Promise<VersionRecord | null>
   listVersions(htxProfileId: string, documentId: string): Promise<VersionRecord[]>
   /** Writes the server-side hash, size and etag once; false when the version is not a DRAFT without them. */
-  completeVersion(input: { htxProfileId: string; versionId: string; sha256: string; sizeBytes: number; etag: string }): Promise<boolean>
-  submitVersion(htxProfileId: string, versionId: string): Promise<boolean>
+  completeVersion(input: { htxProfileId: string; versionId: string; actorId: string; sha256: string; sizeBytes: number; etag: string }): Promise<boolean>
+  submitVersion(htxProfileId: string, versionId: string, actorId: string): Promise<boolean>
   reviewVersion(input: { htxProfileId: string; versionId: string; reviewerId: string; decision: 'APPROVED' | 'REJECTED'; note: string | null }): Promise<boolean>
 
   findPublicationByKey(htxProfileId: string, documentId: string, idempotencyKey: string): Promise<(PublicationRow & { requestHash: string; versionNo: number | null }) | null>
@@ -98,6 +98,6 @@ export interface DocumentLifecyclePort {
   applyPublication(input: PublicationInput): Promise<PublicationOutcome>
   history(htxProfileId: string, documentId: string): Promise<PublicationRow[]>
 
-  /** True when the key is the current, published version of a PUBLIC document of the cooperative (the public certificate route). */
-  isPublishedPublicKey(htxCode: string, key: string): Promise<boolean>
+  /** The current, published version of a PUBLIC document of the cooperative that has this key (the public certificate route), or null. */
+  findPublishedPublicVersion(htxCode: string, key: string): Promise<{ documentId: string; versionNo: number; etag: string | null } | null>
 }

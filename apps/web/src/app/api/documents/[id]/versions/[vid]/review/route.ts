@@ -14,8 +14,8 @@ const reviewSchema = z.object({
 
 /** Manager only, and never the author of the version (also with one manager): the draft of a manager waits for another manager. */
 export const POST = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string; vid: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id, vid } = await context.params
   const body = reviewSchema.parse(await req.json().catch(() => null))
   return NextResponse.json({ data: await lifecycleService().reviewVersion(tenant, id, vid, { decision: body.decision, note: body.note ?? null }) })

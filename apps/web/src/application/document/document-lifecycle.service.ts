@@ -12,6 +12,7 @@ import type { CatalogRow, DocumentLifecyclePort, SpaceRecord } from '@/domain/do
 import type { DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
 import { publishProblem, reviewProblem, submitProblem, type PublicationAction } from '@/domain/document/publication-rules'
 import { isSeedTemplate, seedPathOf } from '@/domain/document/seed-templates'
+import { logger } from '@/lib/logger'
 import { ConflictError, ForbiddenError, NotFoundError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { DOCUMENT_MAX_BYTES } from './generate-document-upload-url.usecase'
 
@@ -119,6 +120,10 @@ export class DocumentLifecycleService {
     const document = await this.documentOf(actor, documentId)
     const lowering = (['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'SECRET'] as const).indexOf(input.classification) < (['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'SECRET'] as const).indexOf(document.classification)
     if (lowering && !input.reason?.trim()) throw new ValidationError('Hạ mức phân loại cần nêu lý do.', 'REASON_REQUIRED')
+    // One person cannot write a version and then lower its level: the author of any version needs another manager for that (raising is open).
+    if (lowering && (await this.port.listVersions(actor.htxProfileId, documentId)).some((version) => version.createdById === actor.userId)) {
+      throw new ForbiddenError('Người đã soạn một phiên bản của tài liệu này không được tự hạ mức phân loại; cần một quản lý khác.', 'SELF_APPROVAL_FORBIDDEN')
+    }
     const done = await this.port.setClassification({ htxProfileId: actor.htxProfileId, documentId, classification: input.classification, aiAllowed: input.aiAllowed, actorId: actor.userId, reason: input.reason?.trim() || null })
     if (!done) throw new NotFoundError('Không tìm thấy tài liệu')
     return { document_id: documentId, classification: input.classification, previous_classification: done.previous }
@@ -134,6 +139,11 @@ export class DocumentLifecycleService {
     if (!zone || input.key.endsWith('/') || last === FOLDER_MARKER || input.key !== documentLabelKey(input.key)) {
       throw new ValidationError('Cần chọn một tệp tài liệu gốc trong Projects, Areas, Resources hoặc Archives.', 'ADOPT_NOT_ALLOWED')
     }
+    // A caller who could not read the flat file at its current level gets the answer of an unknown key, before storage is touched.
+    const label = (await this.loadLabels(actor.htxCode, [input.key])).get(input.key)
+    if (!canSignDocument(effectiveDocumentLevel({ managed: false, key: input.key, label }), actor.role === 'manager' ? 'manager' : 'member')) {
+      throw new NotFoundError('Không tìm thấy tài liệu')
+    }
     const source = await this.store.stat(input.key)
     if (!source) throw new NotFoundError('Không tìm thấy tài liệu')
     if (source.size > DOCUMENT_MAX_BYTES) throw new UnprocessableError('FILE_TOO_LARGE', 'Tệp lớn hơn giới hạn của kho tài liệu.')
@@ -148,7 +158,6 @@ export class DocumentLifecycleService {
     if (!copied) throw new ConflictError('COPY_MISSING', 'Không sao chép được tệp, hãy thử lại.')
     const sha256 = sha256Of(bytes)
 
-    const label = (await this.loadLabels(actor.htxCode, [input.key])).get(input.key)
     // An existing label becomes the classification; without one the file is CONFIDENTIAL, except a seed template (path and sha256).
     const level = label ?? (isSeedTemplate(seedPathOf(input.key, actor.htxCode), sha256) ? 'INTERNAL' : effectiveDocumentLevel({ managed: false, key: input.key }))
     const adopted = await this.port.adoptDocument({
@@ -197,7 +206,7 @@ export class DocumentLifecycleService {
     const after = await this.store.stat(version.storageKey)
     if (!after || after.etag !== object.etag) throw new ConflictError('OBJECT_CHANGED', 'Tệp đổi trong lúc đọc, hãy hoàn tất lại.')
     const sha256 = sha256Of(bytes)
-    if (!(await this.port.completeVersion({ htxProfileId: actor.htxProfileId, versionId, sha256, sizeBytes: bytes.length, etag: object.etag }))) {
+    if (!(await this.port.completeVersion({ htxProfileId: actor.htxProfileId, versionId, actorId: actor.userId, sha256, sizeBytes: bytes.length, etag: object.etag }))) {
       throw new ConflictError('ALREADY_COMPLETED', 'Phiên bản này đã hoàn tất.')
     }
     return { version_id: version.id, sha256, size_bytes: bytes.length, completed: true }
@@ -212,7 +221,7 @@ export class DocumentLifecycleService {
     if (problem === 'NOT_DRAFT') throw new ConflictError('NOT_DRAFT', 'Phiên bản này không còn là bản nháp.')
     if (problem === 'NOT_COMPLETED') throw new ConflictError('UPLOAD_NOT_COMPLETED', 'Hãy hoàn tất tải lên trước khi gửi duyệt.')
     await this.assertIntact(version)
-    if (!(await this.port.submitVersion(actor.htxProfileId, versionId))) throw new ConflictError('NOT_DRAFT', 'Phiên bản này không còn là bản nháp.')
+    if (!(await this.port.submitVersion(actor.htxProfileId, versionId, actor.userId))) throw new ConflictError('NOT_DRAFT', 'Phiên bản này không còn là bản nháp.')
     return { version_id: versionId, review_state: 'SUBMITTED' as const }
   }
 
@@ -320,7 +329,7 @@ export class DocumentLifecycleService {
 
   private listedFor(row: CatalogRow, actor: LifecycleActor): boolean {
     if (actor.role === 'manager') return true
-    if (!this.visibleTo(row.classification, actor)) return false
+    if (row.state !== 'ACTIVE' || !this.visibleTo(row.classification, actor)) return false
     return row.current !== null || row.latest?.createdById === actor.userId || row.createdById === actor.userId
   }
 
@@ -335,11 +344,28 @@ export class DocumentLifecycleService {
       throw new ForbiddenError('Bạn không có quyền đọc tài liệu ở mức này.')
     }
     await this.assertClean(version)
+    await this.assertLive(document.id, version)
     return { url: await this.store.downloadUrl(version.storageKey, READ_SECONDS), expiresIn: READ_SECONDS }
   }
 
-  /** The public certificate route: a `_store/` key is served only as the effective, approved, scanned version of a PUBLIC document of the cooperative. */
+  /** A read needs the object that was hashed: if its etag is no longer the recorded one, the bytes changed after the upload window and nothing is served. */
+  private async assertLive(documentId: string, version: VersionRecord): Promise<void> {
+    const object = await this.store.stat(version.storageKey)
+    if (!object || !version.etag || object.etag !== version.etag) {
+      logger.warn('document version bytes changed', { document_id: documentId, version_no: version.versionNo })
+      throw new ConflictError('VERSION_BYTES_CHANGED', 'Tệp trong kho không còn khớp với bản đã ghi; không thể đọc.')
+    }
+  }
+
+  /** The public certificate route: a `_store/` key is served only as the effective, approved, scanned version of a PUBLIC document of the cooperative, with the bytes that were hashed. */
   async isServablePublicKey(htxCode: string, key: string): Promise<boolean> {
-    return (await this.port.isPublishedPublicKey(htxCode, key)) && (await this.store.scanStatus(key)) === 'clean'
+    const found = await this.port.findPublishedPublicVersion(htxCode, key)
+    if (!found) return false
+    const object = await this.store.stat(key)
+    if (!object || !found.etag || object.etag !== found.etag) {
+      logger.warn('document version bytes changed', { document_id: found.documentId, version_no: found.versionNo })
+      return false
+    }
+    return (await this.store.scanStatus(key)) === 'clean'
   }
 }

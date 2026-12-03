@@ -9,10 +9,10 @@ import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentRecord, VersionRecord } from '@/domain/document/document-lifecycle'
 import type { CatalogRow, DocumentLifecyclePort, PublicationRow, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
 import type { DocumentObjectStore, ScanStatus } from '@/domain/document/ports/document-object-store.port'
-import type { ApprovePhaseOutcome, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
+import type { ApprovePhaseOutcome, ApprovePhaseResult, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
 import { isAdjacentPhase, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { decidePublication } from '@/domain/document/publication-rules'
-import { NotFoundError } from '@/domain/errors'
+import { ConflictError, NotFoundError } from '@/domain/errors'
 
 type StoredVersion = VersionRecord & { adoptedFromKey: string | null; changeNote: string | null }
 type StoredPublication = PublicationRow & { documentId: string; htxProfileId: string; idempotencyKey: string; requestHash: string; versionNo: number | null }
@@ -63,6 +63,7 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
   }
 
   async createDocument(input: Parameters<DocumentLifecyclePort['createDocument']>[0]) {
+    if (input.spaceId && this.spaces.find((space) => space.id === input.spaceId)?.status !== 'ACTIVE') throw new ConflictError('SPACE_CLOSED', 'closed')
     const doc: DocumentRecord = {
       id: randomUUID(), htxProfileId: input.htxProfileId, spaceId: input.spaceId, zone: input.zone, title: input.title, docKind: input.docKind,
       classification: input.classification ?? 'CONFIDENTIAL', aiAllowed: true, ownerUserId: input.ownerUserId, currentVersionId: null, state: input.state ?? 'ACTIVE', createdById: input.actorId,
@@ -79,7 +80,7 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
       const published = this.publications.filter((p) => p.documentId === d.id && p.versionId === d.currentVersionId && p.action === 'PUBLISH').pop()
       return {
         id: d.id, title: d.title, zone: d.zone, docKind: d.docKind, classification: d.classification, aiAllowed: d.aiAllowed, state: d.state, spaceId: d.spaceId, createdById: d.createdById,
-        current: current ? { versionId: current.id, versionNo: current.versionNo, fileName: current.fileName, contentType: current.contentType, storageKey: current.storageKey, publishedAt: published?.at ?? null } : null,
+        current: current ? { versionId: current.id, versionNo: current.versionNo, fileName: current.fileName, contentType: current.contentType, storageKey: current.storageKey, etag: current.etag, publishedAt: published?.at ?? null } : null,
         latest: latest ? { versionId: latest.id, versionNo: latest.versionNo, reviewState: latest.reviewState, createdById: latest.createdById } : null,
       }
     })
@@ -124,7 +125,7 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
     Object.assign(v, { sha256: input.sha256, sizeBytes: input.sizeBytes, etag: input.etag })
     return true
   }
-  async submitVersion(htx: string, versionId: string) {
+  async submitVersion(htx: string, versionId: string, _actorId: string) {
     const v = this.versions.find((x) => x.id === versionId && x.htxProfileId === htx)
     if (!v || v.reviewState !== 'DRAFT' || !v.sha256) return false
     v.reviewState = 'SUBMITTED'
@@ -163,8 +164,12 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
     return { decision: 'apply', documentId: input.documentId, action: input.action, versionId: input.versionId, versionNo: publication.versionNo, at: publication.at } as const
   }
   async history(htx: string, documentId: string) { return this.publications.filter((p) => p.htxProfileId === htx && p.documentId === documentId).map((p) => this.asRow(p)) }
-  async isPublishedPublicKey(_htxCode: string, key: string) {
-    return this.documents.some((d) => d.classification === 'PUBLIC' && d.state === 'ACTIVE' && this.versions.some((v) => v.id === d.currentVersionId && v.storageKey === key && v.reviewState === 'APPROVED'))
+  async findPublishedPublicVersion(_htxCode: string, key: string) {
+    for (const d of this.documents) {
+      const v = this.versions.find((x) => x.id === d.currentVersionId && x.storageKey === key && x.reviewState === 'APPROVED')
+      if (d.classification === 'PUBLIC' && d.state === 'ACTIVE' && v) return { documentId: d.id, versionNo: v.versionNo, etag: v.etag }
+    }
+    return null
   }
 }
 
@@ -173,7 +178,7 @@ export class FakeRagPhasePort implements DocumentRagPhasePort {
   requests: (RagPhaseRequest & { htxProfileId: string })[] = []
   changes: (RagPhaseChange & { htxProfileId: string })[] = []
   labelledFlatFiles = 0
-  adopted = new Set<string>()
+  adopted = new Map<string, DocumentLevel>()
 
   async currentPhase(htx: string): Promise<RagPhase> { return this.changes.filter((c) => c.htxProfileId === htx).at(-1)?.toPhase ?? 'A' }
   async pendingRequest(htx: string) { return this.requests.find((r) => r.htxProfileId === htx && r.status === 'PENDING') ?? null }
@@ -185,17 +190,19 @@ export class FakeRagPhasePort implements DocumentRagPhasePort {
     this.requests.push(request)
     return request
   }
-  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; difference: RagDifference }): Promise<ApprovePhaseOutcome> {
+  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase) => Promise<RagDifference> }): Promise<ApprovePhaseResult> {
+    const refused = (outcome: ApprovePhaseOutcome): ApprovePhaseResult => ({ outcome, from: null, difference: null })
     const request = await this.findRequest(input.htxProfileId, input.requestId)
-    if (!request) return 'not_found'
-    if (request.status !== 'PENDING') return 'not_pending'
-    if (request.requestedById === input.approverId) return 'self_approval'
+    if (!request) return refused('not_found')
+    if (request.status !== 'PENDING') return refused('not_pending')
+    if (request.requestedById === input.approverId) return refused('self_approval')
     const from = await this.currentPhase(input.htxProfileId)
-    if (!isAdjacentPhase(from, request.toPhase)) return 'not_adjacent'
-    this.changes.push({ id: randomUUID(), htxProfileId: input.htxProfileId, seq: this.changes.length + 1, fromPhase: from, toPhase: request.toPhase, requestedById: request.requestedById, approvedById: input.approverId, approvedAt: new Date(), difference: input.difference })
+    if (!isAdjacentPhase(from, request.toPhase)) return refused('not_adjacent')
+    const difference = await input.measure(from, request.toPhase)
+    this.changes.push({ id: randomUUID(), htxProfileId: input.htxProfileId, seq: this.changes.length + 1, fromPhase: from, toPhase: request.toPhase, requestedById: request.requestedById, approvedById: input.approverId, approvedAt: new Date(), difference })
     request.status = 'APPROVED'
-    return 'approved'
+    return { outcome: 'approved', from, difference }
   }
   async countLabelledFlatFiles() { return this.labelledFlatFiles }
-  async adoptedFlatKeys() { return this.adopted as ReadonlySet<string> }
+  async adoptedFlatLevels() { return this.adopted as ReadonlyMap<string, DocumentLevel> }
 }

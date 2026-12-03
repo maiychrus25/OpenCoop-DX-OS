@@ -13,6 +13,7 @@ afterEach(() => { if (before === undefined) delete process.env.DXOS_DOC_LIFECYCL
 const STORE_FORMS = [
   'para/TC/_store/', 'para/TC/_store/d1/v0001/a.pdf', 'para/TC/%5Fstore/d1/v0001/a.pdf', 'para/TC/%5fSTORE/d1', 'para/TC/%255Fstore/d1',
   'para/TC/_STORE/d1', 'para/TC/_Store', 'para/TC//_store/d1', 'para/TC/./_store/d1', 'para/TC/Areas/../_store/d1', 'para/TC/_store', 'para/TC\\_store\\d1',
+  'para/TC/%255Fstore/d1', 'para/TC/%25255Fstore/d1', 'para/TC/_store./d1', 'para/TC/_store%00/d1', 'para/TC/_store%20/d1',
 ]
 
 describe('the _store/ fence', () => {
@@ -31,10 +32,13 @@ describe('the _store/ fence', () => {
     expect(() => assertNotStoreKey('para/TC/Areas/x')).not.toThrow()
   })
 
-  test('with the switch off the namespace guards behave as before', () => {
+  // Changed on purpose in fix round 1 (I-3): the exact prefix para/<htx>/_store/ is refused with the switch off too, because turning it
+  // off is the rollback. Every other form is judged as before (an upload only accepts the four PARA folders, so nothing else sits there).
+  test('with the switch off the exact store prefix is refused and every other key is judged as before', () => {
     delete process.env.DXOS_DOC_LIFECYCLE
-    for (const key of STORE_FORMS.filter((k) => !/[%.\\]|\/\/|_Store|_STORE$/.test(k))) expect(isInDocumentRoot(key, 'TC')).toBe(true)
-    expect(() => assertReadableDocument('para/TC/_store/d1/v0001/a.pdf', 'TC')).not.toThrow()
+    for (const key of STORE_FORMS.filter((k) => !/[%.\\]|\/\/|_Store/.test(k))) expect([key, isInDocumentRoot(key, 'TC')]).toEqual([key, !/^para\/TC\/_store(\/|$)/.test(key)])
+    expect(() => assertReadableDocument('para/TC/_store/d1/v0001/a.pdf', 'TC')).toThrow('Document not found')
+    expect(isInDocumentRoot('para/TC/Areas/_store/a.pdf', 'TC')).toBe(true)
   })
 
   test.each(['1', 'true', 'TRUE'])('with the switch %s every guard refuses every form, in the root and in the market reports', (value) => {
@@ -51,7 +55,8 @@ describe('the _store/ fence', () => {
 
   test.each(['', '0', 'yes', 'on'])('the value %p leaves the switch off', (value) => {
     process.env.DXOS_DOC_LIFECYCLE = value
-    expect(isInDocumentRoot('para/TC/_store/d1/a.pdf', 'TC')).toBe(true)
+    expect(isInDocumentRoot('para/TC/Areas/_store/d1/a.pdf', 'TC')).toBe(true)
+    expect(isInDocumentRoot('para/TC/_store/d1/a.pdf', 'TC')).toBe(false) // the exact prefix is closed whatever the value
   })
 })
 

@@ -17,15 +17,15 @@ const present = (space: { id: string; zone: string; name: string; slug: string; 
   ({ id: space.id, zone: space.zone, name: space.name, slug: space.slug, owner_user_id: space.ownerUserId, due_on: space.dueOn, status: space.status })
 
 export const GET = withErrorHandler(async () => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   return NextResponse.json({ data: (await lifecycleService().listSpaces(tenant)).map(present) })
 })
 
 /** Manager only; the owner is the manager who creates it. */
 export const POST = withErrorHandler(async (req: Request) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const body = spaceSchema.parse(await req.json().catch(() => null))
   const space = await lifecycleService().createSpace(tenant, { zone: body.zone, name: body.name, dueOn: body.due_on ?? null })
   return NextResponse.json({ data: present(space) }, { status: 201 })

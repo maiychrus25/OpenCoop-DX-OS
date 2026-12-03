@@ -14,8 +14,8 @@ const withdrawSchema = z.object({
 
 /** Manager only: the document keeps its versions and has no effective version until a new publish; the assistant then answers "not available". */
 export const POST = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id } = await context.params
   const idempotencyKey = idempotencyKeyOf(req)
   const body = withdrawSchema.parse(await req.json().catch(() => null))

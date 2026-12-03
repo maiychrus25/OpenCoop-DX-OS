@@ -14,8 +14,8 @@ const closeSchema = z.object({
 
 /** Closing deletes nothing: every document gets one decision and is kept read-only in ARCHIVES. */
 export const POST = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id } = await context.params
   const body = closeSchema.parse(await req.json().catch(() => null))
   await lifecycleService().closeSpace(tenant, id, body.decisions.map((d) => ({ documentId: d.document_id, decision: d.decision })), body.note ?? null)

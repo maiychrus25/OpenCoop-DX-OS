@@ -14,8 +14,8 @@ const adoptSchema = z.object({
 
 /** Copies one flat file into the immutable store as version 1 (a draft); the flat key is never pointed at and never changed. */
 export const POST = withErrorHandler(async (req: Request) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const body = adoptSchema.parse(await req.json().catch(() => null))
   return NextResponse.json({ data: await lifecycleService().adopt(tenant, body) }, { status: 201 })
 })

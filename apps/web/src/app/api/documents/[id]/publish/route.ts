@@ -16,8 +16,8 @@ const publishSchema = z.object({
 
 /** Manager only; needs the `Idempotency-Key` header. A stale expected version is 409; the same key and the same body returns the first result. */
 export const POST = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id } = await context.params
   const idempotencyKey = idempotencyKeyOf(req)
   const body = publishSchema.parse(await req.json().catch(() => null))

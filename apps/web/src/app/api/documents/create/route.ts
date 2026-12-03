@@ -17,8 +17,8 @@ const createSchema = z.object({
 
 /** A managed document with no version yet; its level starts at CONFIDENTIAL. */
 export const POST = withErrorHandler(async (req: Request) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const body = createSchema.parse(await req.json().catch(() => null))
   const created = await lifecycleService().createDocument(tenant, { title: body.title, zone: body.zone, docKind: body.doc_kind, spaceId: body.space_id ?? null })
   return NextResponse.json({ data: { id: created.id, title: created.title, zone: created.zone, doc_kind: created.docKind, classification: created.classification, state: created.state } }, { status: 201 })

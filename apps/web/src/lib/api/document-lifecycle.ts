@@ -22,7 +22,7 @@ export function lifecycleService(): DocumentLifecycleService {
 }
 
 export function ragService(): DocumentRagService {
-  return new DocumentRagService(new PrismaDocumentRagPhaseRepository(), new PrismaDocumentLifecycleRepository())
+  return new DocumentRagService(new PrismaDocumentRagPhaseRepository(), new PrismaDocumentLifecycleRepository(), new MinioDocumentObjectStore())
 }
 
 /** For the assistant: undefined while the switch is off (the assistant then reads as before). A failure makes it read nothing from the catalogue. */

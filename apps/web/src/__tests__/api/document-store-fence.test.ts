@@ -31,7 +31,7 @@ const mock = (fn: unknown) => fn as jest.Mock
 const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn(), statDocument: jest.fn() }
 const sign = jest.fn()
 const STORE_KEY = 'para/TC/_store/d1/v0001/a.pdf'
-const FORMS = ['para/TC/_store/d1/v0001/a.pdf', 'para/TC/%5Fstore/d1/v0001/a.pdf', 'para/TC/_STORE/d1/v0001/a.pdf', 'para/TC//_store/d1/a.pdf', 'para/TC/Areas/../_store/d1/a.pdf', 'para/TC/./_store/d1/a.pdf']
+const FORMS = ['para/TC/_store/d1/v0001/a.pdf', 'para/TC/%5Fstore/d1/v0001/a.pdf', 'para/TC/_STORE/d1/v0001/a.pdf', 'para/TC//_store/d1/a.pdf', 'para/TC/Areas/../_store/d1/a.pdf', 'para/TC/./_store/d1/a.pdf', 'para/TC/%255Fstore/d1/a.pdf', 'para/TC/%25255Fstore/d1/a.pdf', 'para/TC/Areas/_store\\x/d1/a.pdf', 'para/TC/_store%00/d1/a.pdf', 'para/TC/_store./d1/a.pdf', 'para/TC/_store%20/d1/a.pdf']
 
 const listRequest = (path: string) => new Request(`http://localhost/api/documents?path=${encodeURIComponent(path)}`)
 const urlRequest = (key: string) => new Request(`http://localhost/api/documents/url?key=${encodeURIComponent(key)}`)
@@ -126,20 +126,32 @@ describe('lifecycle on: every old path refuses _store/', () => {
   })
 })
 
-describe('lifecycle off: the old routes behave as before and read nothing more', () => {
-  test('a store-looking key is treated like any key of the cooperative: same status, same body, no extra database read', async () => {
-    storage.listDocuments.mockResolvedValue([{ name: '_store', size: 0, uploadDate: new Date('2026-01-01'), key: 'para/TC/_store/', isDir: true }])
+describe('lifecycle off: the old routes behave as before and read nothing more, except that the store prefix stays closed', () => {
+  // Decided in fix round 1 (I-3): turning the switch off is the documented rollback, so it must not open para/<htx>/_store/.
+  // These expectations changed on purpose: the root `_store/` folder is not listed, and a key under it is 404 (it was listed and signed before).
+  test('the exact prefix para/<htx>/_store/ is refused and not listed; any other key is treated as before, with no extra database read', async () => {
+    storage.listDocuments.mockResolvedValue([
+      { name: '_store', size: 0, uploadDate: new Date('2026-01-01'), key: 'para/TC/_store/', isDir: true },
+      { name: 'Areas', size: 0, uploadDate: new Date('2026-01-01'), key: 'para/TC/Areas/', isDir: true },
+    ])
     const listed = await list.GET(listRequest('para/TC/'), {})
     expect(listed.status).toBe(200)
-    expect((await listed.json()).data.documents).toHaveLength(1)
-    expect((await url.GET(urlRequest(STORE_KEY), {})).status).toBe(200)
+    expect((await listed.json()).data.documents.map((d: { key: string }) => d.key)).toEqual(['para/TC/Areas/'])
+    expect((await url.GET(urlRequest(STORE_KEY), {})).status).toBe(404)
+    expect((await list.GET(listRequest('para/TC/_store/'), {})).status).toBe(404)
+    expect((await upload.POST(uploadRequest('para/TC/_store/'), {})).status).toBeGreaterThanOrEqual(400)
+    expect((await url.GET(urlRequest('para/TC/Areas/a.pdf'), {})).status).toBe(200)
     expect((await upload.POST(uploadRequest('para/TC/Areas/'), {})).status).toBe(200)
     expect(prisma.$queryRaw).not.toHaveBeenCalled()
     expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
   })
 
-  test('the public certificate route signs a key attached to the lot', async () => {
-    expect((await certificate.GET(certificateRequest(STORE_KEY), certificateContext)).status).toBe(302)
-    expect(sign).toHaveBeenCalledWith(STORE_KEY, 3600)
+  test('the public certificate route does not sign a key under the store prefix, even when the lot names it', async () => {
+    expect((await certificate.GET(certificateRequest(STORE_KEY), certificateContext)).status).toBe(403)
+    expect(sign).not.toHaveBeenCalled()
+  })
+
+  test('a store-looking segment deeper in the tree is still an ordinary key while the switch is off (the wide check is behind the switch)', async () => {
+    expect((await url.GET(urlRequest('para/TC/Areas/_store/a.pdf'), {})).status).toBe(200)
   })
 })

@@ -26,7 +26,9 @@ export class ListDocumentsUseCase {
     }
     
     let documents = await this.storagePort.listDocuments(prefix)
-    // Lifecycle on: the `_store/` folder of managed documents is not listed (design 4.3a).
+    // The `_store/` folder of managed documents is never listed, with the switch on or off (turning it off is the rollback); with it on,
+    // any other entry that has a `_store` segment goes too (design 4.3a).
+    documents = documents.filter(({ key }) => !/^para\/[^/]+\/_store\/?$/.test(key))
     if (isDocLifecycleEnabled()) documents = documents.filter(({ key }) => !hasStoreSegment(key))
     
     // Sort directories first, then by uploadDate descending

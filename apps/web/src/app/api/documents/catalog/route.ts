@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 
 /** The managed documents the role may see. Officer and manager only: accountant and farmer get 403. */
 export const GET = withErrorHandler(async () => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   return NextResponse.json({ data: await lifecycleService().catalog(tenant) })
 })

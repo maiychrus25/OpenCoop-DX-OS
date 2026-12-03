@@ -16,8 +16,8 @@ const classificationSchema = z.object({
 
 /** Manager only. Lowering the level needs a reason. A document without a label stays CONFIDENTIAL and never reaches the assistant. */
 export const PUT = withErrorHandler(async (req: Request, context: { params: Promise<{ id: string }> }) => {
+  assertLifecycleOn() // before the sign-in: with the switch off nothing reads the session or the database
   const tenant = await requireTenant()
-  assertLifecycleOn()
   const { id } = await context.params
   const body = classificationSchema.parse(await req.json().catch(() => null))
   return NextResponse.json({ data: await lifecycleService().classify(tenant, id, { classification: body.classification, aiAllowed: body.ai_allowed, reason: body.reason }) })
