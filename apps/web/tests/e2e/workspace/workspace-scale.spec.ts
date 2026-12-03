@@ -37,7 +37,11 @@ async function boxOf(locator: Locator, what: string): Promise<Box> {
 async function wheelToEnd(page: Page, action: Locator): Promise<void> {
   const form = page.locator('form', { has: action })
   const formBox = await boxOf(form, 'the form of the primary action')
-  await page.mouse.move(formBox.x + formBox.width + 12, formBox.y + formBox.height / 2)
+  const view = page.viewportSize()!
+  // The point is kept inside the visible part of the form, so it cannot fall off the screen or outside the form.
+  const top = Math.max(formBox.y, 0)
+  const bottom = Math.min(formBox.y + formBox.height, view.height)
+  await page.mouse.move(Math.min(formBox.x + formBox.width + 12, view.width - 1), (top + bottom) / 2)
   await page.mouse.wheel(0, 3000)
   await expect.poll(() => action.evaluate((el: Element) => {
     let node = el.parentElement
@@ -46,7 +50,10 @@ async function wheelToEnd(page: Page, action: Locator): Promise<void> {
   })).toBe(true)
 }
 
-/** Checks the primary action once it is reachable: viewport, route window, topmost at the centre, and clear of the Dock's box. */
+/**
+ * Checks the primary action once it is reachable: inside the viewport, topmost at its centre point, and clear of the Dock's box.
+ * No route-window bound is checked, because the lot form is a viewport-level overlay.
+ */
 async function expectReachablePrimaryAction(page: Page, action: Locator, label: string, testInfo: TestInfo): Promise<void> {
   await wheelToEnd(page, action)
   await testInfo.attach(`${label}.png`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' })
@@ -69,6 +76,11 @@ async function expectReachablePrimaryAction(page: Page, action: Locator, label: 
   expect(intersects(dock, button), `${label}: the Dock does not overlap the primary action (Dock ${JSON.stringify(dock)})`).toBe(false)
 }
 
+/** The scale is asserted, not assumed: the 80% default and the 100% set by keycloakLogin must both be in effect. */
+async function expectScale(page: Page, percent: number): Promise<void> {
+  await expect(page.getByTestId('workspace-shell')).toHaveCSS('zoom', percent === 80 ? '0.8' : '1')
+}
+
 async function openLotForm(page: Page): Promise<void> {
   await page.goto('/officer/lots')
   await page.getByRole('button', { name: '+ Tạo lô mới' }).click()
@@ -83,6 +95,7 @@ test.describe('Workspace scale: the lot form at 1280x720', () => {
       test.setTimeout(300_000)
       expect(process.env.E2E_CORE, 'the real stack is needed: set E2E_CORE=1').toBeTruthy()
       await keycloakLogin(page, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', scale.fullScale)
+      await expectScale(page, scale.percent)
       await openLotForm(page)
 
       const submit = page.getByRole('button', { name: 'Tạo lô hàng', exact: true })
@@ -92,8 +105,10 @@ test.describe('Workspace scale: the lot form at 1280x720', () => {
       await submit.click()
       const response = await created
       expect(response.ok(), 'the lot is created').toBe(true)
-      expect((await response.json()).data.lot_code).toMatch(/^TC-/)
+      const lotCode: string = (await response.json()).data.lot_code
+      expect(lotCode).toMatch(/^TC-/)
       await expect(page.getByRole('heading', { name: 'Tạo Lô hàng mới' })).toBeHidden()
+      await expect(page.getByText(lotCode, { exact: true })).toBeVisible()
     })
   }
 })
@@ -105,6 +120,7 @@ test.describe('Workspace scale: phone 390x844', () => {
       test.setTimeout(300_000)
       expect(process.env.E2E_CORE, 'the real stack is needed: set E2E_CORE=1').toBeTruthy()
       await keycloakLogin(page, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', scale.fullScale)
+      await expectScale(page, scale.percent)
       await openLotForm(page)
 
       const submit = page.getByRole('button', { name: 'Tạo lô hàng', exact: true })
@@ -114,8 +130,10 @@ test.describe('Workspace scale: phone 390x844', () => {
       await submit.click()
       const response = await created
       expect(response.ok(), 'the lot is created').toBe(true)
-      expect((await response.json()).data.lot_code).toMatch(/^TC-/)
+      const lotCode: string = (await response.json()).data.lot_code
+      expect(lotCode).toMatch(/^TC-/)
       await expect(page.getByRole('heading', { name: 'Tạo Lô hàng mới' })).toBeHidden()
+      await expect(page.getByText(lotCode, { exact: true })).toBeVisible()
     })
 
     // A second screen at 390 px with a bottom action: the farmer's journal entry form is a route page (not a modal) whose submit is the
@@ -124,6 +142,7 @@ test.describe('Workspace scale: phone 390x844', () => {
       test.setTimeout(300_000)
       expect(process.env.E2E_CORE, 'the real stack is needed: set E2E_CORE=1').toBeTruthy()
       await keycloakLogin(page, 'farmer_tc', DEMO_PASSWORD, 'farmer', scale.fullScale)
+      await expectScale(page, scale.percent)
       await page.goto('/farmer/journal/new')
       await expectReachablePrimaryAction(page, page.getByRole('button', { name: 'Gửi chờ duyệt' }), `phone-journal-${scale.percent}`, testInfo)
     })
