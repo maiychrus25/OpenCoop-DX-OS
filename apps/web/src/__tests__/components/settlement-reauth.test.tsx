@@ -243,10 +243,13 @@ test('a payout draft for a line paid in the meantime is deleted and reopens noth
   expect(posts).toHaveLength(0)
 })
 
-test('drafts of another user are deleted when the period mounts, and the own fresh close draft is not', async () => {
+test('drafts of another user are deleted when the period mounts, and a fresh draft of the same user for another period is kept', async () => {
+  const otherPeriodKey = 'opentea.money-reauth.payout.user-a.p2'
   sessionStorage.setItem('opentea.money-reauth.payout.user-b.p1', JSON.stringify({ user: 'user-b', at: Date.now(), fields: { lineId: 'lh2', method: 'CASH', ref: '' } }))
   sessionStorage.setItem('opentea.money-reauth.close.user-b.p1', '{broken')
+  sessionStorage.setItem(otherPeriodKey, JSON.stringify({ user: 'user-a', at: Date.now(), fields: { lineId: 'lh9', method: 'TRANSFER', ref: '' } }))
   render(<SettlementPeriodView periodId="p1" canClose basePath="/manager" />)
   await screen.findByRole('button', { name: 'Chốt kỳ' })
-  expect(drafts()).toEqual([])
+  expect(drafts()).toEqual([otherPeriodKey])
+  expect(JSON.parse(sessionStorage.getItem(otherPeriodKey)!).fields).toEqual({ lineId: 'lh9', method: 'TRANSFER', ref: '' })
 })
