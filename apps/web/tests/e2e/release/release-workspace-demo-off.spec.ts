@@ -6,6 +6,7 @@
 // DXOS_WORKSPACE_DEMO=1 (DXOS_DEPLOYMENT stays production): the same checks must pass both times.
 import { test, expect, type Page } from '@playwright/test'
 import { COOPS, loginAs, releasePassword } from './release-helpers'
+import { closeLauncher, openLauncher } from '../helpers/workspace-menu'
 
 const SAMPLE_WINDOW_IDS = ['files', 'members', 'agent', 'store'] as const
 const SAMPLE_WINDOWS = SAMPLE_WINDOW_IDS.map((id) => `[data-window-id="${id}"]`).join(', ')
@@ -52,32 +53,33 @@ test('every Dock item opens no sample window', async ({ page }) => {
     const button = dock.getByRole('button').nth(index)
     if ((await button.getAttribute('aria-label')) === 'Tất cả ứng dụng') continue
     await button.click()
+    // An app with several pages lists them in the launcher, which covers the dock until it is closed.
+    await closeLauncher(page)
     await expect(page.locator(SAMPLE_WINDOWS)).toHaveCount(0)
   }
 })
 
 test('every Launcher item opens no sample window', async ({ page }) => {
   await loginAs(page, COOPS.TC.managerPhone, releasePassword(), 'manager')
-  const count = await openLauncherCount(page)
-  for (let index = 0; index < count; index += 1) {
+  const titles = await (await openLauncher(page)).locator('button[aria-haspopup="menu"]').evaluateAll(tiles =>
+    tiles.map(tile => tile.getAttribute('aria-label') ?? ''))
+  await closeLauncher(page)
+  expect(titles.length).toBeGreaterThan(0)
+  for (const title of titles) {
     // Choosing an item closes the launcher, so it is opened again for every item.
-    await page.getByRole('button', { name: 'Tất cả ứng dụng' }).click()
-    await page.getByTestId('launcher-dialog').getByRole('button').nth(index).click()
+    const dialog = await openLauncher(page)
+    await dialog.getByRole('button', { name: title, exact: true }).click()
+    await closeLauncher(page)
     await expect(page.locator(SAMPLE_WINDOWS)).toHaveCount(0)
   }
 })
 
 test('a core app opens the real Core route, not a sample window', async ({ page }) => {
   await loginAs(page, COOPS.TC.managerPhone, releasePassword(), 'manager')
+  // The dashboard route window of the manager's first page covers the home tiles: minimize it first.
+  await page.locator('[data-window-id="route"]').getByRole('button', { name: /^Thu nhỏ / }).click()
   const home = page.getByRole('region', { name: 'Không gian làm việc' })
   await home.getByRole('button', { name: /^Tài liệu/ }).click()
   await expect(page.locator('iframe[src="/manager/documents"]')).toHaveCount(1)
   await expect(page.locator(SAMPLE_WINDOWS)).toHaveCount(0)
 })
-
-async function openLauncherCount(page: Page): Promise<number> {
-  await page.getByRole('button', { name: 'Tất cả ứng dụng' }).click()
-  const count = await page.getByTestId('launcher-dialog').getByRole('button').count()
-  await page.keyboard.press('Escape')
-  return count
-}
