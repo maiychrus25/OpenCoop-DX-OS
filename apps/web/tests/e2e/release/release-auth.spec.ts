@@ -220,6 +220,8 @@ test('raising a farmer to accountant ends the sessions; the next login sets up t
   try {
     const oldPage = await old.newPage()
     await submitLoginForm(oldPage, farmer.phone, farmer.pin)
+    // Keycloak has answered: the form came back with its error, so the checks below read the new page and not the one just submitted.
+    await expect(oldPage.locator('#input-error')).toBeVisible()
     await expect(oldPage.locator('#password')).toBeVisible()
     await expect(oldPage.locator('#otp, #totp, #password-new')).toHaveCount(0)
     expect(new URL(oldPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
