@@ -289,6 +289,24 @@ jobs:
             exit 1
           fi
 
+      # Money step-up (W3-27), the last probe: only the web is recreated with DXOS_MONEY_STEP_UP=1 (the way smoke-nolabs.sh recreates one service
+      # with one value), after the manifest, so every probe above and the manifest saw the default flags. The value is read by Compose
+      # interpolation from this command's environment. The web has no healthcheck: poll the health route, up to 60 s.
+      - name: Browser probes (release project, money step-up)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          DXOS_MONEY_STEP_UP=1 docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          set -a; source ../../docker/.env.local; set +a
+          npx playwright test --project=release --reporter=list release-stepup 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
       - name: Collect compose logs
         if: always()
         run: |
