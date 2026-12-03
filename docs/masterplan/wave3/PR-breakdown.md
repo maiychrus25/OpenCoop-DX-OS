@@ -67,6 +67,22 @@ Không đưa vào cổng (không phải MONEY/SECURITY/PII/METRIC, có test đơ
 
 Việc ngoài CI vẫn là của chủ dự án: xoay secret, xoá tài khoản demo, bật cấu hình mới trên các cài đặt đang chạy (CHANGELOG 1.46.0).
 
+### 0.4 Chỉnh theo thực tế khi dựng (2026-12-03)
+
+Các dòng ở 0.2 giữ nguyên như lúc lập kế hoạch. Khi dựng, probe kiểm theo code và CHANGELOG; chỗ khác kế hoạch ghi ở đây.
+
+| ID | Kế hoạch viết | Thực tế (probe đang kiểm) |
+|---|---|---|
+| W3-02 | 6 lần sai, lần đúng thứ 7 bị từ chối | Chưa khoá sau 4 lần sai, khoá sau 5 lần (`failureFactor` 5); mật khẩu đúng bị từ chối khi đang khoá, được nhận lại sau thời gian chờ |
+| W3-03 | PIN tốt → 201 và đăng nhập được | `POST /api/register` trả 200 và tạo tài khoản ở trạng thái chờ duyệt; đăng nhập được sau khi tài khoản được bật |
+| W3-06 | `download-url` trả `expires_in: 300` | `expires_in: 300` nằm ở câu trả lời tải lên; `download-url` chỉ trả `download_url`, probe đọc `X-Amz-Expires=300` trong URL và kiểm đúng mã 403 sau 305 s |
+| W3-07 | Một PR | Tách đôi: W3-07a ca DELETE ở mức cơ sở dữ liệu (PR #243); W3-07b đường sản phẩm qua web, làm sau W3-03 |
+| W3-08 | Kéo image `opentea-dx-os-*:1.45.0`; sau rollback dòng audit mới vẫn được che | Image tên `opencoop-dx-os-*`. Diễn tập cho thấy khối C của README cũng chạy `platform-init` của 1.45.0, nên sau khi lùi, sự kiện kiểm toán mới của `households` lại lưu dữ liệu gốc; README và ghi chú nâng cấp đã sửa cho đúng (PR #246) |
+| W3-09 | Bỏ hạn mức: 1 request, chi phí > 0 | Không hạn mức: đúng 1 request ra ngoài; model có giá: 1 request, ghi tên model, provider ngoài và số token. Không kiểm "chi phí > 0" vì cột chi phí làm tròn 4 chữ số (issue #238) |
+| W3-10 | Rào đóng đúng một lần | (PR #245, chưa merge) Probe đọc thân request gửi đi: rào mở 1, đóng 1, đóng ở cuối, chuỗi `<<END_DEMAND_JSON>>` của khách nằm bên trong ở dạng đã thoát và không có bản chưa thoát nào bên trong |
+| W3-11 | Link lô trong trả lời chăm sóc khách | (PR #242, chưa merge) Kiểm được phần dữ liệu nền (chỉ lô đã xuất QR có link); phần từ chối `{lot_link:<mã>}` vẫn chỉ có test đơn vị |
+| (mới) | — | Sửa tiền tố image mặc định của compose phát hành và README thành `ghcr.io/maiychrus25/opencoop-dx-os` (PR #240); tên cũ dừng ở 1.26.5 |
+
 ---
 
 ## A. Ưu tiên A — WP01-03 tích hợp Workspace (repo UI)
