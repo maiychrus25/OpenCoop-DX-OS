@@ -111,12 +111,12 @@ export interface VerifiedTenantExportSummary {
   totalRows: number
 }
 
-const RESTRICTED_APPROVAL_ROLES: ReadonlySet<ExportCallerRole> = new Set([
+const RESTRICTED_APPROVAL_ROLES: ReadonlySet<ExportCallerRole> = new Set<ExportCallerRole>([
   'platform_admin',
   'manager',
 ])
 
-const INTERNAL_DENIED_ROLES: ReadonlySet<ExportCallerRole> = new Set([
+const INTERNAL_DENIED_ROLES: ReadonlySet<ExportCallerRole> = new Set<ExportCallerRole>([
   'accountant',
   'farmer',
 ])
