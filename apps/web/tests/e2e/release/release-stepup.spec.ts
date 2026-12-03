@@ -61,10 +61,11 @@ test("the accountant's real Keycloak sign-in puts a recent auth_time number in t
 test('a new web session made through the Keycloak SSO cookie (no password typed) keeps the first auth_time', async () => {
   const oldSession = await readSession(accountant.context())
   await dropWebSession(accountant.context())
+  await expect(readSession(accountant.context())).rejects.toThrow('expected one session cookie, found 0')
   await accountant.waitForTimeout(2000)
   await ssoRelogin(accountant, 'accountant')
   const again = await readSession(accountant.context())
-  expect(again.jti).not.toBe(oldSession.jti) // a new web session, not the old cookie
+  expect(again.accessToken).not.toBe(oldSession.accessToken) // new tokens from Keycloak, so a new web session and not the old cookie
   expect(again.authTime).toBe(firstAuthTime)
 })
 
