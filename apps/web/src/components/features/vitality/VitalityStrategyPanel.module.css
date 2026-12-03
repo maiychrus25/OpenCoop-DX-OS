@@ -208,6 +208,15 @@
   white-space: nowrap;
 }
 
+/* A pillar without a score: muted, normal weight, may wrap so a long label cannot overflow a narrow card. */
+.pillarNoScore {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-ink-secondary);
+  white-space: normal;
+  text-align: right;
+}
+
 .pillarCard[data-status='critical'] .pillarScore {
   color: var(--color-danger);
 }

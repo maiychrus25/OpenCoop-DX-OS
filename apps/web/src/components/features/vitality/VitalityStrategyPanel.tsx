@@ -7,6 +7,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { Activity, ArrowRight, CheckCircle2, RefreshCw, Sparkles } from 'lucide-react'
 import type { SerializedStrategyPlan, VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
+import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
 import { compositeLabelVi, formatVndCompact, isVitalityUnavailable, pillarNoScoreLabelVi, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import styles from './VitalityStrategyPanel.module.css'
 
@@ -32,7 +33,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
   if (!data) {
     return unavailable ? (
       <section className={styles.panel} role="status" data-testid="vitality-strategy-unavailable">
-        <p className={styles.diagnosis}>Không đọc được dữ liệu</p>
+        <p className={styles.diagnosis}>Không đọc được dữ liệu sức sống tổ chức</p>
       </section>
     ) : null
   }
@@ -102,6 +103,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
               {snapshot.overallScore !== null ? `${snapshot.overallScore}/100` : 'Chưa đủ dữ liệu'}
             </span>
             <span className={styles.modelMeta}>{snapshot.coverage.measuredPillars}/{snapshot.coverage.totalPillars} trụ cột</span>
+            <span className={styles.modelMeta}>{DATA_PROVENANCE_LABELS_VI[snapshot.dataStatus]}</span>
             {snapshot.overallScore !== null && <span className={styles.modelMeta}>{compositeLabelVi(snapshot.coverage)}</span>}
             <span className={styles.statePill} data-state={snapshot.state}>
               {snapshot.stateLabelVi}
@@ -139,11 +141,17 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
           <article key={pillar.key} className={styles.pillarCard} data-status={pillar.status}>
             <div className={styles.pillarTop}>
               <span className={styles.pillarName}>{pillar.nameVi}</span>
-              <span className={styles.pillarScore}>{pillar.score !== null ? `${pillar.score}/100` : pillarNoScoreLabelVi(pillar)}</span>
+              {pillar.score !== null ? (
+                <span className={styles.pillarScore}>{`${pillar.score}/100`}</span>
+              ) : (
+                <span className={styles.pillarNoScore}>{pillarNoScoreLabelVi(pillar)}</span>
+              )}
             </div>
-            <div className={styles.barTrack} aria-hidden="true">
-              <div className={styles.barFill} style={{ width: `${pillar.score ?? 0}%` }} />
-            </div>
+            {pillar.score !== null && (
+              <div className={styles.barTrack} aria-hidden="true">
+                <div className={styles.barFill} style={{ width: `${pillar.score}%` }} />
+              </div>
+            )}
             <p className={styles.pillarBasis}>{pillar.basisVi}</p>
           </article>
         ))}

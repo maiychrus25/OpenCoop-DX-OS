@@ -17,6 +17,7 @@ import { compositeLabelVi, computeVitalitySnapshot, type VitalitySnapshot } from
 import type { VitalityStrategyAdvisor } from '@/infrastructure/ai/VitalityLlmAdapter'
 import type { OrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { measuredDataProvenance } from '@/lib/workspace-demo'
 
 export interface SerializedStrategyPlan {
   id: string
@@ -153,7 +154,7 @@ export class GetOrganizationVitalityUseCase {
       this.plans.adoptedFor(htxCode, season),
       this.findOpenDraft(htxCode, season),
     ])
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, measuredDataProvenance())
     return {
       htxCode,
       orgName,
@@ -179,7 +180,7 @@ export class GenerateVitalityStrategyUseCase {
     const now = input.now ?? new Date()
     const season = seasonOfDay(vnDayOf(now))
     const raw = await this.deps.reader.read(input.htxCode, now)
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, measuredDataProvenance())
 
     const findOpenDraft = this.deps.findOpenDraft ?? defaultFindOpenDraft
     const supersedeOpenDraft = this.deps.supersedeOpenDraft ?? defaultSupersedeOpenDraft
@@ -276,7 +277,11 @@ export class GenerateVitalityStrategyUseCase {
         agent: 'strategy',
         kind: 'strategy.adopt',
         payload: { plan_id: plan.id },
-        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore !== null ? `${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)} · ` : ''}${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
+        // A withheld composite means the model's text is not trusted to be score-free: the snapshot's own diagnosis is stored.
+        reasonVi:
+          snapshot.overallScore === null
+            ? `Chưa đủ dữ liệu (${snapshot.coverage.measuredPillars}/${snapshot.coverage.totalPillars} trụ cột) · ${snapshot.diagnosisVi}`
+            : `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)} · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
         evidence: { rows: [row], sha256: evidenceDigest([row]) },
         origin: 'agent',
         now,
@@ -310,7 +315,7 @@ export class GenerateVitalityStrategyUseCase {
       htxCode: input.htxCode,
       orgName: input.orgName,
       season,
-      snapshot: { ...snapshot, diagnosisVi: synthesized.diagnosisVi },
+      snapshot: snapshot.overallScore === null ? snapshot : { ...snapshot, diagnosisVi: synthesized.diagnosisVi },
       adoptedPlan: serializeStrategyPlan(adoptedPlan),
       draftPlan: serializeStrategyPlan(draftPlan),
       pendingProposalId: createdProposalId,

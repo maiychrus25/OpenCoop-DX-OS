@@ -12,11 +12,15 @@ import {
 } from '@/domain/vitality/organization-vitality'
 
 const mockTx = { $executeRaw: jest.fn(), $executeRawUnsafe: jest.fn(), $queryRaw: jest.fn() }
+const mockTransaction = jest.fn((fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTx))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
-  prisma: { $transaction: (fn: (tx: unknown) => unknown) => fn(mockTx) },
+  prisma: { $transaction: (fn: (tx: unknown) => unknown, options?: unknown) => mockTransaction(fn, options) },
 }))
 // eslint-disable-next-line import/first
 import { PostgresOrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
+
+// The domain function has no default provenance; the tests state it.
+const compute = (raw: VitalityRawSignals, provenance: 'real' | 'synthetic' = 'real') => computeVitalitySnapshot(raw, provenance)
 
 const empty = (): VitalityRawSignals => ({
   finance: { hasData: false, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0, postingCount30d: 0, overdueSettlements: 0 },
@@ -31,7 +35,7 @@ const withOps = (o: Partial<VitalityRawSignals['operations']>): VitalityRawSigna
   s.operations = { ...s.operations, hasData: true, ...o }
   return s
 }
-const ops = (s: VitalityRawSignals) => computeVitalitySnapshot(s).pillars.find((p) => p.key === 'operations')!
+const ops = (s: VitalityRawSignals) => compute(s).pillars.find((p) => p.key === 'operations')!
 
 describe('Vitality current behavior (PF-03, WP04-01)', () => {
   describe('operations pillar: evidence only, no defaults, no app bonus', () => {
@@ -55,9 +59,9 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       const recordsOnly = ops(withOps({ totalOpsRecords30d: 10, validOpsRecords30d: 10 })) // was 85 from compliance 1
       const allInvalid = ops(withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 0 }))
       expect(assetsOnly.score).toBeNull()
-      expect(assetsOnly.reasonCode).toBe('no_assets_or_records')
+      expect(assetsOnly.reasonCode).toBe('no_records')
       expect(recordsOnly.score).toBeNull()
-      expect(recordsOnly.reasonCode).toBe('no_assets_or_records')
+      expect(recordsOnly.reasonCode).toBe('no_assets')
       expect(allInvalid.score).toBe(50) // kept: compliance 50 + validRate 0, formula unchanged
     })
 
@@ -80,7 +84,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
 
   describe('weights, thresholds, composite', () => {
     it('CURRENT: weights are finance .30, people .20, operations .20, market .15, governance .15 (sum 1)', () => {
-      const w = Object.fromEntries(computeVitalitySnapshot(empty()).pillars.map((p) => [p.key, p.weight]))
+      const w = Object.fromEntries(compute(empty()).pillars.map((p) => [p.key, p.weight]))
       expect(w).toEqual({ finance: 0.3, people: 0.2, operations: 0.2, market: 0.15, governance: 0.15 })
       expect(Object.values(w).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10)
     })
@@ -100,7 +104,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
 
     it('CORRECTED (PF-03, WP04-03): one pillar with evidence publishes no composite and says coverage 1/5', () => {
       const s = withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 10 })
-      const off = computeVitalitySnapshot(s)
+      const off = compute(s)
       expect(ops(s).score).toBe(85)
       expect(off.overallScore).toBeNull() // was the whole composite
       expect(off.isOfficialScore).toBe(false)
@@ -116,7 +120,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       const s = withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 10 })
       s.finance = { hasData: true, income30dVnd: 100, expense30dVnd: 100, netCashflow30dVnd: 0, postingCount30d: 1, overdueSettlements: 0 }
       s.people = { hasData: true, activeMembers: 10, totalMembers: 10, linkedAccounts: 10, departmentCount: 2 }
-      const snap = computeVitalitySnapshot(s)
+      const snap = compute(s)
       const [fin, people, opsScore] = [snap.pillars[0].score!, snap.pillars[1].score!, snap.pillars[2].score!]
       expect(snap.overallScore).toBe(Math.round((fin * 0.3 + people * 0.2 + opsScore * 0.2) / 0.7))
       expect(snap.coverage.measuredPillars).toBe(3)
@@ -124,7 +128,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     })
 
     it('CURRENT: all five hasData=false gives overallScore null and foundational state', () => {
-      const snap = computeVitalitySnapshot(empty())
+      const snap = compute(empty())
       expect(snap.overallScore).toBeNull()
       expect(snap.state).toBe('foundational')
     })
@@ -134,7 +138,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     it('CORRECTED (PF-03, WP04-03): members with no department evidence give no score (was 94 strong)', () => {
       const s = empty()
       s.people = { hasData: true, activeMembers: 10, totalMembers: 10, linkedAccounts: 10, departmentCount: 0 }
-      const p = computeVitalitySnapshot(s).pillars[1]
+      const p = compute(s).pillars[1]
       expect(p.score).toBeNull()
       expect(p.status).toBe('no_data')
       expect(p.reasonCode).toBe('no_departments')
@@ -145,16 +149,16 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     it('CORRECTED (PF-03, WP04-03): governance with only a pending proposal gives no score (was 90 from approvalRate 0.75)', () => {
       const s = empty()
       s.governance = { hasData: true, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 1, pendingOver24h: 0, medianDecisionHours: null }
-      const g = computeVitalitySnapshot(s).pillars[4]
+      const g = compute(s).pillars[4]
       expect(g.score).toBeNull()
       expect(g.status).toBe('no_data')
-      expect(g.reasonCode).toBe('nothing_decided')
+      expect(g.reasonCode).toBe('pending_not_decided')
     })
 
     it('CORRECTED (PF-03, WP04-03): market with only chat sessions gives no score (was 65 from growth -0.2)', () => {
       const s = empty()
       s.market = { hasData: true, salesCount30d: 0, prevSalesCount30d: 0, customerSessions30d: 1, unattendedHandoffs: 0 }
-      const m = computeVitalitySnapshot(s).pillars[3]
+      const m = compute(s).pillars[3]
       expect(m.score).toBeNull()
       expect(m.reasonCode).toBe('no_prior_period')
     })
@@ -162,7 +166,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     it('CORRECTED (PF-03, WP04-03): finance with postings but zero income gives no score (was 79 from marginRatio 0.15)', () => {
       const s = empty()
       s.finance = { hasData: true, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0, postingCount30d: 1, overdueSettlements: 0 }
-      const f = computeVitalitySnapshot(s).pillars[0]
+      const f = compute(s).pillars[0]
       expect(f.score).toBeNull()
       expect(f.reasonCode).toBe('no_income')
     })
@@ -170,13 +174,13 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     it('CURRENT: market with a previous period still scores by its growth', () => {
       const s = empty()
       s.market = { hasData: true, salesCount30d: 6, prevSalesCount30d: 4, customerSessions30d: 0, unattendedHandoffs: 0 }
-      expect(computeVitalitySnapshot(s).pillars[3].score).toBe(91) // 68 + clamp(round(22.5)=23)
+      expect(compute(s).pillars[3].score).toBe(91) // 68 + clamp(round(22.5)=23)
     })
 
     it('CURRENT: governance with a decided proposal still scores by its approval rate', () => {
       const s = empty()
       s.governance = { hasData: true, proposalsDecided30d: 4, proposalsApproved30d: 4, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null }
-      expect(computeVitalitySnapshot(s).pillars[4].score).toBe(95) // 85 + (1-0.5)*20
+      expect(compute(s).pillars[4].score).toBe(95) // 85 + (1-0.5)*20
     })
   })
 
@@ -203,7 +207,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       expect(raw.people.hasData).toBe(false)
       expect(raw.market.hasData).toBe(false)
       expect(raw.governance.hasData).toBe(false)
-      const snap = computeVitalitySnapshot(raw)
+      const snap = compute(raw)
       expect(snap.pillars[2].score).toBeNull()
       expect(snap.overallScore).toBeNull()
       expect(snap.coverage.measuredPillars).toBe(0)
@@ -212,7 +216,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
     it('CURRENT: 0 app_enablements, 0 assets, 0 records gives operations.hasData=false (no_data)', async () => {
       const raw = await run(0)
       expect(raw.operations.hasData).toBe(false)
-      expect(computeVitalitySnapshot(raw).overallScore).toBeNull()
+      expect(compute(raw).overallScore).toBeNull()
     })
 
     it('CORRECTED (PF-03, WP04-03): an HTX with a profile but no HRM data gets no membership fallback, so people stays no_data (was 94)', async () => {
@@ -228,7 +232,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       expect(mockTx.$queryRaw).toHaveBeenCalledTimes(5) // no core.htx_memberships query in between
       expect(mockTx.$queryRaw.mock.calls.map((c) => c[0].join('')).join('\n')).not.toContain('htx_memberships')
       expect(raw.people).toMatchObject({ hasData: false, totalMembers: 0, activeMembers: 0, linkedAccounts: 0 })
-      expect(computeVitalitySnapshot(raw).pillars[1].reasonCode).toBe('no_members')
+      expect(compute(raw).pillars[1].reasonCode).toBe('no_members')
     })
 
     // Source isolation (WP04-02 section 3): one failing pillar source degrades only that pillar.
@@ -257,10 +261,10 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       const order = savepoints()
       expect(order).toContain('ROLLBACK TO SAVEPOINT vitality_people')
       expect(order.indexOf('ROLLBACK TO SAVEPOINT vitality_people')).toBeLessThan(order.indexOf('SAVEPOINT vitality_operations'))
-      const snap = computeVitalitySnapshot(raw)
+      const snap = compute(raw)
       expect(snap.pillars[1]).toMatchObject({ status: 'no_data', score: null, reasonCode: 'source_error', degradedError: true })
       expect(raw.operations).toMatchObject({ totalAssets: 3, enabledAppCount: 2 })
-      expect(snap.pillars[2].reasonCode).toBe('no_assets_or_records') // assets but no records: insufficient, not an error
+      expect(snap.pillars[2].reasonCode).toBe('no_records') // assets but no records: insufficient, not an error
       expect(snap.pillars[2].degradedError).toBe(false)
       expect(snap.pillars[4]).toMatchObject({ reasonCode: null, degradedError: false })
       expect(snap.pillars[4].score).not.toBeNull()
@@ -275,7 +279,7 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
         .mockResolvedValueOnce([{ sessions_30d: 2, unattended: 0 }])
         .mockRejectedValueOnce(new Error('canceling statement due to statement timeout'))
       const raw = await new PostgresOrganizationVitalityReader().read('SYNTH-HTX', new Date('2026-12-01T00:00:00Z'))
-      const snap = computeVitalitySnapshot(raw)
+      const snap = compute(raw)
       expect(snap.pillars[4]).toMatchObject({ score: null, reasonCode: 'source_error', degradedError: true })
       expect(raw.market).toMatchObject({ hasData: true, customerSessions30d: 2 })
       expect(snap.pillars.filter((p) => p.degradedError)).toHaveLength(1)
@@ -295,6 +299,47 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       resetMocks()
       mockTx.$queryRaw.mockResolvedValueOnce([{}]).mockRejectedValueOnce(new Error('connection lost'))
       await expect(new PostgresOrganizationVitalityReader().read('SYNTH-HTX')).rejects.toThrow('connection lost')
+    })
+
+    it('sets a 2 s statement timeout right after the tenant setting and before any savepoint, and gives the transaction a 15 s timeout', async () => {
+      mockTransaction.mockClear()
+      await run(0)
+      expect(mockTransaction.mock.calls[0][1]).toEqual({ timeout: 15_000 })
+      const calls = savepoints()
+      expect(calls[0]).toBe("SET LOCAL statement_timeout = '2s'")
+      expect(calls.indexOf("SET LOCAL statement_timeout = '2s'")).toBeLessThan(calls.indexOf('SAVEPOINT vitality_finance'))
+    })
+
+    it('a statement-timeout error on one pillar leaves the others scored and later queries still run', async () => {
+      resetMocks()
+      const timeout = Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' })
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{ has_hrm_employees: true }])
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(timeout) // hrm employees time out
+        .mockResolvedValueOnce([{ cnt: 1 }])
+        .mockResolvedValueOnce([{ sessions_30d: 1, unattended: 0 }])
+        .mockResolvedValueOnce([{ decided_30d: 4, approved_30d: 4, pending_now: 0, pending_24h: 0, median_hours: 3 }])
+      const snap = compute(await new PostgresOrganizationVitalityReader().read('SYNTH-HTX', new Date('2026-12-01T00:00:00Z')))
+      expect(mockTx.$queryRaw).toHaveBeenCalledTimes(6)
+      expect(snap.pillars[1]).toMatchObject({ reasonCode: 'source_error', degradedError: true })
+      expect(snap.pillars[4].score).not.toBeNull()
+      expect(snap.pillars.filter((p) => p.degradedError)).toHaveLength(1)
+      expect(savepoints()).toContain('ROLLBACK TO SAVEPOINT vitality_people')
+    })
+
+    it('a failing ROLLBACK TO SAVEPOINT makes the whole read fail (the service then answers unavailable)', async () => {
+      resetMocks()
+      mockTx.$executeRawUnsafe.mockImplementation(async (sql: string) => {
+        if (sql.startsWith('ROLLBACK TO SAVEPOINT')) throw new Error('current transaction is aborted')
+      })
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{}])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ cnt: 0 }])
+        .mockResolvedValueOnce([{ sessions_30d: 0, unattended: 0 }])
+        .mockRejectedValueOnce(new Error('canceling statement due to statement timeout')) // governance
+      await expect(new PostgresOrganizationVitalityReader().read('SYNTH-HTX')).rejects.toThrow('current transaction is aborted')
     })
 
     it('CURRENT: the reader sets the tenant GUC (dxos.htx_code) before reading', async () => {

@@ -9,7 +9,11 @@ import {
   pillarNoScoreLabelVi,
   type VitalityRawSignals,
 } from '@/domain/vitality/organization-vitality'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { toFiniteNumber } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
+
+// The domain function has no default provenance; the tests state it.
+const compute = (raw: VitalityRawSignals, provenance: DataProvenance = 'real') => computeVitalitySnapshot(raw, provenance)
 
 const healthySignals = (): VitalityRawSignals => ({
   finance: {
@@ -55,7 +59,7 @@ const healthySignals = (): VitalityRawSignals => ({
 
 describe('organization-vitality domain', () => {
   it('computes thriving vitality snapshot when all five pillars are healthy', () => {
-    const snap = computeVitalitySnapshot(healthySignals())
+    const snap = compute(healthySignals())
     expect(snap.overallScore).not.toBeNull()
     expect(snap.overallScore!).toBeGreaterThanOrEqual(80)
     expect(snap.state).toBe('thriving')
@@ -65,7 +69,7 @@ describe('organization-vitality domain', () => {
   })
 
   it('a published composite is never an official score, even with five measured pillars', () => {
-    const snap = computeVitalitySnapshot(healthySignals())
+    const snap = compute(healthySignals())
     expect(snap.isOfficialScore).toBe(false)
     expect(snap.dataStatus).toBe('real')
     expect(compositeLabelVi(snap.coverage)).toBe('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')
@@ -77,12 +81,12 @@ describe('organization-vitality domain', () => {
     sig.finance.hasData = false
     sig.people.hasData = false
     sig.market.hasData = false
-    const snap = computeVitalitySnapshot(sig)
+    const snap = compute(sig)
     expect(snap.coverage.measuredPillars).toBe(2)
     expect(snap.overallScore).toBeNull()
     expect(snap.state).toBe('foundational')
     expect(snap.dataStatus).toBe('insufficient_evidence')
-    const three = computeVitalitySnapshot({ ...sig, people: healthySignals().people })
+    const three = compute({ ...sig, people: healthySignals().people })
     expect(three.coverage.measuredPillars).toBe(3)
     expect(three.overallScore).not.toBeNull()
   })
@@ -91,22 +95,22 @@ describe('organization-vitality domain', () => {
     const sig = healthySignals()
     sig.finance.income30dVnd = 0
     sig.people.departmentCount = 0
-    sig.operations.totalOpsRecords30d = 0
+    sig.operations.totalOpsRecords30d = 0 // assets but no records
     sig.market.prevSalesCount30d = 0
     sig.governance.proposalsDecided30d = 0
-    const pillars = computeVitalitySnapshot(sig).pillars
+    const pillars = compute(sig).pillars
     expect(pillars.every((p) => p.dataStatus === 'insufficient_evidence' && !p.degradedError && p.reasonVi)).toBe(true)
     expect(pillars.map((p) => [p.key, p.score, p.status, p.reasonCode])).toEqual([
       ['finance', null, 'no_data', 'no_income'],
       ['people', null, 'no_data', 'no_departments'],
-      ['operations', null, 'no_data', 'no_assets_or_records'],
+      ['operations', null, 'no_data', 'no_records'],
       ['market', null, 'no_data', 'no_prior_period'],
-      ['governance', null, 'no_data', 'nothing_decided'],
+      ['governance', null, 'no_data', 'pending_not_decided'],
     ])
   })
 
   it('gives no reason to a pillar that has a score and the hasData=false reasons to the ones without', () => {
-    const empty = computeVitalitySnapshot({
+    const empty = compute({
       finance: { hasData: false, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0, postingCount30d: 0, overdueSettlements: 0 },
       people: { hasData: false, activeMembers: 0, totalMembers: 0, linkedAccounts: 0, departmentCount: 0 },
       operations: { hasData: false, totalAssets: 0, assignedAssets: 0, overdueMaintenanceAssets: 0, enabledAppCount: 0, validOpsRecords30d: 0, totalOpsRecords30d: 0 },
@@ -126,7 +130,7 @@ describe('organization-vitality domain', () => {
   it('a pillar whose source failed is no_data / source_error / degradedError and the other four score normally', () => {
     const sig = healthySignals()
     sig.people = { ...sig.people, hasData: false, sourceError: true }
-    const snap = computeVitalitySnapshot(sig)
+    const snap = compute(sig)
     expect(snap.pillars[1]).toMatchObject({ status: 'no_data', score: null, reasonCode: 'source_error', degradedError: true, dataStatus: 'insufficient_evidence' })
     expect(snap.pillars.filter((p) => p.score !== null)).toHaveLength(4)
     expect(snap.coverage.measuredPillars).toBe(4)
@@ -150,7 +154,7 @@ describe('organization-vitality domain', () => {
       postingCount30d: 8,
       overdueSettlements: 2,
     }
-    const snap = computeVitalitySnapshot(sig)
+    const snap = compute(sig)
     expect(snap.state).toBe('cash_strained')
     expect(snap.weakestPillar?.key).toBe('finance')
 
@@ -169,7 +173,7 @@ describe('organization-vitality domain', () => {
     sig.governance.pendingOver24h = 4
     sig.governance.medianDecisionHours = 36
 
-    const snap = computeVitalitySnapshot(sig)
+    const snap = compute(sig)
     expect(['ops_bottleneck', 'cash_strained']).toContain(snap.state)
     const plan = buildDeterministicStrategy(snap)
     expect(plan.initiatives.some((i) => i.kind === 'training' || i.kind === 'miniapp')).toBe(true)
@@ -183,7 +187,7 @@ describe('organization-vitality domain', () => {
       market: { hasData: false, salesCount30d: 0, prevSalesCount30d: 0, customerSessions30d: 0, unattendedHandoffs: 0 },
       governance: { hasData: false, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null },
     }
-    const snap = computeVitalitySnapshot(empty)
+    const snap = compute(empty)
     expect(snap.overallScore).toBeNull()
     expect(snap.state).toBe('foundational')
     const plan = buildDeterministicStrategy(snap)
@@ -199,5 +203,111 @@ describe('organization-vitality domain', () => {
     expect(toFiniteNumber(undefined)).toBe(0)
     expect(toFiniteNumber(Number.NaN)).toBe(0)
     expect(toFiniteNumber('not-a-number')).toBe(0)
+  })
+})
+
+describe('state and diagnosis come only from measured pillars (WP04 review round)', () => {
+  const FOUNDATIONAL = 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
+
+  it('finance unmeasured (expense only) cannot set cash_strained: foundational, and the text names no pillar', () => {
+    const sig = healthySignals()
+    sig.finance = { hasData: true, income30dVnd: 0, expense30dVnd: 50_000_000, netCashflow30dVnd: -50_000_000, postingCount30d: 3, overdueSettlements: 3 }
+    const snap = compute(sig)
+    expect(snap.pillars[0].reasonCode).toBe('no_income')
+    expect(snap.state).toBe('foundational')
+    expect(snap.diagnosisVi).toBe(FOUNDATIONAL)
+  })
+
+  it('market unmeasured (no prior period) with unattended handoffs cannot set market_slowdown', () => {
+    const sig = healthySignals()
+    sig.market = { hasData: true, salesCount30d: 5, prevSalesCount30d: 0, customerSessions30d: 4, unattendedHandoffs: 2 }
+    const snap = compute(sig)
+    expect(snap.pillars[3].reasonCode).toBe('no_prior_period')
+    expect(snap.state).toBe('foundational')
+    expect(snap.diagnosisVi).toBe(FOUNDATIONAL)
+  })
+
+  it('governance unmeasured (only pending proposals) cannot set ops_bottleneck; the diagnosis does not blame governance', () => {
+    const sig = healthySignals()
+    sig.governance = { hasData: true, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 5, pendingOver24h: 4, medianDecisionHours: 36 }
+    const snap = compute(sig)
+    expect(snap.pillars[4].reasonCode).toBe('pending_not_decided')
+    expect(snap.state).not.toBe('ops_bottleneck')
+    expect(snap.state).toBe('thriving') // finance and market are measured and the composite is high
+    expect(snap.diagnosisVi).toBe(
+      `Sức sống tổng thể đạt ${snap.overallScore}/100 (Tăng trưởng khỏe). Điểm mạnh nhất là ${snap.strongestPillar!.nameVi}, sẵn sàng mở rộng có kiểm soát.`,
+    )
+    expect(snap.diagnosisVi).not.toContain('Nhịp Quyết định')
+  })
+
+  it('thriving needs finance AND market measured: three other pillars with a high composite are foundational', () => {
+    const sig = healthySignals()
+    sig.finance = { ...sig.finance, hasData: false }
+    sig.market = { ...sig.market, hasData: false }
+    const snap = compute(sig)
+    expect(snap.coverage.measuredPillars).toBe(3)
+    expect(snap.overallScore!).toBeGreaterThanOrEqual(72)
+    expect(snap.state).toBe('foundational')
+    expect(snap.stateLabelVi).not.toBe('Tăng trưởng khỏe')
+    const text = JSON.stringify(buildDeterministicStrategy(snap))
+    expect(text).not.toMatch(/dòng tiền dương|đà tăng trưởng|doanh thu 10%/)
+    // one of the two missing is enough to block it
+    const onlyMarketMissing = healthySignals()
+    onlyMarketMissing.market = { ...onlyMarketMissing.market, hasData: false }
+    expect(compute(onlyMarketMissing).state).toBe('foundational')
+  })
+
+  it('the diagnosis names the pillar that caused the state, not the weakest one', () => {
+    const sig = healthySignals()
+    sig.finance = { ...sig.finance, overdueSettlements: 2 } // cash_strained by overdue settlements, finance score stays >= 55
+    sig.people = { ...sig.people, activeMembers: 2, linkedAccounts: 0 } // people is the weakest pillar
+    const snap = compute(sig)
+    expect(snap.weakestPillar!.key).toBe('people')
+    expect(snap.state).toBe('cash_strained')
+    expect(snap.diagnosisVi).toContain(`${snap.pillars[0].nameVi} đang ở mức ${snap.pillars[0].score}/100`)
+    expect(snap.diagnosisVi).not.toContain(snap.pillars[1].nameVi)
+  })
+})
+
+describe('provenance of measured data is a parameter (WP04 review round)', () => {
+  it.each([
+    ['real', 'real'],
+    ['synthetic', 'synthetic'],
+  ] as const)('measured pillars and the snapshot carry %s; unmeasured pillars stay insufficient_evidence', (given, expected) => {
+    const sig = healthySignals()
+    sig.market = { ...sig.market, hasData: false }
+    const snap = computeVitalitySnapshot(sig, given)
+    expect(snap.dataStatus).toBe(expected)
+    expect(snap.pillars.filter((p) => p.score !== null).every((p) => p.dataStatus === expected)).toBe(true)
+    expect(snap.pillars[3].dataStatus).toBe('insufficient_evidence')
+  })
+
+  it('below three measured pillars the snapshot is insufficient_evidence whatever the provenance', () => {
+    const sig = healthySignals()
+    sig.finance.hasData = false
+    sig.people.hasData = false
+    sig.market.hasData = false
+    expect(computeVitalitySnapshot(sig, 'real').dataStatus).toBe('insufficient_evidence')
+  })
+})
+
+describe('reason codes for partial evidence (WP04 review round)', () => {
+  it('assets without records, records without assets and pending-only proposals are partial, nothing recorded is not', () => {
+    const sig = healthySignals()
+    sig.operations = { ...sig.operations, totalOpsRecords30d: 0, validOpsRecords30d: 0 }
+    sig.governance = { ...sig.governance, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 2 }
+    const partial = compute(sig)
+    expect(partial.pillars[2].reasonCode).toBe('no_records')
+    expect(partial.pillars[4].reasonCode).toBe('pending_not_decided')
+    expect(pillarNoScoreLabelVi(partial.pillars[2])).toBe('Chưa đủ bằng chứng')
+    expect(pillarNoScoreLabelVi(partial.pillars[4])).toBe('Chưa đủ bằng chứng')
+    expect(partial.pillars[2].reasonVi).toContain('Có tài sản')
+    expect(partial.pillars[4].reasonVi).toContain('đang chờ')
+    sig.operations = { ...sig.operations, totalAssets: 0, totalOpsRecords30d: 4, validOpsRecords30d: 4 }
+    const noAssets = compute(sig).pillars[2]
+    expect(noAssets.reasonCode).toBe('no_assets')
+    expect(pillarNoScoreLabelVi(noAssets)).toBe('Chưa đủ bằng chứng')
+    sig.governance = { ...sig.governance, hasData: false, pendingProposals: 0 }
+    expect(pillarNoScoreLabelVi(compute(sig).pillars[4])).toBe('Chưa có dữ liệu') // nothing_decided, nothing recorded
   })
 })

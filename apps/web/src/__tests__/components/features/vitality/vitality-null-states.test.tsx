@@ -8,10 +8,13 @@ import '@testing-library/jest-dom'
 import type { VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { VitalityStrategyPanel } from '@/components/features/vitality/VitalityStrategyPanel'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { computeVitalitySnapshot, type VitalityRawSignals, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({ NoticesAndWeather: () => null }))
 jest.mock('next/link', () => ({ __esModule: true, default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
+
+const compute = (r: VitalityRawSignals, provenance: DataProvenance = 'real') => computeVitalitySnapshot(r, provenance)
 
 const unavailable: VitalityUnavailable = { unavailable: true, reason: 'source_error' }
 
@@ -43,7 +46,7 @@ const measured = (): VitalityRawSignals => ({
 
 describe('VitalityStrategyPanel', () => {
   test('a withheld composite shows "Chưa đủ dữ liệu", the 0/5 badge and "Chưa có dữ liệu" per pillar', () => {
-    const snapshot = computeVitalitySnapshot(raw()) // operations has only an app count: 0 measured pillars
+    const snapshot = compute(raw()) // operations has only an app count: 0 measured pillars
     render(<VitalityStrategyPanel initialData={overview(snapshot)} />)
     expect(screen.queryByText(/null/)).toBeNull()
     expect(screen.queryByText(/95/)).toBeNull()
@@ -57,21 +60,46 @@ describe('VitalityStrategyPanel', () => {
     const r = measured()
     r.finance = { ...r.finance, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0 } // postings but no income
     r.people = { ...r.people, hasData: false, sourceError: true }
-    render(<VitalityStrategyPanel initialData={overview(computeVitalitySnapshot(r))} />)
+    render(<VitalityStrategyPanel initialData={overview(compute(r))} />)
     expect(screen.getByText('Chưa đủ bằng chứng')).toBeInTheDocument()
     expect(screen.getByText('Không đọc được dữ liệu')).toBeInTheDocument()
     expect(screen.getByText('3/5 trụ cột')).toBeInTheDocument()
   })
 
+  test('the not-official label is shown at 3/5 as well, and a pillar without a score draws no progress bar', () => {
+    const r = measured()
+    r.market = { ...r.market, hasData: false }
+    r.governance = { ...r.governance, hasData: false }
+    const { container } = render(<VitalityStrategyPanel initialData={overview(compute(r))} />)
+    expect(screen.getByText('3/5 trụ cột')).toBeInTheDocument()
+    expect(screen.getByText('Đo trên 3/5 trụ cột — chưa phải điểm chính thức')).toBeInTheDocument()
+    expect(container.querySelectorAll('[style*="width"]')).toHaveLength(3) // one bar per measured pillar only
+  })
+
+  test.each([
+    ['real', 'Dữ liệu thực tế'],
+    ['synthetic', 'Dữ liệu tổng hợp (mô phỏng)'],
+  ] as const)('prints the provenance label for %s data next to the coverage badge', (provenance, label) => {
+    render(<VitalityStrategyPanel initialData={overview(compute(measured(), provenance))} />)
+    expect(screen.getByText(label)).toBeInTheDocument()
+  })
+
+  test('below three measured pillars the provenance label is "Chưa đủ bằng chứng"', () => {
+    render(<VitalityStrategyPanel initialData={overview(compute(raw(), 'real'))} />)
+    expect(screen.getAllByText('Chưa đủ bằng chứng').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Dữ liệu thực tế')).toBeNull()
+  })
+
   test('a composite is always shown with the label "Đo trên X/5 trụ cột — chưa phải điểm chính thức" (also at 5/5)', () => {
-    render(<VitalityStrategyPanel initialData={overview(computeVitalitySnapshot(measured()))} />)
+    render(<VitalityStrategyPanel initialData={overview(compute(measured()))} />)
     expect(screen.getByText('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')).toBeInTheDocument()
     expect(screen.getByText('5/5 trụ cột')).toBeInTheDocument()
   })
 
   test('a failed source shows "Không đọc được dữ liệu" and no propose button', () => {
     render(<VitalityStrategyPanel initialData={unavailable} />)
-    expect(screen.getByText('Không đọc được dữ liệu')).toBeInTheDocument()
+    expect(screen.getByText('Không đọc được dữ liệu sức sống tổ chức')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeInTheDocument()
     expect(screen.queryByTestId('vitality-propose-btn')).toBeNull()
   })
 
@@ -85,14 +113,24 @@ describe('CoreDashboard vitality pulse bar (accountant and officer)', () => {
   const props = { userName: 'Lan', htxName: 'HTX', cards: [] }
 
   test('a withheld composite shows "Chưa đủ dữ liệu", never null/100', () => {
-    render(<CoreDashboard role="officer" {...props} vitalityData={overview(computeVitalitySnapshot(raw()))} />)
+    render(<CoreDashboard role="officer" {...props} vitalityData={overview(compute(raw()))} />)
     expect(screen.getByText(/Sức sống tổ chức: Chưa đủ dữ liệu/)).toBeInTheDocument()
     expect(screen.queryByText(/null/)).toBeNull()
   })
 
   test('a published composite carries the not-official label', () => {
-    render(<CoreDashboard role="accountant" {...props} vitalityData={overview(computeVitalitySnapshot(measured()))} />)
+    render(<CoreDashboard role="accountant" {...props} vitalityData={overview(compute(measured()))} />)
     expect(screen.getByText(/chưa phải điểm chính thức/)).toBeInTheDocument()
+  })
+
+  test('the withheld pulse bar shows the coverage and the provenance next to "Chưa đủ dữ liệu"', () => {
+    render(<CoreDashboard role="officer" {...props} vitalityData={overview(compute(raw(), 'synthetic'))} />)
+    expect(screen.getByText(/Chưa đủ dữ liệu · 0\/5 trụ cột · Chưa đủ bằng chứng/)).toBeInTheDocument()
+  })
+
+  test('a published composite on the pulse bar shows the provenance label', () => {
+    render(<CoreDashboard role="officer" {...props} vitalityData={overview(compute(measured(), 'synthetic'))} />)
+    expect(screen.getByText(/5\/5 trụ cột · Dữ liệu tổng hợp \(mô phỏng\)/)).toBeInTheDocument()
   })
 
   test('a failed source shows "Không đọc được dữ liệu"', () => {

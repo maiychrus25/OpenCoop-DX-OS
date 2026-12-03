@@ -3,7 +3,7 @@
 
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { logger } from '@/lib/logger'
-import type { VitalityRawSignals } from '@/domain/vitality/organization-vitality'
+import type { VitalityPillarKey, VitalityRawSignals } from '@/domain/vitality/organization-vitality'
 
 export interface OrganizationVitalityReader {
   read(htxCode: string, now?: Date): Promise<VitalityRawSignals>
@@ -19,6 +19,10 @@ export function toFiniteNumber(v: unknown): number {
 
 const num = toFiniteNumber
 
+/** Prisma's interactive transaction defaults to 5 s; five pillars with a 2 s statement cap each fit in 15 s. */
+const STATEMENT_TIMEOUT_SECONDS = 2
+const TRANSACTION_TIMEOUT_MS = 15_000
+
 type VitalityTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
 
 /**
@@ -26,7 +30,7 @@ type VitalityTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
  * whole transaction (25P02), so a plain try/catch is not enough: on failure the savepoint is rolled back, the transaction stays
  * usable and the next pillar still reads. Returns false when the pillar's source failed. The savepoint names are constants.
  */
-async function isolated(tx: VitalityTx, pillar: string, read: () => Promise<void>): Promise<boolean> {
+async function isolated(tx: VitalityTx, pillar: VitalityPillarKey, read: () => Promise<void>): Promise<boolean> {
   const name = `vitality_${pillar}`
   await tx.$executeRawUnsafe(`SAVEPOINT ${name}`)
   try {
@@ -50,6 +54,8 @@ export class PostgresOrganizationVitalityReader implements OrganizationVitalityR
     return prisma.$transaction(async (tx) => {
       // RLS-enforced plugin tables (`app_org_hrm.*`, `app_org_erp.*`) require `dxos.htx_code`.
       await tx.$executeRaw`SELECT set_config('dxos.htx_code', ${htxCode}, true)`
+      // Postgres cancels only the slow statement; the pillar's savepoint rollback then recovers the transaction.
+      await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT_SECONDS}s'`)
 
       const since30d = new Date(now.getTime() - 30 * 86_400_000)
       const since60d = new Date(now.getTime() - 60 * 86_400_000)
@@ -380,6 +386,6 @@ export class PostgresOrganizationVitalityReader implements OrganizationVitalityR
           medianDecisionHours,
         },
       }
-    })
+    }, { timeout: TRANSACTION_TIMEOUT_MS })
   }
 }
