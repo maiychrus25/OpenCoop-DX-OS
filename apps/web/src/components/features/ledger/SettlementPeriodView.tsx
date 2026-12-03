@@ -5,6 +5,7 @@
 
 import Link from 'next/link'
 import React, { useCallback, useEffect, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -12,8 +13,11 @@ import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { formatVnd } from '@/lib/ledger/money'
 import type { SettlementDetail, SettlementLine, SettlementPeriod, SettlementTotals } from '@/lib/ledger/types'
 import { dayMonthYear } from '@/lib/weighing/format'
+import { ReauthDialog } from './ReauthDialog'
+import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain } from './reauth-draft'
 import styles from './ledger.module.css'
 
+const RESUMED_NOTICE = 'Đã xác nhận lại. Anh/chị kiểm tra thông tin rồi bấm xác nhận lần nữa.'
 const METHOD_LABELS: Record<'TRANSFER' | 'CASH', string> = { TRANSFER: 'Chuyển khoản', CASH: 'Tiền mặt' }
 const kg = (value: number | string) => Number(value).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const isZero = (vnd: string) => BigInt(vnd) === BigInt(0)
@@ -22,6 +26,9 @@ const isZero = (vnd: string) => BigInt(vnd) === BigInt(0)
 export function closeConfirmText(period: SettlementPeriod, totals: SettlementTotals): string {
   return `Chốt kỳ ${period.code}: ${totals.households} hộ, tổng thực lĩnh ${formatVnd(totals.payable_vnd)} đ. Sau khi chốt không sửa được phiếu cân và phiếu ứng trong kỳ.`
 }
+
+/** What the payout's sign-in draft keeps: the line and the two fields of the dialog. */
+interface PayoutDraft { lineId: string; method: 'TRANSFER' | 'CASH'; ref: string }
 
 interface Props {
   periodId: string
@@ -33,21 +40,28 @@ interface Props {
 
 /** A settlement period: the draft preview with its close, or the closed lines with their payouts. */
 export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
+  const { data: session } = useSession()
+  const userId = session?.user?.id ?? ''
+  const closeKey = draftKey('close', userId, periodId)
+  const payoutKey = draftKey('payout', userId, periodId)
   const [detail, setDetail] = useState<SettlementDetail | null>(null)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
+  const [reauth, setReauth] = useState<'close' | 'payout' | null>(null)
 
   const [closing, setClosing] = useState(false)
   const [closeTotals, setCloseTotals] = useState<SettlementTotals | null>(null)
   const [changed, setChanged] = useState(false)
   const [closeError, setCloseError] = useState('')
   const [closeBusy, setCloseBusy] = useState(false)
+  const [closeResumed, setCloseResumed] = useState(false)
 
   const [paying, setPaying] = useState<SettlementLine | null>(null)
   const [method, setMethod] = useState<'TRANSFER' | 'CASH'>('TRANSFER')
   const [ref, setRef] = useState('')
   const [payError, setPayError] = useState('')
   const [payBusy, setPayBusy] = useState(false)
+  const [payResumed, setPayResumed] = useState(false)
 
   const load = useCallback(() => fetchJson<{ data: SettlementDetail }>(`/api/settlements/${periodId}`)
     .then(body => { setDetail(body.data); setLoadError('') })
@@ -55,11 +69,40 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
 
   useEffect(() => { void load() }, [load])
 
+  // Back from the sign-in: reopen the dialog the person was in, with the fields it kept. Nothing is sent.
+  useEffect(() => {
+    if (!detail || !userId) return
+    const isClosed = detail.period.status === 'CLOSED'
+    if (readDraft(closeKey)) {
+      discardDraft(closeKey)
+      if (canClose && !isClosed) {
+        setCloseTotals(detail.totals)
+        setChanged(false)
+        setCloseError('')
+        setClosing(true)
+        setCloseResumed(true)
+      }
+    }
+    const payout = readDraft<PayoutDraft>(payoutKey)
+    if (payout) {
+      discardDraft(payoutKey)
+      const line = isClosed ? detail.lines.find(l => l.id === payout.lineId) : undefined
+      if (line) {
+        setPaying(line)
+        setMethod(payout.method)
+        setRef(payout.ref)
+        setPayError('')
+        setPayResumed(true)
+      }
+    }
+  }, [detail, userId, canClose, closeKey, payoutKey])
+
   function openClose() {
     if (!detail) return
     setCloseTotals(detail.totals)
     setChanged(false)
     setCloseError('')
+    setCloseResumed(false)
     setClosing(true)
   }
 
@@ -75,7 +118,9 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         body: JSON.stringify({ expected_household_count: closeTotals.households, expected_payable_total_vnd: closeTotals.payable_vnd }),
       })
       const json = await res.json().catch(() => ({}))
+      if (isReauthRequired(res.status, json)) { setReauth('close'); return }
       if (res.ok) {
+        discardDraft(closeKey)
         setClosing(false)
         setNotice('Kỳ đã được chốt.')
         void load()
@@ -106,6 +151,18 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
     setMethod('TRANSFER')
     setRef('')
     setPayError('')
+    setPayResumed(false)
+  }
+
+  function laterReauth() {
+    discardDraft(reauth === 'close' ? closeKey : payoutKey)
+    setReauth(null)
+  }
+
+  /** Keeps what the open dialog holds, then signs in again; the page comes back to this period. */
+  async function signInFromReauth() {
+    if (reauth === 'close') await signInAgain(closeKey, {})
+    else if (paying?.id) await signInAgain(payoutKey, { lineId: paying.id, method, ref } satisfies PayoutDraft)
   }
 
   async function confirmPay() {
@@ -119,7 +176,9 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         body: JSON.stringify({ method, ...(ref.trim() ? { ref: ref.trim() } : {}) }),
       })
       const json = await res.json().catch(() => ({}))
+      if (isReauthRequired(res.status, json)) { setReauth('payout'); return }
       if (!res.ok) { setPayError(json?.error?.message || 'Không ghi được chi trả.'); return }
+      discardDraft(payoutKey)
       setPaying(null)
       setNotice('Đã ghi chi trả.')
       void load()
@@ -203,8 +262,9 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         {!closed && <p className={`${styles.pad} ${kit.muted}`}>Chờ trưởng HTX chốt</p>}
       </section>
 
-      <Modal isOpen={closing} onClose={() => setClosing(false)} title="Xác nhận chốt kỳ" size="sm">
+      <Modal isOpen={closing} onClose={() => { if (!reauth) setClosing(false) }} title="Xác nhận chốt kỳ" size="sm">
         {closeTotals && <p>{closeConfirmText(period, closeTotals)}</p>}
+        {closeResumed && <p role="status" className={styles.status}>{RESUMED_NOTICE}</p>}
         {changed && <p role="alert" className={styles.error}>Số liệu đã thay đổi sau khi bạn mở hộp xác nhận. Kiểm tra số mới rồi xác nhận lại.</p>}
         {closeError && <p role="alert" className={styles.error}>{closeError}</p>}
         <div className={styles.actions}>
@@ -213,8 +273,9 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         </div>
       </Modal>
 
-      <Modal isOpen={!!paying} onClose={() => setPaying(null)} title="Ghi đã trả" size="sm">
+      <Modal isOpen={!!paying} onClose={() => { if (!reauth) setPaying(null) }} title="Ghi đã trả" size="sm">
         <p>{paying?.household_name}: {paying ? formatVnd(paying.payable_vnd) : ''} đ</p>
+        {payResumed && <p role="status" className={styles.status}>{RESUMED_NOTICE}</p>}
         <div className={styles.formGrid}>
           <label className={kit.fl}>
             Hình thức
@@ -234,6 +295,8 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
           <Button isLoading={payBusy} onClick={confirmPay}>Ghi đã trả</Button>
         </div>
       </Modal>
+
+      <ReauthDialog open={reauth !== null} onLater={laterReauth} onSignIn={signInFromReauth} />
     </>
   )
 }
