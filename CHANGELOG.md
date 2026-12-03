@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A money probe for the AI budget in the LLM smoke.** `platform/tests/smoke-llm.sh` (job `platform-smoke`, step "Agentic Smoke With Web") now sets a monthly limit for TC and an external model with no price row, and checks that no request reaches the stub endpoint, the run is on the internal provider with cost 0 and `dxos-agent` logs the unpriced-model warning; with no limit the stub gets one request; with a limit and a priced model the stub gets one request naming that model and the run row shows the external provider and the stub's token counts. Test code only.
 - **Release Acceptance workflow.** `.github/workflows/release-acceptance.yml` builds the ten images from the commit under test, boots the release stack (`docker-compose.release.yml`, no demo overlay, production Keycloak realm, random secrets) and runs `platform/tests/release-acceptance.sh`, which prints `PASS` or `FAIL` per probe: Keycloak started with `start` and not `start-dev`, the realm has no users, the `nextjs-web` secret and redirect URI match the environment, web `/api/health` and `/login` answer 200, and `compose config` without `KEYCLOAK_CLIENT_SECRET` or `AUTH_URL` prints the "Set ... in docker/.env.local" message. It runs on `workflow_dispatch` (input `ref`), on a pull request with the label `release-gate` and on pushes to `release/**`; compose logs and probe output are kept as an artifact. CI only; no product change.
 
 ## [1.46.0] - 2026-12-03
