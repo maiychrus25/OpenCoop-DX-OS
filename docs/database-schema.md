@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -124,6 +124,28 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | `updated_at` | timestamp(3) | Thời điểm đổi nhãn gần nhất |
 
 Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
+
+### `legal_holds`
+**Schema:** `core`
+
+Khung Legal Hold sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một phong tỏa; gỡ phong tỏa chỉ ghi `released_by`/`released_at`, dòng không bao giờ bị xóa (trigger `legal_holds_no_delete`, kèm chặn TRUNCATE).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | TEXT | PK | UUID do ứng dụng cấp |
+| htx_profile_id | TEXT | NOT NULL, FK `htx_profiles(id)` ON DELETE RESTRICT | HTX bị phong tỏa |
+| scope_type | TEXT | NOT NULL, CHECK | `htx`, `household`, `lot`, `settlement_period`, `document` |
+| scope_id | TEXT | NOT NULL, CHECK không rỗng | Định danh phạm vi; `*` với `scope_type = 'htx'` là phong tỏa toàn HTX |
+| reason | TEXT | NOT NULL, CHECK không trắng | Lý do |
+| placed_by | TEXT | NOT NULL | Người đặt |
+| placed_at | TIMESTAMP(3) | NOT NULL, default now | Thời điểm đặt |
+| released_by | TEXT | NULL | Người gỡ |
+| released_at | TIMESTAMP(3) | NULL | Thời điểm gỡ; CHECK: `released_by` và `released_at` cùng null hoặc cùng có giá trị |
+| metadata | JSONB | NOT NULL, default `{}` | Thông tin kèm (số vụ việc, ...) |
+
+`reason` và `metadata` chỉ ghi mã vụ việc, không ghi thông tin cá nhân, vì nhật ký kiểm toán giữ một bản sao không xóa được. Chỉ một kiểu UPDATE được phép: gỡ phong tỏa đang hiệu lực, mọi cột khác giữ nguyên (trigger `legal_holds_release_only`). Phong tỏa toàn HTX đúng là `('htx', '*')` (hai CHECK `legal_holds_htx_scope_check`, `legal_holds_wildcard_scope_check`).
+
+Chỉ mục từng phần `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`, không UNIQUE: hai vụ việc có thể cùng phong tỏa một phạm vi. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit`.
 
 ### `households`
 **Schema:** `core`
