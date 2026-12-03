@@ -195,10 +195,9 @@ services:
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
-      # Workspace demo flag (DXOS_WORKSPACE_DEMO) works only together with DXOS_DEPLOYMENT=dev or demo; this literal dev is
-      # the dev stack's value. docker-compose.release.yml overrides it with production, docker-compose.demo.yml with demo.
+      # Workspace demo flag: DXOS_WORKSPACE_DEMO comes from docker/.env.local (env_file) and works only with DXOS_DEPLOYMENT=dev
+      # or demo. This literal dev is the dev stack's value; docker-compose.release.yml sets production, docker-compose.demo.yml demo.
       DXOS_DEPLOYMENT: dev
-      DXOS_WORKSPACE_DEMO: ${DXOS_WORKSPACE_DEMO:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:

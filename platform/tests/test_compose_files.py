@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GATEWAY = ROOT / "platform" / "gateway" / "apisix.yaml"
 COMPOSE = ROOT / "docker" / "docker-compose.yml"
 RELEASE = ROOT / "docker" / "docker-compose.release.yml"
+DEMO = ROOT / "docker" / "docker-compose.demo.yml"
 
 
 class ComposeLoader(yaml.SafeLoader):
@@ -760,3 +761,11 @@ def test_release_default_image_prefix_matches_the_published_name():
             seen += 1
             assert image.startswith("${OPENTEA_IMAGE_PREFIX:-" + expected + "}-"), name
     assert seen == 16
+
+
+def test_workspace_demo_marker_is_a_literal_per_compose_file():
+    # Literals beat env_file, so docker/.env.local cannot move the marker; the base file must not pass the flag through.
+    assert load_compose(RELEASE)["web"]["environment"]["DXOS_DEPLOYMENT"] == "production"
+    assert load_compose(COMPOSE)["web"]["environment"]["DXOS_DEPLOYMENT"] == "dev"
+    assert load_compose(DEMO)["web"]["environment"]["DXOS_DEPLOYMENT"] == "demo"
+    assert "DXOS_WORKSPACE_DEMO" not in load_compose(COMPOSE)["web"]["environment"]
