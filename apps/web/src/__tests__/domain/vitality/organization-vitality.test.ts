@@ -53,12 +53,72 @@ const healthySignals = (): VitalityRawSignals => ({
 
 describe('organization-vitality domain', () => {
   it('computes thriving vitality snapshot when all five pillars are healthy', () => {
-    const snap = computeVitalitySnapshot(healthySignals())
+    // The composite is published only behind the flag (WP04-03): the assertions on overallScore need composite: true.
+    const snap = computeVitalitySnapshot(healthySignals(), { composite: true })
     expect(snap.overallScore).not.toBeNull()
     expect(snap.overallScore!).toBeGreaterThanOrEqual(80)
     expect(snap.state).toBe('thriving')
+    expect(snap.coverage).toEqual({ withEvidence: 5, total: 5 })
     expect(snap.pillars).toHaveLength(5)
-    expect(snap.pillars.every((p) => p.score !== null && p.score >= 70)).toBe(true)
+    expect(snap.pillars.every((p) => p.score !== null && p.score >= 70 && p.reason === null)).toBe(true)
+  })
+
+  it('publishes no composite with the flag off even when all five pillars have evidence, but keeps the pillars and the state', () => {
+    const snap = computeVitalitySnapshot(healthySignals())
+    expect(snap.overallScore).toBeNull()
+    expect(snap.coverage).toEqual({ withEvidence: 5, total: 5 })
+    expect(snap.pillars.every((p) => p.score !== null)).toBe(true)
+    expect(snap.state).toBe('thriving')
+    expect(snap.diagnosisVi).not.toMatch(/\d+\/100\)? \(/) // no composite number in the text
+  })
+
+  it('withholds the composite below three pillars with evidence even with the flag on', () => {
+    const sig = healthySignals()
+    sig.finance.hasData = false
+    sig.people.hasData = false
+    sig.market.hasData = false
+    const snap = computeVitalitySnapshot(sig, { composite: true })
+    expect(snap.coverage.withEvidence).toBe(2)
+    expect(snap.overallScore).toBeNull()
+    expect(snap.state).toBe('foundational')
+    const three = computeVitalitySnapshot({ ...sig, people: healthySignals().people }, { composite: true })
+    expect(three.coverage.withEvidence).toBe(3)
+    expect(three.overallScore).not.toBeNull()
+  })
+
+  it('gives every removed default a null score with a machine-readable reason', () => {
+    const sig = healthySignals()
+    sig.finance.income30dVnd = 0
+    sig.people.departmentCount = 0
+    sig.operations.totalOpsRecords30d = 0
+    sig.market.prevSalesCount30d = 0
+    sig.governance.proposalsDecided30d = 0
+    const pillars = computeVitalitySnapshot(sig, { composite: true }).pillars
+    expect(pillars.map((p) => [p.key, p.score, p.status, p.reason])).toEqual([
+      ['finance', null, 'no_data', 'no_income'],
+      ['people', null, 'no_data', 'no_departments'],
+      ['operations', null, 'no_data', 'no_assets_or_records'],
+      ['market', null, 'no_data', 'no_prior_period'],
+      ['governance', null, 'no_data', 'nothing_decided'],
+    ])
+  })
+
+  it('gives no reason to a pillar that has a score and the hasData=false reasons to the ones without', () => {
+    const empty = computeVitalitySnapshot({
+      finance: { hasData: false, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0, postingCount30d: 0, overdueSettlements: 0 },
+      people: { hasData: false, activeMembers: 0, totalMembers: 0, linkedAccounts: 0, departmentCount: 0 },
+      operations: { hasData: false, totalAssets: 0, assignedAssets: 0, overdueMaintenanceAssets: 0, enabledAppCount: 0, validOpsRecords30d: 0, totalOpsRecords30d: 0 },
+      market: { hasData: false, salesCount30d: 0, prevSalesCount30d: 0, customerSessions30d: 0, unattendedHandoffs: 0 },
+      governance: { hasData: false, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null },
+    })
+    expect(empty.pillars.map((p) => p.reason)).toEqual([
+      'no_finance_records',
+      'no_members',
+      'no_assets_or_records',
+      'no_market_activity',
+      'nothing_decided',
+    ])
+    expect(empty.coverage).toEqual({ withEvidence: 0, total: 5 })
   })
 
   it('diagnoses cash_strained and generates cash recovery strategy when cashflow is negative', () => {

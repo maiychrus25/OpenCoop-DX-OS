@@ -124,7 +124,7 @@ export default async function ManagerDashboard() {
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
   let board = null as Awaited<ReturnType<typeof loadDirectorBoard>> | null
   let hpdi: Awaited<ReturnType<typeof loadHpdiMaturity>> = null
-  let vitality = null as Awaited<ReturnType<typeof loadOrganizationVitality>>
+  let vitality = null as Awaited<ReturnType<typeof loadOrganizationVitality>> | null
   let analysisEnabled = false
   let cards: Awaited<ReturnType<typeof loadDashboardCards>> = []
 

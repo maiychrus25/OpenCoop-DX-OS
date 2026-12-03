@@ -55,18 +55,49 @@ export interface VitalityRawSignals {
   }
 }
 
+/** Why a pillar has no score: a short machine-readable code. */
+export type VitalityNoDataReason =
+  | 'no_finance_records'
+  | 'no_income'
+  | 'no_members'
+  | 'no_departments'
+  | 'no_assets_or_records'
+  | 'no_market_activity'
+  | 'no_prior_period'
+  | 'nothing_decided'
+
+/** The vitality source could not be read; callers show "Không đọc được dữ liệu", never "no data" or a score. */
+export interface VitalityUnavailable {
+  unavailable: true
+  reason: 'source_error'
+}
+
+export function isVitalityUnavailable(value: unknown): value is VitalityUnavailable {
+  return typeof value === 'object' && value !== null && (value as { unavailable?: unknown }).unavailable === true
+}
+
 export interface VitalityPillarScore {
   key: VitalityPillarKey
   nameVi: string
   score: number | null
   status: PillarStatus
+  /** Null when the pillar has a score. */
+  reason: VitalityNoDataReason | null
   weight: number
   basisVi: string
   highlightsVi: string[]
 }
 
+export interface VitalityCoverage {
+  /** Pillars that have a score from observed evidence. */
+  withEvidence: number
+  total: number
+}
+
 export interface VitalitySnapshot {
+  /** Null unless the composite flag is on and at least COMPOSITE_MIN_PILLARS pillars have evidence. */
   overallScore: number | null
+  coverage: VitalityCoverage
   state: OrganizationVitalityState
   stateLabelVi: string
   diagnosisVi: string
@@ -83,6 +114,9 @@ const PILLAR_WEIGHTS: Record<VitalityPillarKey, number> = {
   market: 0.15,
   governance: 0.15,
 }
+
+/** Fewest pillars with evidence for which a composite is published (Tech Lead ruling, WP04-03). */
+export const COMPOSITE_MIN_PILLARS = 3
 
 const STATE_LABELS: Record<OrganizationVitalityState, string> = {
   thriving: 'Tăng trưởng khỏe',
@@ -112,19 +146,37 @@ export function formatVndCompact(vnd: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(vnd)} ₫`
 }
 
+function noData(
+  key: VitalityPillarKey,
+  nameVi: string,
+  reason: VitalityNoDataReason,
+  basisVi: string,
+  hint: string,
+): VitalityPillarScore {
+  return { key, nameVi, score: null, status: 'no_data', reason, weight: PILLAR_WEIGHTS[key], basisVi, highlightsVi: [hint] }
+}
+
 function scoreFinance(f: VitalityRawSignals['finance']): VitalityPillarScore {
   if (!f.hasData) {
-    return {
-      key: 'finance',
-      nameVi: 'Tài chính & Dòng tiền',
-      score: null,
-      status: 'no_data',
-      weight: PILLAR_WEIGHTS.finance,
-      basisVi: 'Chưa có bút toán thu chi hoặc đơn hàng trong 30 ngày',
-      highlightsVi: ['Mở Sổ cái hoặc Thu mua/Bán hàng để bắt đầu ghi nhận dòng tiền'],
-    }
+    return noData(
+      'finance',
+      'Tài chính & Dòng tiền',
+      'no_finance_records',
+      'Chưa có bút toán thu chi hoặc đơn hàng trong 30 ngày',
+      'Mở Sổ cái hoặc Thu mua/Bán hàng để bắt đầu ghi nhận dòng tiền',
+    )
   }
-  const marginRatio = f.income30dVnd > 0 ? f.netCashflow30dVnd / f.income30dVnd : f.netCashflow30dVnd >= 0 ? 0.15 : -0.5
+  // The margin needs income as its denominator: no income, no margin, no score (no default margin).
+  if (f.income30dVnd <= 0) {
+    return noData(
+      'finance',
+      'Tài chính & Dòng tiền',
+      'no_income',
+      'Chưa có doanh thu trong 30 ngày để tính biên dòng tiền',
+      'Ghi nhận doanh thu bán hàng để đo biên dòng tiền',
+    )
+  }
+  const marginRatio = f.netCashflow30dVnd / f.income30dVnd
   let score = f.netCashflow30dVnd >= 0 ? 70 + clamp(marginRatio * 60, 0, 28) : 42 + clamp(marginRatio * 60, -35, 0)
   if (f.postingCount30d >= 8) score += 4
   score -= f.overdueSettlements * 12
@@ -134,6 +186,7 @@ function scoreFinance(f: VitalityRawSignals['finance']): VitalityPillarScore {
     nameVi: 'Tài chính & Dòng tiền',
     score: finalScore,
     status: statusOf(finalScore),
+    reason: null,
     weight: PILLAR_WEIGHTS.finance,
     basisVi: `Thu 30 ngày ${formatVndCompact(f.income30dVnd)} · Chi ${formatVndCompact(f.expense30dVnd)} · Ròng ${formatVndCompact(f.netCashflow30dVnd)}`,
     highlightsVi: [
@@ -145,25 +198,34 @@ function scoreFinance(f: VitalityRawSignals['finance']): VitalityPillarScore {
 
 function scorePeople(p: VitalityRawSignals['people']): VitalityPillarScore {
   if (!p.hasData || p.totalMembers === 0) {
-    return {
-      key: 'people',
-      nameVi: 'Đội ngũ & Nhân sự',
-      score: null,
-      status: 'no_data',
-      weight: PILLAR_WEIGHTS.people,
-      basisVi: 'Chưa có danh bạ nhân sự hoặc thành viên liên kết',
-      highlightsVi: ['Thêm nhân sự và liên kết tài khoản đăng nhập tại app Nhân sự'],
-    }
+    return noData(
+      'people',
+      'Đội ngũ & Nhân sự',
+      'no_members',
+      'Chưa có danh bạ nhân sự hoặc thành viên liên kết',
+      'Thêm nhân sự và liên kết tài khoản đăng nhập tại app Nhân sự',
+    )
+  }
+  // The department term needs at least one active department: without it there is evidence of nothing, not a constant.
+  if (p.departmentCount <= 0) {
+    return noData(
+      'people',
+      'Đội ngũ & Nhân sự',
+      'no_departments',
+      'Chưa có phòng ban đang hoạt động trong danh bạ nhân sự',
+      'Khai báo phòng ban tại app Nhân sự',
+    )
   }
   const activeRatio = p.activeMembers / p.totalMembers
   const linkedRatio = p.linkedAccounts / p.totalMembers
-  let score = activeRatio * 55 + linkedRatio * 35 + (p.departmentCount >= 2 ? 10 : 4)
+  const score = activeRatio * 55 + linkedRatio * 35 + (p.departmentCount >= 2 ? 10 : 4)
   const finalScore = clamp(score, 15, 100)
   return {
     key: 'people',
     nameVi: 'Đội ngũ & Nhân sự',
     score: finalScore,
     status: statusOf(finalScore),
+    reason: null,
     weight: PILLAR_WEIGHTS.people,
     basisVi: `${p.activeMembers}/${p.totalMembers} nhân sự đang làm việc · ${p.linkedAccounts}/${p.totalMembers} đã liên kết tài khoản`,
     highlightsVi: [
@@ -174,21 +236,21 @@ function scorePeople(p: VitalityRawSignals['people']): VitalityPillarScore {
 }
 
 function scoreOperations(o: VitalityRawSignals['operations']): VitalityPillarScore {
-  if (!o.hasData) {
-    return {
-      key: 'operations',
-      nameVi: 'Vận hành & Tài sản',
-      score: null,
-      status: 'no_data',
-      weight: PILLAR_WEIGHTS.operations,
-      basisVi: 'Chưa có dữ liệu tài sản cố định hoặc bản ghi vận hành 30 ngày',
-      highlightsVi: ['Khai báo tài sản hoặc bật ứng dụng nghiệp vụ để đo nhịp vận hành'],
-    }
+  // Both terms need evidence: assets for compliance and records for the valid rate; one alone is insufficient.
+  // The enabled-app count is not evidence of operations and no longer adds a bonus.
+  if (!o.hasData || o.totalAssets <= 0 || o.totalOpsRecords30d <= 0) {
+    return noData(
+      'operations',
+      'Vận hành & Tài sản',
+      'no_assets_or_records',
+      'Chưa đủ tài sản cố định và bản ghi vận hành 30 ngày để chấm điểm',
+      'Khai báo tài sản và ghi nhận bản ghi vận hành để đo nhịp vận hành',
+    )
   }
-  const compliance = o.totalAssets > 0 ? (o.totalAssets - o.overdueMaintenanceAssets) / o.totalAssets : 1
-  const validRate = o.totalOpsRecords30d > 0 ? o.validOpsRecords30d / o.totalOpsRecords30d : 0.85
-  const appBonus = Math.min(o.enabledAppCount, 5) * 3
-  let score = compliance * 50 + validRate * 35 + appBonus
+  const compliance = (o.totalAssets - o.overdueMaintenanceAssets) / o.totalAssets
+  const validRate = o.validOpsRecords30d / o.totalOpsRecords30d
+  // Without the app bonus the reachable range is 15..85 (compliance * 50 + validRate * 35, minus 8 per overdue asset).
+  let score = compliance * 50 + validRate * 35
   if (o.overdueMaintenanceAssets > 0) score -= o.overdueMaintenanceAssets * 8
   const finalScore = clamp(score, 15, 100)
   return {
@@ -196,11 +258,9 @@ function scoreOperations(o: VitalityRawSignals['operations']): VitalityPillarSco
     nameVi: 'Vận hành & Tài sản',
     score: finalScore,
     status: statusOf(finalScore),
+    reason: null,
     weight: PILLAR_WEIGHTS.operations,
-    basisVi:
-      o.totalAssets > 0
-        ? `${o.assignedAssets}/${o.totalAssets} tài sản đã bàn giao · ${o.overdueMaintenanceAssets} quá hạn bảo trì`
-        : `${o.enabledAppCount} ứng dụng đang bật · ${o.validOpsRecords30d}/${o.totalOpsRecords30d} bản ghi hợp lệ`,
+    basisVi: `${o.assignedAssets}/${o.totalAssets} tài sản đã bàn giao · ${o.overdueMaintenanceAssets} quá hạn bảo trì · ${o.validOpsRecords30d}/${o.totalOpsRecords30d} bản ghi hợp lệ`,
     highlightsVi: [
       `${o.enabledAppCount} ứng dụng nghiệp vụ đang vận hành`,
       o.overdueMaintenanceAssets > 0
@@ -212,18 +272,25 @@ function scoreOperations(o: VitalityRawSignals['operations']): VitalityPillarSco
 
 function scoreMarket(m: VitalityRawSignals['market']): VitalityPillarScore {
   if (!m.hasData) {
-    return {
-      key: 'market',
-      nameVi: 'Khách hàng & Thị trường',
-      score: null,
-      status: 'no_data',
-      weight: PILLAR_WEIGHTS.market,
-      basisVi: 'Chưa có giao dịch bán hàng hoặc phiên chăm sóc khách hàng',
-      highlightsVi: ['Ghi nhận doanh thu bán hàng hoặc bật kênh tư vấn khách'],
-    }
+    return noData(
+      'market',
+      'Khách hàng & Thị trường',
+      'no_market_activity',
+      'Chưa có giao dịch bán hàng hoặc phiên chăm sóc khách hàng',
+      'Ghi nhận doanh thu bán hàng hoặc bật kênh tư vấn khách',
+    )
   }
-  const growth =
-    m.prevSalesCount30d > 0 ? (m.salesCount30d - m.prevSalesCount30d) / m.prevSalesCount30d : m.salesCount30d > 0 ? 0.25 : -0.2
+  // Growth needs a previous period to compare with: no default growth.
+  if (m.prevSalesCount30d <= 0) {
+    return noData(
+      'market',
+      'Khách hàng & Thị trường',
+      'no_prior_period',
+      'Chưa có kỳ bán hàng trước để so sánh tăng trưởng',
+      'Cần dữ liệu bán hàng của kỳ 30 ngày trước đó',
+    )
+  }
+  const growth = (m.salesCount30d - m.prevSalesCount30d) / m.prevSalesCount30d
   let score = 68 + clamp(growth * 45, -25, 25) + (m.customerSessions30d > 0 ? 6 : 0) - m.unattendedHandoffs * 15
   const finalScore = clamp(score, 15, 100)
   return {
@@ -231,6 +298,7 @@ function scoreMarket(m: VitalityRawSignals['market']): VitalityPillarScore {
     nameVi: 'Khách hàng & Thị trường',
     score: finalScore,
     status: statusOf(finalScore),
+    reason: null,
     weight: PILLAR_WEIGHTS.market,
     basisVi: `${m.salesCount30d} đơn/bút toán bán 30 ngày (kỳ trước: ${m.prevSalesCount30d}) · ${m.customerSessions30d} phiên khách`,
     highlightsVi: [
@@ -242,26 +310,26 @@ function scoreMarket(m: VitalityRawSignals['market']): VitalityPillarScore {
 }
 
 function scoreGovernance(g: VitalityRawSignals['governance']): VitalityPillarScore {
-  if (!g.hasData) {
-    return {
-      key: 'governance',
-      nameVi: 'Nhịp Quyết định & AI',
-      score: null,
-      status: 'no_data',
-      weight: PILLAR_WEIGHTS.governance,
-      basisVi: 'Chưa có đề xuất AI nào được xử lý trong 30 ngày',
-      highlightsVi: ['Duyệt các đề xuất đầu tiên để hệ thống học nhịp ra quyết định của lãnh đạo'],
-    }
+  // The approval rate needs at least one decided proposal; pending ones alone are not evidence.
+  if (!g.hasData || g.proposalsDecided30d <= 0) {
+    return noData(
+      'governance',
+      'Nhịp Quyết định & AI',
+      'nothing_decided',
+      'Chưa có đề xuất AI nào được xử lý trong 30 ngày',
+      'Duyệt các đề xuất đầu tiên để hệ thống học nhịp ra quyết định của lãnh đạo',
+    )
   }
   const waitPenalty = g.medianDecisionHours !== null && g.medianDecisionHours > 24 ? Math.min(30, (g.medianDecisionHours - 24) * 1.2) : 0
   const stalePenalty = g.pendingOver24h * 10
-  const approvalRate = g.proposalsDecided30d > 0 ? g.proposalsApproved30d / g.proposalsDecided30d : 0.75
+  const approvalRate = g.proposalsApproved30d / g.proposalsDecided30d
   const score = clamp(85 - waitPenalty - stalePenalty + (approvalRate - 0.5) * 20, 20, 100)
   return {
     key: 'governance',
     nameVi: 'Nhịp Quyết định & AI',
     score,
     status: statusOf(score),
+    reason: null,
     weight: PILLAR_WEIGHTS.governance,
     basisVi: `${g.proposalsApproved30d}/${g.proposalsDecided30d} đề xuất duyệt (30 ngày) · ${g.pendingProposals} chờ duyệt`,
     highlightsVi: [
@@ -271,7 +339,10 @@ function scoreGovernance(g: VitalityRawSignals['governance']): VitalityPillarSco
   }
 }
 
-export function computeVitalitySnapshot(raw: VitalityRawSignals): VitalitySnapshot {
+export function computeVitalitySnapshot(
+  raw: VitalityRawSignals,
+  options: { composite?: boolean } = {},
+): VitalitySnapshot {
   const pillars: VitalityPillarScore[] = [
     scoreFinance(raw.finance),
     scorePeople(raw.people),
@@ -282,8 +353,12 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals): VitalitySnapsh
 
   const active = pillars.filter((p) => p.score !== null)
   const totalWeight = active.reduce((sum, p) => sum + p.weight, 0)
-  const overallScore =
+  const coverage: VitalityCoverage = { withEvidence: active.length, total: pillars.length }
+  const compositeValue =
     totalWeight > 0 ? clamp(active.reduce((sum, p) => sum + (p.score ?? 0) * p.weight, 0) / totalWeight, 0, 100) : null
+  // Published composite: flag on and enough pillars with evidence. The state below still reads compositeValue.
+  const enoughEvidence = active.length >= COMPOSITE_MIN_PILLARS
+  const overallScore = options.composite && enoughEvidence ? compositeValue : null
 
   const weakestPillar = active.length
     ? active.reduce((min, p) => ((p.score ?? 101) < (min.score ?? 101) ? p : min))
@@ -293,7 +368,7 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals): VitalitySnapsh
     : null
 
   let state: OrganizationVitalityState = 'foundational'
-  if (overallScore === null || active.length < 2) {
+  if (compositeValue === null || active.length < 2) {
     state = 'foundational'
   } else if (raw.finance.hasData && (raw.finance.netCashflow30dVnd < 0 || raw.finance.overdueSettlements > 1 || (pillars[0].score ?? 100) < 55)) {
     state = 'cash_strained'
@@ -307,7 +382,10 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals): VitalitySnapsh
     state = 'market_slowdown'
   } else if (raw.people.hasData && (pillars[1].score ?? 100) < 65) {
     state = 'team_underpowered'
-  } else if (overallScore >= 72) {
+  } else if (!enoughEvidence) {
+    // Below three pillars with evidence no composite-based verdict (thriving or weakest-pillar fallback) is made.
+    state = 'foundational'
+  } else if (compositeValue >= 72) {
     state = 'thriving'
   } else if (weakestPillar?.key === 'finance') {
     state = 'cash_strained'
@@ -322,6 +400,7 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals): VitalitySnapsh
   const diagnosisVi = buildDiagnosis(state, overallScore, weakestPillar, strongestPillar)
   return {
     overallScore,
+    coverage,
     state,
     stateLabelVi: STATE_LABELS[state],
     diagnosisVi,
@@ -338,7 +417,7 @@ function buildDiagnosis(
   weakest: VitalityPillarScore | null,
   strongest: VitalityPillarScore | null,
 ): string {
-  if (overallScore === null || !weakest) {
+  if (!weakest) {
     return 'Tổ chức mới khởi tạo dữ liệu; cần ghi nhận thêm giao dịch sổ cái, nhân sự và tài sản để AI chẩn đoán chính xác.'
   }
   const strongNote = strongest ? `${strongest.nameVi} đang là điểm tựa (${strongest.score}/100). ` : ''
@@ -352,7 +431,7 @@ function buildDiagnosis(
     case 'team_underpowered':
       return `${strongNote}Tỷ lệ nhân sự kích hoạt hệ thống còn mỏng (${weakest.nameVi}: ${weakest.score}/100), cần gắn kết đội ngũ.`
     case 'thriving':
-      return `Sức sống tổng thể đạt ${overallScore}/100 (${STATE_LABELS.thriving}). Điểm mạnh nhất là ${strongest?.nameVi ?? 'Vận hành'}, sẵn sàng mở rộng có kiểm soát.`
+      return `Sức sống tổng thể ${overallScore !== null ? `đạt ${overallScore}/100` : 'ở mức tốt'} (${STATE_LABELS.thriving}). Điểm mạnh nhất là ${strongest?.nameVi ?? 'Vận hành'}, sẵn sàng mở rộng có kiểm soát.`
     default:
       return 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
   }

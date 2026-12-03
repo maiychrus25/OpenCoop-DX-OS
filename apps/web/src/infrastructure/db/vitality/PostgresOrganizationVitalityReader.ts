@@ -155,7 +155,7 @@ export class PostgresOrganizationVitalityReader implements OrganizationVitalityR
 
       const financeHasData = postingCount30d > 0 || overdueSettlements > 0 || income30dVnd > 0 || expense30dVnd > 0
 
-      // 2. People & Team (org-hrm primary, memberships fallback)
+      // 2. People & Team (org-hrm only: a bare membership count is not evidence of an active team)
       let activeMembers = 0
       let totalMembers = 0
       let linkedAccounts = 0
@@ -185,15 +185,6 @@ export class PostgresOrganizationVitalityReader implements OrganizationVitalityR
           SELECT COUNT(*) AS cnt FROM app_org_hrm.departments WHERE htx_code = ${htxCode} AND active = true
         `
         departmentCount = num(deptRows[0]?.cnt)
-      }
-      if (totalMembers === 0 && htxProfileId) {
-        const memRows = await tx.$queryRaw<{ cnt: bigint | number }[]>`
-          SELECT COUNT(*) AS cnt FROM core.htx_memberships WHERE htx_profile_id = ${htxProfileId}
-        `
-        const members = num(memRows[0]?.cnt)
-        totalMembers = members
-        activeMembers = members
-        linkedAccounts = members
       }
 
       // 3. Operations & Assets (org-erp + enabled apps + tea tickets when present)
@@ -240,7 +231,8 @@ export class PostgresOrganizationVitalityReader implements OrganizationVitalityR
         validOpsRecords30d = num(ticketRows[0]?.valid)
       }
 
-      const opsHasData = totalAssets > 0 || enabledAppCount > 0 || totalOpsRecords30d > 0
+      // The number of enabled apps is not evidence of operations (WP04-01 F2): it stays a raw signal, not a gate.
+      const opsHasData = totalAssets > 0 || totalOpsRecords30d > 0
 
       // 4. Market & Customer Care
       const careRows = await tx.$queryRaw<{ sessions_30d: bigint | number; unattended: bigint | number }[]>`

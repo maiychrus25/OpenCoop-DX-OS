@@ -5,6 +5,7 @@ import React from 'react'
 import Link from 'next/link'
 import { ArrowRight, LayoutGrid } from 'lucide-react'
 import type { VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
+import { isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import { EmptyState } from '@/components/ui'
 import { NoticesAndWeather } from '@/components/features/dashboard/NoticesAndWeather'
 import { VitalityStrategyPanel } from '@/components/features/vitality/VitalityStrategyPanel'
@@ -146,7 +147,7 @@ export function CoreDashboard({
   userName: string
   htxName: string
   cards: AppCard[]
-  vitalityData?: VitalityOverview | null
+  vitalityData?: VitalityOverview | VitalityUnavailable | null
 }) {
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
@@ -182,11 +183,19 @@ export function CoreDashboard({
 
       {role === 'manager' && vitalityData && <VitalityStrategyPanel initialData={vitalityData} />}
 
-      {role !== 'manager' && vitalityData && (
+      {role !== 'manager' && vitalityData && isVitalityUnavailable(vitalityData) && (
+        <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
+          <div className={styles.pulseInfo}>
+            <strong>Sức sống tổ chức: Không đọc được dữ liệu</strong>
+          </div>
+        </section>
+      )}
+
+      {role !== 'manager' && vitalityData && !isVitalityUnavailable(vitalityData) && (
         <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
           <div className={styles.pulseInfo}>
             <strong>
-              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100` : 'Đang khởi tạo'} ·{' '}
+              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100` : 'Chưa đủ dữ liệu'} ·{' '}
               {vitalityData.snapshot.stateLabelVi}
             </strong>
             <span>{vitalityData.snapshot.diagnosisVi}</span>

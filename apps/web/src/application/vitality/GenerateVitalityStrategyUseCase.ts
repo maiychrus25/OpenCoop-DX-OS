@@ -17,6 +17,7 @@ import { computeVitalitySnapshot, type VitalitySnapshot } from '@/domain/vitalit
 import type { VitalityStrategyAdvisor } from '@/infrastructure/ai/VitalityLlmAdapter'
 import type { OrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { isVitalityCompositeEnabled } from '@/lib/vitality-composite'
 
 export interface SerializedStrategyPlan {
   id: string
@@ -153,7 +154,7 @@ export class GetOrganizationVitalityUseCase {
       this.plans.adoptedFor(htxCode, season),
       this.findOpenDraft(htxCode, season),
     ])
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, { composite: isVitalityCompositeEnabled() })
     return {
       htxCode,
       orgName,
@@ -179,7 +180,7 @@ export class GenerateVitalityStrategyUseCase {
     const now = input.now ?? new Date()
     const season = seasonOfDay(vnDayOf(now))
     const raw = await this.deps.reader.read(input.htxCode, now)
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, { composite: isVitalityCompositeEnabled() })
 
     const findOpenDraft = this.deps.findOpenDraft ?? defaultFindOpenDraft
     const supersedeOpenDraft = this.deps.supersedeOpenDraft ?? defaultSupersedeOpenDraft
@@ -202,7 +203,16 @@ export class GenerateVitalityStrategyUseCase {
       }
     }
 
-    const inputHash = sha256Hex(canonicalJson({ htxCode: input.htxCode, season, score: snapshot.overallScore, state: snapshot.state }))
+    // A withheld composite stays out of the hash; coverage takes its place so a change of evidence still changes the hash.
+    const inputHash = sha256Hex(
+      canonicalJson({
+        htxCode: input.htxCode,
+        season,
+        ...(snapshot.overallScore !== null ? { score: snapshot.overallScore } : {}),
+        coverage: snapshot.coverage.withEvidence,
+        state: snapshot.state,
+      }),
+    )
     const run = await this.deps.runs.start({
       htxCode: input.htxCode,
       agent: 'strategy',
@@ -267,7 +277,7 @@ export class GenerateVitalityStrategyUseCase {
         agent: 'strategy',
         kind: 'strategy.adopt',
         payload: { plan_id: plan.id },
-        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore ?? '—'}/100 · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
+        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore !== null ? `${snapshot.overallScore}/100 · ` : ''}${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
         evidence: { rows: [row], sha256: evidenceDigest([row]) },
         origin: 'agent',
         now,

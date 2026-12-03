@@ -7,7 +7,7 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { Activity, ArrowRight, CheckCircle2, RefreshCw, Sparkles } from 'lucide-react'
 import type { SerializedStrategyPlan, VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
-import { formatVndCompact } from '@/domain/vitality/organization-vitality'
+import { formatVndCompact, isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import styles from './VitalityStrategyPanel.module.css'
 
 const KIND_LABELS: Record<string, string> = {
@@ -23,12 +23,19 @@ function formatGoalValue(value: number, unitVi: string): string {
   return `${new Intl.NumberFormat('vi-VN').format(value)} ${unitVi}`.trim()
 }
 
-export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOverview | null }) {
-  const [data, setData] = useState<VitalityOverview | null>(initialData)
+export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOverview | VitalityUnavailable | null }) {
+  const unavailable = isVitalityUnavailable(initialData)
+  const [data, setData] = useState<VitalityOverview | null>(unavailable ? null : initialData)
   const [busy, setBusy] = useState<'propose' | 'approve' | null>(null)
   const [message, setMessage] = useState<{ tone: 'info' | 'ok' | 'error'; text: string } | null>(null)
 
-  if (!data) return null
+  if (!data) {
+    return unavailable ? (
+      <section className={styles.panel} role="status" data-testid="vitality-strategy-unavailable">
+        <p className={styles.diagnosis}>Không đọc được dữ liệu</p>
+      </section>
+    ) : null
+  }
 
   const { snapshot, season, adoptedPlan, draftPlan, pendingProposalId } = data
   const activePlan: SerializedStrategyPlan | null = draftPlan ?? adoptedPlan
@@ -92,7 +99,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
           <div className={styles.titleRow}>
             <h2 id="vitality-strategy-title">{data.orgName}</h2>
             <span className={styles.scoreBadge}>
-              {snapshot.overallScore !== null ? `${snapshot.overallScore}/100` : 'Mới khởi tạo'}
+              {snapshot.overallScore !== null ? `${snapshot.overallScore}/100` : 'Chưa đủ dữ liệu'}
             </span>
             <span className={styles.statePill} data-state={snapshot.state}>
               {snapshot.stateLabelVi}
@@ -130,7 +137,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
           <article key={pillar.key} className={styles.pillarCard} data-status={pillar.status}>
             <div className={styles.pillarTop}>
               <span className={styles.pillarName}>{pillar.nameVi}</span>
-              <span className={styles.pillarScore}>{pillar.score !== null ? `${pillar.score}/100` : '—'}</span>
+              <span className={styles.pillarScore}>{pillar.score !== null ? `${pillar.score}/100` : 'Chưa đủ dữ liệu'}</span>
             </div>
             <div className={styles.barTrack} aria-hidden="true">
               <div className={styles.barFill} style={{ width: `${pillar.score ?? 0}%` }} />

@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 //
-// WP04-01 / PF-03 characterization. Pins CURRENT Vitality behavior at Workspace v4 f74cd389.
-// Tests named CURRENT (PF-03, to flip in WP04-03) must be inverted when the formula is fixed.
+// WP04-01 / PF-03 characterization, pinned at Workspace v4 f74cd389 and corrected in WP04-03.
+// Tests named CURRENT still describe kept behavior; tests named CORRECTED (PF-03, WP04-03) replace the assertion
+// that used to pin a defect (a positive default, the app bonus, a false-high) with the evidence-only expectation.
 
 import {
   computeVitalitySnapshot,
@@ -33,33 +34,39 @@ const withOps = (o: Partial<VitalityRawSignals['operations']>): VitalityRawSigna
 const ops = (s: VitalityRawSignals) => computeVitalitySnapshot(s).pillars.find((p) => p.key === 'operations')!
 
 describe('Vitality current behavior (PF-03, WP04-01)', () => {
-  describe('operations pillar: defaults and app bonus', () => {
-    it('CURRENT (PF-03, to flip in WP04-03): no evidence still scores 95 (5 apps, 0 assets, 0 records)', () => {
+  describe('operations pillar: evidence only, no defaults, no app bonus', () => {
+    const evidence = { totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 10 }
+
+    it('CORRECTED (PF-03, WP04-03): 5 apps, 0 assets, 0 records gives no score (was 95)', () => {
       const p = ops(withOps({ enabledAppCount: 5 }))
-      // 1*50 + 0.85*35 + 5*3 = 94.75 -> 95
-      expect(p.score).toBe(95)
-      expect(p.status).toBe('strong')
+      expect(p.score).toBeNull()
+      expect(p.status).toBe('no_data')
+      expect(p.reason).toBe('no_assets_or_records')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): compliance defaults to 1 when totalAssets=0', () => {
-      // 0 apps, 0 assets, 0 records: 50 + 29.75 = 79.75 -> 80
-      expect(ops(withOps({})).score).toBe(80)
+    it('CORRECTED (PF-03, WP04-03): hasData=true with 0 apps, 0 assets, 0 records gives no score (was 80 from compliance 1)', () => {
+      const p = ops(withOps({}))
+      expect(p.score).toBeNull()
+      expect(p.reason).toBe('no_assets_or_records')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): validRate defaults to 0.85 when totalOpsRecords30d=0, but 0 valid of 10 is 0', () => {
-      const noRecords = ops(withOps({ totalAssets: 1 })).score // 50 + 29.75 = 80
-      const allInvalid = ops(withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 0 })).score // 50
-      expect(noRecords).toBe(80)
-      expect(allInvalid).toBe(50)
-      expect(noRecords).toBeGreaterThan(allInvalid) // absence of records beats records that are all invalid
+    it('CORRECTED (PF-03, WP04-03): partial evidence is insufficient; records that are all invalid still score 50', () => {
+      const assetsOnly = ops(withOps({ totalAssets: 1 })) // was 80 from validRate 0.85
+      const recordsOnly = ops(withOps({ totalOpsRecords30d: 10, validOpsRecords30d: 10 })) // was 85 from compliance 1
+      const allInvalid = ops(withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 0 }))
+      expect(assetsOnly.score).toBeNull()
+      expect(assetsOnly.reason).toBe('no_assets_or_records')
+      expect(recordsOnly.score).toBeNull()
+      expect(recordsOnly.reason).toBe('no_assets_or_records')
+      expect(allInvalid.score).toBe(50) // kept: compliance 50 + validRate 0, formula unchanged
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): each enabled app adds 3 points, capped at 5 apps (15)', () => {
-      const score = (n: number) => ops(withOps({ enabledAppCount: n })).score
-      expect([score(0), score(1), score(2), score(5), score(7), score(50)]).toEqual([80, 83, 86, 95, 95, 95])
+    it('CORRECTED (PF-03, WP04-03): the enabled-app count adds nothing to the score (was +3 per app, cap 15)', () => {
+      const score = (n: number) => ops(withOps({ ...evidence, enabledAppCount: n })).score
+      expect([score(0), score(1), score(5), score(50)]).toEqual([85, 85, 85, 85])
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): overdue maintenance costs 8 points per asset, floor 15', () => {
+    it('CURRENT: overdue maintenance costs 8 points per asset, floor 15', () => {
       expect(ops(withOps({ totalAssets: 10, overdueMaintenanceAssets: 1, validOpsRecords30d: 10, totalOpsRecords30d: 10 })).score).toBe(72) // 0.9*50 + 35 - 8
       expect(ops(withOps({ totalAssets: 1, overdueMaintenanceAssets: 1, totalOpsRecords30d: 5, validOpsRecords30d: 0 })).score).toBe(15)
     })
@@ -91,22 +98,29 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       expect(at(0, 1).status).toBe('critical')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): a single scored pillar becomes the whole overall score (95) and no coverage label exists', () => {
-      const snap = computeVitalitySnapshot(withOps({ enabledAppCount: 5 }))
-      expect(snap.overallScore).toBe(95) // weights renormalized over active pillars: 0.2*95/0.2
-      expect(snap.pillars.filter((p) => p.score === null)).toHaveLength(4)
-      expect(snap.state).toBe('foundational') // active.length < 2 changes state, not the score
-      expect(snap.stateLabelVi).toBe('Đang thiết lập nền tảng')
-      expect(Object.keys(snap)).not.toContain('coverage')
-      for (const p of snap.pillars) expect(Object.keys(p)).not.toContain('reason')
+    it('CORRECTED (PF-03, WP04-03): one pillar with evidence publishes no composite (flag off or on) and says coverage 1/5', () => {
+      const s = withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 10 })
+      const off = computeVitalitySnapshot(s)
+      const on = computeVitalitySnapshot(s, { composite: true })
+      expect(ops(s).score).toBe(85)
+      expect(off.overallScore).toBeNull() // was the whole composite
+      expect(on.overallScore).toBeNull() // below three pillars
+      expect(off.coverage).toEqual({ withEvidence: 1, total: 5 })
+      expect(off.pillars.filter((p) => p.score === null)).toHaveLength(4)
+      expect(off.state).toBe('foundational') // active.length < 2 changes the state
+      expect(off.stateLabelVi).toBe('Đang thiết lập nền tảng')
+      for (const p of off.pillars) expect(Object.keys(p)).toContain('reason')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): missing pillars are dropped and weights renormalized (not scored 0)', () => {
-      const s = withOps({ enabledAppCount: 5 })
+    it('CORRECTED (PF-03, WP04-03): with the flag on and three pillars with evidence the composite renormalizes over them', () => {
+      const s = withOps({ totalAssets: 1, totalOpsRecords30d: 10, validOpsRecords30d: 10 })
       s.finance = { hasData: true, income30dVnd: 100, expense30dVnd: 100, netCashflow30dVnd: 0, postingCount30d: 1, overdueSettlements: 0 }
-      const snap = computeVitalitySnapshot(s)
-      const fin = snap.pillars[0].score!
-      expect(snap.overallScore).toBe(Math.round((fin * 0.3 + 95 * 0.2) / 0.5))
+      s.people = { hasData: true, activeMembers: 10, totalMembers: 10, linkedAccounts: 10, departmentCount: 2 }
+      const snap = computeVitalitySnapshot(s, { composite: true })
+      const [fin, people, opsScore] = [snap.pillars[0].score!, snap.pillars[1].score!, snap.pillars[2].score!]
+      expect(snap.overallScore).toBe(Math.round((fin * 0.3 + people * 0.2 + opsScore * 0.2) / 0.7))
+      expect(snap.coverage).toEqual({ withEvidence: 3, total: 5 })
+      expect(computeVitalitySnapshot(s).overallScore).toBeNull() // flag off
     })
 
     it('CURRENT: all five hasData=false gives overallScore null and foundational state', () => {
@@ -117,34 +131,52 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
   })
 
   describe('people pillar false-high via htx_memberships fallback', () => {
-    it('CURRENT (PF-03, to flip in WP04-03): members with no HRM data (total=active=linked, 0 departments) score 94 strong', () => {
+    it('CORRECTED (PF-03, WP04-03): members with no department evidence give no score (was 94 strong)', () => {
       const s = empty()
       s.people = { hasData: true, activeMembers: 10, totalMembers: 10, linkedAccounts: 10, departmentCount: 0 }
       const p = computeVitalitySnapshot(s).pillars[1]
-      expect(p.score).toBe(94) // 55 + 35 + 4
-      expect(p.status).toBe('strong')
+      expect(p.score).toBeNull()
+      expect(p.status).toBe('no_data')
+      expect(p.reason).toBe('no_departments')
     })
   })
 
-  describe('other pillar defaults (same pattern as operations)', () => {
-    it('CURRENT (PF-03, to flip in WP04-03): governance with only a pending proposal (0 decided) uses approvalRate 0.75 and scores 90', () => {
+  describe('other pillar defaults removed (same pattern as operations)', () => {
+    it('CORRECTED (PF-03, WP04-03): governance with only a pending proposal gives no score (was 90 from approvalRate 0.75)', () => {
       const s = empty()
       s.governance = { hasData: true, proposalsDecided30d: 0, proposalsApproved30d: 0, pendingProposals: 1, pendingOver24h: 0, medianDecisionHours: null }
       const g = computeVitalitySnapshot(s).pillars[4]
-      expect(g.score).toBe(90) // 85 + (0.75-0.5)*20
-      expect(g.status).toBe('strong')
+      expect(g.score).toBeNull()
+      expect(g.status).toBe('no_data')
+      expect(g.reason).toBe('nothing_decided')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): market with only chat sessions (no sales) uses growth -0.2 and still scores 65', () => {
+    it('CORRECTED (PF-03, WP04-03): market with only chat sessions gives no score (was 65 from growth -0.2)', () => {
       const s = empty()
       s.market = { hasData: true, salesCount30d: 0, prevSalesCount30d: 0, customerSessions30d: 1, unattendedHandoffs: 0 }
-      expect(computeVitalitySnapshot(s).pillars[3].score).toBe(65) // 68 + clamp(-9) + 6
+      const m = computeVitalitySnapshot(s).pillars[3]
+      expect(m.score).toBeNull()
+      expect(m.reason).toBe('no_prior_period')
     })
 
-    it('CURRENT (PF-03, to flip in WP04-03): finance with postings but zero income and zero net uses marginRatio 0.15', () => {
+    it('CORRECTED (PF-03, WP04-03): finance with postings but zero income gives no score (was 79 from marginRatio 0.15)', () => {
       const s = empty()
       s.finance = { hasData: true, income30dVnd: 0, expense30dVnd: 0, netCashflow30dVnd: 0, postingCount30d: 1, overdueSettlements: 0 }
-      expect(computeVitalitySnapshot(s).pillars[0].score).toBe(79) // 70 + clamp(0.15*60=9)
+      const f = computeVitalitySnapshot(s).pillars[0]
+      expect(f.score).toBeNull()
+      expect(f.reason).toBe('no_income')
+    })
+
+    it('CURRENT: market with a previous period still scores by its growth', () => {
+      const s = empty()
+      s.market = { hasData: true, salesCount30d: 6, prevSalesCount30d: 4, customerSessions30d: 0, unattendedHandoffs: 0 }
+      expect(computeVitalitySnapshot(s).pillars[3].score).toBe(91) // 68 + clamp(round(22.5)=23)
+    })
+
+    it('CURRENT: governance with a decided proposal still scores by its approval rate', () => {
+      const s = empty()
+      s.governance = { hasData: true, proposalsDecided30d: 4, proposalsApproved30d: 4, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: null }
+      expect(computeVitalitySnapshot(s).pillars[4].score).toBe(95) // 85 + (1-0.5)*20
     })
   })
 
@@ -162,24 +194,41 @@ describe('Vitality current behavior (PF-03, WP04-01)', () => {
       return new PostgresOrganizationVitalityReader().read('SYNTH-HTX', new Date('2026-12-01T00:00:00Z'))
     }
 
-    it('CURRENT (PF-03, to flip in WP04-03): 5 app_enablements rows alone make operations.hasData=true, and the snapshot scores 95', async () => {
+    it('CORRECTED (PF-03, WP04-03): 5 app_enablements rows alone no longer make operations.hasData true, no score, no composite (was 95)', async () => {
       const raw = await run(5)
-      // guards the positional mock order and pins F3: the query matches htx_code exactly, '*' rows are not counted
+      // guards the positional mock order and keeps F3 as it is: the query matches htx_code exactly, '*' rows are not counted
       expect(mockTx.$queryRaw.mock.calls[2][0].join('')).toContain('platform.app_enablements WHERE htx_code =')
-      expect(raw.operations).toMatchObject({ hasData: true, totalAssets: 0, totalOpsRecords30d: 0, validOpsRecords30d: 0, enabledAppCount: 5 })
+      expect(raw.operations).toMatchObject({ hasData: false, totalAssets: 0, totalOpsRecords30d: 0, validOpsRecords30d: 0, enabledAppCount: 5 })
       expect(raw.finance.hasData).toBe(false)
       expect(raw.people.hasData).toBe(false)
       expect(raw.market.hasData).toBe(false)
       expect(raw.governance.hasData).toBe(false)
-      const snap = computeVitalitySnapshot(raw)
-      expect(snap.pillars[2].score).toBe(95)
-      expect(snap.overallScore).toBe(95)
+      const snap = computeVitalitySnapshot(raw, { composite: true })
+      expect(snap.pillars[2].score).toBeNull()
+      expect(snap.overallScore).toBeNull()
+      expect(snap.coverage.withEvidence).toBe(0)
     })
 
     it('CURRENT: 0 app_enablements, 0 assets, 0 records gives operations.hasData=false (no_data)', async () => {
       const raw = await run(0)
       expect(raw.operations.hasData).toBe(false)
       expect(computeVitalitySnapshot(raw).overallScore).toBeNull()
+    })
+
+    it('CORRECTED (PF-03, WP04-03): an HTX with a profile but no HRM data gets no membership fallback, so people stays no_data (was 94)', async () => {
+      mockTx.$executeRaw.mockReset()
+      mockTx.$queryRaw.mockReset()
+      mockTx.$queryRaw
+        .mockResolvedValueOnce([{}]) // to_regclass: every plugin table missing
+        .mockResolvedValueOnce([{ id: 'profile-1' }]) // core.htx_profiles: one
+        .mockResolvedValueOnce([{ cnt: BigInt(0) }]) // platform.app_enablements
+        .mockResolvedValueOnce([{ sessions_30d: 0, unattended: 0 }])
+        .mockResolvedValueOnce([{ decided_30d: 0, approved_30d: 0, pending_now: 0, pending_24h: 0, median_hours: null }])
+      const raw = await new PostgresOrganizationVitalityReader().read('SYNTH-HTX', new Date('2026-12-01T00:00:00Z'))
+      expect(mockTx.$queryRaw).toHaveBeenCalledTimes(5) // no core.htx_memberships query in between
+      expect(mockTx.$queryRaw.mock.calls.map((c) => c[0].join('')).join('\n')).not.toContain('htx_memberships')
+      expect(raw.people).toMatchObject({ hasData: false, totalMembers: 0, activeMembers: 0, linkedAccounts: 0 })
+      expect(computeVitalitySnapshot(raw).pillars[1].reason).toBe('no_members')
     })
 
     it('CURRENT: the reader sets the tenant GUC (dxos.htx_code) before reading', async () => {

@@ -35,6 +35,7 @@ const SYSTEM_PROMPT = [
   '1) Viết 1-2 câu chẩn đoán ngắn gọn (diagnosis_vi) đúng thực trạng sức sống.',
   '2) Đưa ra 3-5 ưu tiên chiến lược (priorities) ngắn gọn, hành động được ngay trong quý.',
   '3) Đưa ra 2-4 sáng kiến cụ thể (initiatives) với kind thuộc ["miniapp","training","partner","expand","outside"].',
+  'Trụ cột có status "no_data" chưa có điểm vì thiếu dữ liệu: không suy đoán điểm cho trụ cột đó và không coi là 0.',
   'Chỉ dùng số liệu được cung cấp, không bịa thêm số. Trả lời ĐÚNG 1 đối tượng JSON có các khóa: diagnosis_vi, priorities, initiatives.',
 ].join('\n')
 
@@ -100,14 +101,16 @@ export class VitalityLlmAdapter implements VitalityStrategyAdvisor {
     const userPayload = JSON.stringify({
       organization: orgName,
       season,
-      overall_score: snapshot.overallScore,
+      // A withheld composite is not sent at all (no null, no 0); only what was published reaches the model.
+      ...(snapshot.overallScore !== null ? { overall_score: snapshot.overallScore } : {}),
+      pillars_with_evidence: `${snapshot.coverage.withEvidence}/${snapshot.coverage.total}`,
       vitality_state: snapshot.stateLabelVi,
-      pillars: snapshot.pillars.map((p) => ({
-        name: p.nameVi,
-        score: p.score,
-        status: p.status,
-        basis: p.basisVi,
-      })),
+      pillars: snapshot.pillars.map((p) =>
+        // A pillar without evidence is "no data" with its reason, never a score and never 0.
+        p.score === null
+          ? { name: p.nameVi, status: 'no_data', reason: p.reason, basis: p.basisVi }
+          : { name: p.nameVi, score: p.score, status: p.status, basis: p.basisVi },
+      ),
       goals: base.goals,
     })
 
