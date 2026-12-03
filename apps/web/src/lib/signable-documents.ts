@@ -36,6 +36,8 @@ export async function signableDocumentKeys(htxCode: string, keys: string[], audi
  */
 export async function signableTrace(trace: LotTraceData, htxCode: string | undefined, audience: DocumentAudience): Promise<LotTraceData> {
   if (!isDocumentClassificationEnabled() && !isDocLifecycleEnabled()) return trace
+  // Nothing is adopted without a cooperative, so with classification off there is nothing to judge.
+  if (!htxCode && !isDocumentClassificationEnabled()) return trace
   const keys = trace.certificate_keys ?? []
   const allKeys = [...(trace.certificates ?? []).map((c) => c.file_key), ...keys]
   // No cooperative code, no label to trust: nothing is kept.

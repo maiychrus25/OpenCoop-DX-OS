@@ -311,6 +311,21 @@ maybe('document lifecycle on a real Postgres', () => {
       expect(result).toEqual({ outcome: 'not_found', from: null, difference: null })
     })
 
+    it('stores created_at as the UTC instant it was given, whatever the session time zone is', async () => {
+      const docId = await doc(htxA)
+      const given = new Date('2026-01-02T03:04:05.678Z')
+      const made = await repo().createDraftVersion({ htxProfileId: htxA, documentId: docId, actorId: 'w', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, createdAt: given, keyOf: () => id('k') })
+      const read = await repo().findVersion(htxA, docId, made!.id)
+      expect(read!.createdAt.getTime()).toBe(given.getTime())
+      const iso = given.toISOString()
+      const same = await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE 'America/New_York'`)
+        return (await tx.$queryRaw<{ same: boolean }[]>`
+          SELECT created_at = ${iso}::timestamptz AT TIME ZONE 'UTC' AS same FROM core.document_versions WHERE id = ${made!.id}`)[0].same
+      })
+      expect(same).toBe(true)
+    })
+
     it('complete, submit and review pass their guards and are written by the person who acted', async () => {
       const docId = await doc(htxA)
       const versionId = await version(htxA, docId, 1, 'DRAFT', 'writer')
