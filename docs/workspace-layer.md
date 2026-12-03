@@ -2,11 +2,11 @@
 SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
-# Danh mục mã chỉ-Workspace (lớp "Workspace v4" trên Core 1.45.0)
+# Danh mục mã chỉ-Workspace (lớp "Workspace v4" trên Core 1.46.0)
 
-Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/docs/adr/0007-core-upstream-workspace-downstream.md): liệt kê mã chỉ có ở repo UI và các **điểm móc** (file của Core mà lớp Workspace được phép sửa). Nhánh `integrate/core-1.45.0` = tag Core `v1.45.0` (`ef44743e`) + commit "Workspace v4 layer". Lệnh kiểm: `git diff --name-status v1.45.0 integrate/core-1.45.0`. Khi Core ra tag mới, danh mục này là danh sách cần đối chiếu: file ở mục A và B ở lại repo UI; file ở mục C là nơi dễ conflict.
+Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/docs/adr/0007-core-upstream-workspace-downstream.md): liệt kê mã chỉ có ở repo UI và các **điểm móc** (file của Core mà lớp Workspace được phép sửa). Nhánh `integrate/core-1.46.0` = tag Core `v1.46.0` (`87f5e9ee`) + commit "feat(workspace): carry the Workspace v4 layer onto Core 1.46.0" (squash của `git diff v1.45.0 1d6d1197`, ADR 0007 mục 3). Lệnh kiểm: `git diff --name-status v1.46.0 integrate/core-1.46.0`. Khi Core ra tag mới, danh mục này là danh sách cần đối chiếu: file ở mục A và B ở lại repo UI; file ở mục C là nơi dễ conflict. Bản trước (nhánh `integrate/core-1.45.0`, tag `v1.45.0`) được giữ làm rollback.
 
-## A. File chỉ có ở Workspace (không có ở Core 1.45.0)
+## A. File chỉ có ở Workspace (không có ở Core 1.46.0)
 
 **Shell Workspace và giao diện**
 - `apps/web/src/components/layout/WorkspaceShell/*` (shell, màn khoá, ứng dụng, lớp phủ, biểu tượng, danh mục app, tuỳ chọn) và `apps/web/src/__tests__/components/WorkspaceShell.test.tsx`
@@ -22,7 +22,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 - `apps/web/src/components/features/vitality/VitalityStrategyPanel.{tsx,module.css}`
 - `apps/web/src/app/api/vitality/route.ts`, `apps/web/src/app/api/vitality/strategy-propose/route.ts`
 - Test: `__tests__/domain/vitality/organization-vitality.test.ts`, `__tests__/application/vitality/vitality-strategy-usecase.test.ts`
-- Lưu ý: `PostgresOrganizationVitalityReader` đọc trực tiếp các bảng Core (`core.htx_profiles`, `core.htx_memberships`, `platform.chat_sessions`, `platform.agent_proposals`, `platform.app_enablements`, `app_tea.sales_orders`, `app_tea.fresh_leaf_tickets`) và bảng plugin (`app_coop_ledger.*`, `app_tea_shop.orders`, `app_org_hrm.*`, `app_org_erp.fixed_assets`). Đã đối chiếu tên bảng/cột với DDL của Core 1.45.0 bằng đọc tĩnh; chưa chạy với cơ sở dữ liệu thật.
+- Lưu ý: `PostgresOrganizationVitalityReader` đọc trực tiếp các bảng Core (`core.htx_profiles`, `core.htx_memberships`, `platform.chat_sessions`, `platform.agent_proposals`, `platform.app_enablements`, `app_tea.sales_orders`, `app_tea.fresh_leaf_tickets`) và bảng plugin (`app_coop_ledger.*`, `app_tea_shop.orders`, `app_org_hrm.*`, `app_org_erp.fixed_assets`). Đã đối chiếu tên bảng/cột với DDL của Core 1.45.0 bằng đọc tĩnh; Core 1.46.0 không đổi các bảng/cột này (chỉ đổi hàm audit trong `platform/postgres/init/03-audit-triggers.sql`); chưa chạy với cơ sở dữ liệu thật.
 
 **Trang chỉ có ở Workspace**
 - `apps/web/src/app/manager/ai/events/page.tsx` (Luồng sự kiện)
@@ -30,7 +30,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 - `apps/web/src/app/htx/[htx_code]/__tests__/page.test.tsx`
 
 **Plugin chờ đưa lên upstream (ngoại lệ 2a của ADR, hết hạn khi WP14-01/02 quyết định)**
-- `miniapps/org-hrm/**`, `miniapps/org-erp/**` (Go, `app.yaml`, migration SQL), cùng hai mục `go vet/test` và hai mục cache `go.sum` trong `.github/workflows/ci.yml`. Cả hai manifest hợp lệ với `manifest.schema.json` của Core 1.45.0 (`dxos validate`). Không thêm việc `org-*` mới tại repo UI.
+- `miniapps/org-hrm/**`, `miniapps/org-erp/**` (Go, `app.yaml`, migration SQL), cùng hai mục `go vet/test` và hai mục cache `go.sum` trong `.github/workflows/ci.yml`. Cả hai manifest hợp lệ với `manifest.schema.json` của Core 1.45.0 (`dxos validate`; schema không đổi ở 1.46.0, chưa chạy lại). Không thêm việc `org-*` mới tại repo UI.
 
 ## B. Thêm Workspace vào hệ thống đăng ký của Core (điểm móc có chủ đích)
 
@@ -53,18 +53,18 @@ Các test bảo vệ của Core buộc mọi route/thư mục mới phải đư�
 
 ## D. Không thuộc lớp Workspace (phải đi qua Core)
 
-Schema/migration Prisma (không đổi), `manifest.schema.json` (giữ nguyên bản Core), các manifest plugin Core, CLI, agent, domain Core, `package.json` (version giữ `1.45.0`). Mọi sửa đổi vào các file này phải vào Core trước.
+Schema/migration Prisma (không đổi), `manifest.schema.json` (giữ nguyên bản Core), các manifest plugin Core, CLI, agent, domain Core, `package.json` (version giữ `1.46.0`). Mọi sửa đổi vào các file này phải vào Core trước.
 
 ## E. Vấn đề phía Core cần theo dõi (không sửa tại repo UI)
 
-- `scripts/check-domain-purity.sh` báo hai import vi phạm trong `domain/processing/lot-sources.ts` của Core 1.45.0 (file không đổi so với Core; CI không chạy script này).
+- `scripts/check-domain-purity.sh` báo hai import vi phạm trong `domain/processing/lot-sources.ts` của Core 1.46.0 (file không đổi ở 1.46.0; CI không chạy script này).
 - `GOAL_KEY_PATTERN` của Core không khớp khóa `revenue_30d_vnd` (có chữ số). Vitality tự dựng `PlanGoal` nên không đi qua bộ kiểm này; nếu về sau mục tiêu Vitality đi qua `CreateStrategyPlanUseCase`, Core cần nới mẫu hoặc đổi khóa thành dạng `<app_id>.<key>`.
 
 ## F. Bốn khác biệt kiểm thử so với Core (PO duyệt 2026-12-03)
 
-Bốn bài kiểm thử gốc tại Core giữ nguyên như ở tag `v1.45.0`; repo này chỉ thay đổi cách kiểm thử giao diện Workspace, vì giao diện Workspace v4 không có thanh bên (Sidebar) và thanh dưới (BottomNav) của Core. Nguyên tắc của PO: "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
+Bốn bài kiểm thử gốc tại Core giữ nguyên như ở tag `v1.46.0` (cùng số dòng đã kiểm lại trên nhánh `integrate/core-1.46.0`); repo này chỉ thay đổi cách kiểm thử giao diện Workspace, vì giao diện Workspace v4 không có thanh bên (Sidebar) và thanh dưới (BottomNav) của Core. Nguyên tắc của PO: "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
 
-| # | Bài kiểm thử Core (file, v1.45.0) | Bài kiểm thử Workspace thay thế (file) | Hành vi được bảo vệ | Ghi nhận |
+| # | Bài kiểm thử Core (file, v1.46.0) | Bài kiểm thử Workspace thay thế (file) | Hành vi được bảo vệ | Ghi nhận |
 |---|---|---|---|---|
 | 1 | `apps/web/tests/e2e/story/custom-books.spec.ts`, dòng 138: trên trang sổ, `[data-testid=sidebar] [aria-current=page]` chỉ có 1 mục | `apps/web/tests/e2e/story/custom-books.spec.ts`, dòng 244-247: trong danh sách trang của launcher, đúng 1 mục có `aria-current="page"` và mục đó là liên kết của sổ | Trên trang một sổ, chỉ mục của chính sổ được đánh dấu hiện hành, không đánh dấu thêm mục chung "Sổ của HTX" | PO duyệt 2026-12-03 |
 | 2 | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 91-93: thanh dưới `bottom-nav` của nông dân ST trên điện thoại (390 px) hiển thị và không có mục chè | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 93-96: Dock (`Thanh ứng dụng Dock`) hiển thị, có mục ứng dụng, và không có nút nào tên khớp `/chè\|OpenTea/i` | Nông dân HTX tôm không thấy mục nghiệp vụ chè trên điện thoại | PO duyệt 2026-12-03 |
