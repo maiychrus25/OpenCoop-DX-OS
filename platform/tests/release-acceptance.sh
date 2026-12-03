@@ -109,7 +109,7 @@ rand_secret() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
 user_lock_disabled() { curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$KC/admin/realms/agrimarket/attack-detection/brute-force/users/$1" | jq -r '.disabled'; }
 
 probe_w3_02() {
-  local api="$KC/admin/realms/agrimarket" rname name good short uid i realm
+  local api="$KC/admin/realms/agrimarket" rname name good short uid realm
   # Numbers come from docker/keycloak/production/realm-agrimarket.json and CHANGELOG 1.46.0 (failureFactor 5, wait 60 s).
   realm="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$api")"
   if [ -z "$realm" ]; then bad "keycloak realm settings readable" "no answer"; return; fi
