@@ -169,6 +169,66 @@ probe_w3_02() {
   RA_UID=""; trap - EXIT
 }
 
+# W3-24 probe: the browser flow asks the money roles for an OTP and does not ask a farmer or officer ----------------
+# Same login path as kc_login, but it reports what the flow asks after a correct password: "granted" (302 to the redirect URI),
+# "otp" (the code form), "otp-setup" (Keycloak's configure-authenticator page: the role needs an OTP and the user has none) or "refused".
+kc_login_step() { # username, password
+  local jar page action out code
+  jar="$(mktemp)"
+  page="$(curl -s --max-time 20 -c "$jar" -b "$jar" -G "$RA_REALM/protocol/openid-connect/auth" \
+    --data-urlencode client_id=nextjs-web --data-urlencode response_type=code --data-urlencode scope=openid \
+    --data-urlencode state=release-acceptance --data-urlencode "redirect_uri=$AUTH_URL/release-acceptance")"
+  action="$(printf '%s' "$page" | grep -o 'action="[^"]*"' | head -1 | sed -e 's/^action="//' -e 's/"$//' -e 's/&amp;/\&/g')"
+  if [ -z "$action" ]; then rm -f "$jar"; echo refused; return; fi
+  out="$(curl -s -w $'\n%{http_code}' --max-time 20 -c "$jar" -b "$jar" \
+    --data-urlencode "username=$1" --data-urlencode "password=$2" "$action")"
+  rm -f "$jar"
+  code="${out##*$'\n'}"
+  if [ "$code" = 302 ]; then echo granted
+  elif printf '%s' "$out" | grep -q 'name="totp"'; then echo otp-setup
+  elif printf '%s' "$out" | grep -q 'name="otp"'; then echo otp
+  else echo refused; fi
+}
+W324_UIDS=()
+w324_cleanup() { local id; for id in ${W324_UIDS[@]+"${W324_UIDS[@]}"}; do admin_api DELETE "/users/$id" >/dev/null 2>&1; done; }
+# w324_user <role> <password> [with-otp]: creates a throwaway user holding that realm role (an OTP credential too when asked) and sets
+# W324_NAME to its name. Not run in a subshell, so W324_UIDS keeps the id for the cleanup.
+W324_NAME=""
+w324_user() {
+  local role="$1" password="$2" name body role_json uid
+  name="ra-otp-$role-$(rand_secret | head -c 6 | tr '[:upper:]' '[:lower:]')"
+  body="$(jq -nc --arg u "$name" '{username:$u,enabled:true,emailVerified:true,email:($u+"@example.invalid"),firstName:"Release",lastName:"Acceptance"}')"
+  if [ -n "${3:-}" ]; then
+    body="$(jq -c --arg s "$(rand_secret)" '. + {credentials:[{type:"otp",userLabel:"release acceptance",secretData:({value:$s}|tojson),credentialData:({subType:"totp",digits:6,period:30,algorithm:"HmacSHA1",counter:0}|tojson)}]}' <<<"$body")"
+  fi
+  [ "$(admin_api POST /users "$body")" = 201 ] || return 1
+  uid="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$KC/admin/realms/agrimarket/users?username=$name&exact=true" | jq -r '.[0].id // empty')"
+  [ -n "$uid" ] || return 1
+  W324_UIDS+=("$uid")
+  [ "$(admin_api PUT "/users/$uid/reset-password" "$(jq -nc --arg v "$password" '{type:"password",value:$v,temporary:false}')")" = 204 ] || return 1
+  role_json="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$KC/admin/realms/agrimarket/roles/$role")" || return 1
+  [ "$(admin_api POST "/users/$uid/role-mappings/realm" "[$role_json]")" = 204 ] || return 1
+  W324_NAME="$name"
+}
+probe_w3_24() {
+  local role want password
+  password="Aa1-$(rand_secret)"
+  trap 'w324_cleanup' EXIT   # delete the throwaway users even if the script dies mid-probe
+  for role in manager accountant platform_admin farmer officer; do
+    case "$role" in farmer|officer) want=granted ;; *) want=otp-setup ;; esac
+    if w324_user "$role" "$password"; then
+      check "$role without an authenticator: the flow answers $want after the password" "$(kc_login_step "$W324_NAME" "$password")" "$want"
+    else bad "throwaway $role user created"; fi
+  done
+  # A user who has an OTP is asked for the code, whatever the role (a farmer's OTP is optional, but once set it is used).
+  for role in manager farmer; do
+    if w324_user "$role" "$password" with-otp; then
+      check "$role with an authenticator is asked for the code" "$(kc_login_step "$W324_NAME" "$password")" otp
+    else bad "throwaway $role user with OTP created"; fi
+  done
+  w324_cleanup; W324_UIDS=(); trap - EXIT
+}
+
 # Hooks for the next Release Acceptance tasks: each adds its probes here and keeps the PASS/FAIL line format.
 probe_w3_03() { :; }   # W3-03
 probe_w3_04() { :; }   # W3-04
@@ -179,7 +239,7 @@ probe_compose_requires_secrets
 wait_for "keycloak realm ready" 60 realm_up && wait_for "web ready" 60 web_up
 probe_keycloak
 probe_web
-probe_w3_02; probe_w3_03; probe_w3_04; probe_w3_05; probe_w3_07
+probe_w3_02; probe_w3_03; probe_w3_04; probe_w3_05; probe_w3_07; probe_w3_24
 
 if [ "$FAILED" = 0 ]; then echo "Release Acceptance: all probes passed"; else echo "Release Acceptance: FAILED"; fi
 exit "$FAILED"
