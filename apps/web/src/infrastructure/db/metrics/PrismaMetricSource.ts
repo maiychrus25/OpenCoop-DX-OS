@@ -10,8 +10,10 @@ import { dayString } from '@/infrastructure/db/ledger/views'
 
 const ZERO = BigInt(0)
 
+export const SNAPSHOT_OPTIONS = { isolationLevel: 'RepeatableRead', timeout: 30_000 } as const
+
 /** The statements of one reading see one snapshot: a closing that commits in between is not counted twice. */
-const snapshot = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(work, { isolationLevel: 'RepeatableRead' })
+const snapshot = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(work, SNAPSHOT_OPTIONS)
 
 /**
  * Reads only. The figures the director board already shows come from the board's own queries and the open slips from the
@@ -41,7 +43,7 @@ export class PrismaMetricSource implements MetricSource {
 
   openPayableInputs(htxProfileId: string, throughDay: string) {
     return snapshot(async (tx) => {
-      // The same where as the board's `payable()`, here on the snapshot's client so both halves of the total agree.
+      // Twin of `PrismaBoardSource.payable()` (the same where): the two must change together. Here on the snapshot's client so both halves of the total agree.
       const lines = await tx.memberSettlement.aggregate({ where: { paid_at: null, payable_vnd: { gt: ZERO }, period: { htx_profile_id: htxProfileId, status: 'CLOSED' } }, _sum: { payable_vnd: true } })
       // `collectSlips` is exported for this (the repository's `preview()` runs on the global client, outside the snapshot).
       const slips = await collectSlips(tx, htxProfileId, throughDay, false)

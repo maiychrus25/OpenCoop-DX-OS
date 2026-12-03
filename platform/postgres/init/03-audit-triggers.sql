@@ -43,7 +43,10 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN v_old := v_old || jsonb_build_object('_redacted_changed', '[]'::jsonb);
     END IF;
   END IF;
-  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP, coalesce(NEW.id, OLD.id)::text, audit.current_actor(), v_old, v_new);
+  -- The row id is the `id` column; core.metric_definitions has none (its key is metric_id + version), so it reads `metric_id@version`.
+  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP,
+    coalesce(v_new ->> 'id', v_old ->> 'id', concat_ws('@', coalesce(v_new, v_old) ->> 'metric_id', coalesce(v_new, v_old) ->> 'version')),
+    audit.current_actor(), v_old, v_new);
   RETURN NULL;
 END $$;
 
@@ -57,7 +60,8 @@ BEGIN
                            'input_items','input_advances','settlement_periods','member_settlements','member_ledger_entries',
                            'processing_batches','processing_batch_outputs','lot_batch_sources',
                            'sales_orders','sales_order_lines','sales_payments',
-                           'htx_certificates','lot_certificates','disease_labels'] LOOP
+                           'htx_certificates','lot_certificates','disease_labels',
+                           'metric_definitions'] LOOP
     -- The table is found in the first schema that has it (core, app_tea, public), so this file is right before the
     -- migrations, after each wave that moves tables, and on every later platform-up.
     FOREACH s IN ARRAY ARRAY['core','app_tea','public'] LOOP

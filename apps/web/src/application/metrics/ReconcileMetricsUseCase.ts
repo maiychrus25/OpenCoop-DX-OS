@@ -5,7 +5,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { reconcileRow, type ReconcileRow } from '@/domain/metrics/reconcile'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import type { DirectorBoard } from '@/domain/board/views'
-import type { DataProvenance } from '@/domain/shared/data-provenance'
+import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { vnDayOf } from '@/application/agent/campaign/vn-day'
 import type { MetricCaller, MetricReader } from './MetricReader'
@@ -28,6 +28,9 @@ export interface ReconciliationReport {
  * Only "now": the Dashboard ignores `asOf` and always reads the current state, so comparing it with a registry number at a
  * past `asOf` would put weeks of unrelated leaf money into the difference. Another `asOf` is refused until stored snapshots exist.
  * Most lines compare a source with itself and say so (`same_source`); only `payable.open_total_vnd` is an independent comparison.
+ * That one compares two reads that are not one snapshot (the Dashboard's on the global client, the registry's in its own
+ * RepeatableRead transaction): a ticket saved or a closing committed between them shows as a difference, so re-run when a
+ * difference is not explained by the five parts.
  */
 export class ReconcileMetricsUseCase {
   constructor(
@@ -42,6 +45,7 @@ export class ReconcileMetricsUseCase {
     // Allow by list, before any query: an unknown or missing role reads nothing, and the officer has no money numbers.
     const role = caller.role
     if (role !== 'manager' && role !== 'accountant') throw new ForbiddenError('Vai trò này không được xem đối soát tiền.', 'METRIC_FORBIDDEN')
+    if (!isDataProvenance(provenance)) throw new ValidationError('Cần nêu dữ liệu là thật, tổng hợp hay chưa đủ bằng chứng.', 'METRIC_PROVENANCE_REQUIRED')
     if (Math.abs(asOf.getTime() - this.now().getTime()) > NOW_TOLERANCE_MS) {
       throw new ValidationError('Đối soát chỉ chạy ở thời điểm hiện tại: bảng điều hành không đọc được quá khứ.', 'METRIC_AS_OF_NOT_NOW')
     }
@@ -63,7 +67,8 @@ export class ReconcileMetricsUseCase {
       // The registry reads `PrismaBoardSource.payable` for it too.
       reconcileRow({ id: closed.metric_id, version: 1 }, 'same_source', dashboard.payable?.unpaid_lines_vnd ?? null, closed),
       // Independent: the Dashboard adds three sums over the cooperative, the registry settles every household as a closing would.
-      reconcileRow({ id: open.metric_id, version: 1 }, 'independent', dashboard.payable?.total_vnd ?? null, open),
+      reconcileRow({ id: open.metric_id, version: 1 }, 'independent', dashboard.payable?.total_vnd ?? null, open,
+        'Hai lần đọc không cùng một ảnh chụp: phiếu vừa lưu hoặc kỳ vừa chốt giữa hai lần đọc hiện thành chênh lệch; chạy lại khi chênh lệch không giải thích được bằng năm phần.'),
       // The Dashboard has no period total.
       reconcileRow({ id: total.metric_id, version: 1 }, 'no_old_figure', null, total),
     ]

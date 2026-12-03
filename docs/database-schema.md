@@ -141,7 +141,7 @@ Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đ�
 | `min_coverage` | numeric(5,4) | Nullable, trong 0..1 |
 | `valid_from`, `created_at` | timestamptz(3) |  |
 
-Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` đổi cột nào ngoài `status`, `owner_role` và `change_note` (thiết kế WP16-02 mục 7.1: đổi chủ chỉ số hoặc ghi chú không cần tăng phiên bản; mọi cột còn lại là công thức). `status` chỉ được đổi sang bậc cao hơn, và chỉ kiểm khi nó thật sự đổi; một `UPDATE` không đổi gì được phép. Không có trigger kiểm toán `dxos_audit_row`.
+Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` đổi cột nào ngoài `status`, `owner_role` và `change_note` (thiết kế WP16-02 mục 7.1: đổi chủ chỉ số hoặc ghi chú không cần tăng phiên bản; mọi cột còn lại là công thức). `status` chỉ được đổi sang bậc cao hơn, và chỉ kiểm khi nó thật sự đổi; một `UPDATE` không đổi gì được phép. Có trigger kiểm toán `dxos_audit_row` (đổi chủ chỉ số hoặc ghi chú để lại một sự kiện `audit.events`, `row_id` dạng `metric_id@version`; thêm trong `03-audit-triggers.sql` và migration).
 
 ### `metric_observations`
 **Schema:** `core` (cùng migration; model `MetricObservation`)
@@ -164,7 +164,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 | `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
 | `created_at` | timestamptz(3) |  |
 
-Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán.
+Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được; kiểm toán sẽ chép mọi con số đã lưu vào nhật ký).
 
 **Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi.
 

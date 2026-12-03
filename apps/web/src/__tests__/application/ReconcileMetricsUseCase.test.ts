@@ -35,7 +35,7 @@ describe('reconcileRow', () => {
 
   it('has no difference when a side is missing, and carries the state and data status', () => {
     expect(reconcileRow({ id: 'm', version: 1 }, 'independent', null, { state: 'missing', value: null, data_status: 'insufficient_evidence', detail: null }))
-      .toEqual({ metric_id: 'm', version: 1, comparison: 'independent', old_value: null, new_value: null, difference: null, detail: null, state: 'missing', data_status: 'insufficient_evidence' })
+      .toEqual({ metric_id: 'm', version: 1, comparison: 'independent', old_value: null, new_value: null, difference: null, detail: null, note: null, state: 'missing', data_status: 'insufficient_evidence' })
   })
 })
 
@@ -45,7 +45,7 @@ describe('ReconcileMetricsUseCase', () => {
     ticketCounts: async () => ({ voided: 0, total: 0 }),
     closedUnpaidVnd: async () => B(400000),
     openPayableInputs: async () => ({ closedUnpaidVnd: B(400000), households: [{ leafVnd: B(670000), advancesVnd: B(100000), outstandingVnd: B(30000) }] }),
-    periodLines: async (_h, code) => (code === 'P1' ? { status: 'CLOSED', date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null),
+    periodLines: jest.fn(async (_h: string, code: string) => (code === 'P1' ? { status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null)),
   }
   const dashboard = {
     leaf: { net_kg: 62, amount_vnd: '620000', tickets: 4, yesterday_net_kg: 5 },
@@ -55,7 +55,7 @@ describe('ReconcileMetricsUseCase', () => {
   const build = () => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW)
   const caller = { htxProfileId: 'htx-1', role: 'accountant' as const }
   const before = process.env.DXOS_METRIC_SHADOW
-  afterEach(() => { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before; boardRead.mockClear() })
+  afterEach(() => { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before; boardRead.mockClear(); (source.periodLines as jest.Mock).mockClear() })
 
   it('does nothing while the shadow flag is off: no report, no board read', async () => {
     delete process.env.DXOS_METRIC_SHADOW
@@ -69,6 +69,8 @@ describe('ReconcileMetricsUseCase', () => {
     expect(report).toMatchObject({ period_code: 'P1', period: { from: '2026-11-01', to: '2026-11-10' } })
     const by = Object.fromEntries(report!.rows.map((r) => [r.metric_id, r]))
     expect(by['payable.open_total_vnd']).toMatchObject({ comparison: 'independent', old_value: '970000', new_value: '1000000', difference: '-30000', state: 'ok', data_status: 'real' })
+    expect(by['payable.open_total_vnd'].note).toMatch(/không cùng một ảnh chụp/)
+    expect(by['leaf.net_kg'].note).toBeNull()
     expect(by['payable.open_total_vnd'].detail).toEqual({ closed_unpaid: '400000', open_leaf: '670000', open_advances: '-100000', carried_balance: '30000', floor_adjustment: '0' })
     for (const id of ['leaf.net_kg', 'leaf.amount_vnd', 'payable.closed_unpaid_vnd']) {
       expect(by[id].comparison).toBe('same_source')
@@ -93,6 +95,15 @@ describe('ReconcileMetricsUseCase', () => {
     }
     expect(boardRead).not.toHaveBeenCalled()
     await expect(build().execute({ ...caller, role: 'manager' }, 'P1', 'real')).resolves.not.toBeNull()
+  })
+
+  it('refuses a missing or invalid provenance before it reads the period or the Dashboard', async () => {
+    process.env.DXOS_METRIC_SHADOW = '1'
+    for (const provenance of [undefined, '', 'official'] as never[]) {
+      await expect(build().execute(caller, 'P1', provenance)).rejects.toMatchObject({ code: 'METRIC_PROVENANCE_REQUIRED' })
+    }
+    expect(source.periodLines).not.toHaveBeenCalled()
+    expect(boardRead).not.toHaveBeenCalled()
   })
 
   it('finds a period of another cooperative as not found', async () => {

@@ -2,7 +2,9 @@
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- Metric registry, shadow (WP16-03, first part; Wave 4): core.metric_definitions and core.metric_observations, with the twelve definitions of
 -- WP16-02 (ten version 1 and two deprecated legacy formulas). Additive: no existing table is altered, and nothing in the app writes
--- these tables yet (the MetricReader reads live). Both tables are append-only by their own triggers; no audit capture trigger.
+-- these tables yet (the MetricReader reads live). Both tables are append-only by their own triggers. Only metric_definitions gets the
+-- row audit trigger (its owner and change note stay editable, so the change needs a history); metric_observations does not (it
+-- cannot change, and auditing it would copy every stored number into the audit log).
 --
 -- Rollback (the tables are new, nothing else refers to them):
 --   BEGIN;
@@ -143,5 +145,14 @@ VALUES
   ('ai.proposal_approval_rate', 1, 'active', 'ratio', 'rolling_28d', 'ratio', 'MetricReader:ai.proposal_approval_rate', '{"table":"platform.agent_proposals","columns":["status","decision_channel","decided_at","htx_code"],"filter":"decided by a person, not autopilot"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'The A10 and HPDI readers keep their own formulas until the product owner approves the switch (WP16-02 decision 5).', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
   ('payable.board_sum_legacy', 1, 'deprecated', 'VND', 'instant', 'sum', 'DirectorBoardUseCase.payable', '{"rule":"unpaid lines + open leaf - open advances, one sum over the cooperative"}'::jsonb, 'accountant', NULL, 'always', 'The director board formula, registered so old snapshots stay readable and the dual-run can compare.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
   ('ai.proposal_reject_rate_legacy', 1, 'deprecated', 'ratio', 'rolling_28d', 'ratio', 'improvement-metrics.ts:reject_rate', '{"table":"platform.agent_proposals","rule":"A10 reject_rate: autopilot not excluded, created_at axis, 28 days"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'The A10 formula, registered so existing baselines name the version they were measured with.', TIMESTAMPTZ '2026-12-04 00:00:00+00');
+
+-- Row audit, as in 03-audit-triggers.sql (which also attaches it on every platform-up). Guarded: a database without the audit schema skips it.
+DO $$
+BEGIN
+  IF to_regprocedure('audit.capture_row()') IS NOT NULL THEN
+    CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON core.metric_definitions
+      FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+  END IF;
+END $$;
 
 COMMIT;

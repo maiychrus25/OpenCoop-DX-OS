@@ -149,6 +149,22 @@ maybe('metric registry on a real Postgres', () => {
       expect(await attempt(sql)).toBeNull()
     })
 
+    // The owner and change note stay editable, so the change leaves a history (03-audit-triggers.sql). metric_observations is not audited: it cannot change.
+    it('writes one audit event naming the table when the owner of a definition changes (rolled back here)', async () => {
+      class Done extends Error {}
+      const events = (tx: { $queryRawUnsafe: typeof prisma.$queryRawUnsafe }) =>
+        tx.$queryRawUnsafe<{ row_id: string; new_data: { owner_role: string }; old_data: { owner_role: string } }[]>(
+          "SELECT row_id, new_data, old_data FROM audit.events WHERE table_name = 'metric_definitions' AND op = 'UPDATE' ORDER BY id")
+      await expect(prisma.$transaction(async (tx) => {
+        const before = (await events(tx)).length
+        await tx.$executeRawUnsafe("UPDATE core.metric_definitions SET owner_role = 'audited_owner' WHERE metric_id = 'leaf.net_kg'")
+        const after = await events(tx)
+        expect(after).toHaveLength(before + 1)
+        expect(after[after.length - 1]).toMatchObject({ row_id: 'leaf.net_kg@1', new_data: { owner_role: 'audited_owner' }, old_data: { owner_role: 'purchasing_key_user' } })
+        throw new Done('roll back')
+      })).rejects.toBeInstanceOf(Done)
+    })
+
     it('lets the status of a definition advance (rolled back here), one step or two, and not back', async () => {
       class Done extends Error {}
       await expect(prisma.$transaction(async (tx) => {

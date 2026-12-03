@@ -22,6 +22,8 @@ export interface ReconcileRow {
   difference: string | null
   /** The parts of the registry's value, so a difference can be attributed. */
   detail: Record<string, unknown> | null
+  /** A caveat for the reader of the report; null when there is none. */
+  note: string | null
   state: MetricState
   data_status: DataProvenance
 }
@@ -49,7 +51,8 @@ export function reconcileRow(
   comparison: ReconcileComparison,
   oldValue: string | null,
   reading: { state: MetricState; value: string | null; data_status: DataProvenance; detail: Record<string, unknown> | null },
+  note: string | null = null,
 ): ReconcileRow {
   const difference = comparison === 'independent' && oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
-  return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, state: reading.state, data_status: reading.data_status }
+  return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, note, state: reading.state, data_status: reading.data_status }
 }
