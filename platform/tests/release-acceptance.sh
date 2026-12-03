@@ -75,8 +75,94 @@ probe_web() {
   check "web /login answers 200" "$(http_code "$WEB/login")" 200
 }
 
+# W3-02 probes: production realm lockout, password policy, no demo accounts ---------------------------------------
+# Login path: the browser login form with curl and a cookie jar against client nextjs-web (confidential, standard flow).
+# The production realm JSON has no client with directAccessGrantsEnabled, so a password grant is not used and the realm
+# is not weakened. A good login answers 302 to the redirect URI (never followed); a refused one answers 200 with the form.
+# Keycloak 24 shows the same "Invalid username or password" for a locked user, so the lock itself is read from the
+# attack-detection endpoint; the correct password being refused while locked is the behavioural proof.
+RA_REALM="$KC/realms/agrimarket"
+admin_token() { # fresh each time: the master token lives 60 s and the lockout probe waits longer
+  curl -sf --max-time 20 -d client_id=admin-cli -d grant_type=password \
+    --data-urlencode "username=$KEYCLOAK_ADMIN" --data-urlencode "password=$KEYCLOAK_ADMIN_PASSWORD" \
+    "$KC/realms/master/protocol/openid-connect/token" | jq -r '.access_token // empty'
+}
+admin_api() { # method, path, [json body]: prints the HTTP status code only
+  local method="$1" path="$2" body="${3:-}" args=()
+  [ -n "$body" ] && args=(-H "Content-Type: application/json" -d "$body")
+  curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X "$method" -H "Authorization: Bearer $(admin_token)" ${args[@]+"${args[@]}"} "$KC/admin/realms/agrimarket$path"
+}
+kc_login() { # username, password: prints "granted" or "refused"
+  local jar page action code
+  jar="$(mktemp)"
+  page="$(curl -s --max-time 20 -c "$jar" -b "$jar" -G "$RA_REALM/protocol/openid-connect/auth" \
+    --data-urlencode client_id=nextjs-web --data-urlencode response_type=code --data-urlencode scope=openid \
+    --data-urlencode state=release-acceptance --data-urlencode "redirect_uri=$AUTH_URL/release-acceptance")"
+  action="$(printf '%s' "$page" | grep -o 'action="[^"]*"' | head -1 | sed -e 's/^action="//' -e 's/"$//' -e 's/&amp;/\&/g')"
+  if [ -z "$action" ]; then rm -f "$jar"; echo "refused"; return; fi
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -c "$jar" -b "$jar" \
+    --data-urlencode "username=$1" --data-urlencode "password=$2" "$action")"
+  rm -f "$jar"
+  [ "$code" = 302 ] && echo granted || echo refused
+}
+rand_secret() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24; }
+user_lock_disabled() { curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$KC/admin/realms/agrimarket/attack-detection/brute-force/users/$1" | jq -r '.disabled'; }
+
+probe_w3_02() {
+  local api="$KC/admin/realms/agrimarket" rname name good short uid i realm
+  # Numbers come from docker/keycloak/production/realm-agrimarket.json and CHANGELOG 1.46.0 (failureFactor 5, wait 60 s).
+  realm="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$api")"
+  if [ -z "$realm" ]; then bad "keycloak realm settings readable" "no answer"; return; fi
+  check "realm bruteForceProtected is true" "$(jq -r '.bruteForceProtected' <<<"$realm")" true
+  check "realm permanentLockout is false" "$(jq -r '.permanentLockout' <<<"$realm")" false
+  check "realm failureFactor is 5" "$(jq -r '.failureFactor' <<<"$realm")" 5
+  check "realm waitIncrementSeconds is 60" "$(jq -r '.waitIncrementSeconds' <<<"$realm")" 60
+  check "realm maxFailureWaitSeconds is 900" "$(jq -r '.maxFailureWaitSeconds' <<<"$realm")" 900
+  check "realm maxDeltaTimeSeconds is 43200" "$(jq -r '.maxDeltaTimeSeconds' <<<"$realm")" 43200
+  check "realm passwordPolicy is length(6) and notUsername" "$(jq -r '.passwordPolicy' <<<"$realm")" "length(6) and notUsername"
+  check "realm eventsExpiration is 2592000" "$(jq -r '.eventsExpiration' <<<"$realm")" 2592000
+
+  # No demo account: a dev-realm username neither exists nor logs in (random password; the real demo ones are never used).
+  name=manager_tc
+  check "demo user $name does not exist in the production realm" \
+    "$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$api/users?username=$name&exact=true" | jq -c '.')" "[]"
+  check "demo user $name cannot log in" "$(kc_login "$name" "$(rand_secret)")" refused
+
+  # Throwaway user (the realm has none); deleted at the end of the probe.
+  rname="ra-probe-$(rand_secret | head -c 8 | tr '[:upper:]' '[:lower:]')"
+  good="Aa1-$(rand_secret)"
+  short=12345
+  if [ "$(admin_api POST /users "$(jq -nc --arg u "$rname" '{username:$u,enabled:true,emailVerified:true,email:($u+"@example.invalid"),firstName:"Release",lastName:"Acceptance"}')")" != 201 ]; then
+    bad "throwaway user created" "admin API refused"; return
+  fi
+  uid="$(curl -sf --max-time 20 -H "Authorization: Bearer $(admin_token)" "$api/users?username=$rname&exact=true" | jq -r '.[0].id // empty')"
+  if [ -z "$uid" ]; then bad "throwaway user created" "id not found"; return; fi
+  pw_body() { jq -nc --arg v "$1" '{type:"password",value:$v,temporary:false}'; }
+
+  # Password policy: 5 characters and password = username are refused (400), a long random one is accepted (204).
+  check "set-password 12345 is refused by the policy" "$(admin_api PUT "/users/$uid/reset-password" "$(pw_body "$short")")" 400
+  check "set-password equal to the username is refused by the policy" "$(admin_api PUT "/users/$uid/reset-password" "$(pw_body "$rname")")" 400
+  check "set-password with a long random value is accepted" "$(admin_api PUT "/users/$uid/reset-password" "$(pw_body "$good")")" 204
+  check "throwaway user logs in with the correct password" "$(kc_login "$rname" "$good")" granted
+
+  # Temporary lockout: failureFactor 5 wrong passwords lock the user for waitIncrementSeconds (60 s), not permanently.
+  for _ in 1 2 3 4; do kc_login "$rname" "wrong-$(rand_secret)" >/dev/null; done
+  sleep 2
+  check "user is not locked after 4 wrong passwords" "$(user_lock_disabled "$uid")" false
+  kc_login "$rname" "wrong-$(rand_secret)" >/dev/null
+  sleep 3   # brute-force bookkeeping is asynchronous
+  check "user is locked after 5 wrong passwords" "$(user_lock_disabled "$uid")" true
+  check "correct password is refused while locked" "$(kc_login "$rname" "$good")" refused
+  # The wait is 60 s (under the 90 s limit), so wait it out rather than clearing the lock through the admin API.
+  sleep 65
+  for _ in $(seq 1 12); do [ "$(user_lock_disabled "$uid")" = false ] && break; sleep 5; done   # slack if the clock started late
+  check "lock has expired after the wait" "$(user_lock_disabled "$uid")" false
+  check "correct password is accepted again after the wait" "$(kc_login "$rname" "$good")" granted
+
+  check "throwaway user deleted" "$(admin_api DELETE "/users/$uid")" 204
+}
+
 # Hooks for the next Release Acceptance tasks: each adds its probes here and keeps the PASS/FAIL line format.
-probe_w3_02() { :; }   # W3-02
 probe_w3_03() { :; }   # W3-03
 probe_w3_04() { :; }   # W3-04
 probe_w3_05() { :; }   # W3-05

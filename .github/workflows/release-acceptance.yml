@@ -129,7 +129,7 @@ jobs:
           df -h /
 
       - name: Load images
-        run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f" && rm -f "$f"; done
+        run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; rm -f "$f"; done
 
       # Random secrets into a temporary docker/.env.local built from the tracked example; values are masked and never printed.
       - name: Write docker/.env.local with random secrets
