@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { PrismaClient } from '@prisma/client'
+import { matchesLegalHold } from '@/domain/governance/legal-hold'
 import { ForbiddenError, ValidationError } from '@/domain/errors'
 import { PrismaLegalHoldRepository } from '@/infrastructure/db/governance/PrismaLegalHoldRepository'
 import { createLegalHoldPort } from '@/infrastructure/db/governance/createLegalHoldPort'
@@ -59,7 +60,7 @@ describe('PrismaLegalHoldRepository', () => {
     })
   })
 
-  it.each([['blank reason', { reason: '   ' }], ['empty scope id', { scopeId: '' }], ['bad scope type', { scopeType: 'farm' }]])('placeHold refuses %s without touching the database', async (_n, over) => {
+  it.each([['blank reason', { reason: '   ' }], ['empty scope id', { scopeId: '' }], ['bad scope type', { scopeType: 'farm' }], ['htx scope with another id', { scopeType: 'htx', scopeId: 'x' }], ['wildcard on another type', { scopeType: 'lot', scopeId: '*' }]])('placeHold refuses %s without touching the database', async (_n, over) => {
     const { legalHold, client } = makePrisma()
     await expect(
       new PrismaLegalHoldRepository(client).placeHold({ htxId: 'htx-a', scopeType: 'lot', scopeId: 'lot-1', reason: 'r', placedBy: 'u1', ...over } as never),
@@ -85,6 +86,48 @@ describe('PrismaLegalHoldRepository', () => {
   })
 })
 
+describe('missing ids never reach Prisma', () => {
+  const none = undefined as unknown as string
+  it.each([
+    ['isHeld without htxId', (r: PrismaLegalHoldRepository) => r.isHeld({ htxId: none, scopeType: 'lot', scopeId: 'l' })],
+    ['isHeld without scopeId', (r: PrismaLegalHoldRepository) => r.isHeld({ htxId: 'a', scopeType: 'lot', scopeId: none })],
+    ['isHeld without scopeType', (r: PrismaLegalHoldRepository) => r.isHeld({ htxId: 'a', scopeType: none as never, scopeId: 'l' })],
+    ['placeHold without htxId', (r: PrismaLegalHoldRepository) => r.placeHold({ htxId: none, scopeType: 'lot', scopeId: 'l', reason: 'r', placedBy: 'u' })],
+    ['placeHold without placedBy', (r: PrismaLegalHoldRepository) => r.placeHold({ htxId: 'a', scopeType: 'lot', scopeId: 'l', reason: 'r', placedBy: none })],
+    ['placeHold without scopeId', (r: PrismaLegalHoldRepository) => r.placeHold({ htxId: 'a', scopeType: 'lot', scopeId: none, reason: 'r', placedBy: 'u' })],
+    ['releaseHold without id', (r: PrismaLegalHoldRepository) => r.releaseHold({ id: none, htxId: 'a', releasedBy: 'u' })],
+    ['releaseHold without htxId', (r: PrismaLegalHoldRepository) => r.releaseHold({ id: 'h', htxId: none, releasedBy: 'u' })],
+    ['releaseHold without releasedBy', (r: PrismaLegalHoldRepository) => r.releaseHold({ id: 'h', htxId: 'a', releasedBy: none })],
+  ])('%s', async (_n, call) => {
+    const { legalHold, client } = makePrisma()
+    await expect(call(new PrismaLegalHoldRepository(client))).rejects.toBeInstanceOf(ValidationError)
+    expect(Object.values(legalHold).every((fn) => fn.mock.calls.length === 0)).toBe(true)
+  })
+})
+
+describe('the repository query agrees with matchesLegalHold', () => {
+  const types = ['htx', 'household', 'lot', 'settlement_period', 'document'] as const
+  const ids = ['*', 'x', 'y']
+  // Prisma where semantics for the keys the repository uses, applied to in-memory rows.
+  const matches = (where: Record<string, unknown>, h: Record<string, unknown>): boolean =>
+    Object.entries(where).every(([k, v]) =>
+      k === 'OR' ? (v as Record<string, unknown>[]).some((w) => matches(w, h)) : h[k] === v)
+  it('holds for every stored hold shape and every asked scope, in two cooperatives', async () => {
+    for (const hold of types.flatMap((t) => ids.map((i) => ({ t, i }))).filter(({ t, i }) => (t === 'htx') === (i === '*'))) {
+      for (const holdHtx of ['a', 'b']) {
+        for (const t of types) for (const i of ids) {
+          const { legalHold, client } = makePrisma()
+          legalHold.findFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
+            matches(where, { htx_profile_id: holdHtx, scope_type: hold.t, scope_id: hold.i, released_at: null }) ? { id: 'h' } : null)
+          const scope = { htxId: 'a', scopeType: t, scopeId: i }
+          const record = { htxId: holdHtx, scopeType: hold.t, scopeId: hold.i, releasedAt: null }
+          expect(await new PrismaLegalHoldRepository(client).isHeld(scope)).toBe(matchesLegalHold(record, scope))
+        }
+      }
+    }
+  })
+})
+
 describe('createLegalHoldPort', () => {
   const original = process.env.DXOS_DATA_LIFECYCLE
   afterEach(() => {
@@ -92,14 +135,19 @@ describe('createLegalHoldPort', () => {
     else process.env.DXOS_DATA_LIFECYCLE = original
   })
 
-  it('with the flag off, nothing is held, no query runs and place/release refuse', async () => {
+  it('with the flag off, isHeld still asks the table, and place/release refuse without a query', async () => {
     delete process.env.DXOS_DATA_LIFECYCLE
     const { legalHold, client } = makePrisma()
+    legalHold.findFirst.mockResolvedValueOnce({ id: 'h1' }).mockResolvedValueOnce(null)
     const port = createLegalHoldPort(client)
-    await expect(port.isHeld({ htxId: 'htx-a', scopeType: 'htx', scopeId: '*' })).resolves.toBe(false)
+    // A hold placed while the flag was on keeps protecting after a config rollback.
+    await expect(port.isHeld({ htxId: 'htx-a', scopeType: 'htx', scopeId: '*' })).resolves.toBe(true)
+    await expect(port.isHeld({ htxId: 'htx-a', scopeType: 'lot', scopeId: 'l' })).resolves.toBe(false)
+    expect(legalHold.findFirst).toHaveBeenCalledTimes(2)
     await expect(port.placeHold({ htxId: 'htx-a', scopeType: 'lot', scopeId: 'l', reason: 'r', placedBy: 'u' })).rejects.toBeInstanceOf(ForbiddenError)
     await expect(port.releaseHold({ id: 'h1', htxId: 'htx-a', releasedBy: 'u' })).rejects.toMatchObject({ code: 'DATA_LIFECYCLE_DISABLED' })
-    expect(Object.values(legalHold).every((fn) => fn.mock.calls.length === 0)).toBe(true)
+    expect(legalHold.create).not.toHaveBeenCalled()
+    expect(legalHold.updateMany).not.toHaveBeenCalled()
   })
 
   it('with the flag on, it is the real repository', () => {

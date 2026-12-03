@@ -30,11 +30,22 @@ function toRecord(row: LegalHoldRow): LegalHoldRecord {
   }
 }
 
+/** Prisma drops a where key whose value is undefined, which would widen the query to every cooperative or hold. */
+function requireText(name: string, value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ValidationError(`Thiếu ${name} của phong tỏa pháp lý.`, 'LEGAL_HOLD_ARGUMENT_REQUIRED')
+  }
+  return value
+}
+
 export class PrismaLegalHoldRepository implements LegalHoldPort {
   constructor(private readonly prisma: PrismaClient) {}
 
   /** One query: an active exact match, or the active cooperative-wide hold, of the same cooperative only. */
   async isHeld(scope: LegalHoldScope): Promise<boolean> {
+    requireText('htxId', scope?.htxId)
+    requireText('scopeType', scope.scopeType)
+    requireText('scopeId', scope.scopeId)
     const hit = await this.prisma.legalHold.findFirst({
       where: {
         htx_profile_id: scope.htxId,
@@ -47,12 +58,18 @@ export class PrismaLegalHoldRepository implements LegalHoldPort {
   }
 
   async placeHold(input: PlaceLegalHoldInput): Promise<LegalHoldRecord> {
-    const reason = input.reason.trim()
+    requireText('htxId', input?.htxId)
+    requireText('placedBy', input.placedBy)
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
     if (!reason) throw new ValidationError('Cần ghi lý do phong tỏa pháp lý.', 'LEGAL_HOLD_REASON_REQUIRED')
     if (!(LEGAL_HOLD_SCOPE_TYPES as readonly string[]).includes(input.scopeType)) {
       throw new ValidationError('Loại phạm vi phong tỏa không hợp lệ.', 'LEGAL_HOLD_SCOPE_INVALID')
     }
-    if (!input.scopeId) throw new ValidationError('Cần chỉ rõ phạm vi phong tỏa.', 'LEGAL_HOLD_SCOPE_INVALID')
+    requireText('scopeId', input.scopeId)
+    // The whole-cooperative hold is exactly ('htx', '*'); the database has the same two CHECKs.
+    if ((input.scopeType === 'htx') !== (input.scopeId === '*')) {
+      throw new ValidationError("Phong tỏa toàn HTX phải là ('htx', '*') và chỉ phạm vi đó được dùng '*'.", 'LEGAL_HOLD_SCOPE_INVALID')
+    }
     const row = await this.prisma.legalHold.create({
       data: {
         htx_profile_id: input.htxId,
@@ -68,6 +85,9 @@ export class PrismaLegalHoldRepository implements LegalHoldPort {
 
   /** Only an active row of this cooperative is touched; the row is kept, never deleted. */
   async releaseHold(input: ReleaseLegalHoldInput): Promise<LegalHoldRecord | null> {
+    requireText('id', input?.id)
+    requireText('htxId', input.htxId)
+    requireText('releasedBy', input.releasedBy)
     const { count } = await this.prisma.legalHold.updateMany({
       where: { id: input.id, htx_profile_id: input.htxId, released_at: null },
       data: { released_by: input.releasedBy, released_at: new Date() },

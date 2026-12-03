@@ -5,10 +5,15 @@
 // Runs against a throwaway Postgres with every migration applied, and only when LEGAL_HOLD_TEST_DATABASE_URL is set:
 //   LEGAL_HOLD_TEST_DATABASE_URL=postgresql://... npx jest src/__tests__/db/legal-holds-postgres.integration.test.ts
 // It never runs in the normal suite, which has no database.
+// Its rows are permanent: a legal hold cannot be deleted, so every run leaves its cooperatives and holds behind. Use a throwaway database.
 
 export {}
 
 const url = process.env.LEGAL_HOLD_TEST_DATABASE_URL
+// The suite writes rows: it runs only against a database on this machine.
+if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
+  throw new Error('LEGAL_HOLD_TEST_DATABASE_URL must point at 127.0.0.1 or localhost: this suite writes rows')
+}
 const maybe = url ? describe : describe.skip
 
 maybe('legal holds on a real Postgres', () => {
@@ -26,7 +31,7 @@ maybe('legal holds on a real Postgres', () => {
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
     const { PrismaLegalHoldRepository } = require('@/infrastructure/db/governance/PrismaLegalHoldRepository')
     repo = new PrismaLegalHoldRepository(prisma)
-    const make = (tag: string) => prisma.htxProfile.create({ data: { name: `HTX ${tag}`, address: 'x', crop_types: [], htx_code: `${tag}${run.slice(-5)}` } })
+    const make = (tag: string) => prisma.htxProfile.create({ data: { name: `HTX ${tag}`, address: 'x', crop_types: [], htx_code: `LH${tag}${run.slice(-5)}` } })
     ids.a = (await make('A')).id
     ids.b = (await make('B')).id
   })
@@ -88,10 +93,36 @@ maybe('legal holds on a real Postgres', () => {
     await expect(insert({ released_at: new Date() })).rejects.toThrow(/legal_holds_release_pair_check/)
   })
 
-  it('the database refuses DELETE of a hold, and a cooperative with holds cannot be deleted', async () => {
+  it("the database allows the whole-cooperative scope only as ('htx', '*')", async () => {
+    await expect(insert({ scope_type: 'htx', scope_id: 'x' })).rejects.toThrow(/legal_holds_htx_scope_check/)
+    await expect(insert({ scope_type: 'lot', scope_id: '*' })).rejects.toThrow(/legal_holds_wildcard_scope_check/)
+  })
+
+  it('the repository refuses the same two shapes before the database', async () => {
+    await expect(place(ids.a, 'htx', 'x')).rejects.toMatchObject({ code: 'LEGAL_HOLD_SCOPE_INVALID' })
+    await expect(place(ids.a, 'lot', '*')).rejects.toMatchObject({ code: 'LEGAL_HOLD_SCOPE_INVALID' })
+  })
+
+  it('the database allows only the release of an active hold, with every other column unchanged', async () => {
+    const hold = await place(ids.a, 'lot', 'lot-rewrite')
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET reason = 'khác' WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET metadata = '{"a":1}' WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET htx_profile_id = ${ids.b} WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    // A release that also edits the reason is refused too.
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET released_by = 'u2', released_at = now(), reason = 'khác' WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    await expect(repo.releaseHold({ id: hold.id, htxId: ids.a, releasedBy: 'u2' })).resolves.toMatchObject({ releasedBy: 'u2', reason: 'Tranh chấp' })
+    // Released: it cannot be re-opened, released again, or edited.
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET released_by = NULL, released_at = NULL WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET released_by = 'u3', released_at = now() WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    await expect(prisma.$executeRaw`UPDATE core.legal_holds SET reason = 'khác' WHERE id = ${hold.id}`).rejects.toThrow(/only the release/)
+    expect(await prisma.legalHold.findUnique({ where: { id: hold.id } })).toMatchObject({ reason: 'Tranh chấp', released_by: 'u2', htx_profile_id: ids.a })
+  })
+
+  it('the database refuses DELETE and TRUNCATE of holds, and a cooperative with holds cannot be deleted', async () => {
     const hold = await place(ids.a, 'lot', 'lot-no-delete')
     await expect(prisma.$executeRaw`DELETE FROM core.legal_holds WHERE id = ${hold.id}`).rejects.toThrow(/never deleted/)
-    await expect(prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${ids.a}`).rejects.toThrow()
+    await expect(prisma.$executeRawUnsafe('TRUNCATE core.legal_holds')).rejects.toThrow(/never deleted/)
+    await expect(prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${ids.a}`).rejects.toThrow(/legal_holds_htx_profile_id_fkey/)
     await expect(prisma.legalHold.findUnique({ where: { id: hold.id } })).resolves.not.toBeNull()
   })
 })

@@ -10,18 +10,20 @@ import { PrismaLegalHoldRepository } from './PrismaLegalHoldRepository'
 const refuse = () =>
   new ForbiddenError('Phong tỏa pháp lý chưa được bật (DXOS_DATA_LIFECYCLE đang tắt).', 'DATA_LIFECYCLE_DISABLED')
 
-/** Flag off: nothing is held and no hold can be placed or released, so real data is never touched (PO item 17). */
-const disabledPort: LegalHoldPort = {
-  isHeld: async () => false,
-  placeHold: async () => {
-    throw refuse()
-  },
-  releaseHold: async () => {
-    throw refuse()
-  },
-}
-
-/** The flag is read at call time, so a caller that builds the port per request follows it. */
+/**
+ * Flag off: no hold can be placed or released, but isHeld still asks the table, so a hold placed while the flag was on keeps
+ * protecting after a config rollback (it never fails open). With nothing placed the answer is false (PO item 17).
+ */
 export function createLegalHoldPort(prisma: PrismaClient): LegalHoldPort {
-  return isDataLifecycleEnabled() ? new PrismaLegalHoldRepository(prisma) : disabledPort
+  const repository = new PrismaLegalHoldRepository(prisma)
+  if (isDataLifecycleEnabled()) return repository
+  return {
+    isHeld: (scope) => repository.isHeld(scope),
+    placeHold: async () => {
+      throw refuse()
+    },
+    releaseHold: async () => {
+      throw refuse()
+    },
+  }
 }

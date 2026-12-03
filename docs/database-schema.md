@@ -143,6 +143,8 @@ Khung Legal Hold sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một p
 | released_at | TIMESTAMP(3) | NULL | Thời điểm gỡ; CHECK: `released_by` và `released_at` cùng null hoặc cùng có giá trị |
 | metadata | JSONB | NOT NULL, default `{}` | Thông tin kèm (số vụ việc, ...) |
 
+`reason` và `metadata` chỉ ghi mã vụ việc, không ghi thông tin cá nhân, vì nhật ký kiểm toán giữ một bản sao không xóa được. Chỉ một kiểu UPDATE được phép: gỡ phong tỏa đang hiệu lực, mọi cột khác giữ nguyên (trigger `legal_holds_release_only`). Phong tỏa toàn HTX đúng là `('htx', '*')` (hai CHECK `legal_holds_htx_scope_check`, `legal_holds_wildcard_scope_check`).
+
 Chỉ mục từng phần `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`, không UNIQUE: hai vụ việc có thể cùng phong tỏa một phạm vi. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit`.
 
 ### `households`

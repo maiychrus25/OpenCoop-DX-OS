@@ -8,6 +8,7 @@
 --   BEGIN;
 --   DROP TABLE core.legal_holds;
 --   DROP FUNCTION core.legal_holds_refuse_delete();
+--   DROP FUNCTION core.legal_holds_release_only();
 --   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204063000_legal_holds';
 --   COMMIT;
 
@@ -26,12 +27,30 @@ CREATE TABLE core.legal_holds (
   metadata JSONB NOT NULL DEFAULT '{}',
   CONSTRAINT legal_holds_scope_type_check CHECK (scope_type IN ('htx', 'household', 'lot', 'settlement_period', 'document')),
   CONSTRAINT legal_holds_scope_id_check CHECK (char_length(scope_id) > 0),
+  -- The whole-cooperative hold is exactly ('htx', '*').
+  CONSTRAINT legal_holds_htx_scope_check CHECK (scope_type <> 'htx' OR scope_id = '*'),
+  CONSTRAINT legal_holds_wildcard_scope_check CHECK (scope_id <> '*' OR scope_type = 'htx'),
   CONSTRAINT legal_holds_reason_check CHECK (char_length(btrim(reason)) > 0),
   CONSTRAINT legal_holds_release_pair_check CHECK ((released_by IS NULL) = (released_at IS NULL)),
   CONSTRAINT legal_holds_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles (id) ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 CREATE INDEX legal_holds_active_scope_idx ON core.legal_holds (htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL;
+
+-- The one UPDATE allowed is the release of an active hold; every other column stays as it was.
+CREATE OR REPLACE FUNCTION core.legal_holds_release_only() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.released_at IS NULL AND NEW.released_at IS NOT NULL
+     AND (NEW.id, NEW.htx_profile_id, NEW.scope_type, NEW.scope_id, NEW.reason, NEW.placed_by, NEW.placed_at, NEW.metadata)
+         IS NOT DISTINCT FROM (OLD.id, OLD.htx_profile_id, OLD.scope_type, OLD.scope_id, OLD.reason, OLD.placed_by, OLD.placed_at, OLD.metadata) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'legal_holds allows only the release of an active hold (% refused)', TG_OP USING ERRCODE = 'restrict_violation';
+END $$;
+
+CREATE TRIGGER legal_holds_release_only BEFORE UPDATE ON core.legal_holds
+  FOR EACH ROW EXECUTE FUNCTION core.legal_holds_release_only();
 
 -- A hold is a legal record: it is released, never deleted.
 CREATE OR REPLACE FUNCTION core.legal_holds_refuse_delete() RETURNS trigger

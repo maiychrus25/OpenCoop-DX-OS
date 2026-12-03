@@ -110,7 +110,7 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 
 ### 2.5.1 Phong tỏa pháp lý (Legal Hold)
 
-Phong tỏa pháp lý hiện chỉ là khung kỹ thuật nằm sau cờ `DXOS_DATA_LIFECYCLE` (mặc định tắt): bảng `core.legal_holds` và hàm `isHeld(scope)`. Khi cờ tắt, không có phạm vi nào bị coi là đang phong tỏa và không đặt hay gỡ được phong tỏa. Hiện nó chưa chặn gì, vì chưa có luồng xóa hoặc ẩn danh có quản trị nào gọi nó. Không được bật cờ trên dữ liệu thật trước khi hoàn tất phân loại dữ liệu, lịch lưu giữ (retention) và nghiệm thu Legal Hold (quyết định PO, mục 17, 2026-12-04). Dòng phong tỏa không bao giờ bị xóa: gỡ phong tỏa chỉ ghi `released_by` và `released_at`.
+Phong tỏa pháp lý hiện chỉ là khung kỹ thuật nằm sau cờ `DXOS_DATA_LIFECYCLE` (mặc định tắt): bảng `core.legal_holds` và hàm `isHeld(scope)`. Khi cờ tắt, không đặt hay gỡ được phong tỏa, nhưng `isHeld` vẫn tra bảng: phong tỏa đã đặt lúc cờ bật vẫn bảo vệ sau khi cấu hình bị lùi (không mở ra khi lỗi); chưa có dòng nào thì kết quả vẫn là không bị phong tỏa. Hiện nó chưa chặn gì, vì chưa có luồng xóa hoặc ẩn danh có quản trị nào gọi nó. Không được bật cờ trên dữ liệu thật trước khi hoàn tất phân loại dữ liệu, lịch lưu giữ (retention) và nghiệm thu Legal Hold (quyết định PO, mục 17, 2026-12-04). Dòng phong tỏa không bao giờ bị xóa: gỡ phong tỏa chỉ ghi `released_by` và `released_at`.
 
 ### 2.6 Performance Targets
 
