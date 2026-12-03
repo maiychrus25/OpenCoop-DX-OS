@@ -139,6 +139,7 @@ model HtxProfile {
   disease_training_consent_by String?
   // v2.0 phase 1: industry packs of the cooperative (catalogue in domain/packs). New cooperatives start with none.
   enabled_packs               String[]  @default([])
+  legal_holds                 LegalHold[]
 
   @@map("htx_profiles")
 
@@ -166,6 +167,24 @@ model DocumentLabel {
 
   @@unique([htx_code, object_key])
   @@map("document_labels")
+  @@schema("core")
+}
+
+// WP22-03: legal holds are released, never deleted. CHECKs, the partial index legal_holds_active_scope_idx and the delete guard live in the migration.
+model LegalHold {
+  id             String      @id @default(uuid())
+  htx_profile_id String
+  htx_profile    HtxProfile  @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict)
+  scope_type     String
+  scope_id       String
+  reason         String
+  placed_by      String
+  placed_at      DateTime    @default(now())
+  released_by    String?
+  released_at    DateTime?
+  metadata       Json        @default("{}") @db.JsonB
+
+  @@map("legal_holds")
   @@schema("core")
 }
 
