@@ -23,7 +23,7 @@ async function register(request: APIRequestContext, phone: string, pin: string) 
 }
 
 test('the first platform admin created by the README steps logs in and creates both cooperatives', async ({ page }) => {
-  await loginAs(page, ADMIN_USERNAME, releasePassword())
+  await loginAs(page, ADMIN_USERNAME, releasePassword(), 'platform_admin')
   for (const coop of Object.values(COOPS)) {
     const res = await page.request.post('/api/platform/htx', {
       data: { htx_code: coop.code, name: coop.name, manager: { fullName: coop.managerName, phone: coop.managerPhone, pin: releasePassword() } },
@@ -54,11 +54,11 @@ test('POST /api/register accepts a good PIN and the account logs in once enabled
   // A registration waits for approval: the account is created disabled.
   expect(users[0].enabled).toBe(false)
   await enableUser(users[0].id)
-  await loginAs(page, phone, pin)
+  await loginAs(page, phone, pin, 'farmer')
 })
 
 test('POST /api/members/invite refuses a farmer PIN that is not 6 digits or is weak and creates no Keycloak user', async ({ page }) => {
-  await loginAs(page, COOPS.TC.managerPhone, releasePassword())
+  await loginAs(page, COOPS.TC.managerPhone, releasePassword(), 'manager')
   const cases: Array<[string, string, string]> = [['1234567', '0900000021', PIN_FORMAT_MESSAGE], ['111111', '0900000022', WEAK_PIN_MESSAGE]]
   for (const [pin, phone, message] of cases) {
     const res = await page.request.post('/api/members/invite', { data: { fullName: 'Nong Dan Moi', phone, pin, role: 'farmer' } })

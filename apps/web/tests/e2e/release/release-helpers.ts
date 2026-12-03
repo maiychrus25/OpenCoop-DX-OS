@@ -4,8 +4,9 @@
 // Shared by the Release Acceptance browser specs (project `release`), which run against the release stack that
 // .github/workflows/release-acceptance.yml has booted. release-auth.spec.ts creates the accounts below; later specs log in as them.
 import type { Page } from '@playwright/test'
+import { homeFor, type HumanRole } from '../../../src/lib/auth/roles'
 
-const KEYCLOAK = process.env.KC_URL ?? 'http://localhost:8080'
+const KEYCLOAK = 'http://localhost:8080'
 const WEB_ORIGIN = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:3000').origin
 
 /** One throwaway password for every account of the run; the workflow generates it, masks it and scrubs it from the artifact. */
@@ -23,16 +24,16 @@ export const COOPS = {
 } as const
 
 /** The farmer registered with a good PIN (the one value the brief fixes); the account has no other use. */
-export const GOOD_PIN_FARMER = { phone: '0900000010', fullName: 'Nong Dan Hop Le', pin: '482915' }
+export const GOOD_PIN_FARMER = { phone: '0900000010', pin: '482915' }
 
-/** Logs in through the real login page and the Keycloak form; waits until the app has left login and the API callback. */
-export async function loginAs(page: Page, username: string, password: string) {
+/** Logs in through the real login page and the Keycloak form; waits for the role's own home page, so /unauthorized (no role) times out and fails. */
+export async function loginAs(page: Page, username: string, password: string, role: HumanRole) {
   await page.goto('/login')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   await page.locator('#username').fill(username)
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
-  await page.waitForURL((url) => url.origin === WEB_ORIGIN && !/^\/(login|api)(\/|$)/.test(url.pathname))
+  await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }
 
 async function adminToken(): Promise<string> {
