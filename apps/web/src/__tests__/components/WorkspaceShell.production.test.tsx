@@ -7,7 +7,7 @@ import { join } from 'path'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import * as loginPage from '@/app/(auth)/login/page'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell/WorkspaceShell'
-import { buildStorageNamespace, prefsStorageKey } from '@/components/layout/WorkspaceShell/workspace-prefs'
+import { prefsStorageKey } from '@/components/layout/WorkspaceShell/workspace-prefs'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { menuFor, type Role } from '@/lib/navigation/role-menus'
 
@@ -49,15 +49,22 @@ const navFor = (role: Role, withNotificationsRoute = true) =>
 
 const homeRegion = () => screen.getByRole('region', { name: 'Không gian làm việc' })
 
-const prefsKey = (role: string, userName: string, htxName = HTX) =>
-  prefsStorageKey(buildStorageNamespace(role, userName, htxName))
-
 // Sample windows are identified by the shell's data-window-id, not by their label.
 const windowById = (id: string) => document.querySelector(`[data-window-id="${id}"]`)
 
-// Clicks every home tile in a snapshot, so the case does not depend on which tiles exist.
+// The one prefs key the shell itself wrote for the account rendered before; seeds overwrite that key.
+const shellPrefsKey = () => {
+  const keys = Object.keys(localStorage).filter((key) => key.startsWith(prefsStorageKey('')))
+  expect(keys).toHaveLength(1)
+  return keys[0]
+}
+
+// Clicks every home tile by index, querying the tile again before each click, so a re-render cannot leave a stale node.
 const openEveryHomeTile = () => {
-  Array.from(homeRegion().querySelectorAll('button')).forEach((button) => fireEvent.click(button))
+  const count = homeRegion().querySelectorAll('button').length
+  for (let index = 0; index < count; index += 1) {
+    fireEvent.click(homeRegion().querySelectorAll('button')[index])
+  }
 }
 
 // Renders the real login page with the flag env set, restoring the env afterwards.
@@ -138,14 +145,21 @@ describe('WorkspaceShell in production mode', () => {
 
   it('restored members window is dropped', () => {
     mockPathname = '/officer/dashboard'
+    const first = render(
+      <WorkspaceShell role="officer" userName="Ca Khôi Phục" userId="user-restore" navItems={navFor('officer')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    const key = shellPrefsKey()
+    first.unmount()
     localStorage.setItem(
-      prefsKey('officer', 'Ca Khôi Phục'),
+      key,
       JSON.stringify({
         windows: [{ id: 'members', title: 'Thành viên', workspace: 'general', rect: { x: 40, y: 40, w: 640, h: 420 }, minimized: false, maximized: false, z: 11 }],
       }),
     )
     render(
-      <WorkspaceShell role="officer" userName="Ca Khôi Phục" navItems={navFor('officer')} htxName={HTX}>
+      <WorkspaceShell role="officer" userName="Ca Khôi Phục" userId="user-restore" navItems={navFor('officer')} htxName={HTX}>
         <p>Trang</p>
       </WorkspaceShell>,
     )
@@ -259,8 +273,15 @@ describe('WorkspaceShell in production mode', () => {
   })
 
   it('ignores demo fields stored by an older build', () => {
+    const first = render(
+      <WorkspaceShell role="manager" userName="Ca Bản Cũ" userId="user-old" navItems={navFor('manager')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    const key = shellPrefsKey()
+    first.unmount()
     localStorage.setItem(
-      prefsKey('manager', 'Ca Bản Cũ'),
+      key,
       JSON.stringify({
         windows: [{ id: 'agent', title: 'Xưởng AI', workspace: 'general', rect: { x: 60, y: 60, w: 720, h: 460 }, minimized: false, maximized: false, z: 11 }],
         installedDemos: ['store-tom'],
@@ -269,17 +290,18 @@ describe('WorkspaceShell in production mode', () => {
       }),
     )
     render(
-      <WorkspaceShell role="manager" userName="Ca Bản Cũ" navItems={navFor('manager')} htxName={HTX}>
+      <WorkspaceShell role="manager" userName="Ca Bản Cũ" userId="user-old" navItems={navFor('manager')} htxName={HTX}>
         <p>Trang</p>
       </WorkspaceShell>,
     )
 
     expect(windowById('agent')).toBeNull()
     // The shell saves after mount; the saved state must not carry the old demo fields.
-    const saved = JSON.parse(localStorage.getItem(prefsKey('manager', 'Ca Bản Cũ')) ?? 'null') as Record<string, unknown> | null
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null
     expect(saved).not.toBeNull()
     expect(saved).not.toHaveProperty('installedDemos')
     expect(saved).not.toHaveProperty('readAll')
+    expect(saved).not.toHaveProperty('decisions')
   })
 
   it('demo=true keeps every sample screen', () => {
