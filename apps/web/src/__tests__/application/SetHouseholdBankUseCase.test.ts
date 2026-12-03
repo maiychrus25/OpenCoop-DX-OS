@@ -47,3 +47,13 @@ it.each([
   expect(tx.notification.create).not.toHaveBeenCalled()
   expect(emitNotificationsCreated).not.toHaveBeenCalled()
 })
+
+it('compares both the bank and the account number when deciding whether to notify', async () => {
+  tx.$queryRaw.mockResolvedValueOnce([{ account_changed: false, recipient_id: 'owner' }])
+  await save()
+  const [strings] = tx.$queryRaw.mock.calls[0] as [string[]]
+  const sql = strings.join('?').replace(/\s+/g, ' ')
+  expect(sql).toContain('h.bank_bin IS DISTINCT FROM ?')
+  expect(sql).toContain('h.bank_account IS DISTINCT FROM ?')
+  expect(sql).toMatch(/\(h\.bank_bin IS DISTINCT FROM \? OR h\.bank_account IS DISTINCT FROM \?\) AS account_changed/)
+})

@@ -61,9 +61,9 @@ export class PrismaLedgerRepository implements LedgerPort {
     return prisma.$transaction(async (tx) => {
       // The audit row names who changed the payout account; the row itself has no "updated by".
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actorId}`}, true)`
-      // Lock before comparing so two submissions of the same number produce one private notice.
+      // Lock before comparing so two submissions of the same bank and number produce one private notice.
       const [household] = await tx.$queryRaw<{ account_changed: boolean; recipient_id: string | null }[]>`
-        SELECT h.bank_account IS DISTINCT FROM ${bank.account} AS account_changed,
+        SELECT (h.bank_bin IS DISTINCT FROM ${bank.bin} OR h.bank_account IS DISTINCT FROM ${bank.account}) AS account_changed,
                m.keycloak_user_id AS recipient_id
         FROM core.households h
         LEFT JOIN core.htx_memberships m ON m.htx_profile_id = h.htx_profile_id

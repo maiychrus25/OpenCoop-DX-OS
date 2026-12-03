@@ -135,6 +135,32 @@ maybe('ledger on a real Postgres', () => {
     for (const raw of [details.bank_account, previous, details.bank_account_name]) expect(stored).not.toContain(raw)
   })
 
+  it('notifies once when only the bank changes, and not for a repeat or a holder-name-only change', async () => {
+    const recipientId = `bank-switch-recipient-${run}`
+    const useCase = new SetBank(ledgerRepo)
+    const details = { bank_bin: '970436', bank_account: '731905284567', bank_account_name: 'SWITCH TEST' }
+    const household = await prisma.household.create({ data: { name: 'Hộ đổi ngân hàng', phone: `06${run.slice(-8)}`, htx_profile_id: htxId, keycloak_user_id: recipientId } })
+    await prisma.htxMembership.create({ data: { keycloak_user_id: recipientId, htx_profile_id: htxId, roles: ['farmer'] } })
+    const notices = () => prisma.notification.findMany({ where: { household_id: household.id } })
+
+    await useCase.execute(actor(), household.id, details)
+    expect(await notices()).toHaveLength(1)
+    // Same bank and number saved again: no new notice.
+    await useCase.execute(actor(), household.id, details)
+    expect(await notices()).toHaveLength(1)
+    // Holder name only: no new notice.
+    await useCase.execute(actor(), household.id, { ...details, bank_account_name: 'RENAMED HOLDER' })
+    expect(await notices()).toHaveLength(1)
+    // Same number, different bank: exactly one new notice naming the new bank.
+    await useCase.execute(actor(), household.id, { ...details, bank_bin: '970405' })
+    const rows = await notices()
+    expect(rows).toHaveLength(2)
+    const latest = rows.find((row) => row.body.includes('Agribank'))
+    expect(latest).toMatchObject({ recipient_id: recipientId, htx_profile_id: htxId, type: 'SYSTEM' })
+    expect(latest?.body).toContain('Agribank ****4567')
+    expect(latest?.body).not.toContain(details.bank_account)
+  })
+
   it('puts a pesticide advanced to the household first in the catalogue', async () => {
     const [first, second] = await Promise.all(['a', 'b'].map((k) => prisma.pesticideProduct.create({ data: { trade_name: `Thuốc ${k}${run}`, active_ingredient: 'x', group: 'CHEMICAL', targets: [], default_phi_days: 7, source: 'test' } })))
     await prisma.inputItem.create({ data: { htx_profile_id: htxId, name: `Thuốc ứng ${run}`, unit: 'chai', unit_price_vnd: 80000, kind: 'PESTICIDE', pesticide_product_id: second.id } })
