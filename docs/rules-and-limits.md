@@ -1005,6 +1005,7 @@ Bucket duy nhất mà mã dùng: agrimarket-private (mặc định của MINIO_B
 
 Rule: Pre-signed upload URL expires: 15 minutes
 Rule: Pre-signed read URL expires: 60 minutes
+Rule: URL tải tệp của mini-app (POST /files/download-url) hết hạn sau 300 giây (cùng thời hạn với URL tải lên)
 ```
 
 > Bảng cũ liệt kê thêm bucket `agrimarket-public` (thư mục `qr-codes/`) và các thư mục `disease-photos/`, `documents/`, `journal-photos/`. Mã hiện không dùng bucket công khai nào và không ghi vào các thư mục đó: chỉ có `agrimarket-private` với khoá `para/<htx>/...`; trang `/q` và `/htx` công khai đọc dữ liệu qua máy chủ chứ không đọc thẳng từ bucket.

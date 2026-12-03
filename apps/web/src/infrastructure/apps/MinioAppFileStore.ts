@@ -3,6 +3,7 @@
 
 import type { AppFileContent, AppFileScanStatus, AppFileStore } from '@/domain/apps/ports/AppFileStore'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { APP_FILE_URL_SECONDS } from '@/lib/api/app-files'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 
 const BUCKET = 'agrimarket-private' // the bucket MinioDocumentAdapter writes to and dxos-scanner polls
@@ -41,8 +42,9 @@ export class MinioAppFileStore implements AppFileStore {
     return rows[0].uploaded_at?.getTime() === object.lastModified.getTime() ? 'clean' : 'pending'
   }
 
+  /** The URL is handed to a plugin and lives as long as an upload URL. */
   createDownloadUrl(key: string): Promise<string> {
-    return this.documents.generateDownloadUrl(key, true)
+    return this.documents.generateDownloadUrl(key, true, APP_FILE_URL_SECONDS)
   }
 
   async exists(key: string): Promise<boolean> {
