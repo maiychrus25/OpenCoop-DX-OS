@@ -79,9 +79,14 @@ Các dòng ở 0.2 giữ nguyên như lúc lập kế hoạch. Khi dựng, probe
 | W3-07 | Một PR | Tách đôi: W3-07a ca DELETE ở mức cơ sở dữ liệu (PR #243); W3-07b đường sản phẩm qua web, làm sau W3-03 |
 | W3-08 | Kéo image `opentea-dx-os-*:1.45.0`; sau rollback dòng audit mới vẫn được che | Image tên `opencoop-dx-os-*`. Diễn tập cho thấy khối C của README cũng chạy `platform-init` của 1.45.0, nên sau khi lùi, sự kiện kiểm toán mới của `households` lại lưu dữ liệu gốc; README và ghi chú nâng cấp đã sửa cho đúng (PR #246) |
 | W3-09 | Bỏ hạn mức: 1 request, chi phí > 0 | Không hạn mức: đúng 1 request ra ngoài; model có giá: 1 request, ghi tên model, provider ngoài và số token. Không kiểm "chi phí > 0" vì cột chi phí làm tròn 4 chữ số (issue #238) |
-| W3-10 | Rào đóng đúng một lần | (PR #245, chưa merge) Probe đọc thân request gửi đi: rào mở 1, đóng 1, đóng ở cuối, chuỗi `<<END_DEMAND_JSON>>` của khách nằm bên trong ở dạng đã thoát và không có bản chưa thoát nào bên trong |
-| W3-11 | Link lô trong trả lời chăm sóc khách | (PR #242, chưa merge) Kiểm được phần dữ liệu nền (chỉ lô đã xuất QR có link); phần từ chối `{lot_link:<mã>}` vẫn chỉ có test đơn vị |
+| W3-10 | Rào đóng đúng một lần | (PR #245, đã merge) Probe đọc thân request gửi đi: rào mở 1, đóng 1, đóng ở cuối, chuỗi `<<END_DEMAND_JSON>>` của khách nằm bên trong ở dạng đã thoát và không có bản chưa thoát nào bên trong |
+| W3-11 | Link lô trong trả lời chăm sóc khách | (PR #242, đã merge) Kiểm được phần dữ liệu nền (chỉ lô đã xuất QR có link); phần từ chối `{lot_link:<mã>}` vẫn chỉ có test đơn vị |
 | (mới) | — | Sửa tiền tố image mặc định của compose phát hành và README thành `ghcr.io/maiychrus25/opencoop-dx-os` (PR #240); tên cũ dừng ở 1.26.5 |
+| W3-04 | `certificate_keys` qua `POST /api/lots` và `export-qr` | Chỉ `export-qr` được kiểm trên stack release: `POST /api/lots` nằm sau `DXOS_LABS` (mặc định trống), lô lấy từ fixture. HTX tạo bằng `POST /api/platform/htx` chưa có gói ngành nên test đầu tiên bật `tea-core` cho TC qua route của sản phẩm |
+| W3-05 | Thao tác chéo HTX và trên thông báo của người khác "bị từ chối" | Việc của HTX khác trả 404 "Không tìm thấy việc này."; đánh dấu đã đọc thông báo của người khác trả 200 và không đổi gì, probe kiểm kết quả chứ không kiểm mã trả về (chủ dự án đồng ý 2026-12-03). Phiên chết: 401 đến khi access token hết hạn, không phải ngay lúc đăng xuất |
+| W3-10 | Phiên chat mồi cho rào demand | Web đưa cho agent chiến lược nhu cầu khách của quý liền trước (`StrategyInputsUseCase`), nên phiên chat mồi phải thuộc quý đó |
+| Checklist 0.3 dòng 5 | `node scripts/check-docs.js` sạch, dòng phiên bản `SYSTEM_DOCUMENTATION.md` | Hai tệp này không có trong repo (AGENTS.md nhắc tới; đã báo chủ dự án, chờ ý kiến). Tech Lead: dòng 5 được kiểm bằng những gì có thật: `apps/web/package.json` 1.46.0, mục `[1.46.0]` của CHANGELOG, `scripts/release-notes.sh 1.46.0`, và các job "Validate Scripts & Structure", "REUSE & Secret Scan" của CI |
+| Checklist 0.3 dòng 8 | Release Acceptance chạy chế độ **pull** trên image đã publish | Workflow chưa có chế độ này: đầu vào duy nhất là `ref` và luôn build image tại chỗ. Dòng 8 là cổng cho lần deploy, không phải cho tag, nên không chặn việc cắt tag; cần một thay đổi workflow (kéo image `1.46.0` từ registry thay vì build) trước khi chạy được, làm sau tag |
 
 ---
 

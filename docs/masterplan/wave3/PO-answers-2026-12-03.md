@@ -113,3 +113,33 @@ Chủ dự án đồng ý ba điểm Tech Lead hỏi sau khi CI của repo UI c�
 1. Bốn phép kiểm e2e của Core về sidebar và thanh dưới được kiểm trên phần tương ứng của Workspace: danh sách trang trong launcher đánh dấu trang đang mở (`aria-current`), các phép kiểm của nông dân chuyển sang dock, thứ tự mục kiểm trên danh sách của launcher. (Workspace v4 không có sidebar và thanh dưới; Tech Lead đọc việc giữ khung đó theo quyết định 8 của PO Decision: "Giữ nguyên Design System và kiến trúc Workspace v4".) Tech Lead: điểm 3 của danh sách 35 điểm vẫn mở cho các thay đổi bố cục khác; thứ tự đủ các mục menu được kiểm thêm trên các dòng spotlight vì danh sách của launcher chỉ có các trang chè.
 2. Ẩn nút tắt "Tổng quan" trên thanh hệ thống ở chiều rộng ≤520 px.
 3. Image phát hành giữ tên `ghcr.io/maiychrus25/opencoop-dx-os-*`; mặc định của compose phát hành và README đã sửa theo tên này (PR #240).
+
+**Vòng 4 (2026-12-03, văn bản của chủ dự án với vai trò PO)**
+
+Nguyên văn: "Đồng ý cả 4 đề xuất. Với vai trò PO, em phê duyệt điều chỉnh các phép kiểm tích hợp để phù hợp với kiến trúc Workspace v4."
+
+| STT | Quyết định | Yêu cầu triển khai (nguyên văn) |
+|---|---|---|
+| 1 | Đồng ý | Bổ sung aria-current="page" cho mục điều hướng tương ứng với trang đang mở trong Launcher. Kiểm tra chỉ có một mục hiện hành trong cùng nhóm điều hướng. |
+| 2 | Đồng ý | Kiểm tra Dock của nông dân thuộc HTX tôm, bảo đảm không hiển thị mục nghiệp vụ chè. |
+| 3 | Đồng ý | Kiểm tra tương tự đối với HTX thanh long. |
+| 4 | Đồng ý | Kiểm tra thứ tự các mục điều hướng trong Launcher thay cho Sidebar. |
+
+"Ràng buộc dành cho Codex" (nguyên văn):
+
+- Giữ nguyên kiến trúc Workspace v4, không khôi phục Sidebar hoặc thanh điều hướng cũ chỉ để vượt qua bài test.
+- Giữ nguyên bốn bài test gốc tại Core.
+- Chỉ điều chỉnh cách kiểm thử giao diện tại repository Workspace, không làm giảm phạm vi kiểm thử nghiệp vụ và phân quyền.
+- Không sử dụng skip, force hoặc tạo phần tử ẩn để đối phó với bài test.
+- Ghi nhận bốn khác biệt kiểm thử trong tài liệu tích hợp theo ADR 0007.
+- Chạy lại toàn bộ Integration Quality Gate sau khi hoàn thành.
+
+Nguyên tắc PO (nguyên văn): "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
+
+Nguyên văn: "Cho phép Codex triển khai ngay. Không cần xin duyệt lại nếu không thay đổi phạm vi trên."
+
+Tech Lead: vòng 4 xác nhận bằng văn bản điểm 1 của vòng 3 và thêm sáu ràng buộc. Tài liệu tích hợp theo ADR 0007 ở repo UI là `docs/workspace-layer.md`; bốn khác biệt được ghi ở đó. Core không đổi tệp test nào vì quyết định này.
+
+**W3-05, hai hành vi "đúng như đã dựng" (2026-12-03)**
+
+Tech Lead báo chủ dự án hai chỗ probe W3-05 khác kế hoạch: việc của HTX khác trả 404 "Không tìm thấy việc này." (kế hoạch ghi 403/404), và đánh dấu đã đọc thông báo của người khác trả 200 mà không đổi gì (kế hoạch ghi "bị từ chối"), nên probe kiểm kết quả chứ không kiểm mã trả về. Chủ dự án trả lời nguyên văn: "đồng ý, em tiếp tục đi". Tech Lead đọc đó là đồng ý giữ hai hành vi này cho 1.46.0; câu trả lời không nêu tên từng hành vi. Cũng ghi trong thân PR #250.
