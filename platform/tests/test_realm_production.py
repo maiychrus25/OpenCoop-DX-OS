@@ -54,6 +54,7 @@ class ProductionRealmTest(unittest.TestCase):
         self.assertEqual(PROD["authenticatorConfig"], DEV["authenticatorConfig"])
         self.assertEqual(PROD["browserFlow"], "browser")
         self.assertIs(PROD["otpPolicyCodeReusable"], False)
+        self.assertEqual(PROD["otpPolicyLookAheadWindow"], 1)
 
     def test_production_realm_is_in_sync(self):
         done = subprocess.run([sys.executable, str(ROOT / "scripts/realm-production.py"), "--check"], capture_output=True, text=True)

@@ -128,7 +128,7 @@ class RealmPolicyTest(unittest.TestCase):
         required, optional = set(), []
         for execution in subflows:
             steps = flows[execution["flowAlias"]]["authenticationExecutions"]
-            steps.sort(key=lambda step: step["priority"])
+            steps = sorted(steps, key=lambda step: step["priority"])
             self.assertEqual(steps[-1]["authenticator"], "auth-otp-form", execution["flowAlias"])
             self.assertEqual(steps[-1]["requirement"], "REQUIRED", execution["flowAlias"])
             self.assertTrue(all(step["requirement"] == "REQUIRED" for step in steps), execution["flowAlias"])
@@ -149,13 +149,47 @@ class RealmPolicyTest(unittest.TestCase):
             self.assertEqual(len(otp), 1 if role in MONEY_ROLES else 0, name)
         self.assertIs(REALM["otpPolicyCodeReusable"], True)  # dev only; the production realm turns it off
 
-    def test_direct_grant_flow_is_not_role_aware(self):
-        # Known gap (W3-24 report): the realm has no client with a password grant, but the smoke scripts create one. The built-in
-        # direct grant flow asks for an OTP only of a user who has one, so a money-role user without an OTP stays password-only there.
-        flows = {flow["alias"]: flow for flow in REALM["authenticationFlows"]}
-        self.assertEqual(REALM["directGrantFlow"], "direct grant")
-        self.assertEqual([e["authenticator"] for e in flows["Direct Grant - Conditional OTP"]["authenticationExecutions"]],
-                         ["conditional-user-configured", "direct-grant-validate-otp"])
+    def test_direct_grant_uses_the_keycloak_default_which_is_not_role_aware(self):
+        # Known gap, not a guard (W3-24 report): the realm does not define the direct grant flow, so Keycloak's built-in one applies. It
+        # asks for an OTP only of a user who has one and knows nothing about roles, so a money-role user without an OTP stays password-only
+        # for any client that has direct grants (none in this realm; the Tea Work staff-desktop client is made by hand in production).
+        self.assertNotIn("directGrantFlow", REALM)
+        self.assertNotIn("direct grant", {flow["alias"] for flow in REALM["authenticationFlows"]})
+
+    def test_the_realm_defines_only_the_browser_flows_and_binds_only_the_browser_flow(self):
+        # Keycloak 24 creates every missing default flow on import (DefaultAuthenticationFlows.migrateFlows) and falls back to the default
+        # binding, so a hand-copied default can only be wrong (a wrong providerId on `clients` stops every token request).
+        aliases = {flow["alias"] for flow in REALM["authenticationFlows"]}
+        defaults = {"direct grant", "registration", "registration form", "reset credentials", "clients", "first broker login",
+                    "saml ecp", "docker auth", "http challenge"}
+        self.assertFalse(aliases & defaults, aliases & defaults)
+        bindings = {key for key in REALM if key.endswith("Flow")}
+        self.assertEqual(bindings, {"browserFlow"})
+
+    def test_flow_and_configuration_references_resolve(self):
+        flows = REALM["authenticationFlows"]
+        aliases = [flow["alias"] for flow in flows]
+        self.assertEqual(len(aliases), len(set(aliases)))
+        ids = [flow["id"] for flow in flows] + [config["id"] for config in REALM["authenticatorConfig"]]
+        self.assertEqual(len(ids), len(set(ids)))  # Keycloak keeps ids from the file: a repeat fails the import
+        config_aliases = [config["alias"] for config in REALM["authenticatorConfig"]]
+        self.assertEqual(len(config_aliases), len(set(config_aliases)))
+        used = []
+        for flow in flows:
+            priorities = [e["priority"] for e in flow["authenticationExecutions"]]
+            self.assertEqual(len(priorities), len(set(priorities)), flow["alias"])
+            self.assertIs(flow["builtIn"], False, flow["alias"])
+            for execution in flow["authenticationExecutions"]:
+                if execution.get("flowAlias"):
+                    self.assertIn(execution["flowAlias"], aliases)
+                if execution.get("authenticatorConfig"):
+                    used.append(execution["authenticatorConfig"])
+        self.assertEqual(sorted(used), sorted(config_aliases))  # each configuration is used by exactly one execution
+
+    def test_otp_policy_accepts_the_neighbouring_steps(self):
+        # Window 1 = the current 30 s step plus the one before and the one after (TimeBasedOTP.validateTOTP), so a code read at the end of
+        # its step is still accepted. Without the key Keycloak's import leaves the window at 0.
+        self.assertEqual(REALM["otpPolicyLookAheadWindow"], 1)
 
     def test_multi_role_realm_roles_exist_and_none_is_named_admin(self):
         names = {role["name"] for role in REALM["roles"]["realm"]}

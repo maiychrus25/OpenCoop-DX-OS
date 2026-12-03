@@ -27,14 +27,9 @@
   "otpPolicyAlgorithm": "HmacSHA1",
   "otpPolicyDigits": 6,
   "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
   "otpPolicyCodeReusable": false,
   "browserFlow": "browser",
-  "registrationFlow": "registration",
-  "directGrantFlow": "direct grant",
-  "resetCredentialsFlow": "reset credentials",
-  "clientAuthenticationFlow": "clients",
-  "dockerAuthenticationFlow": "docker auth",
-  "firstBrokerLoginFlow": "first broker login",
   "authenticationFlows": [
     {
       "id": "a074c262-b03d-587b-9faa-4e5d0bb122f5",
@@ -42,11 +37,11 @@
       "description": "OTP is required when the user has the realm role manager",
       "providerId": "basic-flow",
       "topLevel": false,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-manager",
+          "authenticatorConfig": "otp-manager-manager",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 10,
@@ -69,11 +64,11 @@
       "description": "OTP is required when the user has the realm role accountant",
       "providerId": "basic-flow",
       "topLevel": false,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-accountant",
+          "authenticatorConfig": "otp-accountant-accountant",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 10,
@@ -82,7 +77,7 @@
         },
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-manager",
+          "authenticatorConfig": "otp-accountant-not-manager",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 20,
@@ -105,11 +100,11 @@
       "description": "OTP is required when the user has the realm role platform_admin",
       "providerId": "basic-flow",
       "topLevel": false,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-platform_admin",
+          "authenticatorConfig": "otp-platform_admin-platform_admin",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 10,
@@ -118,7 +113,7 @@
         },
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-manager",
+          "authenticatorConfig": "otp-platform_admin-not-manager",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 20,
@@ -127,7 +122,7 @@
         },
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-accountant",
+          "authenticatorConfig": "otp-platform_admin-not-accountant",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 30,
@@ -147,14 +142,14 @@
     {
       "id": "237d98fb-78f2-5430-b5aa-0a31508410ad",
       "alias": "Browser - OTP optional",
-      "description": "OTP is asked only when a user without a money role has configured one",
+      "description": "OTP is asked only when a user without a money role has set one up",
       "providerId": "basic-flow",
       "topLevel": false,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-manager",
+          "authenticatorConfig": "otp-optional-not-manager",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 10,
@@ -163,7 +158,7 @@
         },
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-accountant",
+          "authenticatorConfig": "otp-optional-not-accountant",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 20,
@@ -172,7 +167,7 @@
         },
         {
           "authenticator": "conditional-user-role",
-          "authenticatorConfig": "otp-role-not-platform_admin",
+          "authenticatorConfig": "otp-optional-not-platform_admin",
           "authenticatorFlow": false,
           "requirement": "REQUIRED",
           "priority": 30,
@@ -203,7 +198,7 @@
       "description": "Browser based authentication: password, then OTP by role (W3-24)",
       "providerId": "basic-flow",
       "topLevel": true,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "auth-cookie",
@@ -230,11 +225,11 @@
           "userSetupAllowed": false
         },
         {
+          "flowAlias": "forms",
           "authenticatorFlow": true,
           "requirement": "ALTERNATIVE",
           "priority": 30,
           "autheticatorFlow": true,
-          "flowAlias": "forms",
           "userSetupAllowed": false
         }
       ]
@@ -245,7 +240,7 @@
       "description": "Username, password, otp and other auth forms.",
       "providerId": "basic-flow",
       "topLevel": false,
-      "builtIn": true,
+      "builtIn": false,
       "authenticationExecutions": [
         {
           "authenticator": "auth-username-password-form",
@@ -256,443 +251,35 @@
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 20,
-          "autheticatorFlow": true,
           "flowAlias": "Browser - OTP required for manager",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "autheticatorFlow": true,
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 30,
-          "autheticatorFlow": true,
           "flowAlias": "Browser - OTP required for accountant",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "autheticatorFlow": true,
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 40,
-          "autheticatorFlow": true,
           "flowAlias": "Browser - OTP required for platform_admin",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 40,
+          "autheticatorFlow": true,
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 50,
-          "autheticatorFlow": true,
           "flowAlias": "Browser - OTP optional",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "3f325ae7-2426-558b-8d61-d4d74bddf4d4",
-      "alias": "direct grant",
-      "description": "OpenID Connect Resource Owner Grant",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "direct-grant-validate-username",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "direct-grant-validate-password",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
           "authenticatorFlow": true,
           "requirement": "CONDITIONAL",
-          "priority": 30,
-          "autheticatorFlow": true,
-          "flowAlias": "Direct Grant - Conditional OTP",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "1d48c793-9569-5e21-bb69-9c889889ed82",
-      "alias": "Direct Grant - Conditional OTP",
-      "description": "Flow to determine if the OTP is required for the authentication",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-user-configured",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "direct-grant-validate-otp",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "9f304205-c1c6-526e-8a2a-04c952e47a75",
-      "alias": "registration",
-      "description": "Registration flow",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticatorFlow": true,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": true,
-          "flowAlias": "registration form",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "6bfbb8e5-975d-577c-aca9-64f13baae21f",
-      "alias": "registration form",
-      "description": "Registration form",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "registration-user-creation",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "registration-password-action",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
           "priority": 50,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "f46f4827-2d9d-5997-98a6-b8b9ab5b50b6",
-      "alias": "reset credentials",
-      "description": "Reset credentials for a user if they forgot their password or something",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "reset-credentials-choose-user",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "reset-credential-email",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "reset-password",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 30,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 40,
           "autheticatorFlow": true,
-          "flowAlias": "Reset - Conditional OTP",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "8bbc2214-081a-5fff-9473-6197f0f99e32",
-      "alias": "Reset - Conditional OTP",
-      "description": "Flow to determine if the OTP is required for the authentication",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-user-configured",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "reset-otp",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "09040dff-da98-55e1-8df3-7db10208f5c7",
-      "alias": "clients",
-      "description": "Base authentication for clients",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "client-secret",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "client-jwt",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "client-secret-jwt",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 30,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "client-x509",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 40,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "a5acbadd-a692-5a75-b8da-569276115a5e",
-      "alias": "first broker login",
-      "description": "Actions taken after first broker login with identity provider account, which is not yet linked to any Keycloak account",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "idp-review-profile",
-          "authenticatorConfig": "review profile config",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": true,
-          "flowAlias": "User creation or linking",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "a09aaed3-96fe-52d3-a49d-526215302f3e",
-      "alias": "User creation or linking",
-      "description": "Flow for the existing/non-existing user alternatives",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "idp-create-user-if-unique",
-          "authenticatorConfig": "create unique user config",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "autheticatorFlow": true,
-          "flowAlias": "Handle Existing Account",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "1dba1141-df5a-5192-8ded-6d3dc2e02812",
-      "alias": "Handle Existing Account",
-      "description": "Handle what to do if there is existing account with same email/username like authenticated identity provider",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "idp-confirm-link",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": true,
-          "flowAlias": "Account verification options",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "d4d1f44e-7710-5c8b-9afc-eccbdb1c90f4",
-      "alias": "Account verification options",
-      "description": "Method with which to verify the existing account",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "idp-email-verification",
-          "authenticatorFlow": false,
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "autheticatorFlow": true,
-          "flowAlias": "Verify Existing Account by Re-authentication",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "183de2df-f9f3-5109-8625-4afb7c9920d2",
-      "alias": "Verify Existing Account by Re-authentication",
-      "description": "Reauthentication of existing account",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "idp-username-password-form",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "requirement": "CONDITIONAL",
-          "priority": 20,
-          "autheticatorFlow": true,
-          "flowAlias": "First broker login - Conditional OTP",
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "3918f749-a255-5639-958c-bcf30220421d",
-      "alias": "First broker login - Conditional OTP",
-      "description": "Flow to determine if the OTP is required for the authentication",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-user-configured",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "auth-otp-form",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "6461e296-5a75-5f78-af4b-4359da5576e1",
-      "alias": "saml ecp",
-      "description": "SAML ECP Profile Authentication Flow",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "http-basic-authenticator",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "id": "87b1f7ca-bff7-5cdc-9f15-dac77d2d0b9a",
-      "alias": "docker auth",
-      "description": "Used by Docker clients to authenticate against the IDP",
-      "providerId": "basic-flow",
-      "topLevel": true,
-      "builtIn": true,
-      "authenticationExecutions": [
-        {
-          "authenticator": "docker-http-basic-authenticator",
-          "authenticatorFlow": false,
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "autheticatorFlow": false,
           "userSetupAllowed": false
         }
       ]
@@ -700,89 +287,75 @@
   ],
   "authenticatorConfig": [
     {
-      "id": "aee6f16a-e0c4-5044-b3fd-6a3bf5a50096",
-      "alias": "otp-role-manager",
+      "id": "69e544ce-4fd6-5be6-a215-ff1c731209c9",
+      "alias": "otp-manager-manager",
       "config": {
         "condUserRole": "manager",
         "negate": "false"
       }
     },
     {
-      "id": "1967546e-00e5-5d4a-9c26-0b3d52e3966a",
-      "alias": "otp-role-accountant",
+      "id": "1e7c1657-0838-58e9-80c5-58a7647191fe",
+      "alias": "otp-accountant-accountant",
       "config": {
         "condUserRole": "accountant",
         "negate": "false"
       }
     },
     {
-      "id": "24a68923-0645-5f41-b551-73eff49b7813",
-      "alias": "otp-role-not-manager",
+      "id": "282bbd1b-6b5e-5e7b-adb9-9bd0b7094170",
+      "alias": "otp-accountant-not-manager",
       "config": {
         "condUserRole": "manager",
         "negate": "true"
       }
     },
     {
-      "id": "341050a1-f8a2-52ee-95c0-e368dabe3fb2",
-      "alias": "otp-role-platform_admin",
+      "id": "507dfd53-74e9-5fb3-80ee-f3233e49a333",
+      "alias": "otp-platform_admin-platform_admin",
       "config": {
         "condUserRole": "platform_admin",
         "negate": "false"
       }
     },
     {
-      "id": "24a68923-0645-5f41-b551-73eff49b7813",
-      "alias": "otp-role-not-manager",
+      "id": "afd9eea6-0b71-5b91-9aeb-f664936a6a3e",
+      "alias": "otp-platform_admin-not-manager",
       "config": {
         "condUserRole": "manager",
         "negate": "true"
       }
     },
     {
-      "id": "9b55e823-a598-5530-b976-18c3106fe275",
-      "alias": "otp-role-not-accountant",
+      "id": "d6560ecc-6159-51d9-865b-ce6f5a33f881",
+      "alias": "otp-platform_admin-not-accountant",
       "config": {
         "condUserRole": "accountant",
         "negate": "true"
       }
     },
     {
-      "id": "24a68923-0645-5f41-b551-73eff49b7813",
-      "alias": "otp-role-not-manager",
+      "id": "085c6fcc-5242-5422-960b-9a549adb65c9",
+      "alias": "otp-optional-not-manager",
       "config": {
         "condUserRole": "manager",
         "negate": "true"
       }
     },
     {
-      "id": "9b55e823-a598-5530-b976-18c3106fe275",
-      "alias": "otp-role-not-accountant",
+      "id": "d719c0df-0ec3-5712-ae01-e9b92814fa06",
+      "alias": "otp-optional-not-accountant",
       "config": {
         "condUserRole": "accountant",
         "negate": "true"
       }
     },
     {
-      "id": "6c442a1e-7d4c-5c8c-a704-0404de2d86a6",
-      "alias": "otp-role-not-platform_admin",
+      "id": "d6b97395-f46e-553a-b34e-2af55ffa04f5",
+      "alias": "otp-optional-not-platform_admin",
       "config": {
         "condUserRole": "platform_admin",
         "negate": "true"
-      }
-    },
-    {
-      "id": "92501faa-ef98-5222-b8b6-a93d6e75bcd6",
-      "alias": "review profile config",
-      "config": {
-        "update.profile.on.first.login": "missing"
-      }
-    },
-    {
-      "id": "0d94fae9-b533-5d48-adba-fb20f95b075a",
-      "alias": "create unique user config",
-      "config": {
-        "require.password.update.after.registration": "false"
       }
     }
   ],
