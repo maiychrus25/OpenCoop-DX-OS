@@ -93,6 +93,8 @@ export interface HomeTileEntry {
   sub: string
   icon: WorkspaceIconName
   tone: ToneName
+  /** Open items of the app from the menu badges (demo off); zero or absent shows no count. */
+  badge?: number
 }
 
 export const HomeWorkspaceApp: React.FC<{
@@ -146,9 +148,16 @@ export const HomeWorkspaceApp: React.FC<{
                 {remainingProposals}
               </span>
             )}
+            {!demo && (tile.badge ?? 0) > 0 && (
+              <span className={styles.appTileCounter} aria-label={`${tile.badge} việc cần xử lý`}>{tile.badge}</span>
+            )}
           </button>
         ))}
       </div>
+
+      {!demo && tiles.every((tile) => !tile.badge) && (
+        <p className={styles.appSubtitle}>Chưa có việc cần xử lý</p>
+      )}
 
       {demo && (
         <>

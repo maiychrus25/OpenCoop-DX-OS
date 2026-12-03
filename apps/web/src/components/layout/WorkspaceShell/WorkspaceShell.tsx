@@ -698,13 +698,21 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     [demo, prefs.decisions],
   )
   // Home tiles: the demo's fixed tiles, or with the demo off the apps the catalog lists (real routes or local utilities).
+  // With the demo off each tile carries the open items of its routes, from the menu badges the layout computed.
   const homeTiles = useMemo<HomeTileEntry[]>(
     () => demo
       ? DEMO_HOME_TILES.slice()
       : launcherApps
         .filter((app) => app.id !== 'home')
-        .map((app) => ({ id: app.id, title: app.title, sub: app.category, icon: app.icon, tone: app.tone })),
-    [demo, launcherApps],
+        .map((app) => ({
+          id: app.id,
+          title: app.title,
+          sub: app.category,
+          icon: app.icon,
+          tone: app.tone,
+          badge: app.routes.reduce((sum, item) => sum + Number(navItems.find((nav) => nav.href === item.href)?.badge ?? 0), 0),
+        })),
+    [demo, launcherApps, navItems],
   )
 
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
@@ -1286,9 +1294,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         })}
       </main>
 
-      <footer className={styles.desktopFooter}>
-        <span className={styles.prototypeTag}>Bản thiết kế tương tác</span>
-      </footer>
+      {demo && (
+        <footer className={styles.desktopFooter}>
+          <span className={styles.prototypeTag}>Bản thiết kế tương tác</span>
+        </footer>
+      )}
 
       <div className={styles.dockWrap}>
         <nav

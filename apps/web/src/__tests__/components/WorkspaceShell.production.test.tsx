@@ -65,9 +65,11 @@ const shellPrefsKey = () => {
 const homeTileCount = () => homeRegion().querySelectorAll('button.appLaunchTile').length
 const openEveryHomeTile = () => {
   const count = homeTileCount()
+  expect(count).toBeGreaterThan(0)
   for (let index = 0; index < count; index += 1) {
     fireEvent.click(homeRegion().querySelectorAll('button.appLaunchTile')[index])
   }
+  return count
 }
 
 // Renders the real login page with the flag env set, restoring the env afterwards.
@@ -222,6 +224,43 @@ describe('WorkspaceShell in production mode', () => {
     )
 
     expect(screen.getByLabelText('Nội dung ghi chú cá nhân')).toHaveValue('')
+  })
+
+  it('home tiles show the open items from the menu badges, and an empty state when nothing is open', () => {
+    const withBadge = navFor('manager').map((item) => (item.href === '/manager/ai' ? { ...item, badge: 3 } : item))
+    const { unmount } = render(
+      <WorkspaceShell role="manager" userName="Ca Huy Hiệu" navItems={withBadge} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByLabelText('3 việc cần xử lý')).toHaveTextContent('3')
+    expect(screen.queryByText('Chưa có việc cần xử lý')).toBeNull()
+    unmount()
+
+    render(
+      <WorkspaceShell role="manager" userName="Ca Không Việc" navItems={navFor('manager')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(screen.getByText('Chưa có việc cần xử lý')).toBeInTheDocument()
+    expect(within(homeRegion()).queryByLabelText(/việc cần xử lý$/)).toBeNull()
+  })
+
+  it('shows the prototype footer label only with the demo on', () => {
+    const { unmount } = render(
+      <WorkspaceShell role="manager" userName="Ca Nhãn Chân Trang" navItems={navFor('manager')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(screen.queryByText('Bản thiết kế tương tác')).toBeNull()
+    unmount()
+
+    render(
+      <WorkspaceShell role="manager" userName="Ca Nhãn Chân Trang" navItems={navFor('manager')} htxName={HTX} demo={true}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(screen.getByText('Bản thiết kế tương tác')).toBeInTheDocument()
   })
 
   it('no "Dữ liệu minh họa" footer', () => {
