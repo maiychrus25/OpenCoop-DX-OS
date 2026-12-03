@@ -41,8 +41,10 @@ export interface AuthManagementPort {
   registerFarmer(data: RegisterData, enabled: boolean): Promise<string>;
   registerUser(data: RegisterData, roles: string[], enabled: boolean): Promise<string>;
   setRealmRoles(userId: string, add: string[], remove: string[]): Promise<void>;
-  /** The user must set a new password at the next login (Keycloak required action UPDATE_PASSWORD). */
-  requirePasswordUpdate(userId: string): Promise<void>;
+  /** The user must set a new password at the next login (Keycloak required action UPDATE_PASSWORD). False when the user already had it. */
+  requirePasswordUpdate(userId: string): Promise<boolean>;
+  /** Undoes requirePasswordUpdate. */
+  dropPasswordUpdate(userId: string): Promise<void>;
   /** Ends every login session of the user. */
   endSessions(userId: string): Promise<void>;
   getMember(userId: string): Promise<MemberDetail | null>;

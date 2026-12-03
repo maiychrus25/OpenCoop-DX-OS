@@ -145,6 +145,8 @@ test('a staff account created by invite is sent to the update-password step at i
   }
 })
 
+// This proves the Keycloak state of a raise (no session, UPDATE_PASSWORD, update-password page at the next login). That a web session whose Keycloak session was
+// ended is then refused is proved by release-session.spec.ts ("the ended session is refused within 90 s"). The OTP half of a raise to accountant needs the OTP flow of W3-24.
 test('raising a farmer to officer ends the open sessions and asks for a new password at the next login', async ({ page, browser }) => {
   const farmer = { phone: '0900000042', pin: '482915' }
   const [user] = await findUsers(farmer.phone)

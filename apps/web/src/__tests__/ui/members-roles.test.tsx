@@ -82,6 +82,13 @@ describe('members with several roles', () => {
     expect(JSON.parse(call[1].body).roles.sort()).toEqual(['accountant', 'officer'])
   })
 
+  test('the roles dialog warns that a raise signs the member out and forces a new password', async () => {
+    await open()
+    fireEvent.click(within(screen.getByText('Hùng Nhiều Vai').closest('tr')!).getByText('Sửa vai'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/đăng xuất người đó và buộc đặt mật khẩu mới/)).toBeVisible()
+  })
+
   test('unticking every role of a non-manager shows a validation error and does not call the server', async () => {
     await open()
     fireEvent.click(within(screen.getByText('Hùng Nhiều Vai').closest('tr')!).getByText('Sửa vai'))

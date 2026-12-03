@@ -162,19 +162,41 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
     }
   }
 
-  /** Makes Keycloak ask this user for a new password at the next login. The actions the user already has stay. */
-  async requirePasswordUpdate(userId: string): Promise<void> {
+  /**
+   * Makes Keycloak ask this user for a new password at the next login. The actions the user already has stay.
+   * Returns false when the user already had the action (so a caller that undoes its work leaves it alone).
+   */
+  async requirePasswordUpdate(userId: string): Promise<boolean> {
+    const current = await this.readRequiredActions(userId);
+    if (current.includes('UPDATE_PASSWORD')) return false;
+    await this.writeRequiredActions(userId, [...current, 'UPDATE_PASSWORD']);
+    return true;
+  }
+
+  /** Takes the UPDATE_PASSWORD action off again (the undo of requirePasswordUpdate). */
+  async dropPasswordUpdate(userId: string): Promise<void> {
+    const current = await this.readRequiredActions(userId);
+    await this.writeRequiredActions(userId, current.filter((action) => action !== 'UPDATE_PASSWORD'));
+  }
+
+  private async readRequiredActions(userId: string): Promise<string[]> {
     const token = await this.getAdminToken();
-    const url = `${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`;
-    const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
-    const read = await fetch(url, { headers });
-    if (!read.ok) throw new Error('Could not read user');
-    const user: KeycloakUserResponse = await read.json();
-    const requiredActions = Array.from(new Set([...(user.requiredActions ?? []), 'UPDATE_PASSWORD']));
-    const res = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ requiredActions }) });
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) throw new Error('Could not read user');
+    const user: KeycloakUserResponse = await res.json();
+    return user.requiredActions ?? [];
+  }
+
+  private async writeRequiredActions(userId: string, requiredActions: string[]): Promise<void> {
+    const token = await this.getAdminToken();
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ requiredActions }),
+    });
     if (!res.ok) {
-      logger.error('Failed to require a password update', { status: res.status, userId });
-      throw new Error('Could not require a password update');
+      logger.error('Failed to change required actions', { status: res.status, userId });
+      throw new Error('Could not change required actions');
     }
   }
 

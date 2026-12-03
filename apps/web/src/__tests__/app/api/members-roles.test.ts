@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { auth } from '@/auth'
+import { logger } from '@/lib/logger'
 import { PUT as putRoles } from '@/app/api/members/[id]/roles/route'
 import { GET as listMembers } from '@/app/api/members/route'
 import { POST as invite } from '@/app/api/members/invite/route'
@@ -12,6 +13,7 @@ const kc = {
   getMember: jest.fn(),
   setRealmRoles: jest.fn(),
   requirePasswordUpdate: jest.fn(),
+  dropPasswordUpdate: jest.fn(),
   endSessions: jest.fn(),
   registerUser: jest.fn(),
   listUsersByRole: jest.fn(),
@@ -27,8 +29,12 @@ const households = {
   unlinkFromKeycloak: jest.fn(),
 }
 const sync = jest.fn()
+const telegramUnlink = jest.fn()
+const zaloUnlink = jest.fn()
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
+jest.mock('@/application/telegram/telegram-services', () => ({ telegramLinkService: () => ({ unlink: telegramUnlink }) }))
+jest.mock('@/application/zalo/zalo-services', () => ({ zaloLinkService: () => ({ unlink: zaloUnlink }) }))
 jest.mock('@/infrastructure/db/auth/keycloak-admin.adapter', () => ({ KeycloakAdminAdapter: jest.fn(() => kc) }))
 jest.mock('@/infrastructure/db/farm/PrismaHouseholdRepository', () => ({ PrismaHouseholdRepository: jest.fn(() => households) }))
 jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
@@ -47,6 +53,7 @@ const post = (body: unknown) => invite(new Request('http://localhost/api/members
 
 beforeEach(() => {
   jest.clearAllMocks()
+  for (const fn of [...Object.values(kc), telegramUnlink, zaloUnlink]) fn.mockReset()
   signIn('manager')
   kc.getMember.mockResolvedValue(member())
   households.findByKeycloakUserId.mockResolvedValue(null)
@@ -54,6 +61,7 @@ beforeEach(() => {
   households.isPhoneTaken.mockResolvedValue(false)
   households.create.mockResolvedValue({ id: 'hh-new' })
   kc.registerUser.mockResolvedValue('new-user')
+  kc.requirePasswordUpdate.mockResolvedValue(true)
   jest.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
@@ -132,21 +140,24 @@ describe('PUT /api/members/[id]/roles', () => {
   })
 
   describe('a raise to a staff role carries the password and MFA rules of the new role (W3-26)', () => {
-    const order = () => [...kc.setRealmRoles.mock.invocationCallOrder, ...kc.requirePasswordUpdate.mock.invocationCallOrder, ...kc.endSessions.mock.invocationCallOrder]
-
-    test.each(['officer', 'accountant'])('a farmer-only account raised to %s must replace the PIN and sign in again, after the role is set', async (role) => {
+    test.each(['officer', 'accountant'])('a farmer-only account raised to %s must replace the PIN first, then get the role, then be signed out, with its Telegram and Zalo links cut', async (role) => {
       kc.getMember.mockResolvedValue(member({ roles: ['farmer', 'offline_access'] }))
       expect((await put('u2', { roles: ['farmer', role] })).status).toBe(200)
       expect(kc.setRealmRoles).toHaveBeenCalledWith('u2', [role], [])
       expect(kc.requirePasswordUpdate).toHaveBeenCalledWith('u2')
       expect(kc.endSessions).toHaveBeenCalledWith('u2')
-      expect(order()).toEqual([...order()].sort((a, b) => a - b))
+      expect(telegramUnlink).toHaveBeenCalledWith('u2')
+      expect(zaloUnlink).toHaveBeenCalledWith('u2')
+      const at = (fn: jest.Mock) => fn.mock.invocationCallOrder[0]
+      expect(at(kc.requirePasswordUpdate)).toBeLessThan(at(kc.setRealmRoles))
+      expect(at(kc.setRealmRoles)).toBeLessThan(at(kc.endSessions))
     })
 
     test('an officer raised to accountant keeps the password but must sign in again for the MFA of the new role', async () => {
       expect((await put('u2', { roles: ['officer', 'accountant'] })).status).toBe(200)
       expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
       expect(kc.endSessions).toHaveBeenCalledWith('u2')
+      expect(telegramUnlink).toHaveBeenCalledWith('u2')
     })
 
     test.each([
@@ -159,6 +170,8 @@ describe('PUT /api/members/[id]/roles', () => {
       expect((await put('u2', { roles: wanted })).status).toBe(200)
       expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
       expect(kc.endSessions).not.toHaveBeenCalled()
+      expect(telegramUnlink).not.toHaveBeenCalled()
+      expect(zaloUnlink).not.toHaveBeenCalled()
     })
 
     test('a manager adding a secondary role to their own account is not logged out', async () => {
@@ -168,13 +181,60 @@ describe('PUT /api/members/[id]/roles', () => {
       expect(kc.endSessions).not.toHaveBeenCalled()
     })
 
-    test('when the password update cannot be required, the new role is taken back and the route answers 500', async () => {
-      kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
-      kc.requirePasswordUpdate.mockRejectedValue(new Error('keycloak down'))
-      expect((await put('u2', { roles: ['farmer', 'officer'] })).status).toBe(500)
-      expect(kc.setRealmRoles).toHaveBeenLastCalledWith('u2', [], ['officer'])
-      expect(kc.endSessions).not.toHaveBeenCalled()
-      expect(sync).not.toHaveBeenCalledWith('u2', expect.anything(), expect.anything())
+    describe('a failed raise leaves the account exactly as it was, and answers in Vietnamese', () => {
+      const MESSAGE = 'Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại.'
+      const failed = async (roles: string[]) => {
+        const response = await put('u2', { roles })
+        expect(response.status).toBe(422)
+        expect((await response.json()).error.message).toBe(MESSAGE)
+        expect(sync).not.toHaveBeenCalledWith('u2', expect.anything(), expect.anything())
+      }
+
+      test('the password update fails: no role was changed', async () => {
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        kc.requirePasswordUpdate.mockRejectedValue(new Error('keycloak down'))
+        await failed(['farmer', 'officer'])
+        expect(kc.setRealmRoles).not.toHaveBeenCalled()
+        expect(kc.endSessions).not.toHaveBeenCalled()
+      })
+
+      test('ending the sessions fails while a role is removed: both the added and the removed role are restored, and the PIN change is undone', async () => {
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        kc.endSessions.mockRejectedValue(new Error('keycloak down'))
+        await failed(['officer'])
+        expect(kc.setRealmRoles).toHaveBeenNthCalledWith(1, 'u2', ['officer'], ['farmer'])
+        expect(kc.setRealmRoles).toHaveBeenLastCalledWith('u2', ['farmer'], ['officer'])
+        expect(kc.dropPasswordUpdate).toHaveBeenCalledWith('u2')
+      })
+
+      test('a Telegram or Zalo unlink that fails undoes the raise too', async () => {
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        zaloUnlink.mockRejectedValue(new Error('db down'))
+        await failed(['farmer', 'officer'])
+        expect(kc.setRealmRoles).toHaveBeenLastCalledWith('u2', [], ['officer'])
+        expect(kc.dropPasswordUpdate).toHaveBeenCalledWith('u2')
+      })
+
+      test('a password update the member already had is not dropped by the undo', async () => {
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        kc.requirePasswordUpdate.mockResolvedValue(false)
+        kc.endSessions.mockRejectedValue(new Error('keycloak down'))
+        await failed(['farmer', 'officer'])
+        expect(kc.dropPasswordUpdate).not.toHaveBeenCalled()
+      })
+
+      test('an undo that fails too still answers the same clear failure and logs only the account id', async () => {
+        const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        kc.endSessions.mockRejectedValue(new Error('keycloak down'))
+        kc.setRealmRoles.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('still down'))
+        kc.dropPasswordUpdate.mockRejectedValue(new Error('still down'))
+        await failed(['farmer', 'officer'])
+        expect(kc.dropPasswordUpdate).toHaveBeenCalled()
+        expect(JSON.stringify(logged.mock.calls)).toContain('u2')
+        expect(JSON.stringify(logged.mock.calls)).not.toMatch(/still down|keycloak down/)
+        logged.mockRestore()
+      })
     })
   })
 

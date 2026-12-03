@@ -9,13 +9,14 @@ import { DomainError, ForbiddenError, NotFoundError } from '@/domain/errors'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PrismaHouseholdRepository } from '@/infrastructure/db/farm/PrismaHouseholdRepository'
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
-import { isHumanRole, type HumanRole } from '@/lib/auth/roles'
+import { telegramLinkService } from '@/application/telegram/telegram-services'
+import { zaloLinkService } from '@/application/zalo/zalo-services'
+import { logger } from '@/lib/logger'
+import { isHumanRole, OTP_ROLES, type HumanRole } from '@/lib/auth/roles'
 
 // The only roles a manager can give or take. manager and platform_admin are never touched here.
 const EDITABLE = ['farmer', 'officer', 'accountant'] as const
 const STAFF = ['officer', 'accountant', 'manager']
-// The roles whose login asks for a one-time code (W3-24).
-const MFA_ROLES = ['accountant', 'manager', 'platform_admin']
 const bodySchema = z.object({ roles: z.array(z.enum(EDITABLE)) })
 
 async function editRoles(request: Request, { params }: { params: { id: string } }) {
@@ -38,22 +39,34 @@ async function editRoles(request: Request, { params }: { params: { id: string } 
   const held = EDITABLE.filter((role) => target.roles.includes(role))
   const add = wanted.filter((role) => !held.includes(role))
   const remove = held.filter((role) => !wanted.includes(role))
-  await adapter.setRealmRoles(target.id, add, remove)
 
-  // A role is only read from a token, and a token refresh does not repeat the login. So a raise must end the open sessions (the next login then applies
-  // the new role's MFA at the browser flow) and, for a farmer-only account, replace the PIN with a password (the staff rule is checked by Keycloak's page only
-  // as far as the realm policy goes; see the report of W3-26).
+  // A role is only read from a token (web, mobile) or from live Keycloak roles (Telegram, Zalo), and a token refresh does not repeat the login.
+  // So a raise to a staff role: makes a farmer-only account replace the PIN (UPDATE_PASSWORD, set first), ends the open sessions straight after the role
+  // changes (the next login applies the new role's OTP), and cuts the Telegram and Zalo links (relinking needs a fresh web login). If any step fails,
+  // everything is put back, so a failed raise leaves the account as it was.
   const hadStaffRole = target.roles.some((role) => STAFF.includes(role))
   const fromFarmerOnly = !hadStaffRole && add.some((role) => STAFF.includes(role))
-  const newMfaRole = add.includes('accountant') && !target.roles.some((role) => MFA_ROLES.includes(role))
-  if (fromFarmerOnly || newMfaRole) {
+  const newOtpRole = add.includes('accountant') && !target.roles.some((role) => OTP_ROLES.includes(role))
+  if (!fromFarmerOnly && !newOtpRole) {
+    await adapter.setRealmRoles(target.id, add, remove)
+  } else {
+    let passwordUpdateAdded = false
+    let rolesChanged = false
     try {
-      if (fromFarmerOnly) await adapter.requirePasswordUpdate(target.id)
+      if (fromFarmerOnly) passwordUpdateAdded = await adapter.requirePasswordUpdate(target.id)
+      rolesChanged = true
+      await adapter.setRealmRoles(target.id, add, remove)
       await adapter.endSessions(target.id)
+      await telegramLinkService().unlink(target.id)
+      await zaloLinkService().unlink(target.id)
     } catch (error) {
-      // The role must not stay while the account still holds the old session or PIN: take it back, then report the failure.
-      await adapter.setRealmRoles(target.id, [], add)
-      throw error
+      logger.error('Role raise failed, putting the account back', { userId: target.id })
+      const undo = async (step: string, run: () => Promise<unknown>) => {
+        try { await run() } catch { logger.error(`Role raise rollback failed: ${step}`, { userId: target.id }) }
+      }
+      if (rolesChanged) await undo('roles', () => adapter.setRealmRoles(target.id, remove, add))
+      if (passwordUpdateAdded) await undo('password update', () => adapter.dropPasswordUpdate(target.id))
+      throw new DomainError('Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại.')
     }
   }
 

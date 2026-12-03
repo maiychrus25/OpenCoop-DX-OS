@@ -109,15 +109,21 @@ describe('account creation', () => {
   describe('after a role is raised (W3-26)', () => {
     test('requirePasswordUpdate adds UPDATE_PASSWORD and keeps the actions the user already has', async () => {
       allUsers.push({ id: 'raised-1', requiredActions: ['VERIFY_EMAIL'] })
-      await new KeycloakAdminAdapter().requirePasswordUpdate('raised-1')
+      expect(await new KeycloakAdminAdapter().requirePasswordUpdate('raised-1')).toBe(true)
       const [put] = requestsTo('PUT', /\/users\/raised-1$/)
       expect(JSON.parse(put[1].body)).toEqual({ requiredActions: ['VERIFY_EMAIL', 'UPDATE_PASSWORD'] })
     })
 
-    test('requirePasswordUpdate does not list the action twice', async () => {
+    test('requirePasswordUpdate writes nothing and answers false when the user already has the action', async () => {
       allUsers.push({ id: 'raised-2', requiredActions: ['UPDATE_PASSWORD'] })
-      await new KeycloakAdminAdapter().requirePasswordUpdate('raised-2')
-      expect(JSON.parse(requestsTo('PUT', /\/users\/raised-2$/)[0][1].body)).toEqual({ requiredActions: ['UPDATE_PASSWORD'] })
+      expect(await new KeycloakAdminAdapter().requirePasswordUpdate('raised-2')).toBe(false)
+      expect(requestsTo('PUT', /\/users\/raised-2$/)).toHaveLength(0)
+    })
+
+    test('dropPasswordUpdate removes only UPDATE_PASSWORD', async () => {
+      allUsers.push({ id: 'raised-3', requiredActions: ['VERIFY_EMAIL', 'UPDATE_PASSWORD'] })
+      await new KeycloakAdminAdapter().dropPasswordUpdate('raised-3')
+      expect(JSON.parse(requestsTo('PUT', /\/users\/raised-3$/)[0][1].body)).toEqual({ requiredActions: ['VERIFY_EMAIL'] })
     })
 
     test('endSessions asks Keycloak to log the user out of every session', async () => {

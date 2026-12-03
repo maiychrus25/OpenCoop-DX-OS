@@ -7,6 +7,9 @@
 export const HUMAN_ROLES = ['manager', 'officer', 'accountant', 'farmer', 'platform_admin'] as const
 export type HumanRole = (typeof HUMAN_ROLES)[number]
 
+/** Roles whose login asks for a one-time code (W3-24); keep in step with the conditional-user-role entries of the Keycloak browser flow. */
+export const OTP_ROLES: readonly string[] = ['platform_admin', 'manager', 'accountant']
+
 export function isHumanRole(value: unknown): value is HumanRole {
   return typeof value === 'string' && (HUMAN_ROLES as readonly string[]).includes(value)
 }
