@@ -31,10 +31,11 @@ import {
   HomeWorkspaceApp,
   MembersWorkspaceApp,
   NotesWorkspaceApp,
-  SAMPLE_PROPOSALS,
   StoreWorkspaceApp,
+  type HomeTileEntry,
   type ToneName,
 } from './WorkspaceApps'
+import { DEMO_HOME_TILES, SAMPLE_PROPOSALS } from './workspace-demo-data'
 import { workspaceAppCatalog, type WorkspaceCatalogApp } from './workspace-app-catalog'
 import { WorkspaceIcon, type WorkspaceIconName } from './WorkspaceIcons'
 import {
@@ -51,8 +52,9 @@ import {
 } from './WorkspaceOverlays'
 import {
   CORE_APP_TITLES,
-  DEFAULT_NOTE_DATA,
+  EMPTY_NOTE_DATA,
   buildStorageNamespace,
+  isDemoWindowId,
   computeStageMetrics,
   DEMO_BAND_HEIGHT,
   constrainRect,
@@ -276,7 +278,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       }
     })
   }, [navItems, role])
-  const launcherApps = useMemo(() => workspaceAppCatalog(routeItems), [routeItems])
+  const launcherApps = useMemo(() => workspaceAppCatalog(routeItems, demo), [routeItems, demo])
   const launcherCurrentHref = activeNavHref(pathname, routeItems) ?? undefined
   const openTea = launcherApps.find(app => app.id === 'opentea')
   const openTeaRoute = openTea?.routes.find(({ href }) => pathname === href || pathname?.startsWith(href + '/'))
@@ -295,7 +297,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const [mounted, setMounted] = useState(false)
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1280, h: 800 })
   const [prefs, setPrefs] = useState<WorkspacePreferences>(() => defaultWorkspacePreferences(1280, 628))
-  const [note, setNote] = useState<WorkspaceNoteData>(DEFAULT_NOTE_DATA)
+  const [note, setNote] = useState<WorkspaceNoteData>(EMPTY_NOTE_DATA)
   const [notePersistent, setNotePersistent] = useState(true)
   const [palette, setPalette] = useState<PaletteChoice>(DEFAULT_PALETTE)
   const [theme, setTheme] = useState<ThemeChoice>('light')
@@ -333,7 +335,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const vh = window.innerHeight
     setViewport({ w: vw, h: vh })
 
-    const loaded = loadWorkspacePreferences(namespace, vw, vh, bandOffset)
+    const loaded = loadWorkspacePreferences(namespace, vw, vh, bandOffset, demo)
     const stage = computeStageMetrics(vw, vh, loaded.scalePercent, bandOffset)
     const routeWindow = loaded.windows.find((window) => window.id === 'route')
     if (subRouteTitle && routeWindow?.title !== subRouteTitle) {
@@ -358,7 +360,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       windows: [...loaded.windows, ...(sameAccount ? prev.windows.filter(window => isAppWindow(window.id)) : [])],
     }))
 
-    const loadedNote = loadLocalNote(noteNamespace)
+    const loadedNote = loadLocalNote(noteNamespace, demo)
     setNote(loadedNote.note)
     setNotePersistent(loadedNote.persistent)
 
@@ -367,7 +369,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     setLocked(window.location.hash === '#lock')
     setNow(new Date())
     setMounted(true)
-  }, [namespace, noteNamespace, subRouteTitle, isChatRoute, routePreset, bandOffset])
+  }, [namespace, noteNamespace, subRouteTitle, isChatRoute, routePreset, bandOffset, demo])
 
   // Keep local state in sync with <html data-theme / data-palette>
   useEffect(() => {
@@ -392,8 +394,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   // Persist workspace preferences
   useEffect(() => {
     if (!mounted) return
-    saveWorkspacePreferences(namespace, prefs)
-  }, [mounted, namespace, prefs])
+    saveWorkspacePreferences(namespace, prefs, demo)
+  }, [mounted, namespace, prefs, demo])
 
   // Viewport resize listener & hashchange (#lock)
   useEffect(() => {
@@ -487,6 +489,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
   const openAppWindow = useCallback(
     (id: WorkspaceWindowId) => {
+      // With the demo off the sample windows have no entry point; core apps open their real route instead.
+      if (!demo && isDemoWindowId(id)) return
       setPrefs((prev) => {
         const activeWs = prev.workspace
         const maxZ = prev.windows.reduce((m, w) => Math.max(m, w.z), 10)
@@ -539,7 +543,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         }
       })
     },
-    [metrics.stageW, metrics.stageH, metrics.stageBottom, subRouteTitle, routePreset],
+    [demo, metrics.stageW, metrics.stageH, metrics.stageBottom, subRouteTitle, routePreset],
   )
 
   const toggleMaximizeWindow = useCallback((id: WorkspaceWindowId) => {
@@ -690,8 +694,17 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const htxDisplay = htxName?.trim() || 'Chưa cập nhật'
   const roleLabel = getRoleLabel(role)
   const remainingProposals = useMemo(
-    () => SAMPLE_PROPOSALS.filter((p) => !prefs.decisions[p.id]).length,
-    [prefs.decisions],
+    () => (demo ? SAMPLE_PROPOSALS.filter((p) => !prefs.decisions[p.id]).length : 0),
+    [demo, prefs.decisions],
+  )
+  // Home tiles: the demo's fixed tiles, or with the demo off the apps the catalog lists (real routes or local utilities).
+  const homeTiles = useMemo<HomeTileEntry[]>(
+    () => demo
+      ? DEMO_HOME_TILES.slice()
+      : launcherApps
+        .filter((app) => app.id !== 'home')
+        .map((app) => ({ id: app.id, title: app.title, sub: app.category, icon: app.icon, tone: app.tone })),
+    [demo, launcherApps],
   )
 
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
@@ -780,6 +793,15 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     }
   }
 
+  const openHomeTile = (id: string) => {
+    if (demo) {
+      openAppWindow(id as Exclude<CoreAppId, 'route'>)
+      return
+    }
+    const app = launcherApps.find((candidate) => candidate.id === id)
+    if (app) openCatalogApp(app)
+  }
+
   const menuApp = appMenu && launcherApps.find(app => app.id === appMenu.appId)
   const menuWindow = menuApp && windowForApp(menuApp)
 
@@ -802,7 +824,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       onSelect: () => openCatalogRoute(item.href),
     }))
     const realTitles = new Set(routeItems.map((item) => item.label))
-    items.push(...CORE_WORKSPACE_APPS.filter((app) => !realTitles.has(app.title)).map((app) => ({
+    // Sample apps are listed only in the demo; the local notes utility is always listed.
+    items.push(...CORE_WORKSPACE_APPS.filter((app) => !realTitles.has(app.title) && (demo || app.id === 'notes')).map((app) => ({
       id: `app:${app.id}`,
       title: app.title,
       sub: app.id === 'notes' ? app.category : `Bản mẫu · ${app.category}`,
@@ -874,7 +897,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       },
     )
     return items
-  }, [openAppWindow, openCatalogRoute, openOverlay, pathname, prefs.workspace, routeItems, subRouteTitle, switchWorkspace, theme, triggerLock])
+  }, [demo, openAppWindow, openCatalogRoute, openOverlay, pathname, prefs.workspace, routeItems, subRouteTitle, switchWorkspace, theme, triggerLock])
 
   const initial = userName.trim().charAt(0).toUpperCase() || 'U'
 
@@ -1077,7 +1100,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               ? 'Lưu cục bộ'
               : framed || win.id === 'route'
                 ? !framed && isDashboardRoute ? 'Dữ liệu HTX' : 'Không gian nghề'
-                : 'Dữ liệu minh họa'
+                : demo ? 'Dữ liệu minh họa' : 'Không gian làm việc'
           const isActive = activeTopWindowId === win.id
 
           return (
@@ -1195,9 +1218,12 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   )}
                   {win.id === 'home' && (
                     <HomeWorkspaceApp
+                      demo={demo}
                       htxDisplay={htxDisplay}
                       roleLabel={roleLabel}
+                      tiles={homeTiles}
                       remainingProposals={remainingProposals}
+                      onOpenTile={openHomeTile}
                       onOpenApp={(appId) => openAppWindow(appId)}
                       onOpenSettings={() => openOverlay('control')}
                     />

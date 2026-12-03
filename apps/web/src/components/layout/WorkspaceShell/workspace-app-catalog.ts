@@ -38,7 +38,7 @@ const CORE_AREA_APPS: Record<string, string | undefined> = {
   'app-store': 'store',
 }
 
-export function workspaceAppCatalog(items: NavItem[]): WorkspaceCatalogApp[] {
+export function workspaceAppCatalog(items: NavItem[], demo = false): WorkspaceCatalogApp[] {
   const apps = new Map<string, WorkspaceCatalogApp>(
     BUILTIN_APPS.map(app => [app.id, { ...app, routes: [] }]),
   )
@@ -55,9 +55,9 @@ export function workspaceAppCatalog(items: NavItem[]): WorkspaceCatalogApp[] {
     app.routes.push(item)
   }
 
-  // Local utilities remain available when the role has no server menu, as in the demonstration shell.
+  // Local utilities stay available; sample windows open only in the demo, where the role has no server menu.
   for (const app of CORE_WORKSPACE_APPS) {
-    if (app.id === 'notes' || items.length === 0) apps.get(app.id)!.windowId = app.id
+    if (app.id === 'notes' || (demo && items.length === 0)) apps.get(app.id)!.windowId = app.id
   }
   const catalog = Array.from(apps.values())
   for (const app of catalog) {

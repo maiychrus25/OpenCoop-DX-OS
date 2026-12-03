@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { SAMPLE_NOTE_DATA } from './workspace-demo-data'
+
 export type WorkspaceId = 'general' | 'focus'
 export type WallpaperChoice = 'canopy' | 'mist'
 export type CoreAppId = 'home' | 'files' | 'members' | 'agent' | 'store' | 'notes' | 'route'
@@ -8,6 +10,13 @@ export type WorkspaceWindowId = CoreAppId | `app:${string}`
 
 export function isAppWindow(id: WorkspaceWindowId): id is `app:${string}` {
   return id.startsWith('app:')
+}
+
+/** Sample windows of the demo. With the demo off they never open, restore or save. */
+export const DEMO_WINDOW_IDS: readonly WorkspaceWindowId[] = ['files', 'members', 'agent', 'store']
+
+export function isDemoWindowId(id: WorkspaceWindowId): boolean {
+  return DEMO_WINDOW_IDS.includes(id)
 }
 
 export type ProposalDecision = 'accept' | 'reject'
@@ -103,10 +112,7 @@ export function saveDockPins(namespace: string, pins: string[]): void {
   }
 }
 
-export const DEFAULT_NOTE_DATA: WorkspaceNoteData = {
-  title: 'Một chút ý tưởng…',
-  body: 'Những việc muốn làm hôm nay\n\n☐ Rà soát kế hoạch tuần\n☐ Xem đề xuất từ Xưởng AI\n☐ Chuẩn bị nội dung họp thành viên\n\nMột không gian gọn gàng, một ngày làm việc nhẹ nhàng.',
-}
+export const EMPTY_NOTE_DATA: WorkspaceNoteData = { title: '', body: '' }
 
 export function normalizeSearchText(value: string): string {
   return value
@@ -274,7 +280,7 @@ function isValidCoreAppId(value: unknown): value is CoreAppId {
   )
 }
 
-function sanitizeWindows(rawWindows: unknown, stageW: number, stageH: number): WindowInstance[] | null {
+function sanitizeWindows(rawWindows: unknown, stageW: number, stageH: number, demo: boolean): WindowInstance[] | null {
   if (!Array.isArray(rawWindows)) return null
   const seen = new Set<CoreAppId>()
   const result: WindowInstance[] = []
@@ -282,7 +288,7 @@ function sanitizeWindows(rawWindows: unknown, stageW: number, stageH: number): W
   for (const item of rawWindows) {
     if (!item || typeof item !== 'object') continue
     const w = item as Partial<WindowInstance>
-    if (!isValidCoreAppId(w.id) || seen.has(w.id)) continue
+    if (!isValidCoreAppId(w.id) || seen.has(w.id) || (!demo && isDemoWindowId(w.id))) continue
     seen.add(w.id)
     const fallbackRect = defaultRect(w.id, stageW, stageH)
     const candidateRect =
@@ -313,6 +319,7 @@ export function loadWorkspacePreferences(
   viewportWidth: number,
   viewportHeight: number,
   bandOffset = 0,
+  demo = false,
 ): WorkspacePreferences {
   // Keep saved window bounds that fit at a smaller scale. Rendering clamps them at the current scale.
   const { stageW, stageH } = computeStageMetrics(viewportWidth, viewportHeight, MIN_WORKSPACE_SCALE, bandOffset)
@@ -322,7 +329,7 @@ export function loadWorkspacePreferences(
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>
     const base = defaultWorkspacePreferences(stageW, stageH)
-    const windows = sanitizeWindows(parsed.windows, stageW, stageH)
+    const windows = sanitizeWindows(parsed.windows, stageW, stageH, demo)
     const scale = parsed.scalePercent
     const scalePercent = typeof scale === 'number' && Number.isInteger(scale) &&
       scale >= MIN_WORKSPACE_SCALE && scale <= MAX_WORKSPACE_SCALE ? scale : base.scalePercent
@@ -353,18 +360,30 @@ export function loadWorkspacePreferences(
   }
 }
 
-export function saveWorkspacePreferences(namespace: string, prefs: WorkspacePreferences): void {
-  const saved = { ...prefs, windows: prefs.windows.filter(window => !isAppWindow(window.id)) }
-  memoryPrefs.set(namespace, saved)
+export function saveWorkspacePreferences(namespace: string, prefs: WorkspacePreferences, demo = false): void {
+  // With the demo off, sample fields and sample windows are neither kept in memory nor written.
+  const kept: WorkspacePreferences = {
+    ...prefs,
+    windows: prefs.windows.filter(window => !isAppWindow(window.id) && (demo || !isDemoWindowId(window.id))),
+    installedDemos: demo ? prefs.installedDemos : [],
+    decisions: demo ? prefs.decisions : {},
+  }
+  memoryPrefs.set(namespace, kept)
+  const stored: Partial<WorkspacePreferences> = { ...kept }
+  if (!demo) {
+    delete stored.installedDemos
+    delete stored.decisions
+  }
   try {
-    window.localStorage.setItem(prefsStorageKey(namespace), JSON.stringify(saved))
+    window.localStorage.setItem(prefsStorageKey(namespace), JSON.stringify(stored))
   } catch {
     // Storage unavailable: keep state in memory for this session.
   }
 }
 
-export function loadLocalNote(namespace: string): { note: WorkspaceNoteData; persistent: boolean } {
+export function loadLocalNote(namespace: string, demo = false): { note: WorkspaceNoteData; persistent: boolean } {
   const inMemory = memoryNotes.get(namespace)
+  const fallback = demo ? SAMPLE_NOTE_DATA : EMPTY_NOTE_DATA
   try {
     const raw = window.localStorage.getItem(`opencoop-notes:${NOTES_VERSION}:${namespace}`)
     if (typeof raw === 'string') {
@@ -372,20 +391,20 @@ export function loadLocalNote(namespace: string): { note: WorkspaceNoteData; per
       if (typeof parsed.title === 'string' || typeof parsed.body === 'string') {
         return {
           note: {
-            title: typeof parsed.title === 'string' ? parsed.title : DEFAULT_NOTE_DATA.title,
-            body: typeof parsed.body === 'string' ? parsed.body : DEFAULT_NOTE_DATA.body,
+            title: typeof parsed.title === 'string' ? parsed.title : fallback.title,
+            body: typeof parsed.body === 'string' ? parsed.body : fallback.body,
           },
           persistent: isStorageWritable(),
         }
       }
     }
     return {
-      note: inMemory ?? DEFAULT_NOTE_DATA,
+      note: inMemory ?? fallback,
       persistent: isStorageWritable(),
     }
   } catch {
     return {
-      note: inMemory ?? DEFAULT_NOTE_DATA,
+      note: inMemory ?? fallback,
       persistent: false,
     }
   }

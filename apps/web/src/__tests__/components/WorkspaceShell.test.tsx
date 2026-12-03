@@ -397,7 +397,7 @@ describe('WorkspaceShell & LockScreen (1:1 Core OS)', () => {
 
   it('opens core OS apps from Dock and Launcher and persists Agent AI proposal decisions', () => {
     render(
-      <WorkspaceShell role="manager" userName="An" navItems={[]} htxName="HTX Mẫu">
+      <WorkspaceShell role="manager" userName="An" navItems={[]} htxName="HTX Mẫu" demo={true}>
         <div>Nội dung phụ</div>
       </WorkspaceShell>,
     )

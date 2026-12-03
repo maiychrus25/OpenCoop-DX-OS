@@ -6,6 +6,7 @@
 import React, { useState } from 'react'
 import { WorkspaceIcon, type WorkspaceIconName } from './WorkspaceIcons'
 import { normalizeSearchText, type CoreAppId } from './workspace-prefs'
+import { SAMPLE_DOCUMENTS, SAMPLE_MEMBERS, SAMPLE_PROPOSALS, STORE_EXTRAS, type SampleMember } from './workspace-demo-data'
 import styles from './WorkspaceApps.module.css'
 
 export type ToneName = 'blue' | 'coral' | 'violet' | 'green' | 'amber' | 'slate'
@@ -86,171 +87,24 @@ const TONE_CLASS: Record<ToneName, string> = {
   slate: styles.toneSlate,
 }
 
-interface HomeTileEntry {
+export interface HomeTileEntry {
   id: string
   title: string
   sub: string
   icon: WorkspaceIconName
   tone: ToneName
 }
-
-const PINNED_HOME_TILES: readonly HomeTileEntry[] = [
-  { id: 'files', title: 'Tài liệu', sub: 'Tri thức dùng chung', icon: 'files', tone: 'blue' },
-  { id: 'members', title: 'Thành viên', sub: 'Kết nối hợp tác xã', icon: 'users', tone: 'coral' },
-  { id: 'agent', title: 'Xưởng AI', sub: 'Đề xuất & bằng chứng', icon: 'sparkles', tone: 'violet' },
-  { id: 'store', title: 'Kho ứng dụng', sub: 'Mở rộng không gian', icon: 'store', tone: 'green' },
-  { id: 'notes', title: 'Ghi chú', sub: 'Giữ lại ý tưởng', icon: 'note', tone: 'amber' },
-  { id: 'settings', title: 'Cài đặt', sub: 'Theo cách của anh', icon: 'grid', tone: 'slate' },
-]
-
-interface SampleDocumentRecord {
-  id: string
-  title: string
-  type: string
-  date: string
-  folder: 'general' | 'forms' | 'certificates'
-  tone: ToneName
-  body: string
-}
-
-const SAMPLE_DOCUMENTS: readonly SampleDocumentRecord[] = [
-  {
-    id: 'plan',
-    title: 'Kế hoạch hoạt động tuần',
-    type: 'DOC',
-    date: '01 thg 12',
-    folder: 'general',
-    tone: 'blue',
-    body:
-      'KẾ HOẠCH HOẠT ĐỘNG TUẦN\nHồ sơ minh họa trong Core OS\n\nMục tiêu tuần\nCùng rà soát tiến độ công việc, cập nhật hồ sơ và chuẩn bị cuộc họp thành viên.\n\nThứ Ba\n• Hoàn thiện danh sách đầu việc.\n• Kiểm tra các hồ sơ cần bổ sung.\n\nThứ Năm\n• Trao đổi với các tổ sản xuất.\n• Tổng hợp câu hỏi của thành viên.\n\nThứ Sáu\n• Họp tổng kết tuần.\n• Thống nhất kế hoạch tuần tiếp theo.\n\nĐây là nội dung mẫu để trải nghiệm giao diện tài liệu.',
-  },
-  {
-    id: 'meeting',
-    title: 'Biên bản họp thành viên',
-    type: 'DOC',
-    date: '30 thg 11',
-    folder: 'general',
-    tone: 'violet',
-    body:
-      'BIÊN BẢN HỌP THÀNH VIÊN\nTài liệu minh họa trong Core OS\n\nNội dung trao đổi\n1. Cập nhật công việc trong tháng.\n2. Ghi nhận ý kiến từ các tổ sản xuất.\n3. Thống nhất lịch trao đổi tuần sau.\n\nKết luận\nCác nhóm cập nhật đầu việc vào không gian chung. Những quyết định tài chính cần được người có thẩm quyền rà soát và phê duyệt.',
-  },
-  {
-    id: 'form',
-    title: 'Mẫu đăng ký thành viên',
-    type: 'PDF',
-    date: '28 thg 11',
-    folder: 'forms',
-    tone: 'coral',
-    body:
-      'MẪU ĐĂNG KÝ THÀNH VIÊN\nBản xem trước minh họa\n\nHọ và tên: ............................................\nTổ phụ trách: ..........................................\nNgày tham gia dự kiến: ..............................\n\nMẫu này minh họa cách trình bày tài liệu trong Core OS.',
-  },
-  {
-    id: 'cert',
-    title: 'Danh mục hồ sơ chứng nhận',
-    type: 'SHEET',
-    date: '26 thg 11',
-    folder: 'certificates',
-    tone: 'green',
-    body:
-      'DANH MỤC HỒ SƠ CHỨNG NHẬN\nDữ liệu minh họa\n\nHồ sơ tổ chức: Đã tập hợp (Nhóm quản trị)\nHồ sơ quy trình: Đang rà soát (Nhóm kỹ thuật)\nTài liệu tham khảo: Đã cập nhật',
-  },
-]
-
-interface SampleMember {
-  initials: string
-  name: string
-  role: string
-  group: string
-  tone: ToneName
-}
-
-const SAMPLE_MEMBERS: readonly SampleMember[] = [
-  { initials: 'NH', name: 'Nguyễn Minh Hà', role: 'Trưởng HTX', group: 'Ban quản trị', tone: 'green' },
-  { initials: 'TL', name: 'Trần Thị Lan', role: 'Kế toán', group: 'Tài chính', tone: 'violet' },
-  { initials: 'LH', name: 'Lê Văn Hùng', role: 'Cán bộ kỹ thuật', group: 'Tổ kỹ thuật', tone: 'blue' },
-  { initials: 'PA', name: 'Phạm Ngọc Anh', role: 'Thành viên', group: 'Tổ sản xuất 01', tone: 'amber' },
-]
-
-export interface SampleProposal {
-  id: string
-  icon: WorkspaceIconName
-  tone: ToneName
-  title: string
-  text: string
-  source: string
-  evidence: string
-  type: string
-  acceptLabel: string
-  acceptedStatus: string
-}
-
-export const SAMPLE_PROPOSALS: readonly SampleProposal[] = [
-  {
-    id: 'reminder',
-    icon: 'calendar',
-    tone: 'violet',
-    title: 'Nhắc lịch rà soát hồ sơ',
-    text: 'Chuẩn bị một lời nhắc cho nhóm quản trị trước cuộc họp cuối tuần.',
-    source: 'Kế hoạch hoạt động tuần · Hồ sơ mẫu',
-    evidence:
-      'Tài liệu mẫu có đầu việc “kiểm tra các hồ sơ cần bổ sung”. Đề xuất này minh họa cách AI trình bày căn cứ trước khi anh quyết định.',
-    type: 'Lời nhắc',
-    acceptLabel: 'Đồng ý mẫu',
-    acceptedStatus: 'Đã đánh dấu đồng ý trong bản mẫu',
-  },
-  {
-    id: 'review',
-    icon: 'shield',
-    tone: 'amber',
-    title: 'Kiểm tra chênh lệch phiếu thu',
-    text: 'Có một khoản mẫu cần được kế toán đối chiếu trước khi xác nhận.',
-    source: 'Phiếu minh họa PT-024 · Sổ mẫu',
-    evidence:
-      'Kịch bản mẫu: số tiền trong phiếu là 2.400.000 đ, số nhập trong sổ là 2.450.000 đ. Chênh lệch 50.000 đ cần được người phụ trách kiểm tra.',
-    type: 'Cần đối soát',
-    acceptLabel: 'Đánh dấu đã xem',
-    acceptedStatus: 'Đã đánh dấu đã xem trong bản mẫu',
-  },
-]
-
-interface StoreExtraCard {
-  id: string
-  title: string
-  icon: WorkspaceIconName
-  tone: ToneName
-  sub: string
-  desc: string
-  tag: string
-}
-
-const STORE_EXTRAS: readonly StoreExtraCard[] = [
-  {
-    id: 'tea',
-    title: 'OpenTea',
-    icon: 'leaf',
-    tone: 'green',
-    sub: 'Từ vùng trồng đến sản phẩm.',
-    desc: 'Không gian nghiệp vụ cho hợp tác xã chè.',
-    tag: 'Ngành chè',
-  },
-  {
-    id: 'shrimp',
-    title: 'Nuôi tôm',
-    icon: 'fish',
-    tone: 'blue',
-    sub: 'Theo dõi ao nuôi, cùng phát triển.',
-    desc: 'Nhật ký ao nuôi và thông tin thu hoạch.',
-    tag: 'Thủy sản',
-  },
-]
 
 export const HomeWorkspaceApp: React.FC<{
+  demo: boolean
   htxDisplay: string
   roleLabel: string
+  tiles: readonly HomeTileEntry[]
   remainingProposals: number
+  onOpenTile: (id: string) => void
   onOpenApp: (id: Exclude<CoreAppId, 'route'>) => void
   onOpenSettings: () => void
-}> = ({ htxDisplay, roleLabel, remainingProposals, onOpenApp, onOpenSettings }) => {
+}> = ({ demo, htxDisplay, roleLabel, tiles, remainingProposals, onOpenTile, onOpenApp, onOpenSettings }) => {
   return (
     <div className={`${styles.appContainer} ${styles.appHome}`}>
       <header className={styles.appHomeHeader}>
@@ -271,20 +125,16 @@ export const HomeWorkspaceApp: React.FC<{
 
       <div className={styles.appSectionHead}>
         <h2 className={styles.appSectionTitle}>Ứng dụng đã ghim</h2>
-        <span className={styles.appCount}>06 ứng dụng</span>
+        <span className={styles.appCount}>{`${String(tiles.length).padStart(2, '0')} ứng dụng`}</span>
       </div>
 
       <div className={styles.appLaunchGrid}>
-        {PINNED_HOME_TILES.map((tile) => (
+        {tiles.map((tile) => (
           <button
             key={tile.id}
             type="button"
             className={styles.appLaunchTile}
-            onClick={() =>
-              tile.id === 'settings'
-                ? onOpenSettings()
-                : onOpenApp(tile.id as Exclude<CoreAppId, 'route'>)
-            }
+            onClick={() => (tile.id === 'settings' ? onOpenSettings() : onOpenTile(tile.id))}
           >
             <span className={`${styles.appIcon} ${TONE_CLASS[tile.tone]}`}>
               <WorkspaceIcon name={tile.icon} size={27} />
@@ -300,50 +150,54 @@ export const HomeWorkspaceApp: React.FC<{
         ))}
       </div>
 
-      <div className={`${styles.appSectionHead} ${styles.appRecentHead}`}>
-        <h2 className={styles.appSectionTitle}>Tiếp tục công việc</h2>
-        <span className={styles.appDemo}>Dữ liệu minh họa</span>
-      </div>
+      {demo && (
+        <>
+        <div className={`${styles.appSectionHead} ${styles.appRecentHead}`}>
+          <h2 className={styles.appSectionTitle}>Tiếp tục công việc</h2>
+          <span className={styles.appDemo}>Dữ liệu minh họa</span>
+        </div>
 
-      <div className={styles.appRecentList}>
-        <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('files')}>
-          <span className={`${styles.appRecentSymbol} ${styles.toneBlue}`}>
-            <WorkspaceIcon name="file" size={18} />
-          </span>
-          <span className={styles.appRowCopy}>
-            <strong>Kế hoạch hoạt động tuần</strong>
-            <span>Tài liệu chung</span>
-          </span>
-          <span className={styles.appRowMeta}>Vừa cập nhật</span>
-          <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
-        </button>
+        <div className={styles.appRecentList}>
+          <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('files')}>
+            <span className={`${styles.appRecentSymbol} ${styles.toneBlue}`}>
+              <WorkspaceIcon name="file" size={18} />
+            </span>
+            <span className={styles.appRowCopy}>
+              <strong>Kế hoạch hoạt động tuần</strong>
+              <span>Tài liệu chung</span>
+            </span>
+            <span className={styles.appRowMeta}>Vừa cập nhật</span>
+            <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
+          </button>
 
-        <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('agent')}>
-          <span className={`${styles.appRecentSymbol} ${styles.toneViolet}`}>
-            <WorkspaceIcon name="sparkles" size={18} />
-          </span>
-          <span className={styles.appRowCopy}>
-            <strong>{remainingProposals ? 'Đề xuất đang chờ anh' : 'Mọi đề xuất đã được xem'}</strong>
-            <span>{remainingProposals ? 'Xưởng AI · Cần người xem xét' : 'Xưởng AI · Hoàn tất trong bản mẫu'}</span>
-          </span>
-          <span className={`${styles.appSmallBadge} ${styles.appSmallBadgeHideMobile}`}>
-            {remainingProposals} đề xuất
-          </span>
-          <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
-        </button>
+          <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('agent')}>
+            <span className={`${styles.appRecentSymbol} ${styles.toneViolet}`}>
+              <WorkspaceIcon name="sparkles" size={18} />
+            </span>
+            <span className={styles.appRowCopy}>
+              <strong>{remainingProposals ? 'Đề xuất đang chờ anh' : 'Mọi đề xuất đã được xem'}</strong>
+              <span>{remainingProposals ? 'Xưởng AI · Cần người xem xét' : 'Xưởng AI · Hoàn tất trong bản mẫu'}</span>
+            </span>
+            <span className={`${styles.appSmallBadge} ${styles.appSmallBadgeHideMobile}`}>
+              {remainingProposals} đề xuất
+            </span>
+            <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
+          </button>
 
-        <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('notes')}>
-          <span className={`${styles.appRecentSymbol} ${styles.toneAmber}`}>
-            <WorkspaceIcon name="note" size={18} />
-          </span>
-          <span className={styles.appRowCopy}>
-            <strong>Những việc muốn làm hôm nay</strong>
-            <span>Ghi chú cá nhân</span>
-          </span>
-          <span className={styles.appRowMeta}>Trên thiết bị này</span>
-          <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
-        </button>
-      </div>
+          <button type="button" className={styles.appRecentRow} onClick={() => onOpenApp('notes')}>
+            <span className={`${styles.appRecentSymbol} ${styles.toneAmber}`}>
+              <WorkspaceIcon name="note" size={18} />
+            </span>
+            <span className={styles.appRowCopy}>
+              <strong>Những việc muốn làm hôm nay</strong>
+              <span>Ghi chú cá nhân</span>
+            </span>
+            <span className={styles.appRowMeta}>Trên thiết bị này</span>
+            <WorkspaceIcon name="chevron" size={16} className={styles.appChevronMuted} />
+          </button>
+        </div>
+        </>
+      )}
     </div>
   )
 }
