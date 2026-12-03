@@ -243,6 +243,10 @@ def main(argv: list[str] | None = None) -> int:
     p_seed.add_argument("--output-dir", metavar="DIR", help="Thư mục ghi gói JSON/Markdown")
     p_seed.add_argument("--dry-run", action="store_true", help="Chỉ kiểm tra và in kế hoạch, không ghi tệp")
     p_seed.add_argument("--json", action="store_true", help="In kết quả JSON có cấu trúc")
+    sbx = sub.add_parser("sandbox", add_help=False, help="Khởi tạo/reset/kiểm cô lập sandbox có phê duyệt (WP11-02)")
+    sbx.add_argument("sandbox_args", nargs=argparse.REMAINDER)
+    texp = sub.add_parser("tenant-export", add_help=False, help="Xuất và kiểm chứng gói dữ liệu tenant (WP07-03)")
+    texp.add_argument("export_args", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
@@ -256,6 +260,14 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_demo_data(args)
     if args.command == "para":
         return cmd_para(args)
+    if args.command == "sandbox":
+        from dxos_cli import sandbox as sandbox_mod
+
+        return sandbox_mod.main(args.sandbox_args)
+    if args.command == "tenant-export":
+        from dxos_cli import tenant_export as tenant_export_mod
+
+        return tenant_export_mod.main(args.export_args)
     if args.command == "manifest-id":
         return cmd_manifest_id(args.dir)
     if args.command == "gateway-sync":
