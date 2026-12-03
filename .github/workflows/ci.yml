@@ -595,6 +595,13 @@ jobs:
           E2E_CORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/workspace/workspace-scale.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      # Sign-out from the Workspace account dialog, then a protected page must ask for login again.
+      - name: Sign-out Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/signout.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       # The shared household page on ST (no parcel columns) and on TC (parcels kept), in both viewports and colour schemes.
       - name: Households Core Browser Test
         working-directory: apps/web
