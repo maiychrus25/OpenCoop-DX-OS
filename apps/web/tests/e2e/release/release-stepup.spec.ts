@@ -65,7 +65,8 @@ test('a new web session made through the Keycloak SSO cookie (no password typed)
   await accountant.waitForTimeout(2000)
   await ssoRelogin(accountant, 'accountant')
   const again = await readSession(accountant.context())
-  expect(again.accessToken).not.toBe(oldSession.accessToken) // new tokens from Keycloak, so a new web session and not the old cookie
+  // compared as a boolean so a failure never prints a token; new tokens mean a new web session and not the old cookie
+  expect(again.accessToken !== oldSession.accessToken, 'Keycloak issued new tokens').toBe(true)
   expect(again.authTime).toBe(firstAuthTime)
 })
 
