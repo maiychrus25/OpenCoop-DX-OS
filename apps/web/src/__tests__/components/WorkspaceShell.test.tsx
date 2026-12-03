@@ -119,7 +119,7 @@ describe('WorkspaceShell & LockScreen (1:1 Core OS)', () => {
 
   it('starts at 80 percent and remembers the interface scale after remounting', () => {
     const workspace = (
-      <WorkspaceShell role="manager" userName="Scale Test" navItems={sampleNavItems}>
+      <WorkspaceShell role="manager" userName="Scale Test" userId="scale-user" navItems={sampleNavItems}>
         <div>Dashboard content</div>
       </WorkspaceShell>
     )
@@ -425,7 +425,7 @@ describe('WorkspaceShell & LockScreen (1:1 Core OS)', () => {
 
   it('persists local quick notes per workspace and reports blocked storage honestly', () => {
     const { unmount } = render(
-      <WorkspaceShell role="manager" userName="An" navItems={sampleNavItems} htxName="HTX Mẫu">
+      <WorkspaceShell role="manager" userName="An" userId="notes-user" navItems={sampleNavItems} htxName="HTX Mẫu">
         <div>Nội dung chính</div>
       </WorkspaceShell>,
     )
@@ -436,7 +436,7 @@ describe('WorkspaceShell & LockScreen (1:1 Core OS)', () => {
     unmount()
 
     render(
-      <WorkspaceShell role="manager" userName="An" navItems={sampleNavItems} htxName="HTX Mẫu">
+      <WorkspaceShell role="manager" userName="An" userId="notes-user" navItems={sampleNavItems} htxName="HTX Mẫu">
         <div>Nội dung chính</div>
       </WorkspaceShell>,
     )

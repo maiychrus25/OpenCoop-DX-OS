@@ -12,8 +12,9 @@ import { toNavItems } from '@/lib/navigation/nav-items'
 import { menuFor, type Role } from '@/lib/navigation/role-menus'
 
 // Each case enters through a path a real user has (WP01-04, "Bảng E"): home tiles (E1),
-// Spotlight (E3), a restored browser state (E4), or the page itself. Display names are unique per
-// case because the shell keeps an in-memory copy of preferences per namespace.
+// Spotlight (E3), a restored browser state (E4), or the page itself. A session without userId keeps
+// nothing, in memory or in storage, so such a case starts clean; the cases that restore or compare
+// state set a userId of their own.
 
 let mockPathname = '/manager/dashboard'
 

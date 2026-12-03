@@ -102,7 +102,9 @@ export function loadDockPins(namespace: string): string[] {
   }
 }
 
+/** An empty namespace (a session without userId) stores nothing: its state lives in the shell for this mount only. */
 export function saveDockPins(namespace: string, pins: string[]): void {
+  if (!namespace) return
   memoryDockPins.set(namespace, pins)
   try {
     window.localStorage.setItem(`opencoop-dock:${namespace}`, JSON.stringify(pins))
@@ -125,6 +127,15 @@ export function normalizeSearchText(value: string): string {
 /** The localStorage key the shell reads and writes for a namespace. Tests seed state through it. */
 export function prefsStorageKey(namespace: string): string {
   return `opencoop-ws-v2:${namespace}`
+}
+
+/** Removes the preferences key of builds before 1.46.0, which kept the display name in the key. It is never read: remove it once. */
+export function removeLegacyPrefsKey(role: string, userName: string, htxName?: string): void {
+  try {
+    window.localStorage.removeItem(prefsStorageKey(`v3:${role}:${htxName?.trim() || 'core'}:${userName}`))
+  } catch {
+    // Storage unavailable: nothing to remove.
+  }
 }
 
 /** Height of the Workspace demo band. The system bar and the windows start this much lower while it shows; keep in step with `.demoBand` in WorkspaceShell.module.css. */
@@ -308,6 +319,16 @@ function sanitizeWindows(rawWindows: unknown, stageW: number, stageH: number, de
   return result
 }
 
+/** The demo flag decides what may be kept: sample windows and demo fields are dropped with the demo off, and app windows never are. */
+function withDemoPolicy(prefs: WorkspacePreferences, demo: boolean): WorkspacePreferences {
+  return {
+    ...prefs,
+    windows: prefs.windows.filter(window => !isAppWindow(window.id) && (demo || !isDemoWindowId(window.id))),
+    installedDemos: demo ? prefs.installedDemos : [],
+    decisions: demo ? prefs.decisions : {},
+  }
+}
+
 export function loadWorkspacePreferences(
   namespace: string,
   viewportWidth: number,
@@ -317,7 +338,8 @@ export function loadWorkspacePreferences(
 ): WorkspacePreferences {
   // Keep saved window bounds that fit at a smaller scale. Rendering clamps them at the current scale.
   const { stageW, stageH } = computeStageMetrics(viewportWidth, viewportHeight, MIN_WORKSPACE_SCALE, bandOffset)
-  const fallback = memoryPrefs.get(namespace) ?? defaultWorkspacePreferences(stageW, stageH)
+  const remembered = memoryPrefs.get(namespace)
+  const fallback = remembered ? withDemoPolicy(remembered, demo) : defaultWorkspacePreferences(stageW, stageH)
   try {
     const raw = window.localStorage.getItem(prefsStorageKey(namespace))
     if (!raw) return fallback
@@ -339,7 +361,7 @@ export function loadWorkspacePreferences(
       ? parsed.installedDemos.filter((id): id is string => typeof id === 'string')
       : []
 
-    return {
+    return withDemoPolicy({
       workspace: parsed.workspace === 'focus' ? 'focus' : 'general',
       wallpaper: parsed.wallpaper === 'mist' ? 'mist' : 'canopy',
       showClock: typeof parsed.showClock === 'boolean' ? parsed.showClock : base.showClock,
@@ -348,7 +370,7 @@ export function loadWorkspacePreferences(
       installedDemos,
       decisions,
       windows: windows ?? base.windows,
-    }
+    }, demo)
   } catch {
     return fallback
   }
@@ -356,6 +378,7 @@ export function loadWorkspacePreferences(
 
 /** Sign-out: removes only the demo fields of this account's stored preferences. Layout and personal notes stay. */
 export function clearWorkspaceDemoData(namespace: string): void {
+  if (!namespace) return
   const remembered = memoryPrefs.get(namespace)
   if (remembered) memoryPrefs.set(namespace, { ...remembered, installedDemos: [], decisions: {} })
   try {
@@ -373,13 +396,9 @@ export function clearWorkspaceDemoData(namespace: string): void {
 }
 
 export function saveWorkspacePreferences(namespace: string, prefs: WorkspacePreferences, demo = false): void {
+  if (!namespace) return
   // With the demo off, sample fields and sample windows are neither kept in memory nor written.
-  const kept: WorkspacePreferences = {
-    ...prefs,
-    windows: prefs.windows.filter(window => !isAppWindow(window.id) && (demo || !isDemoWindowId(window.id))),
-    installedDemos: demo ? prefs.installedDemos : [],
-    decisions: demo ? prefs.decisions : {},
-  }
+  const kept = withDemoPolicy(prefs, demo)
   memoryPrefs.set(namespace, kept)
   const stored: Partial<WorkspacePreferences> = { ...kept }
   if (!demo) {
@@ -423,6 +442,7 @@ export function loadLocalNote(namespace: string, demo = false): { note: Workspac
 }
 
 export function saveLocalNote(namespace: string, note: WorkspaceNoteData): boolean {
+  if (!namespace) return false
   memoryNotes.set(namespace, note)
   try {
     window.localStorage.setItem(`opencoop-notes:${NOTES_VERSION}:${namespace}`, JSON.stringify(note))

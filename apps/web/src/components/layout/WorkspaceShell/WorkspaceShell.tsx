@@ -66,6 +66,7 @@ import {
   loadDockPins,
   loadLocalNote,
   loadWorkspacePreferences,
+  removeLegacyPrefsKey,
   saveLocalNote,
   saveDockPins,
   saveWorkspacePreferences,
@@ -255,8 +256,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   demo = false,
 }) => {
   const pathname = usePathname()
-  // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage.
-  const noteNamespace = `account:${JSON.stringify([userId ?? null, htxCode ?? null, role])}`
+  // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage. A session without
+  // userId gets '': the storage functions then read and store nothing, and its state lives in this mount only.
+  const noteNamespace = userId ? `account:${JSON.stringify([userId, htxCode ?? null, role])}` : ''
   const windowNamespace = useRef(noteNamespace)
   const isDashboardRoute = Boolean(dashboardTitle && pathname === `/${role}/dashboard`)
   const chatItem = navItems.find((item) => !item.hidden && item.href === `/${role}/chat`)
@@ -305,6 +307,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const [launcherAppId, setLauncherAppId] = useState<string | null>(null)
   const [dockPins, setDockPins] = useState<string[]>([])
   useEffect(() => setDockPins(loadDockPins(noteNamespace)), [noteNamespace])
+  useEffect(() => removeLegacyPrefsKey(role, userName, htxName), [role, userName, htxName])
   useEffect(() => setAppMenu(null), [pathname, noteNamespace])
   const [locked, setLocked] = useState(false)
   const [now, setNow] = useState<Date>(() => new Date())

@@ -93,6 +93,22 @@ describe('Workspace account storage', () => {
     expect(localStorage.getItem(notesKey)).toContain('Ghi chú giữ lại')
   })
 
+  it('a session without userId reads and stores nothing, so its state is never shared', () => {
+    const renderWithoutId = () =>
+      render(
+        <WorkspaceShell role="manager" htxCode="TC" userName="Không Mã" htxName={HTX} navItems={navItems}>
+          <p>Trang</p>
+        </WorkspaceShell>,
+      )
+    const first = renderWithoutId()
+    fireEvent.change(screen.getByLabelText('Nội dung ghi chú cá nhân'), { target: { value: 'Ghi chú không mã' } })
+    first.unmount()
+
+    expect(storedKeys().filter((key) => /^opencoop-(ws|notes|dock)/.test(key))).toEqual([])
+    renderWithoutId()
+    expect(screen.getByLabelText('Nội dung ghi chú cá nhân')).toHaveValue('')
+  })
+
   it('no Workspace code enumerates browser storage, so no code path can read another key', () => {
     const dir = join(__dirname, '..', '..', 'components', 'layout', 'WorkspaceShell')
     const files = readdirSync(dir).filter((name) => /\.(ts|tsx)$/.test(name))
