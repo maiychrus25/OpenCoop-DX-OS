@@ -109,16 +109,29 @@ telegram_link_user() {
     || fail "$2 did not get the welcome after /start within 60 s"
 }
 
-# The text of the bot's answer to "tìm <query>" from a linked account (stub calls are reset first): tg_search_reply <telegram user id> <query>.
-# Prints nothing and fails when no answer comes within 60 s.
+# The bot's answer to "tìm <query>" from a linked account, in TG_SEARCH_REPLY: tg_search_reply <telegram user id> <query>. Call it directly, never
+# inside $(...): stub_inject counts TG_UPDATE_ID, a subshell loses the count, and the web drops a repeated update_id as already seen. Stub calls
+# are reset first. On no answer within 60 s it prints what the stub, the relay and the web saw (no secrets) and fails.
 tg_search_reply() {
+  TG_SEARCH_REPLY=""
   stub_reset
   stub_inject "{\"update_id\": __UPDATE_ID__, \"message\": {\"message_id\": 1, \"chat\": {\"id\": $1, \"type\": \"private\"}, \"from\": {\"id\": $1}, \"text\": \"tìm $2\"}}"
-  wait_stub "any(x['method'] == 'sendMessage' and x['params'].get('chat_id') == $1 and 'Tìm kiếm' in x['params'].get('text', '') for x in c)" 30 || return 1
-  stub_calls | python3 -c '
+  if ! wait_stub "any(x['method'] == 'sendMessage' and x['params'].get('chat_id') == $1 and 'Tìm kiếm' in x['params'].get('text', '') for x in c)" 30; then
+    echo "no search answer for chat $1 (update $TG_UPDATE_ID); Bot API stub calls for it:" >&2
+    stub_calls | python3 -c '
 import json, sys
 chat = int(sys.argv[1])
-print([c["params"]["text"] for c in json.load(sys.stdin) if c["method"] == "sendMessage" and c["params"].get("chat_id") == chat and "Tìm kiếm" in c["params"].get("text", "")][-1])' "$1"
+for c in json.load(sys.stdin):
+    if c["params"].get("chat_id") == chat:
+        print("  ", c["method"], str(c["params"].get("text", ""))[:200].replace("\n", " | "))' "$1" >&2 || true
+    echo "relay and web logs (last 40 lines each, secret-like lines dropped):" >&2
+    $COMPOSE logs --no-color --tail 40 dxos-telegram web 2>&1 | grep -viE 'token|secret|password|authorization|bearer|cookie|key' >&2 || true
+    return 1
+  fi
+  TG_SEARCH_REPLY="$(stub_calls | python3 -c '
+import json, sys
+chat = int(sys.argv[1])
+print([c["params"]["text"] for c in json.load(sys.stdin) if c["method"] == "sendMessage" and c["params"].get("chat_id") == chat and "Tìm kiếm" in c["params"].get("text", "")][-1])' "$1")"
 }
 
 # webapp_session <telegram user id> <valid|tampered|nosession>: POSTs Mini App initData (signed with the smoke bot token) to the web's

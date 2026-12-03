@@ -128,16 +128,21 @@ TG_SEARCH_HASH_FARMER="$TG_LINK_HASH"
 telegram_link_user "$TG_SEARCH_OFFICER" smoke_officer_tc officer "Smoke Search Officer"
 TG_SEARCH_HASH_OFFICER="$TG_LINK_HASH"
 # Controls first: the officer and the manager get the other household's lot, so an empty farmer answer below is the scope and not a broken search.
-SEARCH_R="$(tg_search_reply "$TG_SEARCH_OFFICER" TC-PROBE-OTHER)" || fail "no search answer for the officer within 60 s"
+tg_search_reply "$TG_SEARCH_OFFICER" TC-PROBE-OTHER || fail "no search answer for the officer within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
 case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) pass "search: the officer finds the lot of another household";; *) fail "search: the officer's answer lacks Lô TC-PROBE-OTHER";; esac
-SEARCH_R="$(tg_search_reply "$TG_OWNER" TC-PROBE-OTHER)" || fail "no search answer for the manager within 60 s"
+tg_search_reply "$TG_OWNER" TC-PROBE-OTHER || fail "no search answer for the manager within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
 case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) pass "search: the manager finds the lot of another household";; *) fail "search: the manager's answer lacks Lô TC-PROBE-OTHER";; esac
-SEARCH_R="$(tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OTHER)" || fail "no search answer for the farmer within 60 s"
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OTHER || fail "no search answer for the farmer within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
 case "$SEARCH_R" in *"Không có kết quả"*) ;; *) fail "search: the farmer's answer for another household's lot is not the empty answer";; esac
 case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) fail "search: the farmer was shown another household's lot";; *) pass "search: a farmer searching another household's lot code gets no result";; esac
-SEARCH_R="$(tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OWN)" || fail "no search answer for the farmer (own lot) within 60 s"
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OWN || fail "no search answer for the farmer (own lot) within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
 case "$SEARCH_R" in *"Lô TC-PROBE-OWN"*) pass "search: a farmer finds the lot on their own parcel";; *) fail "search: the farmer's answer lacks Lô TC-PROBE-OWN";; esac
-SEARCH_R="$(tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE)" || fail "no search answer for the farmer (both lots) within 60 s"
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE || fail "no search answer for the farmer (both lots) within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
 case "$SEARCH_R" in *"Lô TC-PROBE-OWN"*"Lô TC-PROBE-OTHER"*|*"Lô TC-PROBE-OTHER"*"Lô TC-PROBE-OWN"*) fail "search: a search matching both lots showed the farmer both";; *"Lô TC-PROBE-OWN"*) pass "search: a search matching both lots shows the farmer only their own";; *) fail "search: the farmer's answer to the shared prefix lacks their own lot";; esac
 
 # Internal port only: the relay route is closed on 9080 and refuses the agent token on 9081.
