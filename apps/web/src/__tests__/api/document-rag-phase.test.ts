@@ -8,7 +8,7 @@ import type { DocumentLevel } from '@/domain/document/document-classification'
 import { ragService } from '@/lib/api/document-lifecycle'
 import * as phaseRoute from '@/app/api/documents/rag-phase/route'
 import * as approveRoute from '@/app/api/documents/rag-phase/requests/[id]/approve/route'
-import { FakeLifecyclePort, FakeRagPhasePort } from '../fixtures/document-lifecycle.fixture'
+import { FakeLifecyclePort, FakeObjectStore, FakeRagPhasePort } from '../fixtures/document-lifecycle.fixture'
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
@@ -23,6 +23,7 @@ const IDS: Record<string, string> = { TC: 'htx-tc', LB: 'htx-lb' }
 
 let lifecycle: FakeLifecyclePort
 let phases: FakeRagPhasePort
+let store: FakeObjectStore
 const saved = process.env.DXOS_DOC_LIFECYCLE
 afterAll(() => { if (saved === undefined) delete process.env.DXOS_DOC_LIFECYCLE; else process.env.DXOS_DOC_LIFECYCLE = saved })
 
@@ -31,7 +32,8 @@ beforeEach(() => {
   process.env.DXOS_DOC_LIFECYCLE = '1'
   lifecycle = new FakeLifecyclePort()
   phases = new FakeRagPhasePort()
-  mock(ragService).mockImplementation(() => new DocumentRagService(phases, lifecycle))
+  store = new FakeObjectStore()
+  mock(ragService).mockImplementation(() => new DocumentRagService(phases, lifecycle, store))
   mock(prisma.htxProfile.findUnique).mockImplementation(async ({ where }: { where: { htx_code: string } }) => ({ id: IDS[where.htx_code], htx_code: where.htx_code, name: 'HTX', crop_types: [] }))
   asUser('manager', 'mgr-1')
 })
@@ -51,6 +53,8 @@ async function addDocument(options: { zone?: 'AREAS' | 'RESOURCES' | 'PROJECTS';
   if (options.published !== false) {
     const version = await lifecycle.createDraftVersion({ htxProfileId: doc.htxProfileId, documentId: doc.id, actorId: 'o', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, keyOf: (n) => `para/TC/_store/${doc.id}/v${n}/a.md` })
     doc.currentVersionId = version!.id
+    store.put(version!.storageKey, `text of ${doc.id}`)
+    version!.etag = (await store.stat(version!.storageKey))!.etag
   }
   return doc
 }
@@ -80,7 +84,7 @@ describe('changing the phase', () => {
     const internal = await addDocument({ level: 'INTERNAL' })
     const open = await addDocument({ level: 'PUBLIC', zone: 'AREAS' })
     await addDocument({ level: 'CONFIDENTIAL' })
-    await addDocument({ level: 'SECRET' })
+    await addDocument({ level: 'SECRET', aiAllowed: false }) // a published SECRET document with the assistant allowed would stop the change (below)
     await addDocument({}) // no classification: CONFIDENTIAL
     await addDocument({ level: 'INTERNAL', zone: 'PROJECTS' })
     await addDocument({ level: 'INTERNAL', published: false })
@@ -182,7 +186,7 @@ describe('changing the phase', () => {
 })
 
 describe('what the assistant may read from the catalogue', () => {
-  const service = () => new DocumentRagService(phases, lifecycle)
+  const service = () => new DocumentRagService(phases, lifecycle, store)
   const reader = (role: string) => ({ htxProfileId: 'htx-tc', htxCode: 'TC', role })
 
   test('the single gate decides for each reader', async () => {
@@ -208,5 +212,37 @@ describe('what the assistant may read from the catalogue', () => {
     doc.state = 'WITHDRAWN'
     doc.currentVersionId = null
     expect((await service().source(reader('manager'), 'local_model')).managed).toEqual([])
+  })
+
+  test('a version whose object was overwritten after publishing is skipped by the assistant, and logged by id and number only', async () => {
+    const warn = jest.spyOn(require('@/lib/logger').logger, 'warn').mockImplementation(() => undefined)
+    const doc = await addDocument({ level: 'PUBLIC' })
+    const key = lifecycle.versions.find((v) => v.documentId === doc.id)!.storageKey
+    store.put(key, 'someone replaced the bytes through the old upload policy')
+    expect((await service().source(reader('manager'), 'local_model')).managed).toEqual([])
+    expect(warn).toHaveBeenCalledWith('RAG skipped a version whose bytes changed', { document_id: doc.id, version_no: 1 })
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(key)
+    warn.mockRestore()
+  })
+})
+
+describe('a SECRET document that is still published for the assistant stops a phase change', () => {
+  test('the request is refused with UNLABELLED_WOULD_ENTER, and so is an approval when it became true after the request', async () => {
+    const doc = await addDocument({ level: 'PUBLIC' })
+    const asked = await request('B')
+    expect(asked.status).toBe(201)
+    doc.classification = 'SECRET' // raised between the request and the approval
+    asUser('manager', 'mgr-2')
+    const refused = await approve(asked.body!.data.id)
+    expect([refused.status, refused.body!.error!.code]).toEqual([409, 'UNLABELLED_WOULD_ENTER'])
+    expect(phases.changes).toHaveLength(0)
+    asUser('manager', 'mgr-1')
+    expect((await request('B')).body!.error!.code).toBe('UNLABELLED_WOULD_ENTER')
+  })
+
+  test('a CONFIDENTIAL or unlabelled published document does not block: it is only out of scope', async () => {
+    await addDocument({ level: 'CONFIDENTIAL' })
+    await addDocument({})
+    expect((await request('B')).status).toBe(201)
   })
 })

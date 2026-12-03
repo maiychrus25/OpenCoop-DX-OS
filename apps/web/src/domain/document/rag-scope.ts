@@ -35,9 +35,13 @@ export function isAdjacentPhase(from: RagPhase, to: RagPhase): boolean {
 export function inRagScope(candidate: RagCandidate, reader: { role: string; audience: RagAudience }): boolean {
   if (candidate.zone !== 'AREAS' && candidate.zone !== 'RESOURCES') return false
   if (!candidate.published || !candidate.aiAllowed) return false
-  if (candidate.level === 'PUBLIC') return true
-  if (candidate.level === 'INTERNAL') return reader.audience === 'local_model' && isDocumentStaff(reader.role)
-  return false
+  return levelAdmitted(candidate.level, reader.audience, isDocumentStaff(reader.role))
+}
+
+/** The level part of the gate, shared by the catalogue and the flat files: PUBLIC, or INTERNAL for the own model and staff; nothing else. */
+export function levelAdmitted(level: DocumentLevel | null, audience: RagAudience, internalAllowed: boolean): boolean {
+  if (level === 'PUBLIC') return true
+  return level === 'INTERNAL' && audience === 'local_model' && internalAllowed
 }
 
 export interface RagDifferenceEntry { id: string; level: DocumentLevel }
@@ -67,8 +71,12 @@ export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagD
   }
 }
 
-/** Nothing unlabelled or above INTERNAL may enter (design 4.6): the approval refuses when a difference says otherwise. */
-export function enteringProblem(difference: RagDifference): string | null {
-  const bad = difference.entering.find((entry) => entry.level !== 'PUBLIC' && entry.level !== 'INTERNAL')
-  return bad ? bad.id : null
+/**
+ * An independent check on what a phase change would add: `candidates` are ALL published, AI-allowed documents of Areas and Resources,
+ * before the level filter. A SECRET document that is still published with the assistant allowed is a mistake somebody must fix first,
+ * so the change is refused (the id of the first one is returned). CONFIDENTIAL, which is also what an unlabelled document is, stays out
+ * of the scope by the gate and does not block.
+ */
+export function enteringProblem(candidates: RagDifferenceEntry[]): string | null {
+  return candidates.find((entry) => entry.level === 'SECRET')?.id ?? null
 }

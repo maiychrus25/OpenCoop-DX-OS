@@ -7,7 +7,7 @@ import { DocumentRagService } from '@/application/document/document-rag.service'
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { RagPhase } from '@/domain/document/rag-scope'
 import { logger } from '@/lib/logger'
-import { FakeLifecyclePort, FakeRagPhasePort } from '../../fixtures/document-lifecycle.fixture'
+import { FakeLifecyclePort, FakeObjectStore, FakeRagPhasePort } from '../../fixtures/document-lifecycle.fixture'
 
 const create = jest.fn()
 const openaiCtor = jest.fn()
@@ -35,10 +35,12 @@ const TEXT = 'Thời gian cách ly thuốc trên chè là 7 ngày.'
 let lifecycle: FakeLifecyclePort
 let phases: FakeRagPhasePort
 let objects: Record<string, string>
+let objectStore: FakeObjectStore
 
 beforeEach(() => {
   lifecycle = new FakeLifecyclePort()
   phases = new FakeRagPhasePort()
+  objectStore = new FakeObjectStore()
   objects = {}
 })
 
@@ -58,13 +60,15 @@ async function managed(title: string, level: DocumentLevel | undefined, options:
   if (options.versionNo) version!.versionNo = options.versionNo
   if (options.published !== false) doc.currentVersionId = version!.id
   objects[key] = options.text ?? TEXT
+  objectStore.put(key, objects[key])
+  version!.etag = (await objectStore.stat(key))!.etag
   return { doc, key }
 }
 
 async function ask(role: string, phase: RagPhase, labels: Record<string, DocumentLevel> = {}) {
   if (phase !== 'A') phases.changes.push({ id: 'c', htxProfileId: 'htx-tc', seq: 1, fromPhase: 'A', toPhase: phase, requestedById: 'a', approvedById: 'b', approvedAt: new Date(), difference: { from: 'A', to: phase, entering: [], leaving: [], legacy_files_entering: 0, legacy_files_leaving: 0 } })
   const store = storage()
-  const service = new DocumentRagService(phases, lifecycle)
+  const service = new DocumentRagService(phases, lifecycle, objectStore)
   const useCase = new ChatbotUseCase(store as never, undefined, undefined, async () => 'tok-1', 'TC', undefined, undefined,
     async (_htx, keys) => new Map(Object.entries(labels).filter(([key]) => keys.includes(key))),
     (audience) => service.source({ htxProfileId: 'htx-tc', htxCode: 'TC', role }, audience))
@@ -82,14 +86,14 @@ describe('the assistant reads by phase', () => {
     expect(prompt).toContain('open.md')
     expect(prompt).toContain('labelled.md')
     expect(prompt).not.toMatch(/unlabelled\.md|Quy trình/)
-    expect(logger.info).toHaveBeenCalledWith('RAG shadow: documents phase B would add', { phase: 'A', would_enter: 1 })
+    expect(logger.info).toHaveBeenCalledWith('RAG shadow: phase B compared with phase A', { phase: 'A', old_set: 2, new_set: 3, would_enter: 1, would_leave: 0 })
   })
 
   test('phase B: the effective versions of the catalogue and the labelled flat files, with the version in the citation; an adopted flat file once', async () => {
     objects[`${R}flat.md`] = TEXT
     objects[`${R}adopted.md`] = TEXT
     objects[`${R}nolabel.md`] = TEXT
-    phases.adopted.add(`${R}adopted.md`)
+    phases.adopted.set(`${R}adopted.md`, 'PUBLIC')
     await managed('Quy trình sao chè', 'INTERNAL', { versionNo: 2 })
     await managed('Bản nháp', 'INTERNAL', { published: false })
     await managed('Mật', 'SECRET')
@@ -174,5 +178,31 @@ describe('the outside model', () => {
     await managed('Có dấu từ chối', 'PUBLIC', { text: '---\nai: false\n---\nThời gian cách ly thuốc là 7 ngày.' })
     const { prompt } = await ask('manager', 'C')
     expect(prompt).not.toContain('Có dấu từ chối')
+  })
+})
+
+describe('an adopted flat file is as strict as the stricter of its label and the document (I-2)', () => {
+  test.each([['the local model', ''], ['the outside model', 'true']])('flat PUBLIC, adopted, the document raised to CONFIDENTIAL: %s does not read it in phase A', async (_name, external) => {
+    process.env.DXOS_EXTERNAL_LLM = external
+    objects[`${R}adopted.md`] = TEXT
+    phases.adopted.set(`${R}adopted.md`, 'CONFIDENTIAL')
+    const { prompt } = await ask('manager', 'A', { [`${R}adopted.md`]: 'PUBLIC' })
+    expect(prompt).not.toContain('adopted.md')
+  })
+
+  test('the same file with the document still PUBLIC is read, so the rule is the only difference', async () => {
+    objects[`${R}adopted.md`] = TEXT
+    phases.adopted.set(`${R}adopted.md`, 'PUBLIC')
+    expect((await ask('manager', 'A', { [`${R}adopted.md`]: 'PUBLIC' })).prompt).toContain('adopted.md')
+  })
+
+  test('with the lifecycle on the system folders are never read, whatever their label; the other folders still are', async () => {
+    objects['para/TC/Areas/Journal/photo-note.md'] = TEXT
+    objects['para/TC/Areas/Telegram/Disease/report.md'] = TEXT
+    objects[`${R}ok.md`] = TEXT
+    const labels = { 'para/TC/Areas/Journal/photo-note.md': 'PUBLIC', 'para/TC/Areas/Telegram/Disease/report.md': 'PUBLIC', [`${R}ok.md`]: 'PUBLIC' } as const
+    const { prompt } = await ask('manager', 'A', labels)
+    expect(prompt).toContain('ok.md')
+    expect(prompt).not.toMatch(/photo-note|report\.md/)
   })
 })
