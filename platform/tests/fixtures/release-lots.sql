@@ -20,10 +20,10 @@ insert into parcels (id, parcel_code, household_id, crop_type, area_ha, updated_
 
 -- Lot codes are unique and fake. The READY lot is a lot from batches (no DXOS_LABS on the release stack) with one parcel,
 -- so the export use case accepts it; it holds no weighed ticket, so it has no withdrawal block.
-insert into lots (id, lot_code, commodity, harvest_date, status, htx_profile_id, updated_at) values
-  ('rel_lot_draft', 'REL-PROBE-DRAFT', 'Fake Commodity Probe Draft', now(), 'DRAFT', (select id from htx_profiles where htx_code = 'TC'), now()),
-  ('rel_lot_ready', 'REL-PROBE-READY', 'Fake Commodity Probe Ready', now(), 'READY', (select id from htx_profiles where htx_code = 'TC'), now()),
-  ('rel_lot_exported', 'REL-PROBE-EXPORTED', 'Fake Commodity Probe Exported', now(), 'QR_EXPORTED', (select id from htx_profiles where htx_code = 'TC'), now());
+insert into lots (id, lot_code, commodity, harvest_date, status, htx_profile_id, updated_at, buyer_name, destination) values
+  ('rel_lot_draft', 'REL-PROBE-DRAFT', 'Fake Commodity Probe Draft', now(), 'DRAFT', (select id from htx_profiles where htx_code = 'TC'), now(), null, null),
+  ('rel_lot_ready', 'REL-PROBE-READY', 'Fake Commodity Probe Ready', now(), 'READY', (select id from htx_profiles where htx_code = 'TC'), now(), null, null),
+  ('rel_lot_exported', 'REL-PROBE-EXPORTED', 'Fake Commodity Probe Exported', now(), 'QR_EXPORTED', (select id from htx_profiles where htx_code = 'TC'), now(), 'Fake Buyer Probe', 'Fake Destination Probe');
 insert into lot_parcels (id, lot_id, parcel_id) values
   ('rel_lp_draft', 'rel_lot_draft', 'rel_parcel_1'),
   ('rel_lp_ready', 'rel_lot_ready', 'rel_parcel_1'),
