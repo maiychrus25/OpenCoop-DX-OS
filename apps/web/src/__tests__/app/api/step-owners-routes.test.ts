@@ -42,9 +42,8 @@ describe('step owners API', () => {
     const res = await list(req(), {})
     expect(owners.list).toHaveBeenCalledWith('T-LIST')
     const steps = (await res.json()).steps
-    expect(steps).toHaveLength(10)
+    expect(steps.map((x: { step_code: string }) => x.step_code)).toEqual(['S7']) // only steps that use acceptance
     expect(steps.find((s: { step_code: string }) => s.step_code === 'S7')).toMatchObject({ accountable_role: 'manager', accountable_user_id: 'm1', backup_user_id: 'm2' })
-    expect(steps.find((s: { step_code: string }) => s.step_code === 'S8')).toMatchObject({ accountable_user_id: null, backup_user_id: null })
   })
 
   test('PUT sets the owner and backup of a step with the actor, in the caller cooperative', async () => {
@@ -69,9 +68,18 @@ describe('step owners API', () => {
       expect(res.status).toBe(422)
       expect((await res.json()).error.code).toBe('INVALID_STEP_OWNER')
     }
-    // S4's accountable role is the accountant: a manager does not qualify
-    expect((await put(req({ accountable_user_id: 'm1', backup_user_id: null }), ctx('S4'))).status).toBe(422)
     expect(owners.upsert).not.toHaveBeenCalled()
+  })
+
+  test('a step that does not use acceptance (money steps S5, S9, S10 included) is refused with 422 and nothing is written', async () => {
+    as('manager', 'm1', 'T-MONEY')
+    for (const step of ['S9', 'S5', 'S10', 'S4', 'S8']) {
+      const res = await put(req(body), ctx(step))
+      expect(res.status).toBe(422)
+      expect((await res.json()).error.code).toBe('INVALID_STEP_OWNER')
+    }
+    expect(owners.upsert).not.toHaveBeenCalled()
+    expect(owners.list).not.toHaveBeenCalled()
   })
 
   test('the backup must differ from the owner; an unknown step is 404; a bad body is 400', async () => {

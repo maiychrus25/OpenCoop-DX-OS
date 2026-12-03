@@ -33,13 +33,15 @@ export class StepOwnerService {
   async list(viewer: StepOwnerViewer): Promise<StepOwnerView[]> {
     this.assertManager(viewer)
     const rows = new Map((await this.owners.list(viewer.htxCode)).map((o) => [o.step, o]))
-    return PILOT_STEP_CODES.map((code) => this.view(code, rows.get(code)))
+    return PILOT_STEP_CODES.filter((code) => PILOT_STEPS[code].needsAcceptance).map((code) => this.view(code, rows.get(code)))
   }
 
   /** Both people must be active members of this cooperative holding the role the RACI names for A of the step; the backup is a different person. */
   async set(viewer: StepOwnerViewer, stepCode: string, accountableUserId: string, backupUserId: string | null): Promise<StepOwnerView> {
     this.assertManager(viewer)
     if (!isPilotStepCode(stepCode)) throw new NotFoundError('Không có bước này.')
+    // The table's CHECK allows every pilot step (it may hold more later); the service decides which are in use: only steps with acceptance, never the money steps.
+    if (!PILOT_STEPS[stepCode].needsAcceptance) throw new UnprocessableError('INVALID_STEP_OWNER', 'Bước này không dùng nghiệm thu nên không đặt người chịu trách nhiệm ở đây.')
     if (backupUserId !== null && backupUserId === accountableUserId) throw new UnprocessableError('INVALID_STEP_OWNER', 'Người thay thế phải khác người chịu trách nhiệm.')
     const active = new Set((await this.directory.usersStrictWithRoles(viewer.htxCode, [PILOT_STEPS[stepCode].accountable])).map((u) => u.ref.slice(USER_PREFIX.length)))
     for (const id of [accountableUserId, backupUserId]) {
