@@ -14,6 +14,12 @@ Quy ước đọc: §1 là lời chủ dự án, chép nguyên văn. §2 là rul
 > Triển khai W3-28 (MONEY): thiết kế UX theo Design System + hộp thoại xác thực lại REAUTH_REQUIRED (Keycloak max_age, không mất dữ liệu đang nhập, desktop + 390px sáng/tối) ở components/features/ledger/.
 > Hoàn tất toàn bộ Repo UI (integrate/core-1.46.0 — W3-15, W3-18..22 + vòng sửa release-workspace-demo-off.spec.ts) và chốt sổ wt-docs. đây là những công việc mà em cần thực hiện nhé
 
+### Hướng CI của chủ dự án (sau đó cùng đêm)
+
+> sửa lại là phục vụ cho quá trình phát triển được nhanh lên, khi mà mọi thứ công việc đã ổn thì chúng ta mới bật lại
+
+Đã làm: PR #269 (merge 2026-12-03T17:57Z bởi chủ dự án, main `30141bd3`) thêm chế độ CI nhanh. Biến repository `CI_DEV_FAST=1` được đặt trên Core lúc 17:58Z theo lời chủ dự án. Khi bật, pull request và nhánh phụ chỉ chạy các job nhanh; tám job dựng stack chạy trên `main`, khi có tag và khi chạy tay (`gh workflow run ci.yml --ref <nhánh>`); push mới vào pull request huỷ lượt chạy trước của chính pull request đó; Release Acceptance không đổi. Hoàn lại (bật lại cổng đầy đủ): `gh variable delete CI_DEV_FAST`, không cần sửa code. Hệ quả ghi ở `docs/dev-setup.md`, mục "Chế độ CI nhanh khi phát triển": lỗi chỉ job dựng stack bắt được sẽ lộ sau merge, ở lượt chạy trên `main`. Chủ dự án chưa nói khi nào tắt; "khi mọi thứ ổn" chưa có ngày.
+
 Mục tiêu ghi kèm trong thông điệp: "đẩy nhanh tiến độ dự án trong đêm nay phải xong toàn bộ công việc trong master product plan". Các luồng khác (W3-25, W3-29, W3-30, W3-31, W3-17 phần khung và các issue #263, #265, #266, #216, #217, #219, #221, #224, #225, #226, #229, #73) được giao cho người khác trong đêm; tài liệu này không ghi trạng thái của chúng.
 
 Lệch so với thứ tự chủ dự án ghi: #262 được merge trước #264 (xem ruling 14 ở §2).
@@ -51,6 +57,7 @@ Mỗi dòng là một ruling Tech Lead đã ghi trong sổ điều phối của 
 | 25 | Ba chỗ đăng xuất (`account-section.tsx:46`, `Sidebar.tsx:208`, `SignOutButton.tsx:16`) **không** sửa trong W3-28; giới hạn đưa vào thân PR và báo chủ dự án | Lời giao của chủ dự án nêu `components/features/ledger/` | Một PR nhỏ nữa thêm bước xoá phía client | Mục "Not covered" của W3-28 trong `CHANGELOG.md`; §3 mục 12 |
 | 26 | `Modal` nhà thêm prop tuỳ chọn `describedBy` (chỉ cộng thêm); kích thước nút đóng (M4) để nguyên | Nút đóng nằm ngoài phạm vi dòng này | — | Nhánh `feat/money-reauth-dialog`: `apps/web/src/components/ui/Modal/Modal.tsx` (đã đối chiếu); §3 mục 13 |
 | 27 | M10 (tiêu đề "Ứng dụng đã ghim" liệt kê cả danh mục) không sửa | Là chữ sản phẩm, thuộc chủ dự án | — | Repo UI, chưa kiểm (xem §3 mục 7) |
+| 28 | Không merge khi các kiểm tra còn đang chạy: một lần merge #267 khi ba job stack còn chờ bị hệ thống phân quyền của phiên từ chối và không bị lách; #267 merge khi đủ 35/35 | Một merge sớm có thể mang lỗi mà job chưa xong sẽ bắt | Một merge chậm hơn vài phút | PR #267 (merge `2c272257`, 2026-12-03T18:09Z) |
 
 Ghi chú cho dòng 8: chủ dự án đã trả lời sau đó (khoảng 21:20 cùng ngày, quyết định "PO Decision — W3-15 Workspace Integration"): "PO đồng ý có điều kiện với 8 nhóm khác biệt kiểm thử (a–h) được ghi nhận tại mục F.2 của `docs/workspace-layer.md`". Văn bản quyết định đó không nằm trong cây mã này, và `docs/workspace-layer.md` thuộc repo UI (không có ở đây; chưa kiểm). Cùng quyết định ghi: "PO chưa phê duyệt chuyển nhánh về main hoặc triển khai production." Phần "Tỉ lệ giao diện" và "Quản lý PR và tài liệu" của quyết định đó vẫn là điều kiện đi kèm; các mục 2, 3 của §3 bên dưới là phần F.2 còn mở.
 
@@ -71,7 +78,7 @@ Danh sách đánh số theo thứ tự của hồ sơ tổng hợp đêm 2026-12
 9. **Còn nợ một lần kiểm trên thiết bị thật ở 390 px.** Ảnh hưởng: WG-MOB và W3-17 (biên bản Mobile 390).
 10. **Dấu vết Playwright giữ khi lỗi chứa mật khẩu demo đã gõ.** Ảnh hưởng: nơi lưu artifact của CI (ruling 20). Giá trị đã công khai trong tài liệu.
 11. **W3-26: quy tắc 10 ký tự chỉ áp cho mật khẩu tạm; chính sách mật khẩu của realm là `length(6)` cho mọi người.** Ảnh hưởng: mật khẩu nhân viên tự chọn ở bước đổi mật khẩu chỉ bị Keycloak kiểm theo chính sách đó (PR #267). Phương án: quy tắc theo vai, hoặc regex realm `^([0-9]{6}|.{10,})$`.
-12. **W3-28: đăng xuất không xoá nháp tiền trong `sessionStorage`** (ba chỗ gọi một server action). Ảnh hưởng: một nháp có số tài khoản ngân hàng có thể nằm lại trong tab tới khi form tiền gắn lại hoặc đóng tab (nháp hết hiệu lực sau 10 phút nhưng chỉ bị xoá khi quét). Phương án theo ruling 25: một PR nhỏ thêm bước xoá phía client.
+12. **W3-28: đăng xuất không xoá nháp tiền trong `sessionStorage`** (ba chỗ gọi một server action). Ảnh hưởng: một nháp có số tài khoản ngân hàng có thể nằm lại trong tab tới khi form tiền gắn lại hoặc đóng tab (nháp hết hiệu lực sau 10 phút nhưng chỉ bị xoá khi quét). Giới hạn này nằm ở PR #268 (W3-28, đang mở). Phương án theo ruling 25: một PR nhỏ thêm bước xoá phía client.
 13. **W3-28: nút đóng của `Modal` nhà nhỏ hơn mục tiêu chạm 44 px; người nhiều vai quay lại từ đăng nhập lại với vai mặc định.** Ảnh hưởng: UX trên điện thoại, phạm vi component dùng chung (ruling 26). Hồ sơ không nêu phương án.
 14. **Mật khẩu demo đang công khai trong `docs/demo-and-qa.md`.** Ảnh hưởng: mọi stack dùng tài khoản demo. Đổi mật khẩu là việc của chủ dự án (tệp tồn tại trong cây này; em không ghi giá trị ở đây).
 15. **Bản vá 1.46.1 cho lỗ rò `/htx` đã sửa ở #257.** Ảnh hưởng: các cài đặt đang chạy 1.46.0 vẫn có lỗ rò cho tới khi phát hành (`CHANGELOG.md`, mục #257 nói 1.46.0 và trước đó bị ảnh hưởng). Hồ sơ không nêu phương án khác ngoài việc phát hành bản vá.
@@ -80,5 +87,6 @@ Danh sách đánh số theo thứ tự của hồ sơ tổng hợp đêm 2026-12
 18. **Token MCP cấp trước khi nâng vai vẫn dùng được tới 5 phút.** Ảnh hưởng: W3-26 (PR #267, "Not covered"). Hồ sơ không nêu phương án.
 19. **`AGENTS.md` nêu `scripts/check-docs.js` và `SYSTEM_DOCUMENTATION.md` nhưng hai tệp này không tồn tại.** Ảnh hưởng: quy tắc "docs-check sạch trước khi báo xong" không chạy được (đã kiểm: cả hai tệp không có trong cây này). Hồ sơ không nêu phương án.
 20. **Gói bằng chứng:** `?names=1` hoãn; `activity_detail` (văn bản tự do) và `approved_by_id` chưa được che; danh sách kiểu tệp tải lên, trần 50 MB và giới hạn 218 ký tự là lựa chọn của Tech Lead; `./dxos builder` không nằm sau `DXOS_EXTERNAL_LLM`. Ảnh hưởng: PR #258, #260, #261. Hồ sơ không nêu phương án.
+21. **Cổng tích hợp UI `integrate/core-1.46.0` (đầu `eccefd95`, lượt chạy 47156467158): lỗi hạ tầng trên SHA cuối, chấp nhận hay chạy lại.** 19 job xanh, gồm Unit Tests, Browser Smoke (Core) với bộ test điều hướng Workspace, Sector Acceptance. Không xanh: Builder Smoke (runner hết đĩa), Platform Smoke Test (bị huỷ ở giới hạn 45 phút của job), Browser Smoke (Store & Apps) (bị huỷ ở giới hạn 40 phút, trước bước câu chuyện Dragon Fruit). UI Release Acceptance vẫn bị chặn bởi hạn mức lưu trữ artifact (mục 1). Nhánh chưa chuyển về main. Ảnh hưởng: WG-INT chưa đạt trên SHA cuối. Phương án: chấp nhận ba job đó là lỗi hạ tầng, hoặc chạy lại sau khi giải phóng kho artifact.
 
 Ngoài danh sách của hồ sơ, các ruling 2 (tên trùng đồng thời) và 8 (khác biệt a-e) cũng đang chờ chủ dự án xác nhận (xem §2).
