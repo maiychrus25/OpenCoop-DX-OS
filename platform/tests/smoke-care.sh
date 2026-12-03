@@ -175,8 +175,8 @@ assert_eq "$(python3 -c '
 import json, sys
 lots = {l["code"]: l["url"] for l in json.loads(sys.argv[1]).get("lots") or []}
 ready, qr = sys.argv[2], sys.argv[3]
-print("ok" if ready not in lots and (lots.get(qr) or "").endswith("/q/" + qr) else "bad")' "$CA_LOT_G" "$CA_LOT_READY" "$CA_LOT_QR")" "ok" \
-  "(c2) the grounding has no entry for the READY lot and lists the QR_EXPORTED lot with its /q link"
+print("ok" if ready not in lots and ready not in sys.argv[1] and (lots.get(qr) or "").endswith("/q/" + qr) else "bad")' "$CA_LOT_G" "$CA_LOT_READY" "$CA_LOT_QR")" "ok" \
+  "(c2) the grounding has no entry for, and nowhere names, the READY lot and lists the QR_EXPORTED lot with its /q link"
 CA_LOT_OUT="$(psql_app "select text from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' order by created_at desc limit 1")"
 case "$CA_LOT_OUT" in *"/q/$CA_LOT_QR"*) pass "(c2) the queued reply carries the /q link of the exported lot" ;; *) fail "(c2) the queued reply has no /q/$CA_LOT_QR: $CA_LOT_OUT" ;; esac
 case "$CA_LOT_OUT" in *"$CA_LOT_READY"*) fail "(c2) the queued reply names the READY lot $CA_LOT_READY: $CA_LOT_OUT" ;; *) pass "(c2) the queued reply does not name the READY lot" ;; esac
