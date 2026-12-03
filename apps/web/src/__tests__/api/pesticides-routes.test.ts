@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { auth } from '@/auth'
 import * as pesticides from '@/app/api/pesticides/route'
 import * as label from '@/app/api/pesticides/[id]/label/route'
 import { PrismaPesticideRepository } from '@/infrastructure/db/pesticide/PrismaPesticideRepository'
@@ -16,6 +17,7 @@ const labels: { htx_profile_id: string; pesticide_product_id: string; label_phi_
 const usage: { pesticide_product_id: string; journal_entry: { entry_date: Date } }[] = []
 const advanced: { advanced_on: Date; item: { pesticide_product_id: string | null } }[] = []
 
+jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn(async () => ({ userId: 'u1', role, htxCode: 'X', htxProfileId: htx })) }))
 jest.mock('@/application/farm/GetFarmerHouseholdUseCase', () => ({
   GetFarmerHouseholdUseCase: jest.fn(() => ({ execute: jest.fn(async () => ({ id: 'hh1' })) })),
@@ -144,5 +146,27 @@ describe('labels', () => {
     const { data } = await (await get()).json()
     expect(data[0]).toMatchObject({ id: 'catex', floor_days: 14, label: null })
     expect(await new PrismaPesticideRepository().floorFor('catex', 'htx-lb')).toEqual({ productId: 'catex', floorDays: 14 })
+  })
+
+  it('requires recent sign-in on PUT and DELETE when DXOS_MONEY_STEP_UP is on', async () => {
+    const prev = process.env.DXOS_MONEY_STEP_UP
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    try {
+      ;(auth as jest.Mock).mockResolvedValue({ authTime: Math.floor(Date.now() / 1000) - 20 * 60 })
+      const putStale = await put('catex', { label_phi_days: 21, label_note: 'Lô 12' })
+      expect(putStale.status).toBe(401)
+      expect((await putStale.json()).error.code).toBe('REAUTH_REQUIRED')
+      expect(labels).toHaveLength(0)
+
+      const delStale = await del('catex')
+      expect(delStale.status).toBe(401)
+
+      ;(auth as jest.Mock).mockResolvedValue({ authTime: Math.floor(Date.now() / 1000) - 5 * 60 })
+      expect((await put('catex', { label_phi_days: 21, label_note: 'Lô 12' })).status).toBe(200)
+      expect((await del('catex')).status).toBe(200)
+    } finally {
+      if (prev === undefined) delete process.env.DXOS_MONEY_STEP_UP
+      else process.env.DXOS_MONEY_STEP_UP = prev
+    }
   })
 })

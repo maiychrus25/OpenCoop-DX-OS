@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { ApproveHarvestUseCase } from '@/application/farm/approve-harvest-usecase'
@@ -16,6 +17,7 @@ async function approveHarvest(_request: Request, context: unknown) {
   if (tenant.role !== 'officer' && tenant.role !== 'manager') {
     throw new ForbiddenError('Chỉ cán bộ hoặc quản lý mới có quyền duyệt thu hoạch')
   }
+  await requireRecentAuth()
   const { id } = await (context as { params: Promise<{ id: string }> | { id: string } }).params
   await new TenantGuard(tenant).parcel(id)
 

@@ -10,6 +10,7 @@ import {
   readDraft,
   saveDraft,
   signInAgain,
+  clearAllMoneyDrafts,
   sweepDrafts,
 } from '@/components/features/ledger/reauth-draft'
 import { MONEY_REAUTH_MAX_AGE_SECONDS } from '@/lib/api/recent-auth'
@@ -89,4 +90,13 @@ test('only a 401 with REAUTH_REQUIRED asks for a fresh login', () => {
   expect(isReauthRequired(422, { error: { code: 'REAUTH_REQUIRED' } })).toBe(false)
   expect(isReauthRequired(500, null)).toBe(false)
   expect(isReauthRequired(401, 'not an object')).toBe(false)
+})
+
+test('clearAllMoneyDrafts removes every money reauth draft on sign-out and keeps unrelated keys', () => {
+  saveDraft(KEY, 'user-a', FIELDS)
+  saveDraft(draftKey('close', 'user-a', 'p1'), 'user-a', { period: 'p1' })
+  sessionStorage.setItem('opentea.notes.user-a', 'personal note')
+  clearAllMoneyDrafts()
+  expect(Object.keys(sessionStorage).filter(key => key.startsWith('opentea.money-reauth.'))).toEqual([])
+  expect(sessionStorage.getItem('opentea.notes.user-a')).toBe('personal note')
 })

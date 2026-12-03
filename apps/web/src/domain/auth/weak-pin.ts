@@ -47,6 +47,16 @@ export function staffPasswordProblem(password: string, username?: string): strin
   const forms = [lower, trimEnds(lower), leet(trimEnds(lower)), trimEnds(leet(lower))];
   const common = forms.some((form) => COMMON_PASSWORDS.has(form));
   const shortCore = DIGITS_AND_FEW_LETTERS.test(lower);
-  const nearUsername = !!username && username.length === lower.length && Array.from(lower).filter((c, i) => c !== username.toLowerCase()[i]).length <= 1;
-  return allDigits || allEqual || run(1) || run(-1) || repeated || common || shortCore || nearUsername ? 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác' : null;
+  const matchesUsername = (pwLower: string, rawUsername?: string): boolean => {
+  const user = rawUsername?.trim().toLowerCase();
+  if (!user) return false;
+  if (user.length === pwLower.length && Array.from(pwLower).filter((c, i) => c !== user[i]).length <= 1) return true;
+  if (user.length >= 4 && pwLower.includes(user)) return true;
+  const digits = user.replace(/\D/g, '');
+  if (digits.length >= 6 && pwLower.includes(digits)) return true;
+  // Normalize Vietnamese phone forms (09... vs +849... / 849...) so "<phone>!" is always caught.
+  const national = digits.startsWith('84') && digits.length >= 10 ? digits.slice(2) : digits.startsWith('0') && digits.length >= 9 ? digits.slice(1) : '';
+  return national.length >= 8 && pwLower.includes(national);
+};
+  return allDigits || allEqual || run(1) || run(-1) || repeated || common || shortCore || matchesUsername(lower, username) ? 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác' : null;
 }

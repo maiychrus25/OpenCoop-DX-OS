@@ -6,6 +6,7 @@
 import { LogOut, UserRound } from 'lucide-react'
 import React, { useTransition } from 'react'
 import { signOutAction } from '@/app/actions/signout-action'
+import { clearAllMoneyDrafts } from '@/components/features/ledger/reauth-draft'
 import { Button } from '@/components/ui'
 import styles from './account-section.module.css'
 
@@ -42,6 +43,7 @@ export function AccountSection({ name, role }: AccountSectionProps) {
   const [isPending, startTransition] = useTransition()
 
   const handleLogout = () => {
+    clearAllMoneyDrafts()
     startTransition(async () => {
       await signOutAction()
     })

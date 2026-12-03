@@ -38,10 +38,18 @@ describe('staffPasswordProblem', () => {
     expect(staffPasswordProblem(value)).toBe(value.length < 10 ? TOO_SHORT : WEAK);
   });
 
-  test('refuses the phone number used as the password', () => {
+  test('refuses the phone number used as the password or with added symbols/affixes', () => {
     expect(staffPasswordProblem('0912345678', '0912345678')).toBe(WEAK);
     expect(staffPasswordProblem('0912345679', '0912345678')).toBe(WEAK);
     expect(staffPasswordProblem('0912345678', '0900000000')).toBe(WEAK);
+    expect(staffPasswordProblem('0912345678!', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('!0912345678', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('0912345678@#', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('Abc0912345678', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('+84912345678!', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('84912345678!', '0912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('0912345678!', '+84912345678')).toBe(WEAK);
+    expect(staffPasswordProblem('manager_tc!', 'manager_tc')).toBe(WEAK);
   });
 
   test.each(['Kx7!mQ2pZ4', 'tra-xanh-Tan-Cuong-9', '4f8a1c9e0b7d2a63e5f1', 'Gio vang 2026 mua he', 'Xanh-Tra-2026-Mua!', 'Chè Tân Cương 2026', '93!xQ#7720', '8#2kP9$41!', 'zx#1029384756', 'Đồi chè 2026', 'Tra2026!Xanh', 'ab-93847261-cd'])('accepts %s', (value) => {

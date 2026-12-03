@@ -81,6 +81,11 @@ export function sweepDrafts(userId: string): void {
   }
 }
 
+/** Deletes all money re-auth drafts in this tab synchronously on explicit sign-out. */
+export function clearAllMoneyDrafts(): void {
+  for (const key of storedKeys()) discardDraft(key)
+}
+
 /** Saves the draft, then sends the person to Keycloak to sign in again (`max_age=0`, `prompt=login`: a new login sets a new `auth_time`). The callback is this page. */
 export async function signInAgain(key: string, userId: string, fields: object): Promise<void> {
   saveDraft(key, userId, fields)

@@ -298,6 +298,23 @@ describe('raw certificate keys must be files of valid certificates of the HTX (0
     expect((await exportQr.POST(post({ certificate_keys: [] }), ctx)).status).toBe(200)
     expect(prisma.htxCertificate.findMany).not.toHaveBeenCalled()
   })
+  test('export-qr requires recent sign-in when DXOS_MONEY_STEP_UP is on', async () => {
+    const prev = process.env.DXOS_MONEY_STEP_UP
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    try {
+      mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }, authTime: Math.floor(Date.now() / 1000) - 20 * 60 })
+      const stale = await exportQr.POST(post({}), ctx)
+      expect(stale.status).toBe(401)
+      expect(await body(stale)).toBe('REAUTH_REQUIRED')
+      expect(exportExecute).not.toHaveBeenCalled()
+
+      mock(auth).mockResolvedValue({ user: { id: 'u1', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }, authTime: Math.floor(Date.now() / 1000) - 5 * 60 })
+      expect((await exportQr.POST(post({}), ctx)).status).toBe(200)
+    } finally {
+      if (prev === undefined) delete process.env.DXOS_MONEY_STEP_UP
+      else process.env.DXOS_MONEY_STEP_UP = prev
+    }
+  })
 })
 
 describe('journal photo keys stay inside the namespace of the caller', () => {

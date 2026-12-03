@@ -21,10 +21,12 @@ If the app is installed through `./dxos install`, put the script in the app's `m
 
 ## 2. Single sign-on: Keycloak client
 
-In the Keycloak admin console, realm `agrimarket`:
+> **Scope restriction (PO Decision 2026-12-04 Item 5):** OAuth2 password grant (`Direct access grants`) bypasses Keycloak's browser OTP flow (`W3-24`) and is **accepted ONLY in isolated demo environments with synthetic data**. **Never enable `directAccessGrantsEnabled` on pilot or production realms.**
+
+In the Keycloak admin console, realm `agrimarket` (demo/non-production only):
 
 1. **Clients → Create client**: Client ID `staff-desktop`, client authentication **off** (public desktop client).
-2. Enable **Direct access grants** (the desktop uses the OAuth2 password grant).
+2. Enable **Direct access grants** only on isolated demo realms (the current desktop build uses the OAuth2 password grant; browser PKCE + OTP is required before any pilot/production desktop SSO roll-out).
 3. Under **Client scopes → staff-desktop-dedicated → Add mapper**, make sure the access token carries the `htx_code` user attribute (the core realm already defines this mapper for its own clients — reuse it) and audience `dx-os-core` if you will call the gateway.
 4. Owners must have the realm role `manager` and an `htx_code` attribute. Accounts with mandatory TOTP cannot use the password grant; give the desktop owner a separate account or sign in on the web first to finish setup.
 

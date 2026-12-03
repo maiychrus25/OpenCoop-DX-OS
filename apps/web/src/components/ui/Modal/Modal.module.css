@@ -56,10 +56,14 @@
   border: none;
   cursor: pointer;
   color: var(--color-ink-secondary);
-  padding: var(--spacing-1);
-  display: flex;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -6px -10px -6px 0;
+  padding: var(--spacing-2);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   border-radius: var(--rounded-sm);
   transition: background-color 0.2s, color 0.2s;
 }
