@@ -59,11 +59,13 @@ const shellPrefsKey = () => {
   return keys[0]
 }
 
-// Clicks every home tile by index, querying the tile again before each click, so a re-render cannot leave a stale node.
+// Clicks every home launch tile by index, querying the tiles again before each click so a re-render cannot leave a stale node.
+// Selects the tiles only: the window's own minimize/maximize/close buttons sit inside the same region.
+const homeTileCount = () => homeRegion().querySelectorAll('button.appLaunchTile').length
 const openEveryHomeTile = () => {
-  const count = homeRegion().querySelectorAll('button').length
+  const count = homeTileCount()
   for (let index = 0; index < count; index += 1) {
-    fireEvent.click(homeRegion().querySelectorAll('button')[index])
+    fireEvent.click(homeRegion().querySelectorAll('button.appLaunchTile')[index])
   }
 }
 
