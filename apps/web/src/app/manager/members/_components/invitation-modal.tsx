@@ -73,6 +73,8 @@ export function InvitationModal({ isOpen, onClose, onSuccess }: InvitationModalP
     }
   };
 
+  // Any role other than farmer is a staff account: a password of at least 10 characters that the member must change at the first login.
+  const isStaff = roles.some(r => r !== 'farmer');
   const selectedRoles = ROLE_OPTIONS.filter(r => roles.includes(r.value));
   const toggleRole = (value: string) =>
     setRoles(prev => (prev.includes(value) ? prev.filter(r => r !== value) : [...prev, value]));
@@ -146,14 +148,16 @@ export function InvitationModal({ isOpen, onClose, onSuccess }: InvitationModalP
             Mật khẩu <span className="text-danger">*</span>
           </label>
           <input id="invite-password"
-            type="text" required minLength={6} value={pin}
+            type="text" required minLength={isStaff ? 10 : 6} value={pin}
             onChange={e => setPin(e.target.value)}
-            placeholder="Ít nhất 6 ký tự"
+            placeholder={isStaff ? 'Ít nhất 10 ký tự' : 'Ít nhất 6 ký tự'}
             disabled={isSubmitting || !!successMsg}
             className="w-full px-3 py-2.5 bg-card border border-border rounded-lg text-sm text-foreground shadow-sm focus:ring-2 focus:ring-primary focus:border-primary disabled:bg-surface-sunken transition-colors outline-none"
           />
           <p className="mt-1.5 text-xs text-ink-tertiary">
-            Thành viên dùng SĐT + mật khẩu này để đăng nhập
+            {isStaff
+              ? 'Thành viên dùng SĐT + mật khẩu này để đăng nhập lần đầu, rồi phải đổi sang mật khẩu mới'
+              : 'Thành viên dùng SĐT + mật khẩu này để đăng nhập'}
           </p>
         </div>
 
