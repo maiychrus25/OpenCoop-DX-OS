@@ -158,9 +158,9 @@ function parseDecimalString(raw: string): Rational {
     return { numerator: BigInt(0), denominator: BigInt(1) }
   }
   if (baseExponent >= 0) {
-    return createRational(coeff * BigInt(10) ** BigInt(baseExponent), BigInt(1))
+    return createRational(coeff * BigInt(`1${'0'.repeat(baseExponent)}`), BigInt(1))
   }
-  return createRational(coeff, BigInt(10) ** BigInt(-baseExponent))
+  return createRational(coeff, BigInt(`1${'0'.repeat(-baseExponent)}`))
 }
 
 /** Parses an exact integer, decimal string, fraction string ("a/b"), or Rational into a reduced Rational. */
