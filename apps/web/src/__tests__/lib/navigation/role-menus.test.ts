@@ -140,9 +140,6 @@ describe('icons and badges', () => {
   test.each([[['tea-core']], [[]]])('farmer badges stay on the same entries (packs %j)', (packs) => {
     const items = toNavItems(menuFor('farmer', packs), { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5, '/farmer/profile': 0 })
     const badges = Object.fromEntries(items.filter((i) => i.badge != null).map((i) => [i.href, i.badge]))
-    // A count of 0 is a badge source (the shell shows "nothing open" from it), so the zero entry stays in the map.
-    expect(badges).toEqual(packs.length
-      ? { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5, '/farmer/profile': 0 }
-      : { '/farmer/notifications': 5, '/farmer/profile': 0 })
+    expect(badges).toEqual(packs.length ? { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5 } : { '/farmer/notifications': 5 })
   })
 })

@@ -103,13 +103,12 @@ export const HomeWorkspaceApp: React.FC<{
   roleLabel: string
   tiles: readonly HomeTileEntry[]
   openItems: readonly { href: string; label: string; count: number }[]
-  allClear: boolean
   remainingProposals: number
   onOpenTile: (id: string) => void
   onOpenRoute: (href: string) => void
   onOpenApp: (id: Exclude<CoreAppId, 'route'>) => void
   onOpenSettings: () => void
-}> = ({ demo, htxDisplay, roleLabel, tiles, openItems, allClear, remainingProposals, onOpenTile, onOpenRoute, onOpenApp, onOpenSettings }) => {
+}> = ({ demo, htxDisplay, roleLabel, tiles, openItems, remainingProposals, onOpenTile, onOpenRoute, onOpenApp, onOpenSettings }) => {
   return (
     <div className={`${styles.appContainer} ${styles.appHome}`}>
       <header className={styles.appHomeHeader}>
@@ -176,7 +175,6 @@ export const HomeWorkspaceApp: React.FC<{
           </div>
         </>
       )}
-      {allClear && <p className={styles.appSubtitle}>Chưa có việc cần xử lý</p>}
 
       {demo && (
         <>

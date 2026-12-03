@@ -25,7 +25,6 @@ export function toNavItems(entries: MenuEntry[], badges: Record<string, number> 
     hidden,
     pack,
     icon: createElement(ICONS[icon ?? 'Home'], { size: 20 }),
-    // A count of 0 is kept: it is a source the shell can show as "nothing open". A missing source stays undefined.
-    badge: badges[href] ?? undefined,
+    badge: badges[href] || undefined,
   }))
 }
