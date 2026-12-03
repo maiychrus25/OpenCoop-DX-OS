@@ -100,6 +100,14 @@ type Tx = Prisma.TransactionClient
 
 async function upsertHousehold(tx: Tx, htxId: string, h: HouseholdSeed) {
   // A phone is unique per cooperative, so this key reaches only this cooperative's row and never another one's.
+  // An account must not end up linked to two households: refuse when it is already linked outside this cooperative.
+  if (h.keycloakUserId) {
+    const elsewhere = await tx.household.findFirst({
+      where: { keycloak_user_id: h.keycloakUserId, OR: [{ htx_profile_id: null }, { htx_profile_id: { not: htxId } }] },
+      select: { id: true },
+    })
+    if (elsewhere) throw new Error(`Household ${h.phone}: account ${h.keycloakUserId} is already linked to a household outside this HTX; the seed only changes TC and LB rows`)
+  }
   const data = { name: h.name, address: h.address, htx_profile_id: htxId, keycloak_user_id: h.keycloakUserId }
   return tx.household.upsert({ where: { htx_profile_id_phone: { htx_profile_id: htxId, phone: h.phone } }, update: data, create: { phone: h.phone, ...data } })
 }

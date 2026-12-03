@@ -58,6 +58,8 @@ maybe('household phone per cooperative on a real Postgres', () => {
     expect(rollback).toHaveLength(3)
   })
 
+  // Index DDL never rewrites rows, so "old data unchanged" is weak evidence by nature: the real checks are that the migration SQL
+  // runs on a table that holds rows and that the index set below is exactly the intended one.
   it('keeps old data unchanged: rolling back to the global rule and migrating again changes no row (the transaction is undone)', async () => {
     await make({ name: 'Old 1', phone: phone(1), htx_profile_id: htxA })
     await make({ name: 'Old 2', phone: phone(2), htx_profile_id: htxB })
@@ -108,5 +110,43 @@ maybe('household phone per cooperative on a real Postgres', () => {
   it('finds a household by the compound key', async () => {
     const found = await prisma.household.findUnique({ where: { htx_profile_id_phone: { htx_profile_id: htxB, phone: phone(5) } } })
     expect(found?.name).toBe('Same B')
+  })
+
+  it('has exactly these unique indexes on phone: the per-cooperative key and the partial one, none on phone alone', async () => {
+    const rows = await prisma.$queryRaw<{ indexdef: string }[]>`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'core' AND tablename = 'households' AND indexdef LIKE 'CREATE UNIQUE INDEX%'
+        AND strpos(split_part(indexdef, ' ON ', 2), 'phone') > 0`
+    const squash = (def: string) => def.replace(/\s+/g, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+    expect(rows.map((r) => squash(r.indexdef)).sort()).toEqual([
+      squash('CREATE UNIQUE INDEX households_htx_profile_id_phone_key ON core.households USING btree (htx_profile_id, phone)'),
+      squash('CREATE UNIQUE INDEX households_phone_unassigned_key ON core.households USING btree (phone) WHERE (htx_profile_id IS NULL)'),
+    ].sort())
+  })
+
+  it('answers the per-cooperative and the wide phone check over rows in A, B and no cooperative', async () => {
+    const { PrismaHouseholdRepository } = require('@/infrastructure/db/farm/PrismaHouseholdRepository')
+    const repo = new PrismaHouseholdRepository()
+    const own = (n: number) => `08${run}${n}`
+    const kc = (n: number) => `kc-phone-${run}-${n}`
+    await make({ name: 'A unlinked', phone: own(1), htx_profile_id: htxA })
+    const linked = await make({ name: 'A linked', phone: own(2), htx_profile_id: htxA })
+    await prisma.household.update({ where: { id: linked.id }, data: { keycloak_user_id: kc(2) } })
+    await make({ name: 'No cooperative', phone: own(3), htx_profile_id: null })
+
+    // Per cooperative: only a linked household of the same cooperative blocks.
+    expect(await repo.isPhoneTaken(own(1), htxA)).toBe(false)
+    expect(await repo.isPhoneTaken(own(1), htxB)).toBe(false)
+    expect(await repo.isPhoneTaken(own(2), htxA)).toBe(true)
+    expect(await repo.isPhoneTaken(own(2), htxB)).toBe(false)
+    expect(await repo.isPhoneTaken(own(3), htxA)).toBe(false)
+
+    // Wide (public registration): any household of another cooperative or of none blocks; the own unlinked one is a claim.
+    expect(await repo.isPhoneTakenInAnyHtx(own(1), htxA)).toBe(false)
+    expect(await repo.isPhoneTakenInAnyHtx(own(1), htxB)).toBe(true)
+    expect(await repo.isPhoneTakenInAnyHtx(own(2), htxA)).toBe(true)
+    expect(await repo.isPhoneTakenInAnyHtx(own(2), htxB)).toBe(true)
+    expect(await repo.isPhoneTakenInAnyHtx(own(3), htxA)).toBe(true)
+    expect(await repo.isPhoneTakenInAnyHtx(`08${run}9`, htxA)).toBe(false)
   })
 })

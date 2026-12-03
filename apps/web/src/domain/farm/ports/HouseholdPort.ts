@@ -31,8 +31,10 @@ export interface HouseholdPort {
   findById(id: string): Promise<HouseholdSummary | null>
   findByKeycloakUserId(userId: string): Promise<HouseholdSummary | null>
   findOrphanedByPhone(phone: string, htxProfileId: string): Promise<HouseholdSummary | null>
-  /** True when a linked household of this HTX, or a household that belongs to no HTX, holds this phone. Other HTXs may hold it. */
+  /** True when a linked household of this HTX holds this phone. Other HTXs and unassigned households may hold it too. */
   isPhoneTaken(phone: string, htxProfileId: string): Promise<boolean>
+  /** True when any household of another HTX or of none, or a linked one of this HTX, holds this phone. Public registration asks this: the login name is the phone, unique in the realm. */
+  isPhoneTakenInAnyHtx(phone: string, htxProfileId: string): Promise<boolean>
   create(data: CreateHouseholdData): Promise<HouseholdSummary>
   update(id: string, data: UpdateHouseholdData): Promise<HouseholdSummary>
   linkToKeycloak(id: string, keycloakUserId: string): Promise<void>

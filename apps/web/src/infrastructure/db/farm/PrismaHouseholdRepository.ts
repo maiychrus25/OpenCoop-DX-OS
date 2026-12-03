@@ -127,12 +127,18 @@ export class PrismaHouseholdRepository implements HouseholdPort {
     }
   }
   async isPhoneTaken(phone: string, htxProfileId: string): Promise<boolean> {
-    // A phone is unique per cooperative: only this cooperative and the households that belong to none can hold it.
-    const rows = await prisma.household.findMany({
-      where: { phone, OR: [{ htx_profile_id: htxProfileId }, { htx_profile_id: null }] },
-      select: { htx_profile_id: true, keycloak_user_id: true },
+    // A phone is unique per cooperative: only this cooperative's own household can hold it, and only a linked one blocks.
+    const h = await prisma.household.findUnique({
+      where: { htx_profile_id_phone: { htx_profile_id: htxProfileId, phone } },
+      select: { keycloak_user_id: true },
     })
-    return rows.some((h) => h.htx_profile_id === null || h.keycloak_user_id !== null)
+    return h != null && h.keycloak_user_id !== null
+  }
+
+  async isPhoneTakenInAnyHtx(phone: string, htxProfileId: string): Promise<boolean> {
+    // The rule that held before the phone became unique per cooperative: any household of another cooperative (or of none) holds it.
+    const rows = await prisma.household.findMany({ where: { phone }, select: { htx_profile_id: true, keycloak_user_id: true } })
+    return rows.some((h) => h.htx_profile_id !== htxProfileId || h.keycloak_user_id !== null)
   }
 
   async findOrphanedByPhone(phone: string, htxProfileId: string): Promise<HouseholdSummary | null> {
