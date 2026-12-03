@@ -32,7 +32,7 @@ describe('staffPasswordProblem', () => {
 
   test.each([
     '0000000000', 'aaaaaaaaaa', '1234567890', '0123456789', '9876543210', 'abcdefghij', 'abababababab', '123123123123',
-    '12345678910', '0987654321', '123456789a', 'Aa123456789', 'abcd123456', '1qaz2wsx3edc', '11111111112', 'P@ssw0rd123', '0912345679',
+    '12345678910', '0987654321', '123456789a', 'Aa123456789', 'abcd123456', '1qaz2wsx3edc', '11111111112', 'P@ssw0rd123', '0912345679', 'abc12345678', 'tra12345678',
     'password', 'Password123', 'PASSWORD1234', 'matkhau12345', 'admin123456', 'qwertyuiop', '1q2w3e4r5t', 'opentea2026!',
   ])('refuses the weak password %s', (value) => {
     expect(staffPasswordProblem(value)).toBe(value.length < 10 ? TOO_SHORT : WEAK);
@@ -44,7 +44,7 @@ describe('staffPasswordProblem', () => {
     expect(staffPasswordProblem('0912345678', '0900000000')).toBe(WEAK);
   });
 
-  test.each(['Kx7!mQ2pZ4', 'tra-xanh-Tan-Cuong-9', '4f8a1c9e0b7d2a63e5f1', 'Gio vang 2026 mua he', 'Xanh-Tra-2026-Mua!', 'Chè Tân Cương 2026'])('accepts %s', (value) => {
+  test.each(['Kx7!mQ2pZ4', 'tra-xanh-Tan-Cuong-9', '4f8a1c9e0b7d2a63e5f1', 'Gio vang 2026 mua he', 'Xanh-Tra-2026-Mua!', 'Chè Tân Cương 2026', '93!xQ#7720', '8#2kP9$41!', 'zx#1029384756', 'Đồi chè 2026', 'Tra2026!Xanh', 'ab-93847261-cd'])('accepts %s', (value) => {
     expect(staffPasswordProblem(value, '0912345678')).toBeNull();
   });
 

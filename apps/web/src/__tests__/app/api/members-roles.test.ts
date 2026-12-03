@@ -31,10 +31,12 @@ const households = {
 const sync = jest.fn()
 const telegramUnlink = jest.fn()
 const zaloUnlink = jest.fn()
+// The link services' unlink also erases the member's raw chat messages: a raise must never reach them.
+const serviceUnlink = jest.fn()
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
-jest.mock('@/application/telegram/telegram-services', () => ({ telegramLinkService: () => ({ unlink: telegramUnlink }) }))
-jest.mock('@/application/zalo/zalo-services', () => ({ zaloLinkService: () => ({ unlink: zaloUnlink }) }))
+jest.mock('@/application/telegram/telegram-services', () => ({ telegramRepository: () => ({ unlinkUser: telegramUnlink }), telegramLinkService: () => ({ unlink: serviceUnlink }) }))
+jest.mock('@/application/zalo/zalo-services', () => ({ zaloInboundRepository: () => ({ unlinkUser: zaloUnlink }), zaloLinkService: () => ({ unlink: serviceUnlink }) }))
 jest.mock('@/infrastructure/db/auth/keycloak-admin.adapter', () => ({ KeycloakAdminAdapter: jest.fn(() => kc) }))
 jest.mock('@/infrastructure/db/farm/PrismaHouseholdRepository', () => ({ PrismaHouseholdRepository: jest.fn(() => households) }))
 jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
@@ -53,7 +55,7 @@ const post = (body: unknown) => invite(new Request('http://localhost/api/members
 
 beforeEach(() => {
   jest.clearAllMocks()
-  for (const fn of [...Object.values(kc), telegramUnlink, zaloUnlink]) fn.mockReset()
+  for (const fn of [...Object.values(kc), telegramUnlink, zaloUnlink, serviceUnlink]) fn.mockReset()
   signIn('manager')
   kc.getMember.mockResolvedValue(member())
   households.findByKeycloakUserId.mockResolvedValue(null)
@@ -146,8 +148,9 @@ describe('PUT /api/members/[id]/roles', () => {
       expect(kc.setRealmRoles).toHaveBeenCalledWith('u2', [role], [])
       expect(kc.requirePasswordUpdate).toHaveBeenCalledWith('u2')
       expect(kc.endSessions).toHaveBeenCalledWith('u2')
-      expect(telegramUnlink).toHaveBeenCalledWith('u2')
-      expect(zaloUnlink).toHaveBeenCalledWith('u2')
+      expect(telegramUnlink).toHaveBeenCalledWith({ userId: 'u2' })
+      expect(zaloUnlink).toHaveBeenCalledWith('u2', expect.any(Date))
+      expect(serviceUnlink).not.toHaveBeenCalled()
       const at = (fn: jest.Mock) => fn.mock.invocationCallOrder[0]
       expect(at(kc.requirePasswordUpdate)).toBeLessThan(at(kc.setRealmRoles))
       expect(at(kc.setRealmRoles)).toBeLessThan(at(kc.endSessions))
@@ -157,7 +160,7 @@ describe('PUT /api/members/[id]/roles', () => {
       expect((await put('u2', { roles: ['officer', 'accountant'] })).status).toBe(200)
       expect(kc.requirePasswordUpdate).not.toHaveBeenCalled()
       expect(kc.endSessions).toHaveBeenCalledWith('u2')
-      expect(telegramUnlink).toHaveBeenCalledWith('u2')
+      expect(telegramUnlink).toHaveBeenCalledWith({ userId: 'u2' })
     })
 
     test.each([
@@ -213,6 +216,8 @@ describe('PUT /api/members/[id]/roles', () => {
         await failed(['farmer', 'officer'])
         expect(kc.setRealmRoles).toHaveBeenLastCalledWith('u2', [], ['officer'])
         expect(kc.dropPasswordUpdate).toHaveBeenCalledWith('u2')
+        // The raise is rolled back after the Telegram link was cut: no message of the member was erased on the way.
+        expect(serviceUnlink).not.toHaveBeenCalled()
       })
 
       test('a password update the member already had is not dropped by the undo', async () => {
@@ -223,14 +228,15 @@ describe('PUT /api/members/[id]/roles', () => {
         expect(kc.dropPasswordUpdate).not.toHaveBeenCalled()
       })
 
-      test('an undo that fails too still answers the same clear failure and logs only the account id', async () => {
+      test('an undo that fails too: the forced password change stays, the answer says plainly the change could not be undone, and the log holds only the account id', async () => {
         const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
         kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
         kc.endSessions.mockRejectedValue(new Error('keycloak down'))
         kc.setRealmRoles.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('still down'))
-        kc.dropPasswordUpdate.mockRejectedValue(new Error('still down'))
-        await failed(['farmer', 'officer'])
-        expect(kc.dropPasswordUpdate).toHaveBeenCalled()
+        const response = await put('u2', { roles: ['farmer', 'officer'] })
+        expect(response.status).toBe(422)
+        expect((await response.json()).error.message).toBe('Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này.')
+        expect(kc.dropPasswordUpdate).not.toHaveBeenCalled()
         expect(JSON.stringify(logged.mock.calls)).toContain('u2')
         expect(JSON.stringify(logged.mock.calls)).not.toMatch(/still down|keycloak down/)
         logged.mockRestore()

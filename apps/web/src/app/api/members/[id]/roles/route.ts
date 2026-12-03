@@ -9,8 +9,8 @@ import { DomainError, ForbiddenError, NotFoundError } from '@/domain/errors'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PrismaHouseholdRepository } from '@/infrastructure/db/farm/PrismaHouseholdRepository'
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
-import { telegramLinkService } from '@/application/telegram/telegram-services'
-import { zaloLinkService } from '@/application/zalo/zalo-services'
+import { telegramRepository } from '@/application/telegram/telegram-services'
+import { zaloInboundRepository } from '@/application/zalo/zalo-services'
 import { logger } from '@/lib/logger'
 import { isHumanRole, OTP_ROLES, type HumanRole } from '@/lib/auth/roles'
 
@@ -57,15 +57,18 @@ async function editRoles(request: Request, { params }: { params: { id: string } 
       rolesChanged = true
       await adapter.setRealmRoles(target.id, add, remove)
       await adapter.endSessions(target.id)
-      await telegramLinkService().unlink(target.id)
-      await zaloLinkService().unlink(target.id)
+      // The repositories only mark the link as unlinked. The link services' unlink would also erase the member's raw chat messages, which a raise must never do.
+      await telegramRepository().unlinkUser({ userId: target.id })
+      await zaloInboundRepository().unlinkUser(target.id, new Date())
     } catch (error) {
       logger.error('Role raise failed, putting the account back', { userId: target.id })
       const undo = async (step: string, run: () => Promise<unknown>) => {
-        try { await run() } catch { logger.error(`Role raise rollback failed: ${step}`, { userId: target.id }) }
+        try { await run(); return true } catch { logger.error(`Role raise rollback failed: ${step}`, { userId: target.id }); return false }
       }
-      if (rolesChanged) await undo('roles', () => adapter.setRealmRoles(target.id, remove, add))
-      if (passwordUpdateAdded) await undo('password update', () => adapter.dropPasswordUpdate(target.id))
+      const rolesRestored = !rolesChanged || (await undo('roles', () => adapter.setRealmRoles(target.id, remove, add)))
+      // The forced password change stays while the roles could not be put back: the account must not keep the new role with its old PIN.
+      if (rolesRestored && passwordUpdateAdded) await undo('password update', () => adapter.dropPasswordUpdate(target.id))
+      if (!rolesRestored) throw new DomainError('Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này.')
       throw new DomainError('Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại.')
     }
   }

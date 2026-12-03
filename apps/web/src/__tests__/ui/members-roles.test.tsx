@@ -86,7 +86,7 @@ describe('members with several roles', () => {
     await open()
     fireEvent.click(within(screen.getByText('Hùng Nhiều Vai').closest('tr')!).getByText('Sửa vai'))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/đăng xuất người đó và buộc đặt mật khẩu mới/)).toBeVisible()
+    expect(within(dialog).getByText(/đăng xuất người đó, gỡ liên kết Telegram và Zalo.*buộc đặt mật khẩu mới.*Thêm vai kế toán cho cán bộ cũng đăng xuất/)).toBeVisible()
   })
 
   test('unticking every role of a non-manager shows a validation error and does not call the server', async () => {

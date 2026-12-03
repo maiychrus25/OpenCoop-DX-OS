@@ -63,7 +63,7 @@ export function RolesDialog({ memberId, memberName, initialRoles, isManager, onC
             </label>
           ))}
         </fieldset>
-        <p className={styles.roleNote}>Nâng nông dân lên cán bộ hoặc kế toán sẽ đăng xuất người đó và buộc đặt mật khẩu mới ở lần đăng nhập kế.</p>
+        <p className={styles.roleNote}>Nâng nông dân lên cán bộ hoặc kế toán sẽ đăng xuất người đó, gỡ liên kết Telegram và Zalo (phải liên kết lại) và buộc đặt mật khẩu mới ở lần đăng nhập kế. Thêm vai kế toán cho cán bộ cũng đăng xuất người đó.</p>
         {message && <p role="alert" className={styles.formError}>{message}</p>}
         <div className={styles.dialogActions}>
           <Button variant="secondary" onClick={onClose} disabled={saving}>Hủy</Button>

@@ -26,8 +26,8 @@ const COMMON_PASSWORDS = new Set([
 const LEET: Record<string, string> = { '@': 'a', '0': 'o', '1': 'i', '3': 'e', '$': 's', '5': 's' };
 const leet = (value: string) => Array.from(value, (c) => LEET[c] ?? c).join('');
 const trimEnds = (value: string) => value.replace(/^[^a-z\u00e0-\u1ef9]+|[^a-z\u00e0-\u1ef9]+$/g, '');
-// A core shorter than this is a digit run with a letter or two ("abcd123456"): weak whatever the letters are.
-const MIN_CORE_LENGTH = 5;
+// One to four letters next to digits and nothing else ("abcd123456", "123456789a"): a digit run, weak whatever the letters are.
+const DIGITS_AND_FEW_LETTERS = /^[0-9]*[a-z\u00e0-\u1ef9]{1,4}[0-9]*$/;
 
 /**
  * Why a staff password (any account with a role other than farmer) is refused, as Vietnamese copy for the form, or null when it is fine.
@@ -46,7 +46,7 @@ export function staffPasswordProblem(password: string, username?: string): strin
   // The list is checked on the plain and the de-obfuscated form, cut at the ends before and after the substitution (so "P@ssw0rd123" is "password").
   const forms = [lower, trimEnds(lower), leet(trimEnds(lower)), trimEnds(leet(lower))];
   const common = forms.some((form) => COMMON_PASSWORDS.has(form));
-  const shortCore = trimEnds(lower).length < MIN_CORE_LENGTH;
+  const shortCore = DIGITS_AND_FEW_LETTERS.test(lower);
   const nearUsername = !!username && username.length === lower.length && Array.from(lower).filter((c, i) => c !== username.toLowerCase()[i]).length <= 1;
   return allDigits || allEqual || run(1) || run(-1) || repeated || common || shortCore || nearUsername ? 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác' : null;
 }
