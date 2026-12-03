@@ -12,7 +12,10 @@ import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
 import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
+import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emergency-self-approval'
 
+/** Starts the decision note of a request its own requester approved under the emergency rule. */
+export const EMERGENCY_NOTE_PREFIX = 'Tự duyệt khẩn cấp: '
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
 export interface DecideProposalInput {
@@ -244,9 +247,20 @@ export class DecideProposalUseCase {
       { check: this.check }
     )
     const blocks = policy.verdicts.filter((v) => v.outcome === 'block')
+    // The one way past a self-approval block: the emergency rule of a money request (PO item 7), judged here and audited in the claim.
+    let emergency: EmergencySelfApproval | null = null
     if (blocks.length > 0) {
-      if (blocks.every((v) => v.rule === 'self_approval')) return { outcome: 'self_approval' }
-      return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
+      if (!blocks.every((v) => v.rule === 'self_approval')) {
+        return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
+      }
+      emergency = await emergencySelfApproval({
+        definition,
+        payload: parsedPayload.data as Record<string, unknown>,
+        approver: input.tenant,
+        requestedBy: proposal.requestedBy,
+        note: input.note,
+      })
+      if (!emergency) return { outcome: 'self_approval' }
     }
     if (policy.staleReasonVi) {
       const reasonVi = policy.staleReasonVi
@@ -266,10 +280,20 @@ export class DecideProposalUseCase {
       userName: input.userName,
       role: input.tenant.role,
       channel: input.channel,
-      note: input.note?.trim() || null,
+      // The reason marks the row: a request decided by its own requester is an emergency self-approval.
+      note: emergency ? `${EMERGENCY_NOTE_PREFIX}${emergency.reason}` : input.note?.trim() || null,
       editedPayload: editedForDb,
       autopilot,
       policy: policyAudit,
+      ...(emergency && {
+        emergency: {
+          requesterId: input.tenant.userId,
+          subjectIds: definition.subjects(parsedPayload.data),
+          amountVnd: emergency.amountVnd.toString(),
+          limitVnd: emergency.limitVnd.toString(),
+          reason: emergency.reason,
+        },
+      }),
     })
     if (!claimed) {
       return this.readConflict(input.tenant.htxCode, proposal.id)

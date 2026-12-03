@@ -76,12 +76,15 @@ describe('autoEligibility', () => {
       'improvement.adopt',
       'journal.approve',
       'journal.reject',
+      'ledger.adjust',
       'miniapp.install',
       'miniapp.remove',
       'notification.households',
       'notification.internal',
+      'settlement.payout',
       'staff.task.create',
       'strategy.adopt',
+      'ticket.void',
     ])
   })
 

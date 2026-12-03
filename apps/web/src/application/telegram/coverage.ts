@@ -67,6 +67,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/parcels/[id]/approve-harvest',
   ],
   miniApp: [
+    'GET /api/agent/proposals/mine',
+    'POST /api/agent/proposals/[id]/withdraw',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.
     'GET /api/leaf-grades',
     'POST /api/leaf-grades',
