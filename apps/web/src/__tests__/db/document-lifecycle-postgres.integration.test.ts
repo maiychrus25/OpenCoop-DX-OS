@@ -296,6 +296,56 @@ maybe('document lifecycle on a real Postgres', () => {
     })
   })
 
+  describe('the phase repository', () => {
+    const phases = () => new (require('@/infrastructure/db/document/PrismaDocumentRagPhaseRepository').PrismaDocumentRagPhaseRepository)() as import('@/domain/document/ports/document-rag-phase.port').DocumentRagPhasePort
+    const difference = (from: 'A' | 'B' | 'C', to: 'A' | 'B' | 'C') => ({ from, to, entering: [], leaving: [], legacy_files_entering: 0, legacy_files_leaving: 0 })
+    let htxC: string
+    beforeAll(async () => { htxC = (await prisma.htxProfile.create({ data: { name: 'C', address: 'x', crop_types: [], htx_code: `DLC${run}` } })).id })
+
+    it('starts at A, supersedes an older pending request, and refuses the one who asked', async () => {
+      expect(await phases().currentPhase(htxC)).toBe('A')
+      const first = await phases().createRequest({ htxProfileId: htxC, toPhase: 'B', requestedById: 'm1', difference: difference('A', 'B') })
+      const second = await phases().createRequest({ htxProfileId: htxC, toPhase: 'B', requestedById: 'm1', difference: difference('A', 'B') })
+      expect((await phases().findRequest(htxC, first.id))?.status).toBe('SUPERSEDED')
+      expect((await phases().pendingRequest(htxC))?.id).toBe(second.id)
+      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: second.id, approverId: 'm1', difference: difference('A', 'B') })).toBe('self_approval')
+      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: first.id, approverId: 'm2', difference: difference('A', 'B') })).toBe('not_pending')
+      expect(await phases().approveRequest({ htxProfileId: htxB, requestId: second.id, approverId: 'm2', difference: difference('A', 'B') })).toBe('not_found')
+    })
+
+    it('an approval writes the change with both names and the difference, once; a second approval of it is refused', async () => {
+      const [pending] = [await phases().pendingRequest(htxC)]
+      const done = await phases().approveRequest({ htxProfileId: htxC, requestId: pending!.id, approverId: 'm2', difference: difference('A', 'B') })
+      expect(done).toBe('approved')
+      expect(await phases().currentPhase(htxC)).toBe('B')
+      const [change] = await phases().history(htxC)
+      expect(change).toMatchObject({ fromPhase: 'A', toPhase: 'B', requestedById: 'm1', approvedById: 'm2', difference: difference('A', 'B') })
+      expect(await phases().approveRequest({ htxProfileId: htxC, requestId: pending!.id, approverId: 'm3', difference: difference('A', 'B') })).toBe('not_pending')
+    })
+
+    it('two approvals of requests for the same step: one wins and the other finds the step no longer adjacent or not pending', async () => {
+      const toC = await phases().createRequest({ htxProfileId: htxC, toPhase: 'C', requestedById: 'm1', difference: difference('B', 'C') })
+      const results = await Promise.all([
+        phases().approveRequest({ htxProfileId: htxC, requestId: toC.id, approverId: 'm2', difference: difference('B', 'C') }),
+        phases().approveRequest({ htxProfileId: htxC, requestId: toC.id, approverId: 'm3', difference: difference('B', 'C') }),
+      ])
+      expect(results.sort()).toEqual(['approved', 'not_pending'])
+      expect(await phases().currentPhase(htxC)).toBe('C')
+    })
+
+    it('counts the labelled flat files of Areas and Resources that no managed document has adopted', async () => {
+      const code = `DLC${run}`
+      const label = (key: string, level: string) => prisma.$executeRaw`
+        INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at) VALUES (${id('lbl')}, ${code}, ${key}, ${level}::core.document_classification, 'm', CURRENT_TIMESTAMP)`
+      await label(`para/${code}/Resources/a/x.md`, 'PUBLIC')
+      await label(`para/${code}/Areas/a/y.md`, 'INTERNAL')
+      await label(`para/${code}/Resources/a/secret.md`, 'SECRET')
+      await label(`para/${code}/Projects/a/p.md`, 'PUBLIC')
+      await label(`para/${code}/Areas/Journal/j.md`, 'PUBLIC')
+      expect(await phases().countLabelledFlatFiles(code)).toBe(2)
+    })
+  })
+
   it('attaches the audit trigger to all six tables', async () => {
     const rows = await prisma.$queryRaw<{ relname: string }[]>`
       SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace

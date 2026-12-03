@@ -58,6 +58,8 @@ import { documentRoot } from '@/domain/document/document-namespace'
 import { documentLabelKey, type DocumentLevel } from '@/domain/document/document-classification'
 import { effectiveDocumentLevel } from '@/domain/document/effective-level'
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import type { RagAudience } from '@/domain/document/rag-scope'
+import type { RagSource } from '@/application/document/document-rag.service'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
 
 const AI_IGNORE_FILE = '.ai-ignore'
@@ -84,6 +86,8 @@ export class ChatbotUseCase {
     private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>,
     private snapshots?: CooperativeSnapshotPort,
     private loadLabels?: (htxCode: string, keys: string[]) => Promise<ReadonlyMap<string, DocumentLevel>>,
+    /** With the document lifecycle on: the phase (A, B, C) and the catalogue documents the single gate admits for this reader. */
+    private ragSource?: (audience: RagAudience) => Promise<RagSource>,
   ) {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
@@ -303,17 +307,33 @@ export class ChatbotUseCase {
   /** The passages that match the question, from the HTX's Resources and Areas, plus a note for each unreadable PDF. */
   private async technicalContext(question: string, storage: DocumentStoragePort, htxCode: string): Promise<{ text: string; sources: string[] }> {
     const root = documentRoot(htxCode)
-    const classify = isDocumentClassificationEnabled()
-    const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify)))
-    const files = folders.flat().sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+    // The outside model exists only with DXOS_EXTERNAL_LLM on and a key (the constructor), so the audience follows the client.
+    const rag = this.ragSource ? await this.ragSource(this.client ? 'external_model' : 'local_model') : null
+    const phase = rag?.phase ?? 'A'
+    // Lifecycle on: a flat file is read only with a label, so a file nobody labelled never reaches the assistant.
+    const classify = isDocumentClassificationEnabled() || rag !== null
+    if (rag && phase === 'A') logger.info('RAG shadow: documents phase B would add', { phase, would_enter: rag.managed.length })
+    const folders = phase === 'C' ? [] : await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify, rag?.internalAllowed ?? true)))
+    // From phase B a file that a managed document holds a copy of is read through the copy only.
+    const files = folders.flat().filter(f => !(rag && phase !== 'A' && rag.adoptedKeys.has(f.key))).sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
     const keys = new Set(files.map(f => f.key))
     const candidates = files
       .filter(f => f.name.endsWith('.pdf') || ((f.name.endsWith('.txt') || f.name.endsWith('.md')) && !f.name.endsWith(PDF_SIDECAR_SUFFIX)))
       .slice(0, MAX_DOCS)
+    // shortcut: a managed PDF is not read (its text sidecar would be written inside the immutable store); only .md and .txt versions, until the extraction is moved out.
+    const managed = phase === 'A' || !rag ? [] : rag.managed.filter(doc => /\.(md|txt)$/i.test(doc.fileName)).slice(0, MAX_DOCS)
 
     let extractions = 0
     const docs: PassageDoc[] = []
     const unreadable: string[] = []
+    await Promise.all(managed.map(async doc => {
+      try {
+        const text = await storage.getDocumentContent(doc.key)
+        docs.push({ key: doc.key, name: `${doc.title} (bản ${doc.versionNo})`, text, ai: !hasAiOptOut(text) })
+      } catch (err) {
+        logger.error(`Failed to read managed doc ${doc.documentId}`, { error: err })
+      }
+    }))
     await Promise.all(candidates.map(async file => {
       try {
         if (!file.name.endsWith('.pdf')) {
@@ -343,7 +363,7 @@ export class ChatbotUseCase {
   }
 
   /** Files under a folder and its subfolders; a folder holding a `.ai-ignore` file is left out with everything below it. */
-  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean): Promise<DocumentItem[]> {
+  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean, internalAllowed = true): Promise<DocumentItem[]> {
     const items = await storage.listDocuments(folder)
     if (items.some(i => !i.isDir && i.name === AI_IGNORE_FILE)) return []
     let files = items.filter(i => !i.isDir)
@@ -354,11 +374,11 @@ export class ChatbotUseCase {
         const label = labels?.get(key)
         if (this.client) return label === 'PUBLIC'
         const level = effectiveDocumentLevel({ managed: false, key, label })
-        return level === 'PUBLIC' || level === 'INTERNAL'
+        return level === 'PUBLIC' || (level === 'INTERNAL' && internalAllowed)
       })
     }
     if (depth >= MAX_FOLDER_DEPTH) return files
-    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify)))
+    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify, internalAllowed)))
     return [...files, ...nested.flat()]
   }
 

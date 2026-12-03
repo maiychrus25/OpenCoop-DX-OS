@@ -135,6 +135,18 @@ Retrieve chat history.
 | `GET /api/documents/{id}/history` | theo vai | các lần công bố theo thời gian và các phiên bản vai đó được thấy |
 | `PUT /api/documents/{id}/classification` | quản lý | `{ classification, ai_allowed?, reason? }`; hạ mức cần `reason` (`REASON_REQUIRED` 400); ghi sự kiện `document.classification.changed` có mức cũ và mới |
 
+**Phạm vi đọc của trợ lý (WP07-02, cùng cờ `DXOS_DOC_LIFECYCLE`).** Chỉ quản lý; vai khác trả 403, cờ tắt trả 404.
+
+| Route | Ghi chú |
+|---|---|
+| `GET /api/documents/rag-phase` | `{ data: { phase: A\|B\|C, pending, history } }`; `history` là bản ghi chỉ thêm (`from_phase`, `to_phase`, `requested_by_id`, `approved_by_id`, `approved_at`, `difference`) |
+| `POST /api/documents/rag-phase` | `{ to_phase }` → 201 `{ from_phase, to_phase, difference, id }`. Chỉ một bước (A→B, B→A, B→C, C→B), sai bước → 409 `PHASE_STEP_NOT_ALLOWED`. Yêu cầu mới thay yêu cầu đang chờ cũ (`SUPERSEDED`) |
+| `POST /api/documents/rag-phase/requests/{id}/approve` | quản lý khác người yêu cầu (người yêu cầu → 403 `SELF_APPROVAL_FORBIDDEN`); đo lại `difference` lúc duyệt rồi ghi cùng người yêu cầu, người duyệt, thời điểm. `REQUEST_NOT_PENDING`, `PHASE_STEP_NOT_ALLOWED` 409 |
+
+`difference` = `{ from, to, entering: [{ id, level }], leaving: [{ id, level }], legacy_files_entering, legacy_files_leaving }`: tài liệu quản lý vào hoặc ra khỏi tầm đọc (theo id và mức) và số tệp phẳng đã gắn nhãn `PUBLIC` hoặc `INTERNAL`. Tài liệu chưa có nhãn không bao giờ nằm trong `entering`; khi có mức khác `PUBLIC` hay `INTERNAL` trong `entering`, yêu cầu và phê duyệt bị từ chối 409 `UNLABELLED_WOULD_ENTER`.
+
+Chatbot kỹ thuật (`POST /api/chatbot`, `type: technical`) và công cụ Telegram `documents` khi cờ bật: giai đoạn A đọc tệp phẳng như trước nhưng luôn đòi nhãn (tệp chưa gắn nhãn không vào lời nhắc), ghi nhật ký số tài liệu mà giai đoạn B sẽ thêm (chỉ số đếm); giai đoạn B đọc danh mục (phiên bản hiệu lực) cộng tệp phẳng đã gắn nhãn chưa được nhận; giai đoạn C chỉ đọc danh mục. Trích dẫn nêu số phiên bản ("Tên (bản 2)"). Mô hình ngoài (`DXOS_EXTERNAL_LLM=true` và có khóa) chỉ nhận `PUBLIC`; kế toán và nông dân không bao giờ nhận `INTERNAL`; `SECRET`, `CONFIDENTIAL`, chưa phân loại, Projects, Archives và thư mục hệ thống không bao giờ vào. Công cụ Telegram liệt kê thư mục từ cây tệp và tệp từ danh mục (đã lọc theo vai, cán bộ không thấy `SECRET`).
+
 Route công khai `GET /api/lot/{lot_code}/certificate?key=`: khi cờ bật, khóa `_store/` chỉ được phục vụ nếu nằm trong `certificate_keys` của lô, là phiên bản hiệu lực đã duyệt của tài liệu `PUBLIC` và quét sạch; ngược lại 403. Khóa `_store/` vẫn bị từ chối lúc gắn vào lô.
 
 ## Partner Map (Manager)

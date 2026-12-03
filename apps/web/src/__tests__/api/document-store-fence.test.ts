@@ -114,6 +114,7 @@ describe('lifecycle on: every old path refuses _store/', () => {
       { name: '_store', size: 0, uploadDate: new Date(), key: 'para/TC/_store/', isDir: true },
       { name: 'Areas', size: 0, uploadDate: new Date(), key: 'para/TC/Areas/', isDir: true },
     ])
+    mock(prisma.$queryRaw).mockResolvedValue([]) // the catalogue is empty; the files of this tool come from it
     const out = await documentsTool.run({ tenant: { userId: 'm1', role: 'manager', htxCode: 'TC', htxProfileId: 'htx-tc' }, userName: 'M', householdId: null, telegramUserId: '1', chatId: 1 }, {}, new Date())
     expect(out.lines).toEqual(['Areas/'])
   })

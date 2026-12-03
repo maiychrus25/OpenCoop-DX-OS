@@ -9,6 +9,8 @@ import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentRecord, VersionRecord } from '@/domain/document/document-lifecycle'
 import type { CatalogRow, DocumentLifecyclePort, PublicationRow, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
 import type { DocumentObjectStore, ScanStatus } from '@/domain/document/ports/document-object-store.port'
+import type { ApprovePhaseOutcome, DocumentRagPhasePort, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
+import { isAdjacentPhase, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { decidePublication } from '@/domain/document/publication-rules'
 import { NotFoundError } from '@/domain/errors'
 
@@ -164,4 +166,36 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
   async isPublishedPublicKey(_htxCode: string, key: string) {
     return this.documents.some((d) => d.classification === 'PUBLIC' && d.state === 'ACTIVE' && this.versions.some((v) => v.id === d.currentVersionId && v.storageKey === key && v.reviewState === 'APPROVED'))
   }
+}
+
+/** In-memory phase record with the rules of the SQL repository: one pending request, adjacent steps, two people, append-only changes. */
+export class FakeRagPhasePort implements DocumentRagPhasePort {
+  requests: (RagPhaseRequest & { htxProfileId: string })[] = []
+  changes: (RagPhaseChange & { htxProfileId: string })[] = []
+  labelledFlatFiles = 0
+  adopted = new Set<string>()
+
+  async currentPhase(htx: string): Promise<RagPhase> { return this.changes.filter((c) => c.htxProfileId === htx).at(-1)?.toPhase ?? 'A' }
+  async pendingRequest(htx: string) { return this.requests.find((r) => r.htxProfileId === htx && r.status === 'PENDING') ?? null }
+  async findRequest(htx: string, id: string) { return this.requests.find((r) => r.htxProfileId === htx && r.id === id) ?? null }
+  async history(htx: string) { return this.changes.filter((c) => c.htxProfileId === htx) }
+  async createRequest(input: { htxProfileId: string; toPhase: RagPhase; requestedById: string; difference: RagDifference }) {
+    for (const r of this.requests) if (r.htxProfileId === input.htxProfileId && r.status === 'PENDING') r.status = 'SUPERSEDED'
+    const request = { id: randomUUID(), htxProfileId: input.htxProfileId, toPhase: input.toPhase, status: 'PENDING' as const, requestedById: input.requestedById, requestedAt: new Date(), difference: input.difference }
+    this.requests.push(request)
+    return request
+  }
+  async approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; difference: RagDifference }): Promise<ApprovePhaseOutcome> {
+    const request = await this.findRequest(input.htxProfileId, input.requestId)
+    if (!request) return 'not_found'
+    if (request.status !== 'PENDING') return 'not_pending'
+    if (request.requestedById === input.approverId) return 'self_approval'
+    const from = await this.currentPhase(input.htxProfileId)
+    if (!isAdjacentPhase(from, request.toPhase)) return 'not_adjacent'
+    this.changes.push({ id: randomUUID(), htxProfileId: input.htxProfileId, seq: this.changes.length + 1, fromPhase: from, toPhase: request.toPhase, requestedById: request.requestedById, approvedById: input.approverId, approvedAt: new Date(), difference: input.difference })
+    request.status = 'APPROVED'
+    return 'approved'
+  }
+  async countLabelledFlatFiles() { return this.labelledFlatFiles }
+  async adoptedFlatKeys() { return this.adopted as ReadonlySet<string> }
 }
