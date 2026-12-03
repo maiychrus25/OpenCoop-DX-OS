@@ -270,6 +270,25 @@ jobs:
           set -o pipefail
           bash platform/tests/release-audit-redaction.sh 2>&1 | tee -a "$RUNNER_TEMP/probe-output.txt"
 
+      # What exactly this run accepted (ADR 0007, decision 4): commit, images, schema, plugins and flag values, no secrets.
+      # Written into the directory that is scrubbed and uploaded below. The step fails when the script fails, and then no manifest
+      # file exists: a gate artifact must never look written when it is not. It runs with always(), so it hides no probe failure.
+      - name: Write the release manifest
+        if: always()
+        shell: bash
+        run: |
+          M="$RUNNER_TEMP/release-manifest.json"
+          if bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
+              --commit "${{ needs.prepare.outputs.ref }}" \
+              --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
+              > "$M.tmp"; then
+            mv "$M.tmp" "$M"
+          else
+            rm -f "$M.tmp"
+            echo "::error::release manifest was not written"
+            exit 1
+          fi
+
       - name: Collect compose logs
         if: always()
         run: |
@@ -285,7 +304,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt; do
+          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -311,6 +330,7 @@ jobs:
             ${{ runner.temp }}/compose-ps.txt
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
+            ${{ runner.temp }}/release-manifest.json
             apps/web/test-results/
           if-no-files-found: warn
 
@@ -371,6 +391,7 @@ jobs:
         shell: bash
         run: bash platform/tests/release-upgrade.sh rollback 2>&1 | tee "$RUNNER_TEMP/upgrade-4-rollback.txt"
 
+      # No release manifest here: the stack ends as the rolled-back 1.45.0 one on the candidate's schema, so it would not say what was accepted; the acceptance job records the candidate (same commit, same images).
       # Same scrub as the boot job: blank every generated value in the files before they are uploaded. Fails closed.
       - name: Scrub secrets from the artifact files
         id: scrub
