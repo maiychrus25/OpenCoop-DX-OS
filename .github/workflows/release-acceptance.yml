@@ -4,7 +4,7 @@
 name: Release Acceptance
 
 # Boots the RELEASE stack (docker-compose.release.yml, no demo overlay, production Keycloak realm) from images built at
-# the commit under test, then runs platform/tests/release-acceptance.sh against it. CI Quality Gate only boots the dev
+# the commit under test (or, in pull mode, the published images of a release), then runs platform/tests/release-acceptance.sh against it. CI Quality Gate only boots the dev
 # stack; this is the real-stack evidence for the Release Gate. Not part of ci.yml so ordinary PRs pay no extra minutes.
 on:
   workflow_dispatch:
@@ -233,7 +233,8 @@ jobs:
             local rc=0
             # shellcheck disable=SC2086  # $COMPOSE is a command with flags, split on purpose
             timeout -k 10 120 $COMPOSE exec -T keycloak "$@" || rc=$?
-            [ "$rc" -ne 124 ] || echo "::error::kcadm did not finish in 120 s: the piped password did not arrive (issue #254)" >&2
+            # 124: TERM ended it; 137: the exec client ignored TERM and -k sent KILL.
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::kcadm did not finish in 120 s: the piped password did not arrive (issue #254)"; fi
             return "$rc"
           }
           # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN must expand inside the container, as in the README
