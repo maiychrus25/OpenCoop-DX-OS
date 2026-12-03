@@ -14,6 +14,8 @@
 --   DROP FUNCTION core.metric_definitions_guard();
 --   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow';
 --   COMMIT;
+-- After a rollback to the previous release, its init scripts restore the older audit.capture_row(), and an owner or change-note edit on
+-- core.metric_definitions then fails with "no field id" until the newer init scripts run again; nothing else writes that table.
 BEGIN;
 
 -- CreateTable

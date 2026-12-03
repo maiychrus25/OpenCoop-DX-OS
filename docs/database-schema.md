@@ -166,7 +166,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 
 Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được; kiểm toán sẽ chép mọi con số đã lưu vào nhật ký).
 
-**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi.
+**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi. Hàm `audit.capture_row()` chỉ cho `metric_definitions` (khoá `metric_id` + `version`, không có cột `id`) ghi mã dòng `metric_id@version`; bảng nào khác không có `id` bị từ chối với lỗi `audit.capture_row: <bảng> has no id`, không bao giờ ghi mã dòng rỗng. Khi lùi về bản phát hành trước, script init của bản đó đặt lại `audit.capture_row()` cũ, và sửa chủ chỉ số hoặc ghi chú đổi trên `core.metric_definitions` sẽ lỗi "no field id" cho tới khi chạy lại script init mới; không có gì khác ghi vào bảng đó.
 
 ### `households`
 **Schema:** `core`

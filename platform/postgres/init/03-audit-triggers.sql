@@ -21,6 +21,7 @@ DECLARE
   v_new jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
   v_changed jsonb;
   v_last4 jsonb;
+  v_row_id text;
 BEGIN
   IF TG_TABLE_NAME = 'households' THEN
     -- Which personal fields changed, by name only (computed from the raw values before they are redacted).
@@ -43,9 +44,11 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN v_old := v_old || jsonb_build_object('_redacted_changed', '[]'::jsonb);
     END IF;
   END IF;
-  -- The row id is the `id` column; core.metric_definitions has none (its key is metric_id + version), so it reads `metric_id@version`.
-  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP,
-    coalesce(v_new ->> 'id', v_old ->> 'id', concat_ws('@', coalesce(v_new, v_old) ->> 'metric_id', coalesce(v_new, v_old) ->> 'version')),
+  -- The row id is the `id` column; only core.metric_definitions (key metric_id + version) reads `metric_id@version`. Any other table without an id is refused, never logged with an empty id.
+  v_row_id := coalesce(v_new ->> 'id', v_old ->> 'id',
+    CASE WHEN TG_TABLE_NAME = 'metric_definitions' THEN concat_ws('@', coalesce(v_new, v_old) ->> 'metric_id', coalesce(v_new, v_old) ->> 'version') END);
+  IF v_row_id IS NULL THEN RAISE EXCEPTION 'audit.capture_row: % has no id', TG_TABLE_NAME; END IF;
+  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP, v_row_id,
     audit.current_actor(), v_old, v_new);
   RETURN NULL;
 END $$;

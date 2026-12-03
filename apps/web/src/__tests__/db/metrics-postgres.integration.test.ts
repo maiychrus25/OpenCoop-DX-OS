@@ -165,6 +165,36 @@ maybe('metric registry on a real Postgres', () => {
       })).rejects.toBeInstanceOf(Done)
     })
 
+    // audit.capture_row() fails closed: only metric_definitions may build its row id from metric_id@version; a table with neither an id column nor that exception is refused.
+    it('refuses a write to disease_labels (no id column) with "has no id" and writes no audit row', async () => {
+      const outcome = await attempt(`DO $$
+        DECLARE n0 bigint; n1 bigint;
+        BEGIN
+          SELECT count(*) INTO n0 FROM audit.events WHERE table_name = 'disease_labels';
+          BEGIN
+            INSERT INTO app_tea.disease_labels (code, name_vi, "group", is_target, sort_order) VALUES ('ZZ-${run}', 'Thử', 'OTHER', false, 999);
+            RAISE EXCEPTION 'the insert was not refused';
+          EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM NOT LIKE '%has no id%' THEN RAISE; END IF;
+          END;
+          SELECT count(*) INTO n1 FROM audit.events WHERE table_name = 'disease_labels';
+          IF n1 <> n0 THEN RAISE EXCEPTION 'an audit row was written'; END IF;
+          RAISE EXCEPTION 'refused-clean';
+        END $$`)
+      expect(outcome).toContain('refused-clean')
+    })
+
+    it('still uses the id column as the audit row id for a table that has one (a household, rolled back here)', async () => {
+      class Done extends Error {}
+      const hid = `audit-id-${run}`
+      await expect(prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`INSERT INTO core.households (id, name, phone, address, updated_at) VALUES ($1, 'Audit Id', $2, 'x', now())`, hid, `0${run.slice(-9)}`)
+        const rows = await tx.$queryRawUnsafe<{ row_id: string }[]>("SELECT row_id FROM audit.events WHERE table_name = 'households' AND op = 'INSERT' AND row_id = $1", hid)
+        expect(rows).toHaveLength(1)
+        throw new Done('roll back')
+      })).rejects.toBeInstanceOf(Done)
+    })
+
     it('lets the status of a definition advance (rolled back here), one step or two, and not back', async () => {
       class Done extends Error {}
       await expect(prisma.$transaction(async (tx) => {
