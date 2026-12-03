@@ -176,7 +176,7 @@ checks = [
     ("intact", all(s in text for s in ("2000000 đ", "250 kg", "LOT-SMOKE-W310"))),
 ]
 print("called=" + str(int(bool(calls))), *[n + "=" + str(int(ok)) for n, ok in checks])')" \
-  "called=1 number=1 stk=1 coordinates=1 intact=1" "the request to the external provider masks the number after "tài khoản" (phone or account rule), the STK account number and the coordinates, and keeps the amount, weight and lot code (1.46.0 redaction)"
+  "called=1 number=1 stk=1 coordinates=1 intact=1" "the request to the external provider masks the number after tài khoản (phone or account rule), the STK account number and the coordinates, and keeps the amount, weight and lot code (1.46.0 redaction)"
 psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4']" >/dev/null
 psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4')" >/dev/null
 psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null
