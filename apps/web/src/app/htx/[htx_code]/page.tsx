@@ -34,7 +34,7 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
     where: { htx_code: params.htx_code },
     include: {
       lots: {
-        where: { status: 'READY' },
+        where: { status: 'QR_EXPORTED' }, // same rule as /q/<lot_code>: only a lot with an exported QR is public
         orderBy: { created_at: 'desc' },
         take: 20, // Add limit for performance
       },

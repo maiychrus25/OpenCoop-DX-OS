@@ -80,6 +80,25 @@ test('anonymous /q/<code> shows a DRAFT and a READY lot exactly like an unknown 
   expect(exported.html).toContain('Fake Commodity Probe Exported')
 })
 
+test('anonymous /htx/<code> lists the exported lot and neither the DRAFT nor the READY lot (text and HTML)', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000' })
+  try {
+    const page = await context.newPage()
+    await page.goto(`/htx/${COOPS.TC.code}`)
+    const text = await page.locator('body').innerText()
+    const html = await page.content()
+    // Fails clearly when release-lots.sql was not loaded: the exported lot would then be missing.
+    expect(text, 'the fixture lot is exported: run release-lots.sql first').toContain(LOT.exported)
+    for (const code of [LOT.draft, LOT.ready]) {
+      expect(text, `${code} must not be listed`).not.toContain(code)
+      expect(html, `${code} must not be in the HTML`).not.toContain(code)
+    }
+    for (const value of ['Fake Commodity Probe Draft', 'Fake Commodity Probe Ready']) expect(html, value).not.toContain(value)
+  } finally {
+    await context.close()
+  }
+})
+
 test('the label page of a lot that is not exported shows "Xuất QR trước khi in tem"; an exported lot gets its label', async ({ page }) => {
   await managerPage(page)
   for (const code of [LOT.draft, LOT.ready]) {

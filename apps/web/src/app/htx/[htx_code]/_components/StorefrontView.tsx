@@ -82,7 +82,7 @@ export function StorefrontView({ htx, careLink }: StorefrontViewProps) {
                   </div>
                 </div>
                 <div className={styles.lotActions}>
-                  <Pill tone="blue">READY</Pill>
+                  <Pill tone="blue">Đã xuất QR</Pill>
                   <Button variant="primary">Liên hệ</Button>
                 </div>
               </div>
