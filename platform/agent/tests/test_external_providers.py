@@ -168,6 +168,7 @@ def test_redaction_masks_phone_email_and_identity_numbers_but_not_ids():
         ("số tài khoản: 1234 5678 9012", f"số tài khoản: {MASK}"),
         ("STK:1234567890", f"STK:{MASK}"),
         ("Số TK 19036 8822 1012 Techcombank", f"Số TK {MASK} Techcombank"),
+        ("STK 1234 567890123", f"STK {MASK}"),
         ("tại 21.0285,105.8542", f"tại {MASK}"),
         ("vị trí 21.028511, 105.854200", f"vị trí {MASK}"),
         ("21.0285, 105.8542", MASK),

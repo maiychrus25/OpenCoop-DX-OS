@@ -22,8 +22,8 @@ def redact_text(text: str) -> str:
     """Replace e-mail addresses, Vietnamese phone numbers, 9- or 12-digit identity numbers, account numbers after an account word and latitude-longitude pairs."""
     text = EMAIL_RE.sub(MASK, text)
     text = PHONE_RE.sub(MASK, text)
-    text = ID_NUMBER_RE.sub(MASK, text)
     text = ACCOUNT_RE.sub(lambda m: m.group(1) + MASK, text)
+    text = ID_NUMBER_RE.sub(MASK, text)
     return COORDINATE_RE.sub(MASK, text)
 
 
