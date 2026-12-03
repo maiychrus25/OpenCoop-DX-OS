@@ -310,3 +310,19 @@ def test_workflow_override_probe_sets_the_flag_and_checks_the_container():
     # The probe fails unless the container really has the flag and the production marker.
     assert '[ "$FLAG" = "1" ]' in run and '[ "$MARKER" = "production" ]' in run
     assert "release-workspace-demo-off" in run
+    # The web logs of the earlier run are kept before the recreate, scrubbed and uploaded, and web answers before the spec starts.
+    assert "compose-web-before-override.log" in run
+    assert "--retry" in run and "http://localhost:3000/login" in run
+    scrub = next(x for x in steps if x.get("id") == "scrub")
+    assert "compose-web-before-override.log" in scrub["run"]
+    upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact"))
+    assert any(line.strip().endswith("/compose-web-before-override.log") for line in upload["with"]["path"].splitlines())
+
+
+def test_workflow_demo_off_probe_runs_after_the_audit_check_and_before_the_manifest():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = jobs["acceptance"]["steps"]
+    names = [x.get("name", "") for x in steps]
+    demo_off = names.index("Browser probes (release project, Workspace demo off)")
+    # A Workspace failure must not hide the audit evidence: the audit check runs before it, and the manifest still follows it.
+    assert names.index("Check the audit trail for the household writes") < demo_off < names.index("Write the release manifest")
