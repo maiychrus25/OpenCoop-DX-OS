@@ -150,6 +150,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
     'POST /api/documents/upload',
+    'PUT /api/documents/label',
     'GET /api/app-store',
     'GET /api/app-store/apps/[id]',
     'GET /api/app-store/apps/[id]/screenshots/[position]',

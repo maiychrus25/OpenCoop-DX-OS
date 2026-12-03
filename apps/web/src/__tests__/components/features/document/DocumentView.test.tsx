@@ -18,6 +18,34 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => new Response(JSON.stringify({ data: { documents: [] } }))) as unknown as typeof fetch
 })
 
+test('manager sees and can save a file classification when enabled', async () => {
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ data: { documents } }) })
+    .mockResolvedValueOnce({ ok: false })
+    .mockResolvedValueOnce({ ok: true })
+  render(<DocumentView htxCode="TC" canLabel />)
+  const selector = await screen.findByRole('combobox', { name: 'Phân loại report.pdf' })
+  expect(selector).toHaveDisplayValue('Mật (mặc định)')
+  expect(screen.getAllByRole('combobox')).toHaveLength(2)
+  expect(screen.queryByRole('combobox', { name: 'Phân loại folder' })).not.toBeInTheDocument()
+  fireEvent.change(selector, { target: { value: 'SECRET' } })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không lưu được nhãn')
+  expect(selector).toHaveDisplayValue('Mật (mặc định)')
+  fireEvent.change(selector, { target: { value: 'SECRET' } })
+  await waitFor(() => expect(selector).toHaveDisplayValue('Tối mật'))
+  expect(global.fetch).toHaveBeenLastCalledWith('/api/documents/label', expect.objectContaining({
+    method: 'PUT',
+    body: JSON.stringify({ key: documents[0].key, classification: 'SECRET' }),
+  }))
+})
+
+test.each([undefined, 'officer'] as const)('hides classification controls with the flag off or officer variant %s', async variant => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { documents } }) })
+  render(<DocumentView htxCode="TC" variant={variant} canLabel={variant === 'officer'} />)
+  await screen.findByText('report.pdf')
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+})
+
 test('the market reports entry reads the shared folder and offers no upload', async () => {
   render(<DocumentView htxCode="TC" />)
   await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(`/api/documents?path=${encodeURIComponent('para/TC/Projects/')}`))

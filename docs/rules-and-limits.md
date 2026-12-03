@@ -1015,6 +1015,12 @@ Rule: URL tải tệp của mini-app (POST /files/download-url) hết hạn sau 
 
 > Bảng cũ liệt kê thêm bucket `agrimarket-public` (thư mục `qr-codes/`) và các thư mục `disease-photos/`, `documents/`, `journal-photos/`. Mã hiện không dùng bucket công khai nào và không ghi vào các thư mục đó: chỉ có `agrimarket-private` với khoá `para/<htx>/...`; trang `/q` và `/htx` công khai đọc dữ liệu qua máy chủ chứ không đọc thẳng từ bucket.
 
+**Phân loại tài liệu (W3-30, W3-31).** `DXOS_DOC_CLASSIFICATION` mặc định tắt. Web đọc cờ trong lúc chạy, nhận `1` hoặc `true`. Khi bật, nhãn do quản lý gắn được ưu tiên. Tệp chưa có nhãn trong `Certificates/` của HTX có mức `PUBLIC` mặc định, các tệp khác có mức `CONFIDENTIAL`. Bản trích `.pdf.txt` dùng mức của PDF gốc.
+
+- Chatbot kỹ thuật với mô hình nội bộ bỏ qua tệp `CONFIDENTIAL` và `SECRET` khi bật cờ. Quy tắc `.ai-ignore` và `ai: false` vẫn áp dụng.
+- Khi Groq được bật qua `DXOS_EXTERNAL_LLM=true`, chatbot chỉ lấy đoạn trích từ tài liệu được gắn nhãn `PUBLIC` rõ ràng, kể cả khi cờ phân loại tắt. Gắn nhãn không tự xuất bản tệp hay đổi chính sách bucket. Luồng xuất bản chứng nhận qua truy vết vẫn theo điều kiện của hồ sơ chứng nhận.
+- Cán bộ bị từ chối cấp URL P.A.R.A mới cho tệp `SECRET`. URL đã cấp giữ nguyên thời hạn ký. Tắt cờ để trở về luồng cấp URL cũ. Việc bật cờ rộng rãi chờ thẩm định pháp lý theo câu trả lời 8 của chủ dự án.
+
 ### 3.14 Số đo xưởng sao sấy (v1.25.0)
 
 - Chủ đề MQTT `htx/<HTX>/batch/<batch_code>/<sensor>`; tài khoản thiết bị chỉ được ghi dưới HTX của mình (cùng ACL với chủ đề `plot`).
