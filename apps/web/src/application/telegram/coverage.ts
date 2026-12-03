@@ -216,6 +216,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/debug/session',
     'GET /api/seed-farmer',
     'GET /api/health',
+    'GET /api/ready',
     'GET /api/ngsi-ld/v1/entities',
     'GET /api/iot/ngsi-ld/parcels/[code]',
     'GET /api/notifications/stream',

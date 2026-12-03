@@ -50,6 +50,8 @@ export function resolveAuthRedirect(
         lowerPath === '/api/auth' ||
         lowerPath.startsWith('/api/health') ||
         lowerPath === '/api/health/' ||
+        lowerPath === '/api/ready' ||
+        lowerPath === '/api/ready/' ||
         lowerPath.startsWith('/api/dev-login') ||
         lowerPath.startsWith('/api/internal/') ||
         // MCP routes verify the person's dxos-mcp bearer token themselves; an MCP client never has a session.
@@ -114,5 +116,5 @@ export default auth((req) => {
 })
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|sw\\.js|workbox-.*\\.js|manifest\\.json|dxos-app\\.css|icon-\\d+x\\d+\\.png|api/auth|api/health|api/dev-login|sample-certificate\\.pdf|images/(?:tea-hills-(?:sunrise|mist)|auth-hills)\\.jpg).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|sw\\.js|workbox-.*\\.js|manifest\\.json|dxos-app\\.css|icon-\\d+x\\d+\\.png|api/auth|api/health|api/ready|api/dev-login|sample-certificate\\.pdf|images/(?:tea-hills-(?:sunrise|mist)|auth-hills)\\.jpg).*)'],
 }
