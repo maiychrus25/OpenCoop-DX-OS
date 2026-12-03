@@ -207,7 +207,6 @@ describe('organization-vitality domain', () => {
 })
 
 describe('state and diagnosis come only from measured pillars (WP04 review round)', () => {
-  const FOUNDATIONAL = 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
 
   it('finance unmeasured (expense only) cannot set cash_strained: foundational, and the text names no pillar', () => {
     const sig = healthySignals()
@@ -215,7 +214,7 @@ describe('state and diagnosis come only from measured pillars (WP04 review round
     const snap = compute(sig)
     expect(snap.pillars[0].reasonCode).toBe('no_income')
     expect(snap.state).toBe('foundational')
-    expect(snap.diagnosisVi).toBe(FOUNDATIONAL)
+    expect(snap.diagnosisVi).toBe('Chưa đo được Tài chính & Dòng tiền; cần bổ sung dữ liệu để chẩn đoán.')
   })
 
   it('market unmeasured (no prior period) with unattended handoffs cannot set market_slowdown', () => {
@@ -224,7 +223,7 @@ describe('state and diagnosis come only from measured pillars (WP04 review round
     const snap = compute(sig)
     expect(snap.pillars[3].reasonCode).toBe('no_prior_period')
     expect(snap.state).toBe('foundational')
-    expect(snap.diagnosisVi).toBe(FOUNDATIONAL)
+    expect(snap.diagnosisVi).toBe('Chưa đo được Khách hàng & Thị trường; cần bổ sung dữ liệu để chẩn đoán.')
   })
 
   it('governance unmeasured (only pending proposals) cannot set ops_bottleneck; the diagnosis does not blame governance', () => {
@@ -309,5 +308,118 @@ describe('reason codes for partial evidence (WP04 review round)', () => {
     expect(pillarNoScoreLabelVi(noAssets)).toBe('Chưa đủ bằng chứng')
     sig.governance = { ...sig.governance, hasData: false, pendingProposals: 0 }
     expect(pillarNoScoreLabelVi(compute(sig).pillars[4])).toBe('Chưa có dữ liệu') // nothing_decided, nothing recorded
+  })
+})
+
+describe('a strong pillar never sets a problem state (WP04 round 3)', () => {
+  it('finance 100, people 100, governance 93 with a 26 h median is not ops_bottleneck', () => {
+    const sig = healthySignals()
+    sig.finance = { hasData: true, income30dVnd: 100_000_000, expense30dVnd: 0, netCashflow30dVnd: 100_000_000, postingCount30d: 12, overdueSettlements: 0 }
+    sig.people = { hasData: true, activeMembers: 10, totalMembers: 10, linkedAccounts: 10, departmentCount: 2 }
+    sig.governance = { hasData: true, proposalsDecided30d: 10, proposalsApproved30d: 10, pendingProposals: 0, pendingOver24h: 0, medianDecisionHours: 26 }
+    sig.operations.hasData = false
+    sig.market.hasData = false
+    const snap = compute(sig)
+    expect(snap.pillars.map((p) => p.score)).toEqual([100, 100, null, null, 93])
+    expect(snap.pillars[4].status).toBe('strong')
+    expect(snap.state).not.toBe('ops_bottleneck')
+    expect(snap.diagnosisVi).not.toContain('giải tỏa quy trình')
+  })
+
+  it('all five measured, governance strong with a 26 h median: thriving, not a bottleneck', () => {
+    const sig = healthySignals()
+    sig.governance.medianDecisionHours = 26
+    const snap = compute(sig)
+    expect(snap.pillars[4].status).toBe('strong')
+    expect(snap.state).toBe('thriving')
+  })
+
+  it('a strong market with one unattended handoff is not market_slowdown; a watch market with two is', () => {
+    const strong = healthySignals()
+    strong.market = { hasData: true, salesCount30d: 8, prevSalesCount30d: 4, customerSessions30d: 4, unattendedHandoffs: 1 }
+    const strongSnap = compute(strong)
+    expect(strongSnap.pillars[3].status).toBe('strong')
+    expect(strongSnap.state).toBe('thriving')
+    const weak = healthySignals()
+    weak.market = { hasData: true, salesCount30d: 8, prevSalesCount30d: 4, customerSessions30d: 4, unattendedHandoffs: 2 }
+    const weakSnap = compute(weak)
+    expect(weakSnap.pillars[3].status).not.toBe('strong')
+    expect(weakSnap.state).toBe('market_slowdown')
+  })
+
+  it('a non-strong finance still sets cash_strained from overdue settlements', () => {
+    const sig = healthySignals()
+    sig.finance = { ...sig.finance, income30dVnd: 100_000_000, netCashflow30dVnd: 10_000_000, expense30dVnd: 90_000_000, overdueSettlements: 2 }
+    const snap = compute(sig)
+    expect(snap.pillars[0].status).not.toBe('strong')
+    expect(snap.state).toBe('cash_strained')
+  })
+
+  it('a non-strong operations with overdue maintenance still sets ops_bottleneck', () => {
+    const sig = healthySignals()
+    sig.operations.overdueMaintenanceAssets = 3
+    const snap = compute(sig)
+    expect(snap.pillars[2].status).not.toBe('strong')
+    expect(snap.state).toBe('ops_bottleneck')
+  })
+
+  it('a non-strong governance with stale proposals still sets ops_bottleneck', () => {
+    const sig = healthySignals()
+    sig.governance = { ...sig.governance, pendingOver24h: 4, medianDecisionHours: 36 }
+    const snap = compute(sig)
+    expect(snap.pillars[4].status).not.toBe('strong')
+    expect(snap.state).toBe('ops_bottleneck')
+  })
+})
+
+describe('deterministic strategy goals follow the measured pillars (WP04 round 3)', () => {
+  const keys = (s: ReturnType<typeof compute>) => buildDeterministicStrategy(s).goals.map((g) => g.key)
+
+  it('all five measured: the goals are unchanged', () => {
+    expect(keys(compute(healthySignals()))).toEqual(['net_cashflow_vnd', 'revenue_30d_vnd', 'active_team_rate', 'asset_compliance_rate', 'decision_sla_hours'])
+  })
+
+  it('finance unmeasured (expenses only): no cash flow or revenue goal', () => {
+    const sig = healthySignals()
+    sig.finance = { hasData: true, income30dVnd: 0, expense30dVnd: 50_000_000, netCashflow30dVnd: -50_000_000, postingCount30d: 3, overdueSettlements: 0 }
+    expect(keys(compute(sig))).toEqual(['active_team_rate', 'asset_compliance_rate', 'decision_sla_hours'])
+  })
+
+  it('market unmeasured: no market-derived goal (the strategy has none) and the other goals stay', () => {
+    const sig = healthySignals()
+    sig.market = { ...sig.market, hasData: false }
+    expect(keys(compute(sig))).toEqual(['net_cashflow_vnd', 'revenue_30d_vnd', 'active_team_rate', 'asset_compliance_rate', 'decision_sla_hours'])
+  })
+
+  it('people, operations and governance unmeasured: their goals are gone too', () => {
+    const sig = healthySignals()
+    sig.people = { ...sig.people, departmentCount: 0 }
+    sig.operations = { ...sig.operations, totalOpsRecords30d: 0 }
+    sig.governance = { ...sig.governance, proposalsDecided30d: 0 }
+    expect(keys(compute(sig))).toEqual(['net_cashflow_vnd', 'revenue_30d_vnd'])
+  })
+})
+
+describe('foundational with measured pillars names what is missing (WP04 round 3)', () => {
+  it('two measured pillars: the diagnosis and the priorities name the unmeasured ones and do not advise standardising', () => {
+    const sig = healthySignals()
+    sig.operations.hasData = false
+    sig.market.hasData = false
+    sig.governance.hasData = false
+    const snap = compute(sig)
+    expect(snap.state).toBe('foundational')
+    expect(snap.diagnosisVi).toBe('Chưa đo được Vận hành & Tài sản, Khách hàng & Thị trường, Nhịp Quyết định & AI; cần bổ sung dữ liệu để chẩn đoán.')
+    const plan = buildDeterministicStrategy(snap)
+    expect(plan.priorities).toHaveLength(3)
+    expect(plan.priorities.every((p) => p.startsWith('Bổ sung dữ liệu cho '))).toBe(true)
+    expect(JSON.stringify(plan)).not.toMatch(/Hoàn thiện danh mục|chuẩn hóa/)
+  })
+
+  it('nothing measured keeps the existing sentences', () => {
+    const sig = healthySignals()
+    for (const k of ['finance', 'people', 'operations', 'market', 'governance'] as const) sig[k].hasData = false
+    const snap = compute(sig)
+    expect(snap.diagnosisVi).toBe('Tổ chức mới khởi tạo dữ liệu; cần ghi nhận thêm giao dịch sổ cái, nhân sự và tài sản để AI chẩn đoán chính xác.')
+    expect(buildDeterministicStrategy(snap).priorities[0]).toBe('Hoàn thiện danh mục phòng ban, nhân sự và tài sản cố định cốt lõi')
   })
 })

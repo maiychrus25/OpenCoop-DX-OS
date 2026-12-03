@@ -476,19 +476,20 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals, measuredProvena
   let cause: VitalityPillarScore | null = null
   if (compositeValue === null || active.length < 2) {
     state = 'foundational'
-  } else if (finance.score !== null && (raw.finance.netCashflow30dVnd < 0 || raw.finance.overdueSettlements > 1 || finance.score < 55)) {
+  } else if (finance.score !== null && finance.status !== 'strong' && (raw.finance.netCashflow30dVnd < 0 || raw.finance.overdueSettlements > 1 || finance.score < 55)) {
     state = 'cash_strained'
     cause = finance
-  } else if (operations.score !== null && raw.operations.overdueMaintenanceAssets > 0 && operations.score < 70) {
+  } else if (operations.score !== null && operations.status !== 'strong' && raw.operations.overdueMaintenanceAssets > 0 && operations.score < 70) {
     state = 'ops_bottleneck'
     cause = operations
   } else if (
     governance.score !== null &&
+    governance.status !== 'strong' &&
     (raw.governance.pendingOver24h >= 3 || (raw.governance.medianDecisionHours !== null && raw.governance.medianDecisionHours > 24))
   ) {
     state = 'ops_bottleneck'
     cause = governance
-  } else if (market.score !== null && (market.score < 60 || raw.market.unattendedHandoffs > 0)) {
+  } else if (market.score !== null && market.status !== 'strong' && (market.score < 60 || raw.market.unattendedHandoffs > 0)) {
     state = 'market_slowdown'
     cause = market
   } else if (people.score !== null && people.score < 65) {
@@ -514,7 +515,7 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals, measuredProvena
     cause = weakestPillar
   }
 
-  const diagnosisVi = buildDiagnosis(state, overallScore, cause, strongestPillar)
+  const diagnosisVi = buildDiagnosis(state, overallScore, cause, strongestPillar, pillars)
   return {
     overallScore,
     coverage,
@@ -535,6 +536,7 @@ function buildDiagnosis(
   overallScore: number | null,
   cause: VitalityPillarScore | null,
   strongest: VitalityPillarScore | null,
+  pillars: VitalityPillarScore[],
 ): string {
   // No pillar is measured at all.
   if (!strongest) {
@@ -555,8 +557,13 @@ function buildDiagnosis(
       return `${strongNote}Tỷ lệ nhân sự kích hoạt hệ thống còn mỏng (${name}: ${at}), cần gắn kết đội ngũ.`
     case 'thriving':
       return `Sức sống tổng thể ${overallScore !== null ? `đạt ${overallScore}/100` : 'ở mức tốt'} (${STATE_LABELS.thriving}). Điểm mạnh nhất là ${strongest.nameVi}, sẵn sàng mở rộng có kiểm soát.`
-    default:
-      return 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
+    default: {
+      // Something is measured but the state is foundational: say what is missing, do not advise on what is measured.
+      const missing = pillars.filter((p) => p.score === null)
+      return missing.length > 0
+        ? `Chưa đo được ${missing.map((p) => p.nameVi).join(', ')}; cần bổ sung dữ liệu để chẩn đoán.`
+        : 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
+    }
   }
 }
 
@@ -580,10 +587,12 @@ export function buildDeterministicStrategy(snapshot: VitalitySnapshot): {
   initiatives: PlanInitiative[]
   warnings: string[]
 } {
-  const { raw, state } = snapshot
+  const { raw, state, pillars } = snapshot
   const goals: PlanGoal[] = []
+  // A goal exists only when its pillar is measured (has a score); the raw numbers are only its baseline.
+  const measured = (key: VitalityPillarKey) => pillars.find((p) => p.key === key)?.score != null
 
-  if (raw.finance.hasData) {
+  if (measured('finance')) {
     const netTarget =
       raw.finance.netCashflow30dVnd < 0
         ? Math.max(10_000_000, Math.round(raw.finance.income30dVnd * 0.1))
@@ -592,18 +601,18 @@ export function buildDeterministicStrategy(snapshot: VitalitySnapshot): {
     goals.push(vitalityGoal('revenue_30d_vnd', raw.finance.income30dVnd, Math.round(raw.finance.income30dVnd * 1.1)))
   }
 
-  if (raw.people.hasData && raw.people.totalMembers > 0) {
+  if (measured('people') && raw.people.totalMembers > 0) {
     const rate = Math.round((raw.people.linkedAccounts / raw.people.totalMembers) * 100)
     goals.push(vitalityGoal('active_team_rate', rate, Math.min(100, Math.max(rate + 15, 85))))
   }
 
-  if (raw.operations.hasData && raw.operations.totalAssets > 0) {
+  if (measured('operations') && raw.operations.totalAssets > 0) {
     const ok = raw.operations.totalAssets - raw.operations.overdueMaintenanceAssets
     const rate = Math.round((ok / raw.operations.totalAssets) * 100)
     goals.push(vitalityGoal('asset_compliance_rate', rate, 100))
   }
 
-  if (raw.governance.hasData && raw.governance.medianDecisionHours !== null) {
+  if (measured('governance') && raw.governance.medianDecisionHours !== null) {
     const targetHours = Math.max(2, Math.round(raw.governance.medianDecisionHours * 0.75))
     goals.push(vitalityGoal('decision_sla_hours', raw.governance.medianDecisionHours, targetHours))
   }
@@ -667,7 +676,14 @@ export function buildDeterministicStrategy(snapshot: VitalitySnapshot): {
         { kind: 'training', title_vi: 'Nâng cấp kỹ năng đọc báo cáo sức sống tổ chức cho cấp quản lý' },
       ]
       break
-    default:
+    default: {
+      const missing = pillars.filter((p) => p.score === null)
+      if (missing.length > 0 && missing.length < pillars.length) {
+        // Something is measured: ask only for what is missing, never to "standardise" what is measured.
+        priorities = missing.map((p) => `Bổ sung dữ liệu cho ${p.nameVi}: ${p.highlightsVi[0]}`)
+        initiatives = [{ kind: 'training', title_vi: 'Bổ sung dữ liệu cho các trụ cột chưa đo được' }]
+        break
+      }
       priorities = [
         'Hoàn thiện danh mục phòng ban, nhân sự và tài sản cố định cốt lõi',
         'Bắt đầu ghi nhận đầy đủ bút toán thu chi để kích hoạt theo dõi dòng tiền',
@@ -676,6 +692,7 @@ export function buildDeterministicStrategy(snapshot: VitalitySnapshot): {
         { kind: 'miniapp', title_vi: 'Cài và bật đủ bộ Sổ cái, Nhân sự và Tài sản tổ chức' },
         { kind: 'training', title_vi: 'Chạy quy trình vận hành mẫu cho 4 vai trò cốt lõi' },
       ]
+    }
   }
 
   return { goals: goals.slice(0, 5), priorities, initiatives, warnings: [] }

@@ -17,6 +17,7 @@ import { compositeLabelVi, computeVitalitySnapshot, type VitalitySnapshot } from
 import type { VitalityStrategyAdvisor } from '@/infrastructure/ai/VitalityLlmAdapter'
 import type { OrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
 import { measuredDataProvenance } from '@/lib/workspace-demo'
 
 export interface SerializedStrategyPlan {
@@ -281,7 +282,7 @@ export class GenerateVitalityStrategyUseCase {
         reasonVi:
           snapshot.overallScore === null
             ? `Chưa đủ dữ liệu (${snapshot.coverage.measuredPillars}/${snapshot.coverage.totalPillars} trụ cột) · ${snapshot.diagnosisVi}`
-            : `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)} · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
+            : `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)}, ${DATA_PROVENANCE_LABELS_VI[snapshot.dataStatus]} · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
         evidence: { rows: [row], sha256: evidenceDigest([row]) },
         origin: 'agent',
         now,

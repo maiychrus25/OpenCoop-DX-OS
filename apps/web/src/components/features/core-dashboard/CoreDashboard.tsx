@@ -197,7 +197,9 @@ export function CoreDashboard({
           <div className={styles.pulseInfo}>
             <strong>
               Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100 (${compositeLabelVi(vitalityData.snapshot.coverage)})` : 'Chưa đủ dữ liệu'} ·{' '}
-              {vitalityData.snapshot.coverage.measuredPillars}/{vitalityData.snapshot.coverage.totalPillars} trụ cột ·{' '}
+              {/* With a composite the label already says X/5 trụ cột; without one the coverage is shown here, once. */}
+              {vitalityData.snapshot.overallScore === null &&
+                `${vitalityData.snapshot.coverage.measuredPillars}/${vitalityData.snapshot.coverage.totalPillars} trụ cột · `}
               {DATA_PROVENANCE_LABELS_VI[vitalityData.snapshot.dataStatus]} · {vitalityData.snapshot.stateLabelVi}
             </strong>
             <span>{vitalityData.snapshot.diagnosisVi}</span>

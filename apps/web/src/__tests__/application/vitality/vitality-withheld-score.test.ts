@@ -220,6 +220,7 @@ describe('GenerateVitalityStrategyUseCase: the stored proposal (WP04 review roun
   it('composite published: the not-official label stays and the model diagnosis is used', async () => {
     const { reasonVi, out } = await runWith(fiveEvidence(), 'Chẩn đoán của mô hình')
     expect(reasonVi).toContain('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')
+    expect(reasonVi).toContain('Dữ liệu tổng hợp (mô phỏng)') // the snapshot provenance label (jest runs with no DXOS_DEPLOYMENT)
     expect(reasonVi).toContain('Chẩn đoán của mô hình')
     expect(out.snapshot.diagnosisVi).toBe('Chẩn đoán của mô hình')
   })

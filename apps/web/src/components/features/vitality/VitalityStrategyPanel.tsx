@@ -142,7 +142,10 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
             <div className={styles.pillarTop}>
               <span className={styles.pillarName}>{pillar.nameVi}</span>
               {pillar.score !== null ? (
-                <span className={styles.pillarScore}>{`${pillar.score}/100`}</span>
+                <span className={styles.pillarScoreGroup}>
+                  <span className={styles.pillarScore}>{`${pillar.score}/100`}</span>
+                  <span className={styles.pillarProvenance}>{DATA_PROVENANCE_LABELS_VI[pillar.dataStatus]}</span>
+                </span>
               ) : (
                 <span className={styles.pillarNoScore}>{pillarNoScoreLabelVi(pillar)}</span>
               )}
@@ -193,7 +196,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
           <div className={styles.strategyColumns}>
             {activePlan.goals.length > 0 && (
               <div className={styles.subSection}>
-                <h4>Mục tiêu đo lường từ dữ liệu thật</h4>
+                <h4>Mục tiêu đo lường</h4>
                 <ul className={styles.goalList}>
                   {activePlan.goals.map((goal) => (
                     <li key={goal.key} className={styles.goalItem}>

@@ -81,7 +81,8 @@ describe('VitalityStrategyPanel', () => {
     ['synthetic', 'Dữ liệu tổng hợp (mô phỏng)'],
   ] as const)('prints the provenance label for %s data next to the coverage badge', (provenance, label) => {
     render(<VitalityStrategyPanel initialData={overview(compute(measured(), provenance))} />)
-    expect(screen.getByText(label)).toBeInTheDocument()
+    // the badge plus every scored pillar (5) carry it
+    expect(screen.getAllByText(label)).toHaveLength(6)
   })
 
   test('below three measured pillars the provenance label is "Chưa đủ bằng chứng"', () => {
@@ -130,7 +131,9 @@ describe('CoreDashboard vitality pulse bar (accountant and officer)', () => {
 
   test('a published composite on the pulse bar shows the provenance label', () => {
     render(<CoreDashboard role="officer" {...props} vitalityData={overview(compute(measured(), 'synthetic'))} />)
-    expect(screen.getByText(/5\/5 trụ cột · Dữ liệu tổng hợp \(mô phỏng\)/)).toBeInTheDocument()
+    const bar = screen.getByLabelText('Sức sống tổ chức')
+    expect(bar.textContent).toContain('chưa phải điểm chính thức) · Dữ liệu tổng hợp (mô phỏng)')
+    expect(bar.textContent!.match(/5\/5 trụ cột/g)).toHaveLength(1) // the coverage is said once
   })
 
   test('a failed source shows "Không đọc được dữ liệu"', () => {
@@ -141,5 +144,23 @@ describe('CoreDashboard vitality pulse bar (accountant and officer)', () => {
   test('no vitality data renders no pulse bar', () => {
     render(<CoreDashboard role="officer" {...props} vitalityData={null} />)
     expect(screen.queryByLabelText('Sức sống tổ chức')).toBeNull()
+  })
+})
+
+describe('every shown number says what it is (WP04 round 3)', () => {
+  test('a scored pillar prints the provenance label next to its score; a pillar without a score does not', () => {
+    const r = measured()
+    r.market = { ...r.market, hasData: false }
+    render(<VitalityStrategyPanel initialData={overview(compute(r, 'synthetic'))} />)
+    // badge + four scored pillars
+    expect(screen.getAllByText('Dữ liệu tổng hợp (mô phỏng)')).toHaveLength(5)
+  })
+
+  test('the strategy heading no longer claims real data', () => {
+    const o = overview(compute(measured(), 'synthetic'))
+    o.draftPlan = { id: 'x', season: '2026-Q4', status: 'draft', goals: [{ key: 'k', label_vi: 'Mục tiêu', unit_vi: 'điểm', baseline: 1, target: 2, direction: 'up' }], priorities: ['p'], initiatives: [], warnings: [], proposalId: null, adoptedBy: null, adoptedAt: null, createdAt: '2026-12-02T00:00:00.000Z' } as never
+    render(<VitalityStrategyPanel initialData={o} />)
+    expect(screen.getByText('Mục tiêu đo lường')).toBeInTheDocument()
+    expect(screen.queryByText(/từ dữ liệu thật/)).toBeNull()
   })
 })
