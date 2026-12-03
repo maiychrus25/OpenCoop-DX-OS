@@ -10,7 +10,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 
 **Shell Workspace và giao diện**
 - `apps/web/src/components/layout/WorkspaceShell/*` (shell, màn khoá, ứng dụng, lớp phủ, biểu tượng, danh mục app, tuỳ chọn) và `apps/web/src/__tests__/components/WorkspaceShell.test.tsx`
-- `apps/web/tests/e2e/workspace/workspace-scale.spec.ts` (kiểm nút "Tạo lô hàng" và "Gửi chờ duyệt" ở 80% và 100%, 1280x720 và 390x844) và `apps/web/tests/e2e/helpers/workspace-menu.ts` (helper điều hướng Workspace: launcher, spotlight, Dock; chỉ thêm, không sửa helper của Core)
+- `apps/web/tests/e2e/workspace/workspace-scale.spec.ts` (kiểm nút "Tạo lô hàng" và "Gửi chờ duyệt" ở 80% và 100%, 1280x720 và 390x844) và `apps/web/tests/e2e/helpers/workspace-menu.ts` (file mới: helper điều hướng Workspace cho launcher, spotlight và Dock; helper `keycloak-login.ts` của Core được sửa, xem mục C)
 - `apps/web/public/opencoop-mark.svg`, `apps/web/public/workspace/*.svg`
 - `apps/web/src/components/features/agent/AgentNavigation.tsx` và `.module.css` (thanh điều hướng công cụ AI)
 - `DESIGN.md` (đã sửa nhiều; file này có ở Core, xem mục C)
@@ -56,10 +56,25 @@ Các test bảo vệ của Core buộc mọi route/thư mục mới phải đư�
 - **Bản đồ (Fix round 1):** `app/manager/farm-zones/_components/FarmZoneMap.tsx` đặt `zoomAnimation: false` (Leaflet để lại timer chạy sau `remove()` khi cửa sổ đóng). Thiết lập này áp dụng cho mọi bản đồ của component, không chỉ trong shell, nên là thay đổi hành vi ngoài Workspace; ứng viên đưa lên Core bằng PR theo ADR 0007 quyết định 2 (chưa có PR).
 - **CSS theo shell (Fix round 1):** `app/manager/farm-zones/FarmZoneReadOnly.module.css`, `app/manager/profile/page.module.css`, `components/features/ledger/ledger.module.css`, `components/features/pesticide/PesticideCatalogue.module.css`, `components/features/schedule/HarvestCalendar.module.css`, `components/features/weighing/weighing.module.css`, `components/layout/AppShell/manager-page.module.css`: thêm quy tắc gắn với `[data-workspace-route]` hoặc `[data-workspace-embedded]` (tắt trang trí `::before` trong shell); selector cũ giữ nguyên ngoài shell.
 
-- **Dock trên form "Tạo lô hàng" (W3-15):** `apps/web/src/app/officer/lots/lots.module.css`, quy tắc `:global([data-workspace-route]) .modal` (dòng 121-125): trong shell, form giới hạn chiều cao để không nằm dưới Dock (106 px đáy ở 1151-1599 px). Ngoài shell không đổi. Core không có quy tắc này.
+- **Dock trên form "Tạo lô hàng" (W3-15):** `apps/web/src/app/officer/lots/lots.module.css`, quy tắc `:global([data-workspace-route]) .modal` (dòng 121-125): `max-height: min(90vh, calc(100vh - 2 * var(--ws-dock-clearance, 0px)))`. Token `--ws-dock-clearance` được đặt trên `.desktopRoot` trong `WorkspaceShell.module.css` (Workspace-only): 106 px từ 801 đến 1599 px (19 px + Dock 87 px), 78 px ở 800 px trở xuống (10 px + 68 px), 112 px từ 1600 px (25 px + 87 px). Trong iframe ứng dụng và ngoài shell token không có, nên quy tắc trả về 90vh như Core. Lý do: form không nằm dưới Dock khi ở 80% hoặc 100%; không đổi tỷ lệ mặc định. Không áp dụng cho `components/ui/Modal` dùng chung (quyết định về phạm vi cho chủ dự án).
 - **tea-a3 (W3-15):** `apps/web/tests/e2e/story/tea-a3.spec.ts`: dòng 73 (chú thích tỉ lệ 80%), 111 (status giới hạn trong vùng "Kết quả AI gợi ý"), 122 (đăng nhập cán bộ giữ 80%), 147-150 (thẻ báo cáo theo `reportId`). Lý do: Dock và tỉ lệ của Workspace; status phải gắn với đối tượng nghiệp vụ.
-- **Đăng xuất (W3-15):** `apps/web/tests/e2e/signout.spec.ts`: đăng nhập thật, mở hồ sơ người dùng từ nút tổ chức của thanh hệ thống, đăng xuất, và trang được bảo vệ không mở lại. Thay phiên bản Core (sidebar) vì Workspace không có sidebar; đăng xuất là hành vi bảo mật nên chuyển đổi trước.
+- **Đăng xuất (W3-15):** `apps/web/tests/e2e/signout.spec.ts`: đăng nhập thật bằng `smoke_manager_tc` (vai trò manager như Core), mở hồ sơ người dùng từ nút tổ chức của thanh hệ thống, kiểm liên kết "Tài khoản của tôi", đăng xuất, kiểm trang được bảo vệ hỏi đăng nhập lại, và kiểm "Đăng nhập" hiện ô `#username` của Keycloak (phiên Keycloak đã kết thúc, không đăng nhập lại không cần mật khẩu). Thay phiên bản Core (sidebar) vì Workspace không có sidebar; đăng xuất là hành vi bảo mật nên chuyển đổi trước.
 - **CI (W3-15):** `.github/workflows/ci.yml`, job `browser-core`: hai bước mới "Workspace Scale Browser Test" (dòng 592) và "Sign-out Browser Test" (dòng 599), cùng `E2E_CORE=1`, chỉ chromium.
+- **Đăng nhập thật cho spec (W3-15):** `apps/web/tests/e2e/helpers/keycloak-login.ts`: tham số `fullScale` (mặc định `true`) gọi `setFullInterfaceScale` sau khi đăng nhập; tea-a3 truyền `false` để giữ 80%. Lý do: F.2 d.
+- **Spec Core đã sửa cho Workspace (W3-15), một dòng mỗi file:**
+  - `apps/web/tests/e2e/story/app-kit.spec.ts`: 1 lời gọi `gotoMenuEntry` thay bước bấm liên kết menu (F.2 c).
+  - `apps/web/tests/e2e/story/app-store.spec.ts`: 2 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/business-apps.spec.ts`: 5 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/custom-books.spec.ts`: `aria-current` đọc từ danh sách trang của launcher (F.2 f, mục 1 của F); 1 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/dragon-fruit.spec.ts`: kiểm menu qua spotlight và launcher (F.2 a1); Dock thay bottom-nav (F mục 3); 6 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/hello-node.spec.ts`: 1 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/households-core.spec.ts`: không có nút "Mở menu" trong Workspace, `clickMenu` dùng `gotoMenuEntry` (F.2 b1, c).
+  - `apps/web/tests/e2e/story/htx-dashboard.spec.ts`: 1 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/lychee-orchard.spec.ts`: menu và tiêu đề phone theo launcher (F.2 a2, b2, c).
+  - `apps/web/tests/e2e/story/rice-coop.spec.ts`: menu và tiêu đề phone theo launcher (F.2 a3, b3, c).
+  - `apps/web/tests/e2e/story/shrimp-farm.spec.ts`: menu theo spotlight và launcher (F.2 a4; F mục 2 và 4); 3 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/story/tea-tour.spec.ts`: 2 lời gọi `gotoMenuEntry` (F.2 c).
+  - `apps/web/tests/e2e/tools/store-screenshots.spec.ts`: công cụ chụp ảnh, không phải bài kiểm thử; 6 lời gọi `gotoMenuEntry` (F.2 c).
 
 ## D. Không thuộc lớp Workspace (phải đi qua Core)
 
@@ -141,16 +156,16 @@ Nguồn: quyết định bằng lời của chủ dự án, ghi nguyên văn ng�
 > Cho phép Tech Lead và Codex tiếp tục thực hiện ngay trong phạm vi đã duyệt. Không cần xin duyệt lại nếu không phát sinh thay đổi về kiến trúc, chính sách hoặc phạm vi sản phẩm.
 
 Điều kiện nghiệm thu (theo mục 5 ở trên), trạng thái tại thời điểm viết:
-- [ ] Toàn bộ khác biệt kiểm thử đã được ghi nhận: mục F, F.2 và F.3 đã ghi; còn 5 hàng `open` ở F.2 (a1–a4, b1–b3, c, f, g chờ bộ kiểm thử điều hướng) và hàng d/h còn việc.
-- [ ] Có kết quả review độc lập: **chưa có**.
+- [ ] Toàn bộ khác biệt kiểm thử đã được ghi nhận: mục F, F.2 và F.3 đã ghi. Còn 10 hàng `open` ở F.2 (a1–a4, b1–b3, c, f, g, chờ bộ kiểm thử điều hướng); d `met`; h: đăng xuất `met`, còn lại `open`.
+- [ ] Có kết quả review độc lập: vòng 1 có 4 mục Important (đã sửa ở fix round 1, xem báo cáo `scratchpad/w3/ui-diff-report.md`); **chưa có vòng review lại**.
 - [ ] Integration Quality Gate xanh trên SHA tích hợp cuối cùng: **chưa có**; chưa có CI trên nhánh cho các bước mới.
-- [ ] Không còn lỗi nghiêm trọng thuộc phạm vi tích hợp: **chưa xác nhận** (chưa có kết quả CI).
-- [ ] Đầy đủ bằng chứng kiểm thử và tài liệu bàn giao: **một phần**; xem báo cáo tại `scratchpad/w3/ui-diff-report.md`.
+- [ ] Không còn lỗi nghiêm trọng thuộc phạm vi tích hợp: review vòng 1 không có mục Critical; **chưa xác nhận** trên CI.
+- [ ] Đầy đủ bằng chứng kiểm thử và tài liệu bàn giao: **một phần**; báo cáo đầy đủ nằm ngoài repo và chưa có link PR hoặc CI.
 - Kết quả CI xanh của `integrate/core-1.45.0` là bằng chứng lịch sử, không tính vào các mục trên.
 
 ## F.2 Khác biệt kiểm thử khác so với Core (nhóm a–h, PO chấp nhận có điều kiện 2026-12-03)
 
-Tám nhóm dưới đây thuộc quyết định có điều kiện của PO ngày 2026-12-03 (mục F.1). Điều kiện: bài thay thế phải được viết và chạy trong bộ kiểm thử điều hướng Workspace (mục 1 của quyết định), và nhóm h phải được phân loại như mục F.3. Dòng "Core" ghi số dòng trong `apps/web/tests/e2e/...` của tag `v1.46.0`; dòng "nhánh" ghi số dòng trên `integrate/core-1.46.0`. Ô `(điền từ bộ kiểm thử điều hướng)` là bài thay thế chưa có: sẽ được điền khi bộ kiểm thử điều hướng hoàn thành.
+Tám nhóm dưới đây thuộc quyết định có điều kiện của PO ngày 2026-12-03 (mục F.1). Điều kiện: bài thay thế phải được viết và chạy trong bộ kiểm thử điều hướng Workspace (mục 1 của quyết định); nhóm h phải được phân loại như mục F.3; các mục 2 và 3 của quyết định (tỷ lệ, phạm vi assertion, không skip hay nới) áp dụng cho mọi thay đổi trong nhánh. Dòng "Core" ghi số dòng trong `apps/web/tests/e2e/...` của tag `v1.46.0`; dòng "nhánh" ghi số dòng trên `integrate/core-1.46.0`. Ô `(điền từ bộ kiểm thử điều hướng)` là bài thay thế chưa có: sẽ được điền khi bộ kiểm thử điều hướng hoàn thành.
 
 | # | Khác biệt | Nguyên nhân | Phạm vi | Coverage bị mất | Bài kiểm thử thay thế | Trạng thái |
 |---|---|---|---|---|---|---|
@@ -163,40 +178,44 @@ Tám nhóm dưới đây thuộc quyết định có điều kiện của PO ng�
 | b3 | `story/rice-coop.spec.ts` (Core 31-40, bấm "Mở menu" ở 38; tiêu đề phone ở 143). Nhánh 31-36, tiêu đề phone ở 135 | Như b1 | Lúa, điện thoại | Như b1 | (điền từ bộ kiểm thử điều hướng) | `open` |
 | c | 13 spec (không tính helper và tea-a3): các bước bấm liên kết menu. Có 31 dòng gọi `gotoMenuEntry(` ngoài dòng import (đếm bằng `grep -v '^import'`; theo file: app-kit 1, app-store 2, business-apps 5, custom-books 1, dragon-fruit 6, hello-node 1, households-core 1, htx-dashboard 1, lychee-orchard 1, rice-coop 1, shrimp-farm 3, tea-tour 2, store-screenshots 6). Đó là số dòng, không phải số bước: ba spec households-core, lychee-orchard và rice-coop bọc `gotoMenuEntry` trong `clickMenu`/`goTo`, được gọi 3, 4 và 3 lần, nên số chỗ gọi thật là 38 (32 nếu không tính 6 chỗ của công cụ chụp ảnh `store-screenshots`). `gotoMenuEntry` (`workspace-menu.ts:213-231`): liên kết `A` chỉ đọc `href` rồi `page.goto`, không bấm; ô launcher bấm "Mở", đọc `src` khung, đóng khung, rồi `goto` | Workspace v4 | Không còn bước bấm liên kết và điều hướng tự nhiên của người dùng. Bấm thật còn lại trên mục menu: `shrimp-farm.spec.ts` nhánh 204 (khối 192-215) | Các bài nghiệp vụ dùng `gotoMenuEntry` hoặc mở URL trực tiếp; PO cho phép theo mục 1 | (điền từ bộ kiểm thử điều hướng) | `open` |
 | d | `helpers/keycloak-login.ts`: không có bước đổi tỉ lệ giao diện (Core). Nhánh `keycloak-login.ts:16` (`fullScale = true`), `:23` gọi `setFullInterfaceScale` (`workspace-menu.ts:239-248`); `tea-a3.spec.ts` nhánh 74 và 122 truyền `false` (80%) | Workspace v4 đặt tỉ lệ 80% mặc định; `setFullInterfaceScale` đặt 100% cho các bài nghiệp vụ | Mọi spec gọi `keycloakLogin` mặc định chạy ở 100%; chỉ tea-a3 giữ 80% | Không kiểm tỉ lệ 80% ở các bài nghiệp vụ khác | `apps/web/tests/e2e/workspace/workspace-scale.spec.ts` (mới, 80% và 100%, 1280x720 và 390x844, nút "Tạo lô hàng" và "Gửi chờ duyệt"); tea-a3 giữ 80% (nhánh 74) | `met` (có trong nhánh và trong bước CI "Workspace Scale Browser Test"; chưa có kết quả CI) |
-| e | `story/tea-a3.spec.ts` (Core 109): `getByRole('status')` có text "Đã gửi cán bộ kỹ thuật xem" | Nhiều status có thể cùng hiện trên trang | Một status có text khác không còn làm bài này đỏ | Không còn kiểm mọi status trên trang nông dân | `apps/web/tests/e2e/story/tea-a3.spec.ts` nhánh 111: `getByRole('region', { name: 'Kết quả AI gợi ý' }).getByRole('status')` rồi cùng text | `met` (có trong nhánh; chưa có kết quả CI) |
+| e | `story/tea-a3.spec.ts` (Core 109): `getByRole('status')` có text "Đã gửi cán bộ kỹ thuật xem"; phía cán bộ Core 142-144 (`Chờ duyệt` và `PENDING` trên toàn trang) | Nhiều status có thể cùng hiện trên trang | Một status có text khác không còn làm bài này đỏ; phía cán bộ: kiểm trên toàn trang được giữ nguyên, thêm kiểm theo thẻ báo cáo (nhánh 147-150). Nhãn "Chờ duyệt" là hằng số của hàng đợi (`officer/diseases/page.tsx`), nên kiểm thật là liên kết tới báo cáo | Không còn kiểm nội dung status ngoài vùng kết quả (phía nông dân) | `apps/web/tests/e2e/story/tea-a3.spec.ts` nhánh 111: `getByRole('region', { name: 'Kết quả AI gợi ý' }).getByRole('status')` rồi cùng text; nhánh 143-150: giữ hai kiểm trang của Core và thêm kiểm theo thẻ báo cáo | `met` (có trong nhánh; chưa có kết quả CI) |
 | f | `story/custom-books.spec.ts` (Core 260): `getByTestId('sidebar')` hiện trong lúc sổ bị tắt. Nhánh 267-269: `workspace-shell` hiện, cộng `expectMenuEntry` "Kho ứng dụng" và "Sổ của HTX" | Workspace không có sidebar | Trạng thái sổ bị tắt | Phần tử sidebar không còn được kiểm; tên mục kiểm trên spotlight | (điền từ bộ kiểm thử điều hướng) | `open` |
 | g | Các kiểm "có mục" theo nhãn: `expectMenuEntry(page, label)` (`workspace-menu.ts:192-199`) đọc dòng spotlight, không đọc ô launcher | Spotlight là bề mặt điều hướng chính của Workspace | Mọi kiểm "có mục" theo nhãn | Ô launcher của nhãn không được kiểm riêng | (điền từ bộ kiểm thử điều hướng) | `open` |
-| h | Core không do lớp Workspace sửa, không có trong `ci.yml`: `officer-farmer-dashboard.spec.ts` 31-34, 45 (sidebar, bottom-nav); `story-8-2-officer-dashboard.spec.ts` 60-62 (sidebar); `signout.spec.ts` 15-23 (sidebar); `layout/appshell.spec.ts` (mọi test là `test.skip`, dòng 12-115) | Các spec này dùng sidebar và bottom-nav của Core | Các spec ngoài CI | Các spec này sẽ đỏ nếu chạy trên Workspace; hiện không chạy trong CI | Đăng xuất: `apps/web/tests/e2e/signout.spec.ts` (đã chuyển sang hồ sơ người dùng của Workspace, commit `ceb20396`); các spec còn lại theo phân loại ở F.3 | `met` cho đăng xuất; `open` cho phần còn lại |
+| h | Không chạy trong `ci.yml` của nhánh: `officer-farmer-dashboard.spec.ts` 31-34, 45 (sidebar, bottom-nav); `story-8-2-officer-dashboard.spec.ts` 60-62 (sidebar); `signout.spec.ts` (Core 15-23, sidebar; đã chuyển đổi, xem mục C); `layout/appshell.spec.ts` (mọi test là `test.skip`, dòng 12-115) | Các spec này dùng sidebar và bottom-nav của Core | Các spec ngoài CI | Các spec này sẽ đỏ nếu chạy trên Workspace; hiện không chạy trong CI | Đăng xuất: `apps/web/tests/e2e/signout.spec.ts` (đã chuyển sang hồ sơ người dùng của Workspace, commit `ceb20396`, kiểm lại phiên Keycloak ở `be14042f`); các spec còn lại theo phân loại ở F.3 | `met` cho đăng xuất; `open` cho phần còn lại |
 
-Vấn đề sản phẩm ghi trong chú thích của tea-a3 (nhánh 73: "lot modal bị cắt, Dock nằm dưới điểm bấm 'Tạo lô hàng'") đã được tái hiện bằng harness tĩnh và đã sửa bằng quy tắc CSS trong `apps/web/src/app/officer/lots/lots.module.css` (xem mục C). Chưa kiểm chứng trên stack thật và chưa có CI.
+Vấn đề sản phẩm ghi trong chú thích của tea-a3 (nhánh 73: "lot modal bị cắt, Dock nằm dưới điểm bấm 'Tạo lô hàng'") đã được tái hiện bằng harness tĩnh (1280x720 ở 100%, và 390x844 ở 100% có hai hộp chồng lên nhau 4 px). Đã sửa bằng token `--ws-dock-clearance` của shell và quy tắc trong `lots.module.css` (mục C). Số đo sau sửa (harness tĩnh, không phải stack thật): 1280x720 100%: nút 547-582, Dock 614-701; 1280x720 80%: nút 509-537, Dock 635-705; 390x844 100%: nút 699-734, Dock 766-834; 390x844 80%: nút 643-671, Dock 781-836 (trước sửa ở 80%: 673-701). Iframe ứng dụng ở kích thước tối thiểu 280x220: nút 142-177 trong khung, nhấn được. Chưa kiểm chứng trên stack thật và chưa có CI.
 
 ## F.3 Phân loại các spec ngoài CI (nhóm h)
 
-Phân loại: **1** = cần chuyển đổi sang Workspace; **2** = trùng lặp với bài đang chạy trong CI; **3** = không còn phù hợp với kiến trúc Workspace. Cỡ việc còn lại: S (nhỏ), M (vừa), L (lớn). Không spec nào được thêm `skip`, `force`, phần tử ẩn hoặc nới assertion. Spec release (`release-*`) chạy bởi `release-acceptance.yml`, không thuộc nhóm này. `tools/store-screenshots.spec.ts` là công cụ chụp ảnh, không phải bài kiểm thử, nên không phân loại.
+Phân loại: **1** = cần chuyển đổi sang Workspace; **2** = trùng lặp với bài đang chạy trong CI; **3** = không còn phù hợp với kiến trúc Workspace. Cỡ việc còn lại: S (nhỏ), M (vừa), L (lớn). Đường dẫn đầy đủ là `apps/web/tests/e2e/<đường dẫn>`. Không spec nào được thêm `skip`, `force`, phần tử ẩn hoặc nới assertion. Spec release (`release-*`) chạy bởi `release-acceptance.yml`, không thuộc nhóm này. `tools/store-screenshots.spec.ts` là công cụ chụp ảnh, không phải bài kiểm thử, nên không phân loại. Có 24 dòng dưới đây (tính cả công cụ chụp ảnh và đã trừ spec `story-0-1`, vì spec này chạy trong CI qua `e2e-story-0-1`).
 
 | Spec | Phân loại | Ghi chú | Việc còn lại |
 |---|---|---|---|
 | `agent/inbox.spec.ts` | 1 | Overflow và sáng/tối của ProposalInbox; đăng nhập giả (forged session) | M |
-| `auth/login.spec.ts` | 1 | Bố cục đăng nhập và chuyển hướng Keycloak; chuyển hướng không trùng với `core-tenant` (không dùng `keycloakLogin`) | S |
+| `auth/login.spec.ts` | 1 | Bố cục đăng nhập và chuyển hướng Keycloak; không trùng với `core-tenant` (không dùng `keycloakLogin`) | S |
 | `error-pages/error-boundary.spec.ts` | 1 | Trang 404 và skeleton; không đăng nhập | S |
 | `foundation/design-tokens.spec.ts` | 1 | Token font và lỗi console khi đăng nhập | S |
-| `layout/appshell.spec.ts` | 3 | Mọi test là `test.skip` (dòng 12-115); sidebar, BottomNav và hamburger không còn; không xoá skip trong mục này | Xoá hoặc thay bằng bài Workspace (quyết định riêng) |
+| `layout/appshell.spec.ts` | 3 | Mọi test là `test.skip` (dòng 12-115); sidebar, BottomNav và hamburger không còn; không xoá skip trong mục này | Quyết định xoá hoặc thay bằng bài Workspace (ngoài phạm vi nhánh) |
 | `layout/topbar-notifications.spec.ts` | 1 | NotificationBell (giữ trong Workspace); đăng nhập giả và 17 route mock | L |
 | `lot/public-qr-trace.spec.ts` | 1 (một phần) | Trang truy xuất công khai: 404, lời cảnh báo, tiêu đề SEO | S |
 | `manager-dashboard.spec.ts` | 1 | Chỉ số và bất biến của disclaimer AI/SourceBox | M |
 | `manager-workflows.spec.ts` | 1 | Bộ lọc danh sách lô của quản lý; đăng nhập giả | M |
-| `officer-farmer-dashboard.spec.ts` | 1 (01, 02, 05, 06); 3 (03, 04) | 05 là kiểm phân quyền (bảo mật); 03 và 04 là sidebar và bottom-nav, Dock thay thế (role-menus Jest và F dòng 2-3 bao phủ) | S |
+| `officer-farmer-dashboard.spec.ts` | 1 (01, 02, 05, 06); 3 (03, 04) | 05 là kiểm phân quyền (bảo mật); 03 và 04 là số mục sidebar và bottom-nav, Dock thay thế (role-menus Jest và F mục 2-3 bao phủ) | S |
 | `officer-workflows.spec.ts` | 1 và 2 | Trình hướng dẫn thiết lập, duyệt nhật ký (1); "Lot Management: create lot" trùng với bước lô của tea-a3 (2); đăng nhập giả | L |
 | `profile/profile.spec.ts` | 1 | Sửa và lưu hồ sơ quản lý; `storageState` từ project `auth.setup` không chạy trong CI | M |
-| `signout.spec.ts` | 1 (bảo mật) | Đã chuyển đổi (commit `ceb20396`) | Xong |
-| `story/story-0-1-route-smoke.spec.ts` | 1 | QR công khai, QR sai trả 404, chuyển hướng khi chưa đăng nhập; có skip có điều kiện đã có trong Core (không do nhánh thêm) | S |
-| `story/story-1-3-db-smoke.spec.ts` | 2 | Trạng thái route có DB không trả 500; yếu hơn kiểm `/q/` của tea-a3 và smoke của nền tảng | S |
-| `story/story-8-1-bulletin-page.spec.ts` | 1 | Thẻ bản tin và disclaimer AI; dữ liệu mock | M |
-| `story/story-8-10-auth-recovery.spec.ts` | 1 và 3 | Form đăng ký và ghi chú khoá tài khoản (1); các trạng thái PIN sai, SĐT không hợp lệ, PIN hướng dẫn (3, không có tham chiếu trong login-form); AC-5 ở chế độ mock | M |
-| `story/story-8-11-member-household.spec.ts` | 2 (một phần) và 1 (bảo mật) | Chi tiết hộ của cán bộ (2, so với `households-core` trong CI); nông dân không vào được danh sách thành viên quản lý, SEC-001 (1) | S |
-| `story/story-8-13.spec.ts` | 1 và 3 | Hồ sơ có thay đổi chưa lưu, tài liệu, đối tác (1); tìm kiếm toàn cục UNIT-003 (3, Spotlight). Phân loại theo tiêu đề và danh sách `goto`; xác nhận khi chuyển đổi | M |
-| `story/story-8-2-officer-dashboard.spec.ts` | 1 và 3 | T1–T4 là giá trị theo mock (05, 12, 04, 14/18) (1); T5 là huy hiệu sidebar (3); T6 quản lý không vào được bảng cán bộ (1, bảo mật) | M |
-| `story/story-8-6-chat-interface.spec.ts` | 1 và 3 | Gửi chat, markdown, cuộn (1); test drawer trên điện thoại không tìm thấy drawer trong component chat (3); nông dân vào chat (1, bảo mật) | M |
-| `story/story-8-8-account-profile.spec.ts` | 1 | Guard theo vai trò T9/T10 (1, bảo mật); T6/T7 đăng xuất (1); mock | M |
-| `story/story-8-9-notifications.spec.ts` | 1 và 3 | Trang thông báo và tab nông dân (1); guard theo vai trò (1, bảo mật); test sidebar (dòng ~48) (3) | M |
-| `story/story-9-1-critical-path.spec.ts` | 1 và 2 | Đường đi chính FE-BE; TC-9.1-04/05 trùng với bước của tea-a3 (2); N1–N3 bảo mật (1); đăng nhập giả | L |
+| `signout.spec.ts` | 1 (bảo mật) | Đã chuyển đổi (commit `ceb20396`, kiểm lại phiên Keycloak ở `be14042f`) | Xong |
+| `story-1-3-db-smoke.spec.ts` | 2 | Trạng thái route có DB không trả 500. Không có tác dụng: `/api/lot-trace` không tồn tại nên bài luôn qua ở 404 | S, hoặc xoá |
+| `story-8-1-bulletin-page.spec.ts` | 1 | Thẻ bản tin và disclaimer AI; dữ liệu mock | M |
+| `story-8-10-auth-recovery.spec.ts` | 1; Core-stale | Form đăng ký và ghi chú khoá tài khoản là class 1. Các banner PIN sai, SĐT không hợp lệ, dịch vụ không khả dụng không có trong `login-form.tsx` của Core: bài đã lỗi thời trong Core, không phải do Workspace. Gửi upstream | M (phần class 1) |
+| `story-8-11-member-household.spec.ts` | 1 (bảo mật, SEC-001); 1 (E2E-001) | SEC-001: nông dân không vào được danh sách thành viên quản lý (bảo mật). E2E-001: chi tiết hộ của cán bộ, không trùng với `households-core` (bài đó không mở `/officer/households/<id>`) | S |
+| `story-8-2-officer-dashboard.spec.ts` | 1 | T6: quản lý không vào được bảng cán bộ (bảo mật). T1–T4 là giá trị theo mock (05, 12, 04, 14/18). T5: huy hiệu số việc hiện trên ô launcher (`WorkspaceOverlays.tsx:336`), nên là class 1 | M |
+| `story-8-6-chat-interface.spec.ts` | 1 | Farmer không vào được route chat (bảo mật). Gửi chat, markdown và cuộn là class 1. Drawer "Lịch sử trò chuyện" có tồn tại (`components/ui/chat-interface/chat-interface.tsx:94`), không phải class 3 | M |
+| `story-8-8-account-profile.spec.ts` | 1 | Guard theo vai trò T9/T10 (bảo mật); T6/T7 đăng xuất; dữ liệu mock | M |
+| `story-8-9-notifications.spec.ts` | 1 | Role guard (bảo mật) giữ trong spec. Kiểm tiếp cận từ mục của riêng mình sang thông báo: chuyển vào bộ kiểm thử điều hướng Workspace (mục 1 của quyết định). Trang thông báo và tab nông dân là class 1 | M |
+| `story-8-13.spec.ts` | 1; khoảng trống sản phẩm | Hồ sơ có thay đổi chưa lưu, tài liệu, đối tác là class 1. UNIT-003 tìm kiếm toàn cục: không phải lỗi test. Khoảng trống sản phẩm mở cho chủ dự án: Workspace không có tìm kiếm thực thể cho thành viên và lô hàng (Core `GlobalSearch` chỉ hiện trong `TopBar`, mà Workspace không có TopBar); Spotlight chỉ tìm route và ứng dụng | M; quyết định của chủ dự án |
+| `story-9-1-critical-path.spec.ts` | 1 và 2 | N1–N3 là kiểm bảo mật (class 1). TC-9.1-04/05 trùng với bước của tea-a3 (2). Đăng nhập giả | L |
+| `tools/store-screenshots.spec.ts` | công cụ | Không phải bài kiểm thử; khác Core ở 6 lời gọi `gotoMenuEntry` (xem mục C) | Không áp dụng |
+
+Thứ tự chuyển đổi nhóm 1, bảo mật trước: (1) `officer-farmer-dashboard` 05; (2) `story-8-11` SEC-001; (3) `story-8-2` T6; (4) `story-8-6` chặn farmer vào chat; (5) `story-8-8` T9/T10; (6) `story-8-9` role guard; (7) `story-9-1` N1–N3. Sau đó các bài còn lại theo cỡ việc. Sign-out đã xong.
+
+Tất cả 21 việc còn lại của nhóm 1 chưa làm trên nhánh này. Quyết định PO mục 3 yêu cầu phân loại, còn mục 5 yêu cầu xử lý toàn bộ khác biệt trước khi chuyển về main; việc chuyển đổi cần được lên lịch trước yêu cầu đó.
