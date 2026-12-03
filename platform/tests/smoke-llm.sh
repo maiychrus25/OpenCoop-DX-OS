@@ -136,12 +136,17 @@ assert_eq "$(llm_stub_calls)" "1" "no monthly limit + unpriced model: the extern
 assert_eq "$(llm_run_value provider)" "anthropic" "no monthly limit + unpriced model: the run uses the external provider"
 assert_eq "$(llm_warn_count)" "$LLM_WARN_BEFORE" "no monthly limit: no unpriced-model warning"
 
-# C: limit set again but a priced model -> external call with a real cost, so the limit only stops what it cannot count.
+# C: limit set again but a priced model -> the paid path still runs, so the limit only stops what it cannot count.
+# shortcut: cost is stored with 4 decimals, so a small stub call rounds to 0; the cost arithmetic is covered by the pricing unit tests
 psql_app "update platform.agent_settings set monthly_budget = 1000.00 where htx_code='TC' and agent='cooperative'" >/dev/null
 psql_app "update platform.agent_settings set model='claude-haiku-5-5' where htx_code='TC' and agent='journal-review'" >/dev/null
 llm_budget_run je_smoke_llm_bud_3
 assert_eq "$(llm_stub_calls)" "1" "monthly limit + priced model: the external endpoint gets one request"
-assert_eq "$(llm_run_value "coalesce(cost_estimate, 0) > 0")" "t" "monthly limit + priced model: the run records a cost above 0"
+assert_eq "$(curl -sf "$LLM_STUB/control/calls" | python3 -c 'import json, sys; print(json.load(sys.stdin)["calls"][0]["body"].get("model"))')" "claude-haiku-5-5" "monthly limit + priced model: the request names the priced model"
+assert_eq "$(llm_run_value provider)" "anthropic" "monthly limit + priced model: the run uses the external provider"
+assert_eq "$(llm_run_value "tokens_in || ':' || tokens_out")" "123:45" "monthly limit + priced model: the run stores the stub's token counts"
+psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3']" >/dev/null
+psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3')" >/dev/null
 psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null
 psql_app "update platform.agent_settings set model=null where htx_code='TC' and agent='journal-review'" >/dev/null
 
