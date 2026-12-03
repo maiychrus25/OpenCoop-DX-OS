@@ -243,6 +243,8 @@ colors:
   ws-dock-ctrl-bg-dark: "#25312c"
   ws-dock-ctrl-fg: "#596e60"
   ws-dock-ctrl-fg-dark: "#b8c8be"
+  ws-notif-dot: "#b6672a"
+  ws-notif-dot-dark: "#f2b544"
   ws-store-grad-start: "#d6f05c"
   ws-store-grad-start-dark: "#c9e157"
   ws-store-grad-end: "#aaca59"
