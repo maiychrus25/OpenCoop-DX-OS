@@ -71,6 +71,13 @@ describe('ChatbotUseCase client selection', () => {
     expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
   })
 
+  test.each(['', '0', 'false', 'yes', '1', 'TRUE', 'True', ' true'])('with a Groq key and DXOS_EXTERNAL_LLM=%j the switch is off', async (value) => {
+    process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = value
+    await run(new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1'))
+    expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
+  })
+
   test('with a Groq key and the external switch on uses Groq and never asks for a token', async () => {
     process.env.GROQ_API_KEY = 'gsk_real'
     process.env.DXOS_EXTERNAL_LLM = 'true'
