@@ -110,6 +110,6 @@ Chủ dự án đồng ý cả hai phán quyết dưới đây (2026-12-03, lờ
 
 Chủ dự án đồng ý ba điểm Tech Lead hỏi sau khi CI của repo UI còn một job đỏ:
 
-1. Bốn phép kiểm e2e của Core về sidebar và thanh dưới được kiểm trên phần tương ứng của Workspace: danh sách trang trong launcher đánh dấu trang đang mở (`aria-current`), các phép kiểm của nông dân chuyển sang dock, thứ tự mục kiểm trên danh sách của launcher. (Việc Workspace v4 giữ khung của nó, không sidebar và không thanh dưới, theo quyết định 8 của PO Decision.) Tech Lead: điểm 3 của danh sách 35 điểm vẫn mở cho các thay đổi bố cục khác; thứ tự đủ các mục menu được kiểm thêm trên các dòng spotlight vì danh sách của launcher chỉ có các trang chè.
+1. Bốn phép kiểm e2e của Core về sidebar và thanh dưới được kiểm trên phần tương ứng của Workspace: danh sách trang trong launcher đánh dấu trang đang mở (`aria-current`), các phép kiểm của nông dân chuyển sang dock, thứ tự mục kiểm trên danh sách của launcher. (Workspace v4 không có sidebar và thanh dưới; Tech Lead đọc việc giữ khung đó theo quyết định 8 của PO Decision: "Giữ nguyên Design System và kiến trúc Workspace v4".) Tech Lead: điểm 3 của danh sách 35 điểm vẫn mở cho các thay đổi bố cục khác; thứ tự đủ các mục menu được kiểm thêm trên các dòng spotlight vì danh sách của launcher chỉ có các trang chè.
 2. Ẩn nút tắt "Tổng quan" trên thanh hệ thống ở chiều rộng ≤520 px.
 3. Image phát hành giữ tên `ghcr.io/maiychrus25/opencoop-dx-os-*`; mặc định của compose phát hành và README đã sửa theo tên này (PR #240).
