@@ -69,7 +69,7 @@ async function getJournalEntries(request: Request) {
     if (entry.photo_minio_key) {
       // Older rows may hold a key posted by a client, so only a journal photo of the caller's HTX is signed.
       entry.photo_url = htxCode && isJournalPhotoKey(entry.photo_minio_key, htxCode)
-        ? await storage.generateDownloadUrl(entry.photo_minio_key)
+        ? await storage.generateDownloadUrl(entry.photo_minio_key, false, 3600)
         : null
     }
   }

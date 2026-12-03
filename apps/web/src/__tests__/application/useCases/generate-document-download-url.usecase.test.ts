@@ -11,6 +11,7 @@ describe('GenerateDocumentDownloadUrlUseCase', () => {
   beforeEach(() => {
     mockStoragePort = {
       generateUploadUrl: jest.fn(),
+      generateUploadPolicy: jest.fn(),
       generateDownloadUrl: jest.fn(),
       listDocuments: jest.fn(),
       getDocumentContent: jest.fn(),
@@ -34,7 +35,7 @@ describe('GenerateDocumentDownloadUrlUseCase', () => {
 
     const result = await useCase.execute({ key: 'para/Projects/file.pdf', download: true })
     
-    expect(mockStoragePort.generateDownloadUrl).toHaveBeenCalledWith('para/Projects/file.pdf', true, 3600)
+    expect(mockStoragePort.generateDownloadUrl).toHaveBeenCalledWith('para/Projects/file.pdf', true, 900)
     expect(result).toEqual({ url: 'https://minio.local/presigned-url' })
   })
 })

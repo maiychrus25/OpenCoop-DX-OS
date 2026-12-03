@@ -308,6 +308,15 @@ def test_without_a_code_provider_a_spec_is_never_posted_and_the_manager_is_told(
     assert "Claude" in body["reason_vi"] and "Codex" in body["reason_vi"]
 
 
+def test_the_reason_says_the_switch_is_off_when_that_is_why_there_is_no_code_provider(monkeypatch):
+    monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)
+    gateway = Gateway([request(code_providers=[])])
+
+    run_app_builder(gateway, NOW, llm({"spec": SPEC}))
+
+    assert "DXOS_EXTERNAL_LLM" in gateway.calls[0][2]["reason_vi"]
+
+
 def test_without_a_code_provider_the_prompt_does_not_offer_a_spec():
     seen: list[str] = []
 
