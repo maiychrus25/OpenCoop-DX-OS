@@ -126,6 +126,7 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
     if (message) { setError(message); return }
     setBusy(true)
     setError('')
+    setNotice(null)
     try {
       const res = await fetch(`/api/households/${household.id}/bank`, {
         method: 'PUT',
@@ -157,15 +158,15 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
         <div role="status" className={styles.notice}>
           {notice.notice_skipped === null && (
             <>
-              <p>Đã báo cho chủ hộ qua:</p>
+              <p>Kênh báo cho chủ hộ:</p>
               <BankNoticeChannels states={{
                 in_app: notice.notice_channels?.includes('in_app') ? { on: true, text: 'Đã gửi' } : { on: false, text: 'Chưa gửi' },
-                telegram: notice.notice_channels?.includes('telegram') ? { on: true, text: 'Đã gửi' } : { on: false, text: 'chủ hộ chưa liên kết' },
+                telegram: notice.notice_channels?.includes('telegram') ? { on: true, text: 'Đang gửi' } : { on: false, text: 'Chưa gửi' },
               }} />
             </>
           )}
           {notice.notice_skipped === 'unchanged' && <p>Ngân hàng và số tài khoản không đổi nên không gửi cảnh báo cho chủ hộ.</p>}
-          {notice.notice_skipped === 'no_recipient' && <p>Hộ chưa có tài khoản đăng nhập liên kết nên chưa báo được cho chủ hộ. Anh/chị báo trực tiếp cho hộ.</p>}
+          {notice.notice_skipped === 'no_recipient' && <p>Hộ chưa có tài khoản xã viên liên kết trong HTX nên chưa báo được cho chủ hộ. Anh/chị báo trực tiếp cho hộ.</p>}
         </div>
       )}
       <div className={styles.formGrid}>

@@ -97,6 +97,13 @@ describe('channels of the bank change notice', () => {
     expect(text).not.toContain('Agribank')
   })
 
+  it('a failing live event does not fail the stored save, and the Telegram step still runs', async () => {
+    changed()
+    emit.mockImplementationOnce(() => { throw new Error('listener down') })
+    await expect(save()).resolves.toMatchObject({ notice_channels: ['in_app', 'telegram'], notice_skipped: null })
+    expect(telegram.enqueue).toHaveBeenCalledTimes(1)
+  })
+
   it('no Telegram link, or a link of another cooperative: only in_app', async () => {
     changed()
     telegram.activeUserLinkByUser.mockResolvedValueOnce(null)

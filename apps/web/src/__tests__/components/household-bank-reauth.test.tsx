@@ -184,28 +184,40 @@ test('a draft of another user is deleted when the bank section mounts', async ()
   expect(drafts()).toEqual([])
 })
 
-const noticeRegion = async () => (await screen.findByText(/Đã báo cho chủ hộ qua:|không gửi cảnh báo|chưa báo được/)).closest('[role="status"]') as HTMLElement
+const noticeRegion = async () => (await screen.findByText(/Kênh báo cho chủ hộ:|không gửi cảnh báo|chưa báo được/)).closest('[role="status"]') as HTMLElement
 
 test('a save that sent the notice names the channels: in app and Telegram sent, Zalo and mobile app planned', async () => {
   putResponses.push(() => ok({ data: { bank_name: 'Vietcombank', account_masked: '****4567', notice_channels: ['in_app', 'telegram'], notice_skipped: null } }))
   render(<HouseholdBankSection managerView={false} />)
   await fillAndSave()
   const region = await noticeRegion()
-  expect(region).toHaveTextContent('Đã báo cho chủ hộ qua:')
+  expect(region).toHaveTextContent('Kênh báo cho chủ hộ:')
   const rows = region.querySelectorAll('li')
   expect(rows).toHaveLength(4)
   expect(rows[0]).toHaveTextContent('Ứng dụngĐã gửi')
-  expect(rows[1]).toHaveTextContent('TelegramĐã gửi')
+  expect(rows[1]).toHaveTextContent('TelegramĐang gửi')
   expect(rows[2]).toHaveTextContent('Sắp có')
   expect(rows[3]).toHaveTextContent('Sắp có')
 })
 
-test('a save that reached only the in-app channel shows Telegram as off with the reason', async () => {
+test('a save that did not queue Telegram shows Telegram as not sent', async () => {
   putResponses.push(() => ok({ data: { bank_name: 'Vietcombank', account_masked: '****4567', notice_channels: ['in_app'], notice_skipped: null } }))
   render(<HouseholdBankSection managerView={false} />)
   await fillAndSave()
   const region = await noticeRegion()
-  expect(region.querySelectorAll('li')[1]).toHaveTextContent('Telegramchủ hộ chưa liên kết')
+  expect(region.querySelectorAll('li')[1]).toHaveTextContent('TelegramChưa gửi')
+})
+
+test('a failed second save clears the channel list of the first save and shows its error', async () => {
+  putResponses.push(() => ok({ data: { bank_name: 'Vietcombank', account_masked: '****4567', notice_channels: ['in_app', 'telegram'], notice_skipped: null } }))
+  putResponses.push(() => fail(500, { code: 'INTERNAL', message: 'Hệ thống đang bận, thử lại sau.' }))
+  render(<HouseholdBankSection managerView={false} />)
+  await fillAndSave()
+  expect(await noticeRegion()).toHaveTextContent('Kênh báo cho chủ hộ:')
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu tài khoản' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hệ thống đang bận, thử lại sau.')
+  expect(screen.queryByText('Kênh báo cho chủ hộ:')).not.toBeInTheDocument()
+  expect(screen.queryAllByRole('listitem')).toHaveLength(0)
 })
 
 test('an unchanged bank shows only the sentence and no channel list', async () => {
@@ -222,7 +234,7 @@ test('a changed bank with no linked farmer login shows only the sentence and no 
   render(<HouseholdBankSection managerView={false} />)
   await fillAndSave()
   const region = await noticeRegion()
-  expect(region).toHaveTextContent('Hộ chưa có tài khoản đăng nhập liên kết nên chưa báo được cho chủ hộ. Anh/chị báo trực tiếp cho hộ.')
+  expect(region).toHaveTextContent('Hộ chưa có tài khoản xã viên liên kết trong HTX nên chưa báo được cho chủ hộ. Anh/chị báo trực tiếp cho hộ.')
   expect(region.querySelectorAll('li')).toHaveLength(0)
 })
 
@@ -235,7 +247,7 @@ test('the initial GET shows no notice, even for a household with a saved account
   render(<HouseholdBankSection managerView={false} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Chọn hộ thử' }))
   expect(await screen.findByText('Đã lưu: Vietcombank · ****4567')).toBeInTheDocument()
-  expect(screen.queryByText('Đã báo cho chủ hộ qua:')).not.toBeInTheDocument()
+  expect(screen.queryByText('Kênh báo cho chủ hộ:')).not.toBeInTheDocument()
   expect(screen.queryByText(/không gửi cảnh báo|chưa báo được/)).not.toBeInTheDocument()
 })
 
@@ -244,7 +256,7 @@ test('an answer without the notice fields shows nothing extra after the save', a
   render(<HouseholdBankSection managerView={false} />)
   await fillAndSave()
   expect(await screen.findByText('Đã lưu: Vietcombank · ****4567')).toBeInTheDocument()
-  expect(screen.queryByText('Đã báo cho chủ hộ qua:')).not.toBeInTheDocument()
+  expect(screen.queryByText('Kênh báo cho chủ hộ:')).not.toBeInTheDocument()
   expect(screen.queryByText(/không gửi cảnh báo|chưa báo được/)).not.toBeInTheDocument()
   expect(screen.getAllByRole('status')).toHaveLength(1)
 })

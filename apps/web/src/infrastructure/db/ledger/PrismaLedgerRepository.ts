@@ -106,7 +106,12 @@ export class PrismaLedgerRepository implements LedgerPort {
     if (!saved) return false
     if (saved.recipientId === undefined) return { channels: [], skipped: saved.skipped }
     // After the commit: the notice exists, so neither a missed bell nor a Telegram failure may undo the save.
-    sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: saved.recipientId })
+    try {
+      sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: saved.recipientId })
+    } catch {
+      // A listener error must not fail a stored save; the notice is already in the database.
+      logger.error('Bank change notice: live event failed')
+    }
     const telegram = await this.pushToTelegram(htxProfileId, saved.recipientId)
     return { channels: telegram ? ['in_app', 'telegram'] : ['in_app'], skipped: null }
   }

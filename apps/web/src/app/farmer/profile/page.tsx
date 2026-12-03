@@ -40,11 +40,12 @@ export default async function FarmerProfilePage() {
   const { htxCode } = session.user
   const [household, htx, telegramLink] = await Promise.all([
     prisma.household.findFirst({ where: { keycloak_user_id: session.user.id }, include: { parcels: true } }),
-    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, enabled_packs: true } }) : null,
+    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { id: true, name: true, enabled_packs: true } }) : null,
     // A failed lookup must not break the page: the farmer then sees the Telegram channel as not linked.
     session.user.id ? new PrismaTelegramRepository().activeUserLinkByUser(session.user.id).catch(() => null) : null,
   ])
-  const telegramLinked = Boolean(htxCode) && telegramLink?.htxCode === htxCode
+  // The alert goes to the household's cooperative, so the link and the household must both be of this session's cooperative.
+  const telegramLinked = Boolean(htxCode && htx && household) && telegramLink?.htxCode === htxCode && household?.htx_profile_id === htx?.id
   const name = session.user.name || 'Nông dân'
   // The parcels and the tea wording belong to the tea pack; a tenant row that cannot be read is treated as before packs existed.
   const tea = isTeaOrUnknown(htx?.enabled_packs)

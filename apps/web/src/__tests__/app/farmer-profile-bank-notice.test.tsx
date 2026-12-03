@@ -32,8 +32,8 @@ const SECTION = 'Cảnh báo đổi tài khoản nhận tiền'
 beforeEach(() => {
   jest.clearAllMocks()
   mockAuth.mockResolvedValue({ user: { id: 'u1', name: 'Nguyễn A', htxCode: 'XX' } })
-  mockHouseholdFindFirst.mockResolvedValue({ id: 'h1', name: 'Hộ A', phone: '09', parcels: [] })
-  mockHtxFindUnique.mockResolvedValue({ name: 'HTX', enabled_packs: [] })
+  mockHouseholdFindFirst.mockResolvedValue({ id: 'h1', name: 'Hộ A', phone: '09', parcels: [], htx_profile_id: 'htx-1' })
+  mockHtxFindUnique.mockResolvedValue({ id: 'htx-1', name: 'HTX', enabled_packs: [] })
   mockActiveUserLink.mockResolvedValue(null)
 })
 
@@ -62,6 +62,13 @@ test('Telegram shows Đã liên kết when the active user link belongs to this 
   render(await FarmerProfilePage())
   expect(within(section()).getAllByRole('listitem')[1]).toHaveTextContent('TelegramĐã liên kết')
   expect(mockActiveUserLink).toHaveBeenCalledWith('u1')
+})
+
+test('Telegram shows Chưa liên kết when the household belongs to another cooperative than the session, even with a matching link', async () => {
+  mockHouseholdFindFirst.mockResolvedValue({ id: 'h1', name: 'Hộ A', phone: '09', parcels: [], htx_profile_id: 'htx-2' })
+  mockActiveUserLink.mockResolvedValue({ htxCode: 'XX' })
+  render(await FarmerProfilePage())
+  expect(within(section()).getAllByRole('listitem')[1]).toHaveTextContent('TelegramChưa liên kết')
 })
 
 test('Telegram shows Chưa liên kết when the active link belongs to another cooperative', async () => {
