@@ -91,7 +91,7 @@ maybe('database layout on a real Postgres', () => {
     const modelsIn = (schema: string) => modelTables().filter((m) => m.schema === schema).map((m) => m.table)
     expect(await at('public')).toEqual(['_prisma_migrations', 'spatial_ref_sys'])
     expect(await at('core')).toEqual([...modelsIn('core'), ...outbox].sort())
-    expect(modelsIn('core')).toHaveLength(11)
+    expect(modelsIn('core')).toHaveLength(13) // the 8 moved tables, document_labels, legal_holds, step_owners, metric_definitions and metric_observations
     const tea = await at('app_tea')
     expect(tea).toEqual(modelsIn('app_tea').sort())
     expect(tea).toHaveLength(28)

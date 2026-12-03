@@ -141,6 +141,8 @@ model HtxProfile {
   // v2.0 phase 1: industry packs of the cooperative (catalogue in domain/packs). New cooperatives start with none.
   enabled_packs               String[]  @default([])
   legal_holds                 LegalHold[]
+  // WP16-03: the published metric values of the cooperative.
+  metric_observations         MetricObservation[]
 
   @@map("htx_profiles")
 
@@ -203,6 +205,64 @@ model StepOwner {
 
   @@unique([htx_profile_id, step_code])
   @@map("step_owners")
+  @@schema("core")
+}
+
+// Metric registry (WP16-03). A definition never changes but its status, owner and change note, and an observation is never updated or deleted:
+// database triggers refuse both. Nothing in the app writes either table yet; the MetricReader only reads live.
+model MetricDefinition {
+  metric_id     String
+  version       Int
+  status        String // active | deprecated | retired, only forward
+  unit          String
+  window_kind   String
+  aggregation   String
+  formula_ref   String
+  source        Json
+  owner_role    String
+  min_coverage  Decimal? @db.Decimal(5, 4)
+  applicability String
+  change_note   String
+  valid_from    DateTime @db.Timestamptz(3)
+  created_at    DateTime @default(now()) @db.Timestamptz(3)
+
+  observations MetricObservation[]
+
+  @@id([metric_id, version])
+  @@map("metric_definitions")
+  @@schema("core")
+}
+
+// A metric value published at an instant. An instant metric has period_from = period_to = as_of, so the unique key holds without NULLs.
+model MetricObservation {
+  id             String              @id @default(uuid())
+  htx_profile_id String
+  htx_profile    HtxProfile          @relation(fields: [htx_profile_id], references: [id])
+  metric_id      String
+  version        Int
+  definition     MetricDefinition    @relation(fields: [metric_id, version], references: [metric_id, version])
+  scope_key      String
+  period_from    DateTime            @db.Timestamptz(3)
+  period_to      DateTime            @db.Timestamptz(3)
+  as_of          DateTime            @db.Timestamptz(3)
+  published_by   String
+  value          Decimal?            @db.Decimal
+  numerator      Decimal?            @db.Decimal
+  denominator    Decimal?            @db.Decimal
+  state          String // ok | missing | error | na
+  data_status    String // real | synthetic | insufficient_evidence (DataProvenance)
+  detail         Json?
+  quality        Json?
+  source_ref     Json?
+  source_hash    String
+  supersedes_id  String?
+  supersedes     MetricObservation?  @relation("MetricSupersedes", fields: [supersedes_id], references: [id], onDelete: Restrict)
+  superseded_by  MetricObservation[] @relation("MetricSupersedes")
+  created_at     DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@unique([htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of], map: "metric_observations_key")
+  @@index([htx_profile_id, metric_id, as_of])
+  @@map("metric_observations")
   @@schema("core")
 }
 

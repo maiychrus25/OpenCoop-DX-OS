@@ -21,6 +21,7 @@ DECLARE
   v_new jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
   v_changed jsonb;
   v_last4 jsonb;
+  v_row_id text;
 BEGIN
   IF TG_TABLE_NAME = 'households' THEN
     -- Which personal fields changed, by name only (computed from the raw values before they are redacted).
@@ -43,7 +44,12 @@ BEGIN
     ELSIF TG_OP = 'DELETE' THEN v_old := v_old || jsonb_build_object('_redacted_changed', '[]'::jsonb);
     END IF;
   END IF;
-  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP, coalesce(NEW.id, OLD.id)::text, audit.current_actor(), v_old, v_new);
+  -- The row id is the `id` column; only core.metric_definitions (key metric_id + version) reads `metric_id@version`. Any other table without an id is refused, never logged with an empty id.
+  v_row_id := coalesce(v_new ->> 'id', v_old ->> 'id',
+    CASE WHEN TG_TABLE_NAME = 'metric_definitions' THEN concat_ws('@', coalesce(v_new, v_old) ->> 'metric_id', coalesce(v_new, v_old) ->> 'version') END);
+  IF v_row_id IS NULL THEN RAISE EXCEPTION 'audit.capture_row: % has no id', TG_TABLE_NAME; END IF;
+  PERFORM audit.append_event('db', TG_TABLE_NAME, TG_OP, v_row_id,
+    audit.current_actor(), v_old, v_new);
   RETURN NULL;
 END $$;
 
@@ -57,7 +63,8 @@ BEGIN
                            'input_items','input_advances','settlement_periods','member_settlements','member_ledger_entries',
                            'processing_batches','processing_batch_outputs','lot_batch_sources',
                            'sales_orders','sales_order_lines','sales_payments',
-                           'htx_certificates','lot_certificates','disease_labels','legal_holds','step_owners'] LOOP
+                           'htx_certificates','lot_certificates','disease_labels','legal_holds','step_owners',
+                           'metric_definitions'] LOOP
     -- The table is found in the first schema that has it (core, app_tea, public), so this file is right before the
     -- migrations, after each wave that moves tables, and on every later platform-up.
     FOREACH s IN ARRAY ARRAY['core','app_tea','public'] LOOP
