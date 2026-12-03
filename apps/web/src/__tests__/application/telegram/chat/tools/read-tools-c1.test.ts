@@ -20,6 +20,7 @@ const mockDb = {
   latestPhoto: jest.fn(),
   htxProfile: jest.fn(),
   visibleParcels: jest.fn(),
+  lotParcelFindMany: jest.fn(),
 }
 
 // The Telegram update route has no browser session: a chat read that loads the auth modules must fail here.
@@ -36,6 +37,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
     household: { findMany: (...a: unknown[]) => mockDb.householdFindMany(...a), findFirst: (...a: unknown[]) => mockDb.householdFindFirst(...a) },
     diseaseReport: { findMany: (...a: unknown[]) => mockDb.diseaseFindMany(...a) },
     partner: { findMany: (...a: unknown[]) => mockDb.partnerFindMany(...a) },
+    lotParcel: { findMany: (...a: unknown[]) => mockDb.lotParcelFindMany(...a) },
   },
 }))
 jest.mock('@/infrastructure/db/farm/PrismaParcelRepository', () => ({
@@ -94,6 +96,7 @@ beforeEach(() => {
   mockDb.latestPhoto.mockResolvedValue(null)
   mockDb.htxProfile.mockResolvedValue(null)
   mockDb.visibleParcels.mockResolvedValue([])
+  mockDb.lotParcelFindMany.mockResolvedValue([])
   delete process.env.DXOS_WEB_PUBLIC_URL
 })
 
@@ -161,6 +164,33 @@ describe('search', () => {
     ])
     const out = await tool('search').run(user('farmer'), { query: 'abc' }, NOW)
     expect(out.lines).toEqual(['Nông hộ Own', 'Thửa P-1'])
+  })
+
+  const LOTS = [{ type: 'LOT', id: 'l1', title: 'TC-L1', subtitle: 'Status: READY' }, { type: 'LOT', id: 'l2', title: 'TC-L2', subtitle: 'Status: DRAFT' }]
+
+  it('search keeps only the lots that contain a parcel of the farmer', async () => {
+    mockDb.visibleParcels.mockResolvedValue([{ id: 'p1', household_id: 'hh_tc_1' }])
+    mockDb.search.mockResolvedValue(LOTS)
+    mockDb.lotParcelFindMany.mockResolvedValue([{ lot_id: 'l1' }])
+    const out = await tool('search').run(user('farmer'), { query: 'TC' }, NOW)
+    expect(out.lines).toEqual(['Lô TC-L1 · Status: READY'])
+    expect(mockDb.lotParcelFindMany).toHaveBeenCalledTimes(1)
+    expect(mockDb.lotParcelFindMany).toHaveBeenCalledWith({ where: { lot_id: { in: ['l1', 'l2'] }, parcel_id: { in: ['p1'] } }, select: { lot_id: true } })
+  })
+
+  it('search still returns every lot to an officer', async () => {
+    mockDb.search.mockResolvedValue(LOTS)
+    const out = await tool('search').run(user('officer'), { query: 'TC' }, NOW)
+    expect(out.lines).toEqual(['Lô TC-L1 · Status: READY', 'Lô TC-L2 · Status: DRAFT'])
+    expect(mockDb.lotParcelFindMany).not.toHaveBeenCalled()
+  })
+
+  it('a farmer without a household sees no lot and no lot lookup runs', async () => {
+    mockDb.search.mockResolvedValue(LOTS)
+    const out = await tool('search').run(user('farmer', { householdId: null }), { query: 'TC' }, NOW)
+    expect(out.lines).toEqual(['Không có kết quả cho "TC".'])
+    expect(mockDb.visibleParcels).not.toHaveBeenCalled()
+    expect(mockDb.lotParcelFindMany).not.toHaveBeenCalled()
   })
 
   it('answers a line for no hits and caps a long answer at seven lines', async () => {
