@@ -82,6 +82,13 @@ describe('members with several roles', () => {
     expect(JSON.parse(call[1].body).roles.sort()).toEqual(['accountant', 'officer'])
   })
 
+  test('the roles dialog warns that a raise signs the member out and forces a new password', async () => {
+    await open()
+    fireEvent.click(within(screen.getByText('Hùng Nhiều Vai').closest('tr')!).getByText('Sửa vai'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/đăng xuất người đó, gỡ liên kết Telegram và Zalo.*buộc đặt mật khẩu mới.*Thêm vai kế toán cho cán bộ cũng đăng xuất/)).toBeVisible()
+  })
+
   test('unticking every role of a non-manager shows a validation error and does not call the server', async () => {
     await open()
     fireEvent.click(within(screen.getByText('Hùng Nhiều Vai').closest('tr')!).getByText('Sửa vai'))
@@ -105,13 +112,24 @@ describe('members with several roles', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Không thể sửa vai của Trưởng HTX khác')
   })
 
+  test('a farmer-only invitation keeps the 6-character field', async () => {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }))
+    expect(screen.getByPlaceholderText('Ít nhất 6 ký tự')).toHaveAttribute('minlength', '6')
+    expect(screen.queryByText(/phải đổi sang mật khẩu mới/)).toBeNull()
+  })
+
   test('the invitation can carry several roles', async () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Thêm thành viên' }))
     fireEvent.click(screen.getByLabelText('Kế toán'))
     fireEvent.change(screen.getByPlaceholderText('VD: Nguyễn Văn A'), { target: { value: 'Trần Văn B' } })
     fireEvent.change(screen.getByPlaceholderText('VD: 0912345678'), { target: { value: '0912345678' } })
-    fireEvent.change(screen.getByPlaceholderText('Ít nhất 6 ký tự'), { target: { value: '123456' } })
+    // A staff role in the set makes it a staff account: the field asks for 10 characters and says the password is temporary.
+    const password = screen.getByPlaceholderText('Ít nhất 10 ký tự')
+    expect(password).toHaveAttribute('minlength', '10')
+    expect(screen.getByText(/phải đổi sang mật khẩu mới/)).toBeVisible()
+    fireEvent.change(password, { target: { value: 'Kx7!mQ2pZ4' } })
     fireEvent.click(screen.getByRole('button', { name: /Tạo tài khoản/ }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/members/invite')).toBe(true))
     const body = JSON.parse(fetchMock.mock.calls.find(([url]) => url === '/api/members/invite')![1].body)

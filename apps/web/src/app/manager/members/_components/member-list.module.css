@@ -11,6 +11,7 @@
 .roleChoices legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 600; color: var(--color-ink-secondary); }
 .roleChoices label { display: flex; min-height: 44px; align-items: center; gap: 10px; color: var(--color-ink-primary); cursor: pointer; }
 .roleChoices input { width: 18px; height: 18px; accent-color: var(--primary); }
+.roleNote { margin: 0; font-size: 12px; line-height: 1.45; color: var(--color-ink-tertiary); overflow-wrap: anywhere; }
 .formError { margin: 0; padding: 10px 12px; border-radius: var(--rounded-sm); background: var(--color-danger-subtle); color: var(--color-danger); font-size: 13px; }
 .dialogActions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-border-subtle); }
 .roleTags { display: flex; flex-wrap: wrap; gap: 4px; }

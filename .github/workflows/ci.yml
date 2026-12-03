@@ -10,6 +10,13 @@ on:
     branches: [ "main" ]
   # Reused by release.yml so a tag is only published after the full quality gate passes.
   workflow_call:
+  # The full gate on demand for any branch: `gh workflow run ci.yml --ref <branch>` (the way to run the stack smokes in development fast mode).
+  workflow_dispatch:
+
+# A new push to a pull request cancels the run of the push before it. Every other run (main, a release, a manual run) has its own group.
+concurrency:
+  group: ci-gate-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # ─── Stage 1: Fast checks (lint) ────────────────────────────────────
@@ -123,7 +130,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          # Development fast mode: with the repository variable CI_DEV_FAST=1 only main, a tag (the release) and a manual run
+          # execute the stack smokes; a pull request or a push to another branch runs the fast jobs only. Delete the variable to
+          # get the full gate on every pull request again. Release Acceptance (label release-gate) is a separate workflow and is not affected.
+          FAST: ${{ vars.CI_DEV_FAST }}
         run: |
+          if [ "$FAST" = "1" ] && [ "$EVENT" != "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ] && [ "${GITHUB_REF#refs/tags/}" = "$GITHUB_REF" ]; then
+            echo "CI_DEV_FAST=1: the stack smokes are skipped for $GITHUB_REF" >&2; echo "stack=false" | tee -a "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ "$EVENT" != "pull_request" ]; then echo "stack=true" | tee -a "$GITHUB_OUTPUT"; exit 0; fi
           git diff --name-only "$BASE...$HEAD" | tee /dev/stderr | bash scripts/ci-change-scope.sh | tee -a "$GITHUB_OUTPUT"
 

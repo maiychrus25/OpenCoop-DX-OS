@@ -7,7 +7,7 @@
 // The accounts, the announcement notifications and the two fixture tasks stay in place: the workflow's `down -v` removes the whole stack and
 // nothing here is real data. The one thing that is put back is the realm's access token lifespan (see the last test).
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { ADMIN_USERNAME, COOPS, endUserSessions, findUsers, loginAs, releasePassword, setAccessTokenLifespan } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, endUserSessions, findUsers, loginAs, releasePassword, setAccessTokenLifespan, settleTemporaryPassword } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -57,6 +57,8 @@ test('the platform admin enables tea-core for TC and the TC manager invites two 
     for (const officer of [OFFICER_B, OFFICER_C]) {
       const res = await manager.page.request.post('/api/members/invite', { data: { fullName: officer.name, phone: officer.phone, pin: releasePassword(), role: 'officer' } })
       expect(res.status(), `invite ${officer.phone}`).toBe(201)
+      // The invited officer's password is temporary (W3-26); the first-login change is settled so the tests below can log in as this account.
+      await settleTemporaryPassword(officer.phone)
     }
   } finally {
     await manager.context.close()

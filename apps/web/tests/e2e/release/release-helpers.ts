@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { BrowserContext, Page } from '@playwright/test'
 import { decode, encode } from 'next-auth/jwt'
-import { homeFor, type HumanRole } from '../../../src/lib/auth/roles'
+import { homeFor, OTP_ROLES, type HumanRole } from '../../../src/lib/auth/roles'
 import { base32Decode, totpCode } from '../helpers/totp'
 
 const KEYCLOAK = 'http://localhost:8080'
@@ -31,8 +31,7 @@ export const COOPS = {
 /** The farmer registered with a good PIN (the one value the brief fixes); the account has no other use. */
 export const GOOD_PIN_FARMER = { phone: '0900000010', pin: '482915' }
 
-/** The roles whose login asks for a one-time code (W3-24). The production realm has no fixed secret: the first login sets one up. */
-const OTP_ROLES: readonly HumanRole[] = ['manager', 'accountant', 'platform_admin']
+// OTP_ROLES (the roles whose login asks for a one-time code, W3-24) comes from src/lib/auth/roles.ts. The production realm has no fixed secret: the first login sets one up.
 const OTP_FILE = path.join(os.tmpdir(), 'dxos-release-otp.json')  // outside the repo and the uploaded artifact; the stack is throwaway
 const OTP_PERIOD_MS = 30_000
 type OtpState = Record<string, { secret: string; lastStep: number }>
@@ -89,7 +88,7 @@ async function adminToken(): Promise<string> {
   return ((await res.json()) as { access_token: string }).access_token
 }
 
-export interface KeycloakUser { id: string; username: string; enabled: boolean }
+export interface KeycloakUser { id: string; username: string; enabled: boolean; requiredActions?: string[] }
 
 /** Keycloak users of the realm with exactly this username (an empty list when there is none). */
 export async function findUsers(username: string): Promise<KeycloakUser[]> {
@@ -127,6 +126,51 @@ export async function setAccessTokenLifespan(seconds: number): Promise<number> {
 export async function endUserSessions(id: string) {
   const res = await fetch(`${REALM_URL}/users/${id}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${await adminToken()}` } })
   if (!res.ok) throw new Error(`Keycloak user logout failed with ${res.status}`)
+}
+
+/**
+ * Stands in for the first-login password change of a staff account that a route created with a temporary password (W3-26): sets the same
+ * password again as a permanent one, which also removes the UPDATE_PASSWORD action. The specs that log in as such an account many times call this once;
+ * the real update-password step is walked through in release-auth.spec.ts.
+ */
+export async function settleTemporaryPassword(username: string) {
+  const [user] = await findUsers(username)
+  if (!user) throw new Error(`No Keycloak user ${username}`)
+  const res = await fetch(`${REALM_URL}/users/${user.id}/reset-password`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'password', value: releasePassword(), temporary: false }),
+  })
+  if (!res.ok) throw new Error(`Keycloak password reset failed with ${res.status}`)
+}
+
+/** The number of Keycloak login sessions of the user (0 after an administrator, or a role raise, ended them). */
+export async function sessionCount(id: string): Promise<number> {
+  const res = await fetch(`${REALM_URL}/users/${id}/sessions`, { headers: { Authorization: `Bearer ${await adminToken()}` } })
+  if (!res.ok) throw new Error(`Keycloak sessions lookup failed with ${res.status}`)
+  return ((await res.json()) as unknown[]).length
+}
+
+/** Submits the real login form and stops at the Keycloak page that comes next; the caller says which page it expects. */
+export async function submitLoginForm(page: Page, username: string, password: string) {
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await page.locator('#username').fill(username)
+  await page.locator('#password').fill(password)
+  await page.locator('#kc-login').click()
+}
+
+/** On Keycloak's update-password page: fills and submits the new password and returns at once (another step may follow, such as the OTP set-up). */
+export async function submitNewPassword(page: Page, newPassword: string) {
+  await page.locator('#password-new').fill(newPassword)
+  await page.locator('#password-confirm').fill(newPassword)
+  await page.locator('#kc-passwd-update-form').locator('input[type="submit"], button[type="submit"]').first().click()
+}
+
+/** On Keycloak's update-password page: sets the new password and waits for the role's home page. */
+export async function changePasswordAtFirstLogin(page: Page, newPassword: string, role: HumanRole) {
+  await submitNewPassword(page, newPassword)
+  await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }
 
 /**

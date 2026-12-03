@@ -8,7 +8,7 @@
 // NOT shown here: nobody waits 15 minutes, and test 3 uses a session whose authTime the test rewrote with the stack's own secret.
 // Close and payout are covered by Jest only (a payout needs a closed period with a weigh ticket, which no release fixture has).
 import { test, expect, type Page } from '@playwright/test'
-import { ADMIN_USERNAME, COOPS, ageSession, answerOtp, dropWebSession, loginAs, readSession, releasePassword, ssoRelogin, withAuthTime } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, ageSession, answerOtp, dropWebSession, loginAs, readSession, releasePassword, settleTemporaryPassword, ssoRelogin, withAuthTime } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -48,6 +48,8 @@ test.beforeAll(async ({ browser }) => {
   await loginAs(manager, COOPS.TC.managerPhone, releasePassword(), 'manager')
   const invite = await manager.request.post('/api/members/invite', { data: { fullName: ACCOUNTANT.name, phone: ACCOUNTANT.phone, pin: releasePassword(), role: 'accountant' } })
   expect(invite.status(), 'invite the accountant').toBe(201)
+  // The invited accountant's password is temporary (W3-26); the first-login change is settled here and walked through in release-auth.spec.ts.
+  await settleTemporaryPassword(ACCOUNTANT.phone)
   const created = await manager.request.post('/api/farm/households', {
     data: { household_code: 'PROBE-147', owner_name: 'Probe Household 147', phone: '0900000148', address: '147 Probe Street, Release Gate' },
   })
