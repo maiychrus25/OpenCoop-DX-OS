@@ -122,14 +122,23 @@ export function buildStorageNamespace(role: string, userName: string, htxName?: 
   return `${PREFS_VERSION}:${role}:${safeHtx}:${userName}`
 }
 
+/** The localStorage key the shell reads and writes for a namespace. Tests seed state through it. */
+export function prefsStorageKey(namespace: string): string {
+  return `opencoop-ws-v2:${namespace}`
+}
+
+/** Height of the Workspace demo band. The system bar and the windows start this much lower while it shows; keep in step with `.demoBand` in WorkspaceShell.module.css. */
+export const DEMO_BAND_HEIGHT = 28
+
 export function computeStageMetrics(
   viewportWidth: number,
   viewportHeight: number,
   scalePercent = MIN_WORKSPACE_SCALE,
+  bandOffset = 0,
 ): StageMetrics {
   const scale = scalePercent / 100
   const isWide1600 = viewportWidth >= 1600
-  const stageTop = isWide1600 ? 90 : 76
+  const stageTop = (isWide1600 ? 90 : 76) + bandOffset
   const stageBottom = isWide1600 ? 102 : 96
   const stageW = Math.max(320, viewportWidth / scale)
   const stageH = Math.max(320, viewportHeight / scale - stageTop - stageBottom)
@@ -303,12 +312,13 @@ export function loadWorkspacePreferences(
   namespace: string,
   viewportWidth: number,
   viewportHeight: number,
+  bandOffset = 0,
 ): WorkspacePreferences {
   // Keep saved window bounds that fit at a smaller scale. Rendering clamps them at the current scale.
-  const { stageW, stageH } = computeStageMetrics(viewportWidth, viewportHeight)
+  const { stageW, stageH } = computeStageMetrics(viewportWidth, viewportHeight, MIN_WORKSPACE_SCALE, bandOffset)
   const fallback = memoryPrefs.get(namespace) ?? defaultWorkspacePreferences(stageW, stageH)
   try {
-    const raw = window.localStorage.getItem(`opencoop-ws-v2:${namespace}`)
+    const raw = window.localStorage.getItem(prefsStorageKey(namespace))
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<WorkspacePreferences>
     const base = defaultWorkspacePreferences(stageW, stageH)
@@ -347,7 +357,7 @@ export function saveWorkspacePreferences(namespace: string, prefs: WorkspacePref
   const saved = { ...prefs, windows: prefs.windows.filter(window => !isAppWindow(window.id)) }
   memoryPrefs.set(namespace, saved)
   try {
-    window.localStorage.setItem(`opencoop-ws-v2:${namespace}`, JSON.stringify(saved))
+    window.localStorage.setItem(prefsStorageKey(namespace), JSON.stringify(saved))
   } catch {
     // Storage unavailable: keep state in memory for this session.
   }

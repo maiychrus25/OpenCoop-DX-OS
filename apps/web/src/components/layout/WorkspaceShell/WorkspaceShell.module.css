@@ -403,7 +403,7 @@
 
 .emptyDesktop {
   position: fixed;
-  inset: 76px 0 96px;
+  inset: calc(76px + var(--ws-band-offset, 0px)) 0 96px;
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -483,10 +483,10 @@
 }
 
 .osWindowMaximized {
-  top: 76px !important;
+  top: calc(76px + var(--ws-band-offset, 0px)) !important;
   left: 16px !important;
   width: calc(var(--ws-viewport-width) - 32px) !important;
-  height: calc(var(--ws-viewport-height) - 172px) !important;
+  height: calc(var(--ws-viewport-height) - 172px - var(--ws-band-offset, 0px)) !important;
   border-radius: 15px;
 }
 
@@ -2172,7 +2172,7 @@
   }
 
   .desktopClock {
-    top: 76px;
+    top: calc(76px + var(--ws-band-offset, 0px));
     left: 20px;
   }
 
@@ -2181,11 +2181,11 @@
   }
 
   .osWindow {
-    top: 75px !important;
+    top: calc(75px + var(--ws-band-offset, 0px)) !important;
     left: 10px !important;
     right: 10px !important;
     width: auto !important;
-    height: calc(var(--ws-viewport-height) - 174px) !important;
+    height: calc(var(--ws-viewport-height) - 174px - var(--ws-band-offset, 0px)) !important;
     border-radius: 15px;
   }
 
@@ -2398,13 +2398,13 @@
   }
 }
 
-/* Workspace demo band: a fixed strip above the system bar. The bar moves down by the strip's height. */
+/* Workspace demo band: a fixed strip above the system bar. The bar and the windows move down by its height (DEMO_BAND_HEIGHT). */
 .demoBand {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 600;
+  z-index: 1100; /* above the lock screen (950) and the modal backdrop (1040), so it stays visible there */
   height: 28px;
   padding: 0 12px;
   line-height: 28px;
@@ -2414,10 +2414,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--ws-tone-amber-ink);
-  background: var(--ws-tone-amber-bg);
+  color: var(--color-warning);
+  background: var(--color-warning-subtle);
+}
+
+.desktopRoot[data-demo='true'] {
+  --ws-band-offset: 28px;
 }
 
 .desktopRoot[data-demo='true'] .systemBar {
-  margin-top: 28px;
+  margin-top: var(--ws-band-offset);
 }

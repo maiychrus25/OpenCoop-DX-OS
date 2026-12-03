@@ -54,6 +54,7 @@ import {
   DEFAULT_NOTE_DATA,
   buildStorageNamespace,
   computeStageMetrics,
+  DEMO_BAND_HEIGHT,
   constrainRect,
   defaultRect,
   defaultWorkspacePreferences,
@@ -313,7 +314,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const lastFocusRef = useRef<HTMLElement | null>(null)
 
   const scale = prefs.scalePercent / 100
-  const metrics = computeStageMetrics(viewport.w, viewport.h, prefs.scalePercent)
+  const bandOffset = demo ? DEMO_BAND_HEIGHT : 0
+  const metrics = computeStageMetrics(viewport.w, viewport.h, prefs.scalePercent, bandOffset)
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message)
@@ -331,8 +333,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const vh = window.innerHeight
     setViewport({ w: vw, h: vh })
 
-    const loaded = loadWorkspacePreferences(namespace, vw, vh)
-    const stage = computeStageMetrics(vw, vh, loaded.scalePercent)
+    const loaded = loadWorkspacePreferences(namespace, vw, vh, bandOffset)
+    const stage = computeStageMetrics(vw, vh, loaded.scalePercent, bandOffset)
     const routeWindow = loaded.windows.find((window) => window.id === 'route')
     if (subRouteTitle && routeWindow?.title !== subRouteTitle) {
       const crossesChat = isChatRoute || routeWindow?.title === ASSISTANT_TITLE
@@ -365,7 +367,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     setLocked(window.location.hash === '#lock')
     setNow(new Date())
     setMounted(true)
-  }, [namespace, noteNamespace, subRouteTitle, isChatRoute, routePreset])
+  }, [namespace, noteNamespace, subRouteTitle, isChatRoute, routePreset, bandOffset])
 
   // Keep local state in sync with <html data-theme / data-palette>
   useEffect(() => {
