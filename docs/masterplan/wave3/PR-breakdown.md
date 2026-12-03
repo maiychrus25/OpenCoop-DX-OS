@@ -82,6 +82,10 @@ Các dòng ở 0.2 giữ nguyên như lúc lập kế hoạch. Khi dựng, probe
 | W3-10 | Rào đóng đúng một lần | (PR #245, đã merge) Probe đọc thân request gửi đi: rào mở 1, đóng 1, đóng ở cuối, chuỗi `<<END_DEMAND_JSON>>` của khách nằm bên trong ở dạng đã thoát và không có bản chưa thoát nào bên trong |
 | W3-11 | Link lô trong trả lời chăm sóc khách | (PR #242, đã merge) Kiểm được phần dữ liệu nền (chỉ lô đã xuất QR có link); phần từ chối `{lot_link:<mã>}` vẫn chỉ có test đơn vị |
 | (mới) | — | Sửa tiền tố image mặc định của compose phát hành và README thành `ghcr.io/maiychrus25/opencoop-dx-os` (PR #240); tên cũ dừng ở 1.26.5 |
+| W3-04 | `certificate_keys` qua `POST /api/lots` và `export-qr` | Chỉ `export-qr` được kiểm trên stack release: `POST /api/lots` nằm sau `DXOS_LABS` (mặc định trống), lô lấy từ fixture. HTX tạo bằng `POST /api/platform/htx` chưa có gói ngành nên test đầu tiên bật `tea-core` cho TC qua route của sản phẩm |
+| W3-05 | Thao tác chéo HTX và trên thông báo của người khác "bị từ chối" | Việc của HTX khác trả 404 "Không tìm thấy việc này."; đánh dấu đã đọc thông báo của người khác trả 200 và không đổi gì, probe kiểm kết quả chứ không kiểm mã trả về (chủ dự án đồng ý 2026-12-03). Phiên chết: 401 đến khi access token hết hạn, không phải ngay lúc đăng xuất |
+| W3-10 | Phiên chat mồi cho rào demand | Web đưa cho agent chiến lược nhu cầu khách của quý liền trước (`StrategyInputsUseCase`), nên phiên chat mồi phải thuộc quý đó |
+| Checklist 0.3 dòng 5 | `node scripts/check-docs.js` sạch, dòng phiên bản `SYSTEM_DOCUMENTATION.md` | Hai tệp này không có trong repo (AGENTS.md nhắc tới; đã báo chủ dự án, chờ ý kiến). Tech Lead: dòng 5 được kiểm bằng những gì có thật: `apps/web/package.json` 1.46.0, mục `[1.46.0]` của CHANGELOG, `scripts/release-notes.sh 1.46.0`, và các job "Validate Scripts & Structure", "REUSE & Secret Scan" của CI |
 
 ---
 
