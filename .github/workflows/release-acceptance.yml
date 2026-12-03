@@ -211,7 +211,8 @@ jobs:
           npx playwright test --project=release --reporter=list 2>&1 | tee "$RUNNER_TEMP/browser-output.txt"
 
       # What exactly this run accepted (ADR 0007, decision 4): commit, images, schema, plugins and flag values, no secrets.
-      # Written into the directory that is scrubbed and uploaded below; best effort, so a stack that is down still gets a manifest.
+      # Written into the directory that is scrubbed and uploaded below. The step fails when the script fails, and then no manifest
+      # file exists: a gate artifact must never look written when it is not. It runs with always(), so it hides no probe failure.
       - name: Write the release manifest
         if: always()
         shell: bash

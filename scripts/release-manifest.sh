@@ -24,7 +24,8 @@
 #   was pulled has "repo@sha256:..." in RepoDigests.
 # Flags: a list of {service, name, value, source}, one entry per allowlisted (service, name) pair. The value is read from the
 #   running container's Config.Env when the service has a container (source "container", "" when the container lacks the name),
-#   else from `compose config` (source "compose-config", "" when unset). Services are never merged.
+#   else from `compose config` (source "compose-config", "" when unset). A name set to the empty string and a name that is absent
+#   both give "": the manifest does not tell them apart. Services are never merged.
 # Secrets: the resolved compose JSON and every Config.Env array only ever travel through pipes into jq, which selects by name;
 #   they are never a command-line argument, never echoed and never in a message. No image label and no connection string is read.
 set -euo pipefail
