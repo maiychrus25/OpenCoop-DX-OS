@@ -14,7 +14,7 @@ on:
         required: false
         type: string
   pull_request:
-    types: [labeled, synchronize]
+    types: [labeled, synchronize, reopened]
   push:
     branches: ["release/**"]
 
@@ -22,7 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-acceptance-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  # A labeled event of an unrelated label gets its own group, so it cannot cancel a running gate run.
+  group: release-acceptance-${{ github.event.pull_request.number || inputs.ref || github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'release-gate') && github.run_id || 'gate' }}
   cancel-in-progress: true
 
 env:
@@ -36,8 +37,9 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'release-gate') &&
-       (github.event.action == 'synchronize' || github.event.label.name == 'release-gate'))
+       (github.event.action == 'synchronize' || github.event.action == 'reopened' || github.event.label.name == 'release-gate'))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
       version: ${{ steps.resolve.outputs.version }}
@@ -54,6 +56,7 @@ jobs:
     name: Build ${{ matrix.service }} image
     needs: prepare
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: true
       matrix:
@@ -118,32 +121,38 @@ jobs:
           path: ${{ runner.temp }}/images
           merge-multiple: true
 
+      # The Ollama image alone unpacks to several GB; same cleanup as the dev-stack jobs of ci.yml.
+      - name: Free Runner Disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Load images
-        run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; done
+        run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f" && rm -f "$f"; done
 
       # Random secrets into a temporary docker/.env.local built from the tracked example; values are masked and never printed.
       - name: Write docker/.env.local with random secrets
         run: |
           cp docker/.env.local.example docker/.env.local
           set_env() { grep -v "^$1=" docker/.env.local > docker/.env.local.tmp || true; echo "$1=$2" >> docker/.env.local.tmp; mv docker/.env.local.tmp docker/.env.local; }
-          rnd() { local v; v="$(openssl rand -hex 24)"; echo "::add-mask::$v"; printf %s "$v"; }
-          PG="$(rnd)"
+          # rnd sets RND in this shell and emits the mask line on its own; never call it inside $( ).
+          # Every value is also kept in secrets.txt (not uploaded) so the artifact can be scrubbed.
+          rnd() { RND="$(openssl rand -hex 24)"; echo "::add-mask::$RND"; echo "$RND" >> "$RUNNER_TEMP/secrets.txt"; }
+          rnd; PG=$RND
           set_env POSTGRES_PASSWORD "$PG"
           set_env DATABASE_URL "postgresql://agrimarket:$PG@postgres:5432/agrimarket"
-          set_env AUTH_SECRET "$(rnd)"
-          set_env KEYCLOAK_CLIENT_SECRET "$(rnd)"
-          set_env KEYCLOAK_ADMIN_PASSWORD "$(rnd)"
-          set_env HASURA_GRAPHQL_ADMIN_SECRET "$(rnd)"
-          set_env MINIO_ACCESS_KEY "$(rnd)"
-          set_env MINIO_SECRET_KEY "$(rnd)"
-          set_env N8N_ENCRYPTION_KEY "$(rnd)"
-          set_env DXOS_INTERNAL_GATEWAY_SECRET "$(rnd)"
-          set_env DXOS_TELEGRAM_CALLBACK_KEY "$(rnd)"
-          set_env DXOS_OUTBOX_SECRET "$(rnd)"
-          set_env DXOS_MQTT_INGEST_PASSWORD "$(rnd)"
-          set_env DXOS_MQTT_DEVICES "TC:$(rnd),LB:$(rnd),ST:$(rnd),BT:$(rnd)"
+          for k in AUTH_SECRET KEYCLOAK_CLIENT_SECRET KEYCLOAK_ADMIN_PASSWORD HASURA_GRAPHQL_ADMIN_SECRET MINIO_ACCESS_KEY MINIO_SECRET_KEY N8N_ENCRYPTION_KEY DXOS_INTERNAL_GATEWAY_SECRET DXOS_TELEGRAM_CALLBACK_KEY DXOS_OUTBOX_SECRET DXOS_MQTT_INGEST_PASSWORD; do
+            rnd; set_env "$k" "$RND"
+          done
+          rnd; A=$RND; rnd; B=$RND; rnd; C=$RND; rnd; D=$RND
+          set_env DXOS_MQTT_DEVICES "TC:$A,LB:$B,ST:$C,BT:$D"
           set_env AUTH_URL "http://localhost:3000"
           set_env KC_PUBLIC_ISSUER "http://localhost:8080/realms/agrimarket"
+          # Guard: every non-comment line is KEY=value and no mask command leaked into the file.
+          if grep -vE '^(#|$)' docker/.env.local | grep -vqE '^[A-Za-z_][A-Za-z0-9_]*=' || grep -q 'add-mask' docker/.env.local; then
+            echo "docker/.env.local is malformed" >&2; exit 1
+          fi
 
       # Order from the README release block; no docker-compose.demo.yml. ollama-init (model pull) is skipped: nothing probed needs it.
       - name: Boot the release stack
@@ -156,6 +165,7 @@ jobs:
           $COMPOSE up -d --no-build
 
       - name: Probes
+        shell: bash
         run: bash platform/tests/release-acceptance.sh 2>&1 | tee "$RUNNER_TEMP/probe-output.txt"
 
       - name: Collect compose logs
@@ -166,8 +176,21 @@ jobs:
           docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
             ps -a > "$RUNNER_TEMP/compose-ps.txt" 2>&1 || true
 
-      - uses: actions/upload-artifact@v4
+      # GitHub masks only the step log: blank every generated value in the files before they are uploaded. Fails closed.
+      - name: Scrub secrets from the artifact files
+        id: scrub
         if: always()
+        shell: bash
+        run: |
+          [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
+          for f in compose.log compose-ps.txt probe-output.txt; do
+            [ -f "$RUNNER_TEMP/$f" ] || continue
+            while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
+            if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scrub.outcome == 'success'
         with:
           name: release-acceptance-logs
           path: |

@@ -51,7 +51,8 @@ probe_keycloak() {
   log="$($COMPOSE logs --no-color keycloak 2>&1)"
   case "$log" in *"Listening on"*) ok "keycloak log has Listening on";; *) bad "keycloak log has Listening on";; esac
   cmd="$(docker inspect -f '{{json .Config.Cmd}}' opentea-keycloak)"
-  case "$cmd$log" in *start-dev*|*"development mode"*) bad "keycloak runs start, not start-dev";; *) ok "keycloak runs start, not start-dev";; esac
+  case "$log" in *"development mode"*) bad "keycloak runs start, not start-dev" "dev mode in log";; *)
+    if [ "$cmd" = '["start","--import-realm"]' ]; then ok "keycloak runs start, not start-dev"; else bad "keycloak runs start, not start-dev" "unexpected command"; fi;; esac
 
   token="$(curl -sf --max-time 20 -d client_id=admin-cli -d grant_type=password \
     --data-urlencode "username=$KEYCLOAK_ADMIN" --data-urlencode "password=$KEYCLOAK_ADMIN_PASSWORD" \
