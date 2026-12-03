@@ -2214,7 +2214,7 @@
 
 @media (max-width: 800px) {
   .desktopRoot {
-    --ws-dock-clearance: calc(10px + 68px);
+    --ws-dock-clearance: calc(max(10px, env(safe-area-inset-bottom)) + 68px);
   }
 
   .systemBar {
