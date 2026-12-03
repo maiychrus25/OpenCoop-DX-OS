@@ -20,3 +20,11 @@ test('an explicit lifetime still wins (the certificate file route asks for 3600)
   await new MinioDocumentAdapter().generateDownloadUrl('para/TC/Certificates/a.pdf', false, 3600)
   expect(presignedGetObject).toHaveBeenCalledWith('agrimarket-private', 'para/TC/Certificates/a.pdf', 3600, {})
 })
+
+test('a forced download names the file without its uuid, and an old key keeps its name', async () => {
+  const uuid = '0b0e8f8e-2f4a-4c1e-9d3b-6a1f2e3d4c5b'
+  await new MinioDocumentAdapter().generateDownloadUrl(`para/TC/Projects/${uuid}-a.pdf`, true)
+  expect(presignedGetObject.mock.calls[0][3]).toEqual({ 'response-content-disposition': 'attachment; filename="a.pdf"' })
+  await new MinioDocumentAdapter().generateDownloadUrl('para/TC/Projects/old.pdf', true)
+  expect(presignedGetObject.mock.calls[1][3]).toEqual({ 'response-content-disposition': 'attachment; filename="old.pdf"' })
+})

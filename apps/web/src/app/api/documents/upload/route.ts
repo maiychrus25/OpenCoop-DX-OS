@@ -6,8 +6,9 @@ import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { assertInDocumentRoot } from '@/domain/document/document-namespace'
-import { GenerateDocumentUploadUrlUseCase, DocumentAlreadyExistsError } from '@/application/document/generate-document-upload-url.usecase'
+import { GenerateDocumentUploadUrlUseCase } from '@/application/document/generate-document-upload-url.usecase'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
+import { ConflictError, ValidationError } from '@/domain/errors'
 import { z } from 'zod'
 
 const uploadSchema = z.object({
@@ -46,9 +47,8 @@ async function createUploadUrl(req: Request) {
     return NextResponse.json({ data: uploadData })
 
   } catch (error) {
-    if (error instanceof DocumentAlreadyExistsError) {
-      return NextResponse.json({ error: error.message, code: 'DOCUMENT_EXISTS' }, { status: 409 })
-    }
+    // withErrorHandler answers these as { error: { code, message } } with 409 and 400
+    if (error instanceof ConflictError || error instanceof ValidationError) throw error
     console.error('[Document Upload API]', error)
     if (error instanceof Error && error.message.includes('Invalid path prefix')) {
       return NextResponse.json({ error: error.message }, { status: 400 })

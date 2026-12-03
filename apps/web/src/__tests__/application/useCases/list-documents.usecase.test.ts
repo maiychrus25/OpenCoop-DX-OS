@@ -12,7 +12,6 @@ describe('ListDocumentsUseCase', () => {
     mockStoragePort = {
       generateUploadUrl: jest.fn(),
       generateUploadPolicy: jest.fn(),
-      documentExists: jest.fn(),
       generateDownloadUrl: jest.fn(),
       listDocuments: jest.fn(),
       getDocumentContent: jest.fn(),

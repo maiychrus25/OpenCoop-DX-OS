@@ -1,17 +1,15 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
+import { randomUUID } from 'crypto'
 import { DocumentStoragePort } from '@/domain/document/ports/document-storage.port'
 import { documentRoot, isInDocumentRoot } from '@/domain/document/document-namespace'
+import { FOLDER_MARKER } from '@/domain/document/document-key'
+import { isAllowedDocumentType } from '@/domain/document/document-types'
+import { ConflictError, ValidationError } from '@/domain/errors'
 
-/** The size cap the upload policy enforces (shortcut: one cap for every type; the Tech Lead's proposal, tune per type if needed). */
+/** The size cap the upload policy enforces: the same 50 MB the scanner reads (DXOS_MAX_SCAN_BYTES, ClamAV StreamMaxLength), above which a file is quarantined anyway. */
 export const DOCUMENT_MAX_BYTES = 50 * 1024 * 1024
-
-export class DocumentAlreadyExistsError extends Error {
-  constructor() {
-    super('A document with this name already exists in the folder. Rename the file and upload it again.')
-  }
-}
 
 export interface GenerateDocumentUploadUrlCommand {
   fileName: string
@@ -40,17 +38,27 @@ export class GenerateDocumentUploadUrlUseCase {
       throw new Error('Invalid path prefix. Must be one of the P.A.R.A categories.')
     }
 
-    const path = `${prefix}${safeFileName}`
-    if (!isInDocumentRoot(path, command.htxCode)) {
+    const contentType = command.contentType || 'application/octet-stream'
+    if (!isAllowedDocumentType(contentType)) {
+      throw new ValidationError('This file type cannot be uploaded to the document store.', 'DOCUMENT_TYPE_NOT_ALLOWED')
+    }
+
+    // The folder marker keeps its exact key (an empty object, creating a folder twice is harmless); a document gets <uuid>-name, so no upload can replace another.
+    const isMarker = safeFileName === FOLDER_MARKER
+    // The check runs on the plain name, so a name such as '..' is refused even though <uuid>-.. would be a harmless segment.
+    if (!isInDocumentRoot(`${prefix}${safeFileName}`, command.htxCode)) {
       throw new Error('Invalid path prefix. Must stay inside the HTX folder.')
     }
+    const path = isMarker ? `${prefix}${safeFileName}` : `${prefix}${randomUUID()}-${safeFileName}`
     
-    // The display name is the last segment of the key, so a name in use is refused instead of overwritten.
-    if (await this.storagePort.documentExists(path)) throw new DocumentAlreadyExistsError()
+    // The folder listing shows display names (without the uuid), so a name in use is refused here.
+    if (!isMarker && (await this.storagePort.listDocuments(prefix)).some(d => !d.isDir && d.name === safeFileName)) {
+      throw new ConflictError('DOCUMENT_EXISTS', 'A document with this name already exists in the folder. Rename the file and upload it again.')
+    }
 
     // Expire in 15 mins (900s); the form must carry this content type and a file of at most DOCUMENT_MAX_BYTES
     const result = await this.storagePort.generateUploadPolicy(path, {
-      contentType: command.contentType || 'application/octet-stream',
+      contentType,
       maxBytes: DOCUMENT_MAX_BYTES,
       expiresIn: 900,
     })

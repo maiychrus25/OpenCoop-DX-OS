@@ -26,9 +26,6 @@ export interface DocumentStoragePort {
     options: { contentType: string; maxBytes: number; expiresIn: number },
   ): Promise<{ url: string; fields: Record<string, string>; key: string }>
 
-  /** True when an object is stored under the key */
-  documentExists(key: string): Promise<boolean>
-
   /**
    * Generates a pre-signed URL for downloading/viewing a document
    * @param key The key of the document in storage

@@ -5,10 +5,9 @@
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 
 const presignedPostPolicy = jest.fn(async () => ({ postURL: 'https://files.example/agrimarket-private', formData: { key: 'k', policy: 'p' } }))
-const statObject = jest.fn()
 jest.mock('minio', () => ({
   ...jest.requireActual('minio'),
-  Client: jest.fn(() => ({ bucketExists: jest.fn().mockResolvedValue(true), presignedPostPolicy, statObject })),
+  Client: jest.fn(() => ({ bucketExists: jest.fn().mockResolvedValue(true), presignedPostPolicy })),
 }))
 
 test('the upload policy binds bucket, key, content type and size, and expires with the lifetime', async () => {
@@ -20,13 +19,8 @@ test('the upload policy binds bucket, key, content type and size, and expires wi
     ['eq', '$Content-Type', 'application/pdf'],
     ['content-length-range', 0, 1000],
   ]))
-  expect(Date.parse(policy.expiration) - Date.now()).toBeLessThanOrEqual(900_000)
+  const remaining = Date.parse(policy.expiration) - Date.now()
+  expect(remaining).toBeGreaterThan(890_000)
+  expect(remaining).toBeLessThanOrEqual(900_000)
   expect(grant).toEqual({ url: 'https://files.example/agrimarket-private', fields: { key: 'k', policy: 'p' }, key: 'para/TC/Projects/a.pdf' })
-})
-
-test('documentExists is true for a stored object and false when it is not in the bucket', async () => {
-  statObject.mockResolvedValueOnce({ etag: 'e', lastModified: new Date(), size: 1, metaData: {} })
-  expect(await new MinioDocumentAdapter().documentExists('para/TC/Projects/a.pdf')).toBe(true)
-  statObject.mockRejectedValueOnce(Object.assign(new Error('nope'), { code: 'NotFound' }))
-  expect(await new MinioDocumentAdapter().documentExists('para/TC/Projects/b.pdf')).toBe(false)
 })

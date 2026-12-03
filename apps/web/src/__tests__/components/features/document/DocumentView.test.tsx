@@ -89,7 +89,7 @@ test('keeps the empty state for an empty folder', async () => {
 // The grant is what the upload route answers: `{ data: <use case result> }`, built by the real use case.
 async function realUploadGrant() {
   const port = {
-    documentExists: async () => false,
+    listDocuments: async () => [],
     generateUploadPolicy: async (key: string, o: { contentType: string }) => ({ url: 'https://storage.test/bucket', fields: { key, 'Content-Type': o.contentType, policy: 'p' }, key }),
   }
   const data = await new GenerateDocumentUploadUrlUseCase(port as never).execute({ fileName: 'a b.pdf', pathPrefix: 'para/TC/Projects/', htxCode: 'TC', contentType: 'application/pdf' })
@@ -128,7 +128,7 @@ test('upload POSTs the policy fields and then the file to the uploadUrl the rout
   await waitFor(() => expect(storageCalls()).toHaveLength(1))
   expect(storageCalls()[0][0]).toBe('https://storage.test/bucket')
   const form = storageCalls()[0][1].body as FormData
-  expect(form.get('key')).toBe('para/TC/Projects/a_b.pdf')
+  expect(form.get('key')).toMatch(/^para\/TC\/Projects\/[0-9a-f-]{36}-a_b\.pdf$/)
   expect(form.get('Content-Type')).toBe('application/pdf')
   expect(Array.from(form.keys()).pop()).toBe('file')
   expect(screen.queryByText('Không nhận được URL tải lên')).not.toBeInTheDocument()
@@ -148,10 +148,33 @@ test('upload shows an error when the POST to storage fails', async () => {
 })
 
 test('upload tells the user to rename when the name is already in the folder', async () => {
-  mockApis({ ok: false, status: 409, json: async () => ({ error: 'x', code: 'DOCUMENT_EXISTS' }) }, { ok: true })
+  mockApis({ ok: false, status: 409, json: async () => ({ error: { code: 'DOCUMENT_EXISTS', message: 'x' } }) }, { ok: true })
   await openUpload()
   expect(await screen.findByText('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')).toBeInTheDocument()
   expect(storageCalls()).toHaveLength(0)
+})
+
+test('upload tells the user when the file type is not allowed', async () => {
+  mockApis({ ok: false, status: 400, json: async () => ({ error: { code: 'DOCUMENT_TYPE_NOT_ALLOWED', message: 'x' } }) }, { ok: true })
+  await openUpload()
+  expect(await screen.findByText('Loại tệp này không được phép tải lên.')).toBeInTheDocument()
+  expect(storageCalls()).toHaveLength(0)
+})
+
+test('each click on a document asks /api/documents/url again, so an old tab never reuses an expired URL', async () => {
+  const open = jest.spyOn(window, 'open').mockImplementation(() => null)
+  let n = 0
+  global.fetch = jest.fn(async (url: string) => String(url).startsWith('/api/documents/url')
+    ? { ok: true, json: async () => ({ data: { url: `https://signed/${++n}` } }) }
+    : { ok: true, json: async () => ({ data: { documents } }) }) as unknown as typeof fetch
+  render(<DocumentView htxCode="TC" />)
+  const view = (await screen.findAllByTitle('Xem'))[0]
+  await act(async () => { fireEvent.click(view) })
+  await act(async () => { fireEvent.click(view) })
+  const urlCalls = (global.fetch as jest.Mock).mock.calls.filter(([u]) => String(u).startsWith('/api/documents/url'))
+  expect(urlCalls).toHaveLength(2)
+  expect(open.mock.calls.map(c => c[0])).toEqual(['https://signed/1', 'https://signed/2'])
+  open.mockRestore()
 })
 
 test('new folder POSTs the marker to the uploadUrl the route answers and closes', async () => {

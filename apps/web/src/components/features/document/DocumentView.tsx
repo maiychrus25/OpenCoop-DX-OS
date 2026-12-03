@@ -175,10 +175,10 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         }),
       })
       
-      if (res.status === 409) {
-        throw new Error('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')
-      }
       if (!res.ok) {
+        const code = (await res.json().catch(() => null))?.error?.code
+        if (code === 'DOCUMENT_EXISTS') throw new Error('Đã có tệp cùng tên trong thư mục này. Hãy đổi tên tệp rồi tải lên lại.')
+        if (code === 'DOCUMENT_TYPE_NOT_ALLOWED') throw new Error('Loại tệp này không được phép tải lên.')
         throw new Error('Không thể tạo URL tải lên')
       }
       

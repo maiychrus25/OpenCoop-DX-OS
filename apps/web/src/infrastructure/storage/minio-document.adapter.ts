@@ -3,6 +3,7 @@
 
 import { Client, PostPolicy } from 'minio'
 import { minioEndpoint } from './minio-endpoint'
+import { documentDisplayName } from '@/domain/document/document-key'
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 
 export class MinioDocumentAdapter implements DocumentStoragePort {
@@ -94,16 +95,12 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     return { url: postURL, fields: formData, key }
   }
 
-  async documentExists(key: string): Promise<boolean> {
-    return (await this.statDocument(key)) !== null
-  }
-
   async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 900): Promise<string> {
     await this.ensureBucketExists()
     const reqParams: { [key: string]: string } = {}
     
     if (download) {
-      const fileName = key.split('/').pop() || 'document'
+      const fileName = documentDisplayName(key.split('/').pop() || 'document')
       reqParams['response-content-disposition'] = `attachment; filename="${fileName}"`
     }
 
@@ -126,7 +123,7 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
         // When it's a dir, name is in obj.prefix
         // When it's a file, name is in obj.name
         const key = isDir ? (obj.prefix as string) : (obj.name as string)
-        const name = key.replace(prefix, '').replace(/\/$/, '')
+        const name = isDir ? key.replace(prefix, '').replace(/\/$/, '') : documentDisplayName(key.replace(prefix, ''))
         
         // Skip the prefix itself if it comes up as a folder
         if (!name) return

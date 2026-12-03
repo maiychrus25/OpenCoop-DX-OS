@@ -39,7 +39,7 @@ jest.mock('@/application/journal/CreateJournalEntryUseCase', () => ({ CreateJour
 jest.mock('@/application/journal/ListJournalEntriesUseCase', () => ({ ListJournalEntriesUseCase: jest.fn() }))
 
 const mock = (fn: unknown) => fn as jest.Mock
-const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn(), documentExists: jest.fn() }
+const storage = { listDocuments: jest.fn(), generateDownloadUrl: jest.fn(), generateUploadPolicy: jest.fn() }
 const exportExecute = jest.fn()
 const createExecute = jest.fn()
 const journalCreate = jest.fn()
@@ -50,8 +50,8 @@ const OUTSIDE = ['para/LB/Projects/', 'para/Projects/', 'para/TC/../LB/Projects/
 
 const listRequest = (path: string) => new Request(`http://localhost/api/documents?path=${encodeURIComponent(path)}`)
 const urlRequest = (key: string) => new Request(`http://localhost/api/documents/url?key=${encodeURIComponent(key)}`)
-const uploadRequest = (pathPrefix: string, fileName = 'a.pdf') =>
-  new Request('http://localhost/api/documents/upload', { method: 'POST', body: JSON.stringify({ fileName, pathPrefix }) })
+const uploadRequest = (pathPrefix: string, fileName = 'a.pdf', contentType?: string) =>
+  new Request('http://localhost/api/documents/upload', { method: 'POST', body: JSON.stringify({ fileName, pathPrefix, contentType }) })
 const post = (body: unknown) => new Request('http://localhost/api/x', { method: 'POST', body: JSON.stringify(body) })
 const ctx = { params: Promise.resolve({ id: 'lot-1' }) }
 const today = localDay(new Date())
@@ -87,7 +87,6 @@ beforeEach(() => {
   journalCreate.mockResolvedValue({ id: 'e1' })
   storage.listDocuments.mockResolvedValue([])
   storage.generateDownloadUrl.mockResolvedValue('https://signed')
-  storage.documentExists.mockResolvedValue(false)
   storage.generateUploadPolicy.mockImplementation(async (key: string) => ({ url: 'https://signed', fields: { key }, key }))
   exportExecute.mockResolvedValue({ qr: 'x' })
   createExecute.mockResolvedValue({ id: 'lot-1' })
@@ -127,14 +126,24 @@ describe('document routes keep a caller inside the namespace of their HTX', () =
   test('upload signs a key inside the PARA folders of the caller', async () => {
     const response = await upload.POST(uploadRequest('para/TC/Areas/'), {})
     expect(response.status).toBe(200)
-    expect(storage.generateUploadPolicy).toHaveBeenCalledWith('para/TC/Areas/a.pdf', expect.objectContaining({ expiresIn: 900 }))
+    expect(storage.generateUploadPolicy).toHaveBeenCalledWith(expect.stringMatching(/^para\/TC\/Areas\/[0-9a-f-]{36}-a\.pdf$/), expect.objectContaining({ expiresIn: 900 }))
   })
   test('upload answers 409 DOCUMENT_EXISTS when the name is already in the folder and signs nothing', async () => {
-    storage.documentExists.mockResolvedValue(true)
+    storage.listDocuments.mockResolvedValue([{ name: 'a.pdf', isDir: false }])
     const response = await upload.POST(uploadRequest('para/TC/Areas/'), {})
     expect(response.status).toBe(409)
-    expect(await response.json()).toMatchObject({ code: 'DOCUMENT_EXISTS' })
+    expect(await response.json()).toMatchObject({ error: { code: 'DOCUMENT_EXISTS' } })
     expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
+  })
+  test('upload answers 400 for a type that can run in a browser and signs nothing', async () => {
+    const response = await upload.POST(uploadRequest('para/TC/Areas/', 'a.html', 'text/html'), {})
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: { code: 'DOCUMENT_TYPE_NOT_ALLOWED' } })
+    expect(storage.generateUploadPolicy).not.toHaveBeenCalled()
+  })
+  test('upload passes the declared type to the policy', async () => {
+    await upload.POST(uploadRequest('para/TC/Areas/', 'a.pdf', 'application/pdf'), {})
+    expect(storage.generateUploadPolicy).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ contentType: 'application/pdf' }))
   })
   test('upload refuses a folder outside the PARA categories', async () => {
     expect((await upload.POST(uploadRequest('para/TC/Secret/'), {})).status).toBe(400)
