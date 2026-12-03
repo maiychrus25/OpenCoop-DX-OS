@@ -476,7 +476,12 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals, measuredProvena
   let cause: VitalityPillarScore | null = null
   if (compositeValue === null || active.length < 2) {
     state = 'foundational'
-  } else if (finance.score !== null && finance.status !== 'strong' && (raw.finance.netCashflow30dVnd < 0 || raw.finance.overdueSettlements > 1 || finance.score < 55)) {
+  } else if (
+    finance.score !== null &&
+    // Money owed to member households is a problem whatever the finance score; the other signals do not override a strong pillar.
+    (raw.finance.overdueSettlements > 1 ||
+      (finance.status !== 'strong' && (raw.finance.netCashflow30dVnd < 0 || finance.score < 55)))
+  ) {
     state = 'cash_strained'
     cause = finance
   } else if (operations.score !== null && operations.status !== 'strong' && raw.operations.overdueMaintenanceAssets > 0 && operations.score < 70) {
@@ -515,7 +520,7 @@ export function computeVitalitySnapshot(raw: VitalityRawSignals, measuredProvena
     cause = weakestPillar
   }
 
-  const diagnosisVi = buildDiagnosis(state, overallScore, cause, strongestPillar, pillars)
+  const diagnosisVi = buildDiagnosis(state, overallScore, cause, strongestPillar, pillars, raw.finance.overdueSettlements)
   return {
     overallScore,
     coverage,
@@ -537,6 +542,7 @@ function buildDiagnosis(
   cause: VitalityPillarScore | null,
   strongest: VitalityPillarScore | null,
   pillars: VitalityPillarScore[],
+  overdueSettlements: number,
 ): string {
   // No pillar is measured at all.
   if (!strongest) {
@@ -548,7 +554,9 @@ function buildDiagnosis(
   const at = cause ? `${cause.score}/100` : ''
   switch (state) {
     case 'cash_strained':
-      return `${strongNote}Cần ưu tiên bảo vệ dòng tiền vì ${name} đang ở mức ${at}.`
+      return cause?.key === 'finance' && overdueSettlements > 1
+        ? `${strongNote}Cần ưu tiên bảo vệ dòng tiền vì còn ${overdueSettlements} kỳ quyết toán quá hạn chi trả cho hộ.`
+        : `${strongNote}Cần ưu tiên bảo vệ dòng tiền vì ${name} đang ở mức ${at}.`
     case 'ops_bottleneck':
       return `${strongNote}Đang xuất hiện điểm nghẽn vận hành/phê duyệt (${name}: ${at}), cần giải tỏa quy trình ngay.`
     case 'market_slowdown':
@@ -559,9 +567,15 @@ function buildDiagnosis(
       return `Sức sống tổng thể ${overallScore !== null ? `đạt ${overallScore}/100` : 'ở mức tốt'} (${STATE_LABELS.thriving}). Điểm mạnh nhất là ${strongest.nameVi}, sẵn sàng mở rộng có kiểm soát.`
     default: {
       // Something is measured but the state is foundational: say what is missing, do not advise on what is measured.
-      const missing = pillars.filter((p) => p.score === null)
-      return missing.length > 0
-        ? `Chưa đo được ${missing.map((p) => p.nameVi).join(', ')}; cần bổ sung dữ liệu để chẩn đoán.`
+      // A pillar whose source failed is not missing data: it gets its own sentence.
+      const missing = pillars.filter((p) => p.score === null && !p.degradedError)
+      const failed = pillars.filter((p) => p.degradedError)
+      const sentences = [
+        ...(missing.length > 0 ? [`Chưa đo được ${missing.map((p) => p.nameVi).join(', ')}; cần bổ sung dữ liệu để chẩn đoán.`] : []),
+        ...(failed.length > 0 ? [`Không đọc được dữ liệu của ${failed.map((p) => p.nameVi).join(', ')}.`] : []),
+      ]
+      return sentences.length > 0
+        ? sentences.join(' ')
         : 'Dữ liệu vận hành đang ở giai đoạn nền tảng; nên chuẩn hóa sổ cái, nhân sự và tài sản trong quý này.'
     }
   }
@@ -677,11 +691,15 @@ export function buildDeterministicStrategy(snapshot: VitalitySnapshot): {
       ]
       break
     default: {
-      const missing = pillars.filter((p) => p.score === null)
-      if (missing.length > 0 && missing.length < pillars.length) {
-        // Something is measured: ask only for what is missing, never to "standardise" what is measured.
-        priorities = missing.map((p) => `Bổ sung dữ liệu cho ${p.nameVi}: ${p.highlightsVi[0]}`)
-        initiatives = [{ kind: 'training', title_vi: 'Bổ sung dữ liệu cho các trụ cột chưa đo được' }]
+      // Something is measured: ask only for what is missing, never to "standardise" what is measured. A pillar whose
+      // source failed is not missing data and never becomes a quarterly priority ("try again" is not a priority).
+      const missing = pillars.filter((p) => p.score === null && !p.degradedError)
+      if (pillars.some((p) => p.score !== null)) {
+        priorities =
+          missing.length > 0
+            ? missing.map((p) => `Bổ sung dữ liệu cho ${p.nameVi}: ${p.highlightsVi[0]}`)
+            : ['Duy trì ghi nhận dữ liệu đều đặn ở các trụ cột đã đo']
+        initiatives = [{ kind: 'training', title_vi: missing.length > 0 ? 'Bổ sung dữ liệu cho các trụ cột chưa đo được' : 'Duy trì nhịp ghi nhận dữ liệu hằng ngày' }]
         break
       }
       priorities = [

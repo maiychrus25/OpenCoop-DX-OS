@@ -263,7 +263,7 @@ describe('state and diagnosis come only from measured pillars (WP04 review round
     const snap = compute(sig)
     expect(snap.weakestPillar!.key).toBe('people')
     expect(snap.state).toBe('cash_strained')
-    expect(snap.diagnosisVi).toContain(`${snap.pillars[0].nameVi} đang ở mức ${snap.pillars[0].score}/100`)
+    expect(snap.diagnosisVi).toContain('vì còn 2 kỳ quyết toán quá hạn chi trả cho hộ.')
     expect(snap.diagnosisVi).not.toContain(snap.pillars[1].nameVi)
   })
 })
@@ -421,5 +421,79 @@ describe('foundational with measured pillars names what is missing (WP04 round 3
     const snap = compute(sig)
     expect(snap.diagnosisVi).toBe('Tổ chức mới khởi tạo dữ liệu; cần ghi nhận thêm giao dịch sổ cái, nhân sự và tài sản để AI chẩn đoán chính xác.')
     expect(buildDeterministicStrategy(snap).priorities[0]).toBe('Hoàn thiện danh mục phòng ban, nhân sự và tài sản cố định cốt lõi')
+  })
+})
+
+describe('overdue settlements are money owed to households (WP04 round 4)', () => {
+  const strongFinanceWithOverdue = (overdue: number) => {
+    const sig = healthySignals()
+    sig.finance = { hasData: true, income30dVnd: 100_000_000, expense30dVnd: 50_000_000, netCashflow30dVnd: 50_000_000, postingCount30d: 12, overdueSettlements: overdue }
+    return sig
+  }
+
+  it('two overdue settlements with a strong finance pillar (78) and a composite above 72 is cash_strained, never thriving', () => {
+    const snap = compute(strongFinanceWithOverdue(2))
+    expect(snap.pillars[0].score).toBe(78)
+    expect(snap.pillars[0].status).toBe('strong')
+    expect(snap.overallScore!).toBeGreaterThanOrEqual(72) // above the thriving threshold
+    expect(snap.state).toBe('cash_strained')
+    expect(snap.state).not.toBe('thriving')
+    expect(snap.diagnosisVi).toContain('Cần ưu tiên bảo vệ dòng tiền vì còn 2 kỳ quyết toán quá hạn chi trả cho hộ.')
+    expect(snap.diagnosisVi).not.toMatch(/\/100\.$/)
+    expect(snap.diagnosisVi).not.toContain('sẵn sàng mở rộng')
+  })
+
+  it('one overdue settlement with a strong finance pillar stays as before (thriving)', () => {
+    const snap = compute(strongFinanceWithOverdue(1))
+    expect(snap.pillars[0].status).toBe('strong')
+    expect(snap.state).toBe('thriving')
+  })
+
+  it('a non-strong low-score finance still names its score, not settlements', () => {
+    const sig = healthySignals()
+    sig.finance = { hasData: true, income30dVnd: 120_000_000, expense30dVnd: 195_000_000, netCashflow30dVnd: -75_000_000, postingCount30d: 8, overdueSettlements: 0 }
+    const snap = compute(sig)
+    expect(snap.state).toBe('cash_strained')
+    expect(snap.diagnosisVi).toContain(`${snap.pillars[0].nameVi} đang ở mức ${snap.pillars[0].score}/100.`)
+  })
+
+  it('the governance case (93 with a 26 h median) still sets no problem state', () => {
+    const sig = healthySignals()
+    sig.governance.medianDecisionHours = 26
+    expect(compute(sig).state).toBe('thriving')
+  })
+})
+
+describe('a failed source is not missing data (WP04 round 4)', () => {
+  const failedAndMissing = () => {
+    const sig = healthySignals()
+    sig.finance = { ...sig.finance, hasData: false, sourceError: true } // failed read
+    sig.market = { ...sig.market, hasData: false } // nothing recorded
+    return compute(sig)
+  }
+
+  it('the diagnosis has both sentences, each naming the right pillar', () => {
+    const snap = failedAndMissing()
+    expect(snap.state).toBe('foundational')
+    expect(snap.diagnosisVi).toBe(
+      'Chưa đo được Khách hàng & Thị trường; cần bổ sung dữ liệu để chẩn đoán. Không đọc được dữ liệu của Tài chính & Dòng tiền.',
+    )
+  })
+
+  it('the stored priorities name only the unmeasured pillar and say nothing about the failure', () => {
+    const plan = buildDeterministicStrategy(failedAndMissing())
+    expect(plan.priorities).toHaveLength(1)
+    expect(plan.priorities[0]).toMatch(/^Bổ sung dữ liệu cho Khách hàng & Thị trường/)
+    expect(JSON.stringify(plan)).not.toMatch(/Thử tải lại|Tài chính & Dòng tiền|Không đọc được/)
+  })
+
+  it('only a failed pillar (nothing missing): one sentence, and a neutral priority that does not mention it', () => {
+    const sig = healthySignals()
+    sig.finance = { ...sig.finance, hasData: false, sourceError: true }
+    const snap = compute(sig)
+    expect(snap.diagnosisVi).toBe('Không đọc được dữ liệu của Tài chính & Dòng tiền.')
+    const plan = buildDeterministicStrategy(snap)
+    expect(plan.priorities).toEqual(['Duy trì ghi nhận dữ liệu đều đặn ở các trụ cột đã đo'])
+    expect(JSON.stringify(plan)).not.toMatch(/Thử tải lại|Tài chính & Dòng tiền/)
   })
 })
