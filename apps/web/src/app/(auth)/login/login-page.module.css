@@ -341,7 +341,7 @@
 
 /* Workspace demo band (DXOS_WORKSPACE_DEMO): one line in the warning tone above the sign-in card. */
 .demoBand {
-  margin: 0 calc(-1 * var(--spacing-gutter-mobile)) 12px;
+  margin: 0 calc(-1 * var(--spacing-gutter-mobile)) 0;
   padding: 8px max(var(--spacing-gutter-mobile), 3.5vw);
   text-align: center;
   font-size: 13px;

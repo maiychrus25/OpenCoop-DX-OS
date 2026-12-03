@@ -372,7 +372,7 @@
 @media (max-width: 640px) {
   .lockHeader {
     gap: 16px;
-    padding: 24px 22px;
+    padding: calc(24px + var(--ws-band-offset, 0px)) 22px 24px;
   }
 
   .lockBrandMark {

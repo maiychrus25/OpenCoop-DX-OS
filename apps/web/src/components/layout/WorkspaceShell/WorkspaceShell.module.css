@@ -318,7 +318,7 @@
 /* Ambient Desktop Layer */
 .desktopClock {
   position: fixed;
-  top: 98px;
+  top: calc(98px + var(--ws-band-offset, 0px));
   left: 42px;
   z-index: 5;
   color: var(--ws-desktop-ink);
@@ -1242,7 +1242,7 @@
   backdrop-filter: blur(2px);
   justify-content: flex-end;
   align-items: flex-start;
-  padding: 80px 18px 25px;
+  padding: calc(80px + var(--ws-band-offset, 0px)) 18px 25px;
 }
 
 .controlBackdrop {
@@ -1257,7 +1257,7 @@
   backdrop-filter: blur(2px);
   align-items: flex-start;
   justify-content: flex-end;
-  padding: 80px 18px 16px;
+  padding: calc(80px + var(--ws-band-offset, 0px)) 18px 16px;
 }
 
 .modalPanel {
@@ -2045,7 +2045,7 @@
   }
 
   .desktopClock {
-    top: 113px;
+    top: calc(113px + var(--ws-band-offset, 0px));
     left: 58px;
   }
 
@@ -2273,7 +2273,7 @@
 
   .sidePanelBackdrop,
   .profileBackdrop {
-    padding: 68px 10px 10px;
+    padding: calc(68px + var(--ws-band-offset, 0px)) 10px 10px;
   }
 
   .sidePanel {
@@ -2404,7 +2404,7 @@
   top: 0;
   left: 0;
   right: 0;
-  z-index: 1100; /* above the lock screen (950) and the modal backdrop (1040), so it stays visible there */
+  z-index: 1100; /* above the lock screen (950) and the Workspace modal backdrop (620), so it stays visible there */
   height: 28px;
   padding: 0 12px;
   line-height: 28px;
