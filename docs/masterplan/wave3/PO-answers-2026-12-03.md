@@ -140,6 +140,77 @@ Nguyên văn: "Cho phép Codex triển khai ngay. Không cần xin duyệt lại
 
 Tech Lead: vòng 4 xác nhận bằng văn bản điểm 1 của vòng 3 và thêm sáu ràng buộc. Tài liệu tích hợp theo ADR 0007 ở repo UI là `docs/workspace-layer.md`; bốn khác biệt được ghi ở đó. Core không đổi tệp test nào vì quyết định này.
 
+**Vòng 5 (2026-12-03, văn bản của chủ dự án với vai trò PO): "PO Decision — W3-15 Workspace Integration"**
+
+Nguyên văn:
+
+> Sau khi PO rà soát lại mã nguồn, tài liệu tích hợp và trạng thái CI của cả hai repository, PO đồng ý có điều kiện với 8 nhóm khác biệt kiểm thử (a–h) được ghi nhận tại mục F.2 của `docs/workspace-layer.md`.
+>
+> **1. Yêu cầu về kiến trúc và kiểm thử**
+>
+> - Giữ nguyên kiến trúc Workspace v4, Design System và các bài kiểm thử gốc tại Core.
+> - Không khôi phục Sidebar hoặc Bottom Navigation cũ chỉ để vượt qua bài kiểm thử.
+> - Cho phép sử dụng `gotoMenuEntry` và mở trực tiếp URL trong các bài kiểm thử nghiệp vụ.
+> - Bổ sung bộ kiểm thử điều hướng Workspace chuyên biệt, bao phủ Launcher, Dock, Spotlight, các vai trò và các plugin liên quan. Phải có thao tác mở ứng dụng thật và xác nhận nội dung đích hiển thị đúng.
+> - Kiểm tra cả khả năng truy cập chức năng được phép và từ chối chức năng không được phép. Việc ẩn mục điều hướng không thay thế kiểm tra phân quyền backend.
+>
+> **2. Tỷ lệ giao diện và chất lượng UX**
+>
+> - Chấp nhận sử dụng tỷ lệ 100% trong test tự động để xử lý hạn chế của Playwright đối với CSS zoom và iframe.
+> - Không thay đổi tỷ lệ mặc định của sản phẩm chỉ để vượt qua bài kiểm thử.
+> - Kiểm chứng trải nghiệm thực tế ở cả tỷ lệ 80% và 100%, đặc biệt tại kích thước mobile 390px.
+> - Xác minh vấn đề Dock có thể che nút “Tạo lô hàng” trong tea-a3. Nếu tái hiện được, sửa lỗi giao diện thay vì né tránh bằng cấu hình test.
+> - Assertion trạng thái phải được giới hạn vào đúng đối tượng nghiệp vụ cần kiểm tra, không chỉ tìm nội dung văn bản bất kỳ trên trang.
+>
+> **3. Quản trị khác biệt kiểm thử**
+>
+> - Hoàn thiện mục F và F.2, ghi rõ từng khác biệt, nguyên nhân, phạm vi ảnh hưởng, phần coverage bị mất và bài kiểm thử thay thế.
+> - Rà soát các spec hiện không chạy trong CI tại nhóm h. Phân loại rõ test cần chuyển đổi, test trùng lặp và test không còn phù hợp với kiến trúc Workspace.
+> - Không thêm skip, force, phần tử ẩn hoặc nới lỏng assertion để đạt CI xanh.
+> - Không làm suy yếu phân quyền, nghiệp vụ, bảo mật hoặc rào chắn OTP.
+>
+> **4. Quản lý PR và tài liệu**
+>
+> - Xử lý các PR còn lại tuần tự theo quan hệ phụ thuộc; không yêu cầu tất cả PR phải xanh đồng thời.
+> - Ưu tiên xử lý xung đột liên quan cơ chế đăng nhập tự động của luồng G.
+> - Rebase và chạy lại các kiểm thử bị ảnh hưởng sau khi baseline thay đổi.
+> - Đồng ý gom Delivery Register và CHANGELOG vào một PR tài liệu, nhưng phải hoàn tất trước cổng nghiệm thu cuối.
+> - Cập nhật đầy đủ quyết định PO này vào Decision Register và tài liệu tích hợp để tránh xin duyệt lặp lại.
+>
+> **5. Điều kiện nghiệm thu**
+>
+> Lấy `integrate/core-1.46.0` làm nhánh tích hợp mục tiêu tại thời điểm quyết định này. Nếu Core có phiên bản mới được phê duyệt, Tech Lead cập nhật baseline theo ADR 0007.
+>
+> Kết quả CI xanh của nhánh `integrate/core-1.45.0` chỉ được sử dụng làm bằng chứng lịch sử, không thay thế kết quả kiểm thử của phiên bản mới.
+>
+> Chỉ trình PO phê duyệt chuyển nhánh tích hợp về main khi:
+>
+> - Toàn bộ khác biệt kiểm thử đã được ghi nhận và xử lý theo quyết định trên.
+> - Có kết quả review độc lập.
+> - Integration Quality Gate xanh trên SHA tích hợp cuối cùng.
+> - Không còn lỗi nghiêm trọng thuộc phạm vi tích hợp.
+> - Có đầy đủ bằng chứng kiểm thử và tài liệu bàn giao.
+>
+> PO chưa phê duyệt chuyển nhánh về main hoặc triển khai production.
+>
+> Cho phép Tech Lead và Codex tiếp tục thực hiện ngay trong phạm vi đã duyệt. Không cần xin duyệt lại nếu không phát sinh thay đổi về kiến trúc, chính sách hoặc phạm vi sản phẩm.
+
+Tech Lead ghi nhận và ánh xạ:
+
+| Phần của quyết định | Việc làm | Nơi làm |
+|---|---|---|
+| 1, gạch 4 và 5 | Bộ kiểm thử điều hướng Workspace riêng (Launcher, Dock, Spotlight, vai trò, plugin; bấm thật, kiểm nội dung đích) và kiểm cả hai chiều phân quyền ở máy chủ | repo UI, `apps/web/tests/e2e/workspace/` |
+| 2 | Giữ 100% trong test tự động, không đổi tỷ lệ mặc định của sản phẩm; kiểm 80% và 100% ở 1280 và 390 px; kiểm chứng việc Dock che nút "Tạo lô hàng" của tea-a3 và sửa giao diện nếu tái hiện; assertion trạng thái gắn vào đúng đối tượng nghiệp vụ | repo UI, `workspace-scale.spec.ts`, `story/tea-a3.spec.ts` |
+| 3 | Hoàn thiện mục F và F.2 (nguyên nhân, phạm vi, coverage mất, bài thay thế); phân loại các spec không chạy trong CI (nhóm h) | repo UI, `docs/workspace-layer.md` |
+| 4 | Xử lý PR theo phụ thuộc, ưu tiên xung đột đăng nhập tự động của W3-24 (PR #262); rebase và chạy lại kiểm thử bị ảnh hưởng khi baseline đổi; một PR tài liệu gom Delivery Register và CHANGELOG, xong trước cổng nghiệm thu cuối | Core |
+| 5 | `integrate/core-1.46.0` là nhánh tích hợp mục tiêu; CI xanh của `integrate/core-1.45.0` chỉ là bằng chứng lịch sử | repo UI |
+
+Chưa được duyệt (nguyên văn): "PO chưa phê duyệt chuyển nhánh về main hoặc triển khai production." Tech Lead chỉ trình PO việc chuyển nhánh tích hợp về `main` khi đủ năm điều kiện ở phần 5.
+
+Phạm vi không cần xin duyệt lại (nguyên văn): "Cho phép Tech Lead và Codex tiếp tục thực hiện ngay trong phạm vi đã duyệt. Không cần xin duyệt lại nếu không phát sinh thay đổi về kiến trúc, chính sách hoặc phạm vi sản phẩm."
+
+Tech Lead: quyết định này thay dòng "CHƯA được chủ dự án chấp nhận" của mục F.2 trong `docs/workspace-layer.md` (repo UI). Core không đổi tệp test nào vì quyết định này.
+
 **W3-05, hai hành vi "đúng như đã dựng" (2026-12-03)**
 
 Tech Lead báo chủ dự án hai chỗ probe W3-05 khác kế hoạch: việc của HTX khác trả 404 "Không tìm thấy việc này." (kế hoạch ghi 403/404), và đánh dấu đã đọc thông báo của người khác trả 200 mà không đổi gì (kế hoạch ghi "bị từ chối"), nên probe kiểm kết quả chứ không kiểm mã trả về. Chủ dự án trả lời nguyên văn: "đồng ý, em tiếp tục đi". Tech Lead đọc đó là đồng ý giữ hai hành vi này cho 1.46.0; câu trả lời không nêu tên từng hành vi. Cũng ghi trong thân PR #250.
