@@ -299,7 +299,9 @@ describe('account creation', () => {
 
     test('inviting an officer does not touch households', async () => {
       signInAs('manager')
+      inviteHeldBy({ keycloak_user_id: 'someone' }) // would refuse a farmer, so the 201 proves the phone check is skipped for staff
       expect((await invite('officer')).status).toBe(201)
+      expect(prisma.household.findUnique).not.toHaveBeenCalled()
       expect(prisma.household.update).not.toHaveBeenCalled()
     })
   })
