@@ -139,7 +139,7 @@ maybe('ledger on a real Postgres', () => {
     const recipientId = `bank-switch-recipient-${run}`
     const useCase = new SetBank(ledgerRepo)
     const details = { bank_bin: '970436', bank_account: '731905284567', bank_account_name: 'SWITCH TEST' }
-    const household = await prisma.household.create({ data: { name: 'Hộ đổi ngân hàng', phone: `08${run.slice(-8)}`, htx_profile_id: htxId, keycloak_user_id: recipientId } })
+    const household = await prisma.household.create({ data: { name: 'Hộ đổi ngân hàng', phone: `06${run.slice(-8)}`, htx_profile_id: htxId, keycloak_user_id: recipientId } })
     await prisma.htxMembership.create({ data: { keycloak_user_id: recipientId, htx_profile_id: htxId, roles: ['farmer'] } })
     const notices = () => prisma.notification.findMany({ where: { household_id: household.id } })
 
