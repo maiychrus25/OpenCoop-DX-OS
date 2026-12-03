@@ -41,7 +41,10 @@ llm_cleanup() {
   psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_tc','je_smoke_llm_tc_2'] or run_id in (select id from platform.agent_runs where htx_code='TC' and agent='journal-review' and started_at >= '$LLM_T0')" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_runs where htx_code='TC' and agent='journal-review' and started_at >= '$LLM_T0'" >/dev/null 2>&1 || true
   psql_app "delete from journal_entries where id in ('je_smoke_llm_tc','je_smoke_llm_tc_2')" >/dev/null 2>&1 || true
-  psql_app "update platform.agent_settings set provider='ollama' where htx_code='TC' and agent='journal-review'" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3']" >/dev/null 2>&1 || true
+  psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3')" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null 2>&1 || true
+  psql_app "update platform.agent_settings set provider='ollama', model=null where htx_code='TC' and agent='journal-review'" >/dev/null 2>&1 || true
   # Recreate the agent without the test overrides, then stop it as smoke-agent leaves it.
   $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null 2>&1 && $COMPOSE stop dxos-agent >/dev/null 2>&1 || true
   $COMPOSE --profile llm-test rm -sf llm-test-stub >/dev/null 2>&1 || true
@@ -93,6 +96,54 @@ print("ok" if ok else "bad")' "$LLM_KEY")" "ok" "anthropic request has the expec
 wait_psql "select exists(select 1 from audit.events where op='agent.external_call' and occurred_at >= '$LLM_T0')" "t" 20 \
   && pass "audit chain records agent.external_call (C2)" \
   || fail "no agent.external_call audit event after the anthropic run"
+
+# Money: a monthly AI limit plus an external model with no row in PRICES_PER_MTOK (1.46.0). The cooperative limit is the
+# 'cooperative' settings row; the model is the manager's choice for journal-review. Each phase files one entry that the
+# hard rules reject, which is the only thing that makes journal-review call a model.
+LLM_UNPRICED="smoke-unpriced-model"
+LLM_WARN="Model $LLM_UNPRICED has no known price; agent journal-review stays on the local provider while a budget limit is set"
+llm_warn_count() { $COMPOSE logs --no-log-prefix dxos-agent 2>&1 | grep -cF "$LLM_WARN" || true; }
+llm_budget_run() {  # <entry id>: reset the stub, file one rejected entry, wait for its run (LLM_RUN_T = its start bound)
+  LLM_RUN_T=$(psql_app "select now()")
+  curl -sf -X POST "$LLM_STUB/control/reset" >/dev/null
+  psql_app "insert into journal_entries (id, parcel_id, entry_date, activity_type, performed_by, submitted_role, status, notes, updated_at) values
+    ('$1', 'pc_tc_1', now(), 'SPRAYING', 'Smoke LLM budget', 'FARMER', 'PENDING_APPROVAL', 'smoke budget $1', now())
+    on conflict (id) do update set updated_at = now()" >/dev/null
+  wait_psql "select count(*) >= 1 from platform.agent_runs where htx_code='TC' and agent='journal-review' and status='ok' and started_at >= '$LLM_RUN_T'" "t" 60 \
+    || fail "no journal-review run for $1 within 120 s"
+}
+llm_stub_calls() { curl -sf "$LLM_STUB/control/calls" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["calls"]))'; }
+llm_run_value() { psql_app "select $1 from platform.agent_runs where htx_code='TC' and agent='journal-review' and status='ok' and started_at >= '$LLM_RUN_T' order by started_at desc limit 1"; }
+
+# A: limit set, model unpriced -> internal model, no request to the external endpoint, the warning, cost 0.
+psql_app "update platform.agent_settings set model='$LLM_UNPRICED' where htx_code='TC' and agent='journal-review'" >/dev/null
+psql_app "insert into platform.agent_settings (htx_code, agent, monthly_budget) values ('TC', 'cooperative', 1000.00)
+  on conflict (htx_code, agent) do update set monthly_budget = excluded.monthly_budget" >/dev/null
+LLM_WARN_BEFORE=$(llm_warn_count)
+llm_budget_run je_smoke_llm_bud_1
+assert_eq "$(llm_stub_calls)" "0" "monthly limit + unpriced model: no request reaches the external endpoint (1.46.0 AI budget)"
+assert_eq "$(llm_run_value provider)" "ollama" "monthly limit + unpriced model: the run uses the internal provider"
+assert_eq "$(llm_run_value "coalesce(cost_estimate, 0) = 0")" "t" "monthly limit + unpriced model: the internal run costs 0"
+[ "$(llm_warn_count)" -gt "$LLM_WARN_BEFORE" ] \
+  && pass "dxos-agent logs the unpriced-model warning under a monthly limit" \
+  || fail "dxos-agent log has no '$LLM_WARN'"
+
+# B: the same unpriced model without a limit still runs externally (priced at 0, so its cost row stays 0 by design).
+psql_app "update platform.agent_settings set monthly_budget = null where htx_code='TC' and agent='cooperative'" >/dev/null
+LLM_WARN_BEFORE=$(llm_warn_count)
+llm_budget_run je_smoke_llm_bud_2
+assert_eq "$(llm_stub_calls)" "1" "no monthly limit + unpriced model: the external endpoint gets one request"
+assert_eq "$(llm_run_value provider)" "anthropic" "no monthly limit + unpriced model: the run uses the external provider"
+assert_eq "$(llm_warn_count)" "$LLM_WARN_BEFORE" "no monthly limit: no unpriced-model warning"
+
+# C: limit set again but a priced model -> external call with a real cost, so the limit only stops what it cannot count.
+psql_app "update platform.agent_settings set monthly_budget = 1000.00 where htx_code='TC' and agent='cooperative'" >/dev/null
+psql_app "update platform.agent_settings set model='claude-haiku-5-5' where htx_code='TC' and agent='journal-review'" >/dev/null
+llm_budget_run je_smoke_llm_bud_3
+assert_eq "$(llm_stub_calls)" "1" "monthly limit + priced model: the external endpoint gets one request"
+assert_eq "$(llm_run_value "coalesce(cost_estimate, 0) > 0")" "t" "monthly limit + priced model: the run records a cost above 0"
+psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null
+psql_app "update platform.agent_settings set model=null where htx_code='TC' and agent='journal-review'" >/dev/null
 
 # Provider gone: the next run must still propose (fallback, spec test 8). The second entry appears only after the stop.
 llm_stub stop

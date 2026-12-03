@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A money probe for the AI budget in the LLM smoke.** `platform/tests/smoke-llm.sh` (job `platform-smoke`, step "Agentic Smoke With Web") now sets a monthly limit for TC and an external model with no price row, and checks that no request reaches the stub endpoint, the run is on the internal provider with cost 0 and `dxos-agent` logs the unpriced-model warning; with no limit the stub gets one request; with a limit and a priced model the run records a cost above 0. Test code only.
+
 ## [1.46.0] - 2026-12-03
 
 ### Security
