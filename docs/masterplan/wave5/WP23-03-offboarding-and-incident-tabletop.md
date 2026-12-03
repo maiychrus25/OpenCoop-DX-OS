@@ -21,7 +21,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 ## 2. Năm bề mặt thu hồi quyền bắt buộc (PF-65)
 
-Hàm domain `buildOffboardingPlan` ([offboarding-plan.ts](file:///apps/web/src/domain/governance/offboarding-plan.ts)) và script `scripts/offboard-tenant.sh` bắt buộc đi qua đủ 5 bề mặt theo thứ tự:
+Hàm domain `buildOffboardingPlan` ([offboarding-plan.ts](../../../apps/web/src/domain/governance/offboarding-plan.ts)) và script `scripts/offboard-tenant.sh` bắt buộc đi qua đủ 5 bề mặt theo thứ tự:
 
 | Thứ tự | Bề mặt (`revokedSurfaces`) | Hành động cụ thể | Ghi chú kỹ thuật (theo WP23-01) |
 |---|---|---|---|
