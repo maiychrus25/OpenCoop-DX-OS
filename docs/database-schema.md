@@ -135,13 +135,13 @@ Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đ�
 | `metric_id`, `version` | text, integer | Khóa chính ghép; `version >= 1` |
 | `status` | text | `active`, `deprecated`, `retired`; chỉ tiến theo thứ tự đó |
 | `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
-| `formula_ref` | text | Nơi công thức nằm trong mã; `planned` khi chưa có reader |
+| `formula_ref` | text | Tên công thức trong mã (`MetricReader:<mã chỉ số>` hoặc hàm thuần); ba chỉ số chưa có bộ đọc đã mang sẵn tên bộ đọc sẽ có |
 | `source` | jsonb | Bảng, cột, bộ lọc nguồn |
 | `owner_role`, `applicability`, `change_note` | text | Vai trò chủ chỉ số (đề xuất, chờ duyệt), điều kiện áp dụng, ghi chú |
 | `min_coverage` | numeric(5,4) | Nullable, trong 0..1 |
 | `valid_from`, `created_at` | timestamptz(3) |  |
 
-Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` ngoài cột `status`; `status` chỉ được đổi sang bậc cao hơn. Không có trigger kiểm toán `dxos_audit_row`.
+Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` đổi cột nào ngoài `status`, `owner_role` và `change_note` (thiết kế WP16-02 mục 7.1: đổi chủ chỉ số hoặc ghi chú không cần tăng phiên bản; mọi cột còn lại là công thức). `status` chỉ được đổi sang bậc cao hơn, và chỉ kiểm khi nó thật sự đổi; một `UPDATE` không đổi gì được phép. Không có trigger kiểm toán `dxos_audit_row`.
 
 ### `metric_observations`
 **Schema:** `core` (cùng migration; model `MetricObservation`)
@@ -156,7 +156,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 | `scope_key` | text | `htx`, `household:<id>`, `period:<code>`, `agent:<a>/label:<l>`; không rỗng |
 | `period_from`, `period_to`, `as_of` | timestamptz(3) | NOT NULL, `period_from <= period_to`. Chỉ số tức thời đặt `period_from = period_to = as_of`, để khóa duy nhất không bị NULL làm lọt trùng |
 | `published_by` | text | Nguồn ghi (ví dụ `scheduler`) |
-| `value`, `numerator`, `denominator` | numeric(24,4) | `value` có đúng khi `state = 'ok'` (CHECK); `missing`, `error`, `na` không bao giờ mang 0 |
+| `value`, `numerator`, `denominator` | numeric (không giới hạn chữ số, Postgres không tự làm tròn) | `value` có đúng khi `state = 'ok'` (CHECK); `missing`, `error`, `na` không bao giờ mang 0 |
 | `state` | text | `ok`, `missing`, `error`, `na` |
 | `data_status` | text | Nguyên tắc 9 của PO: `real`, `synthetic`, `insufficient_evidence` (kiểu `DataProvenance`); có CHECK |
 | `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |

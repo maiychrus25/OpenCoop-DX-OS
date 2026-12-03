@@ -4,14 +4,24 @@
 import type { MetricState } from '@/domain/metrics/catalog'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
 
+/**
+ * How much a line proves. `independent`: the two numbers come from different formulas, so a difference (or none) means something.
+ * `same_source`: both sides run the same query or function, so agreement proves nothing and no difference is given.
+ * `no_old_figure`: the Dashboard has no such number.
+ */
+export type ReconcileComparison = 'independent' | 'same_source' | 'no_old_figure'
+
 /** One line of the dual-run report: the number the Dashboard shows today, the registry's number, and how far apart they are. */
 export interface ReconcileRow {
   metric_id: string
   version: number
+  comparison: ReconcileComparison
   old_value: string | null
   new_value: string | null
-  /** `old_value - new_value`, exact; null unless both exist. */
+  /** `old_value - new_value`, exact; only an `independent` line with both values has one. */
   difference: string | null
+  /** The parts of the registry's value, so a difference can be attributed. */
+  detail: Record<string, unknown> | null
   state: MetricState
   data_status: DataProvenance
 }
@@ -34,7 +44,12 @@ export function decimalDifference(a: string, b: string): string {
   return scale === 0 ? `${sign}${abs}` : `${sign}${abs.slice(0, -scale)}.${abs.slice(-scale)}`
 }
 
-export function reconcileRow(metric: { id: string; version: number }, oldValue: string | null, reading: { state: MetricState; value: string | null; data_status: DataProvenance }): ReconcileRow {
-  const difference = oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
-  return { metric_id: metric.id, version: metric.version, old_value: oldValue, new_value: reading.value, difference, state: reading.state, data_status: reading.data_status }
+export function reconcileRow(
+  metric: { id: string; version: number },
+  comparison: ReconcileComparison,
+  oldValue: string | null,
+  reading: { state: MetricState; value: string | null; data_status: DataProvenance; detail: Record<string, unknown> | null },
+): ReconcileRow {
+  const difference = comparison === 'independent' && oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
+  return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, state: reading.state, data_status: reading.data_status }
 }

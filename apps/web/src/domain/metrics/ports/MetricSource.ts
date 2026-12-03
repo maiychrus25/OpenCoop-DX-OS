@@ -11,8 +11,11 @@ export interface MetricSource {
   ticketCounts(htxProfileId: string, from: Date, to: Date): Promise<{ voided: number; total: number }>
   /** Payables above zero of CLOSED periods not paid yet. */
   closedUnpaidVnd(htxProfileId: string): Promise<bigint>
-  /** One entry per household with an open ticket or advance up to the end of the Vietnam day `throughDay`, as a closing would settle it. */
-  openHouseholds(htxProfileId: string, throughDay: string): Promise<SettleInput[]>
+  /**
+   * What `payable.open_total_vnd` needs, read in one consistent snapshot: the closed unpaid lines, and one entry per household
+   * with an open ticket or advance up to the end of the Vietnam day `throughDay`, as a closing would settle it.
+   */
+  openPayableInputs(htxProfileId: string, throughDay: string): Promise<{ closedUnpaidVnd: bigint; households: SettleInput[] }>
   /** The period `code` of this HTX with its days (`YYYY-MM-DD`) and the sum of its lines; null when the HTX has no such period. */
   periodLines(htxProfileId: string, code: string): Promise<{ status: 'DRAFT' | 'CLOSED'; date_from: string; date_to: string; total_vnd: bigint; paid_vnd: bigint } | null>
 }

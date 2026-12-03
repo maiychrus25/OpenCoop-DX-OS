@@ -171,7 +171,7 @@ model DocumentLabel {
   @@schema("core")
 }
 
-// Metric registry (WP16-03). A definition never changes but its status, and an observation is never updated or deleted:
+// Metric registry (WP16-03). A definition never changes but its status, owner and change note, and an observation is never updated or deleted:
 // database triggers refuse both. Nothing in the app writes either table yet; the MetricReader only reads live.
 model MetricDefinition {
   metric_id     String
@@ -209,9 +209,9 @@ model MetricObservation {
   period_to      DateTime            @db.Timestamptz(3)
   as_of          DateTime            @db.Timestamptz(3)
   published_by   String
-  value          Decimal?            @db.Decimal(24, 4)
-  numerator      Decimal?            @db.Decimal(24, 4)
-  denominator    Decimal?            @db.Decimal(24, 4)
+  value          Decimal?            @db.Decimal
+  numerator      Decimal?            @db.Decimal
+  denominator    Decimal?            @db.Decimal
   state          String // ok | missing | error | na
   data_status    String // real | synthetic | insufficient_evidence (DataProvenance)
   detail         Json?

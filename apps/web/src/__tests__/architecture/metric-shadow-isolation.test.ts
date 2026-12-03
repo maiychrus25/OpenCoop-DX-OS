@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { DirectorBoardUseCase } from '@/application/board/DirectorBoardUseCase'
 import { computeMetrics, type ImprovementStats } from '@/application/agent/improvement/improvement-metrics'
@@ -13,8 +14,9 @@ jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
 // PO decision 2026-12-04, item 11: the registry runs in shadow. No Dashboard reader and no A10 reader may use it, and
 // their values do not move with DXOS_METRIC_SHADOW.
 
-const SRC = path.resolve(__dirname, '../..')
-const REGISTRY_DIRS = ['application/metrics', 'domain/metrics', 'infrastructure/db/metrics']
+const SRC = path.resolve(__dirname, '..', '..')
+// The registry's own directories and its flag module: nothing outside them may import any of these.
+const REGISTRY = ['application/metrics', 'domain/metrics', 'infrastructure/db/metrics', 'lib/flags/metric-shadow']
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -24,13 +26,46 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith(`${r}/`) || rel.startsWith(`${r}.`))
+
+/** Whether the text of a file (at `file`, relative to src) imports the registry by alias, relative path, require or dynamic import. */
+function importsRegistry(file: string, text: string): boolean {
+  const specifiers = Array.from(text.matchAll(/(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)).map((m) => m[1])
+  return specifiers.some((spec) => {
+    const rel = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : null
+    return rel !== null && inside(rel)
+  })
+}
+
 describe('the metric registry stays beside the Dashboard and A10', () => {
-  it('is imported by nothing outside its own modules', () => {
+  it('is imported by nothing outside its own modules, by alias, relative path, require or dynamic import', () => {
     const importers = sourceFiles(SRC)
       .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
-      .filter((file) => !REGISTRY_DIRS.some((dir) => file.startsWith(`${dir}/`)))
-      .filter((file) => /from\s+['"]@\/(application|domain|infrastructure\/db)\/metrics\b/.test(fs.readFileSync(path.join(SRC, file), 'utf8')))
+      .filter((file) => !inside(file))
+      .filter((file) => importsRegistry(file, fs.readFileSync(path.join(SRC, file), 'utf8')))
     expect(importers).toEqual([])
+  })
+
+  it('can fail: it sees every way of importing the registry, in strings and in a file of a temporary directory', () => {
+    const board = 'application/board/X.ts'
+    expect(importsRegistry(board, "import { MetricReader } from '@/application/metrics/MetricReader'")).toBe(true)
+    expect(importsRegistry(board, "import { c } from '../../domain/metrics/catalog'")).toBe(true)
+    expect(importsRegistry('application/agent/improvement/Y.ts', "import { c } from '../../metrics/MetricReader'")).toBe(true)
+    expect(importsRegistry(board, "const c = require('@/infrastructure/db/metrics/PrismaMetricSource')")).toBe(true)
+    expect(importsRegistry(board, "const flag = await import('@/lib/flags/metric-shadow')")).toBe(true)
+    expect(importsRegistry(board, "import { isMetricShadowEnabled } from '../../lib/flags/metric-shadow'")).toBe(true)
+    // Not the registry: modules whose names start alike, and the board's own imports.
+    expect(importsRegistry(board, "import { x } from '@/domain/metrics-other/x'")).toBe(false)
+    expect(importsRegistry(board, "import { x } from '@/lib/flags/data-lifecycle'")).toBe(false)
+    expect(importsRegistry(board, "import { x } from './views'")).toBe(false)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metric-shadow-'))
+    try {
+      const temp = path.join(dir, 'Z.ts')
+      fs.writeFileSync(temp, "import { MetricReader } from '@/application/metrics/MetricReader'\n")
+      expect(importsRegistry('application/board/Z.ts', fs.readFileSync(temp, 'utf8'))).toBe(true)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   const B = BigInt

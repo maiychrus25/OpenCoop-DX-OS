@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { ForbiddenError, NotFoundError } from '@/domain/errors'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { reconcileRow, type ReconcileRow } from '@/domain/metrics/reconcile'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
-import type { BoardSource } from '@/domain/board/ports/BoardSource'
 import type { DirectorBoard } from '@/domain/board/views'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
-import { vnDayStart } from '@/application/agent/campaign/vn-day'
+import { vnDayOf } from '@/application/agent/campaign/vn-day'
 import type { MetricCaller, MetricReader } from './MetricReader'
 
-const DAY_MS = 24 * 60 * 60 * 1000
+/** "Now" is allowed to be this far from the clock of the caller. */
+const NOW_TOLERANCE_MS = 5 * 60 * 1000
 
 export interface ReconciliationReport {
   period_code: string
@@ -21,42 +22,51 @@ export interface ReconciliationReport {
 
 /**
  * Input of the dual-run report the product owner reads (PO decision 2026-12-04, item 11): for one cooperative and one
- * settlement period, per metric, the Dashboard's number, the registry's number, their difference and the data state.
- * Shadow only: with DXOS_METRIC_SHADOW off it does nothing and returns null. It reads and writes nothing else.
+ * settlement period, per metric, the Dashboard's number, the registry's number, their difference where it means something,
+ * and the data state. Shadow only: with DXOS_METRIC_SHADOW off it does nothing and returns null.
+ *
+ * Only "now": the Dashboard ignores `asOf` and always reads the current state, so comparing it with a registry number at a
+ * past `asOf` would put weeks of unrelated leaf money into the difference. Another `asOf` is refused until stored snapshots exist.
+ * Most lines compare a source with itself and say so (`same_source`); only `payable.open_total_vnd` is an independent comparison.
  */
 export class ReconcileMetricsUseCase {
   constructor(
     private readonly reader: MetricReader,
     private readonly source: MetricSource,
     private readonly board: { read(htxProfileId: string, now: Date, role: 'manager' | 'accountant'): Promise<DirectorBoard> },
-    private readonly leaf: Pick<BoardSource, 'leafBetween'>,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async execute(caller: MetricCaller, periodCode: string, asOf: Date): Promise<ReconciliationReport | null> {
+  async execute(caller: MetricCaller, periodCode: string, provenance: DataProvenance, asOf: Date = this.now()): Promise<ReconciliationReport | null> {
     if (!isMetricShadowEnabled()) return null
-    if (caller.role === 'officer') throw new ForbiddenError('Vai trò này không được xem đối soát tiền.', 'METRIC_FORBIDDEN')
+    // Allow by list, before any query: an unknown or missing role reads nothing, and the officer has no money numbers.
+    const role = caller.role
+    if (role !== 'manager' && role !== 'accountant') throw new ForbiddenError('Vai trò này không được xem đối soát tiền.', 'METRIC_FORBIDDEN')
+    if (Math.abs(asOf.getTime() - this.now().getTime()) > NOW_TOLERANCE_MS) {
+      throw new ValidationError('Đối soát chỉ chạy ở thời điểm hiện tại: bảng điều hành không đọc được quá khứ.', 'METRIC_AS_OF_NOT_NOW')
+    }
     const { htxProfileId } = caller
     const lines = await this.source.periodLines(htxProfileId, periodCode)
     if (!lines) throw new NotFoundError('Kỳ quyết toán không tồn tại.')
-    const period = { from: lines.date_from, to: lines.date_to }
-    const [dashboard, leaf] = await Promise.all([
-      this.board.read(htxProfileId, asOf, caller.role),
-      this.leaf.leafBetween(htxProfileId, vnDayStart(period.from), new Date(vnDayStart(period.to).getTime() + DAY_MS)),
-    ])
-    const ask = (id: string, scope: string, window: typeof period | null) => this.reader.read(caller, id, 1, scope, window, asOf)
-    const [kg, amount, closed, open, total] = await Promise.all([
-      ask('leaf.net_kg', 'htx', period), ask('leaf.amount_vnd', 'htx', period), ask('payable.closed_unpaid_vnd', 'htx', null),
+    const today = { from: vnDayOf(asOf), to: vnDayOf(asOf) }
+    const ask = (id: string, scope: string, window: typeof today | null) => this.reader.read(caller, id, 1, scope, window, asOf, provenance)
+    const [dashboard, kg, amount, closed, open, total] = await Promise.all([
+      this.board.read(htxProfileId, asOf, role),
+      ask('leaf.net_kg', 'htx', today), ask('leaf.amount_vnd', 'htx', today), ask('payable.closed_unpaid_vnd', 'htx', null),
       ask('payable.open_total_vnd', 'htx', null), ask('settlement.period_total_vnd', `period:${periodCode}`, null),
     ])
     // A block of the Dashboard that failed to load is null: its old value is missing, never 0.
     const rows = [
-      reconcileRow({ id: kg.metric_id, version: 1 }, leaf.net_kg.toFixed(1), kg),
-      reconcileRow({ id: amount.metric_id, version: 1 }, leaf.amount_vnd.toString(), amount),
-      reconcileRow({ id: closed.metric_id, version: 1 }, dashboard.payable?.unpaid_lines_vnd ?? null, closed),
-      reconcileRow({ id: open.metric_id, version: 1 }, dashboard.payable?.total_vnd ?? null, open),
-      // The stored lines are the original; no Dashboard figure exists for a period total.
-      reconcileRow({ id: total.metric_id, version: 1 }, lines.status === 'CLOSED' ? lines.total_vnd.toString() : null, total),
+      // The Dashboard's one-day leaf block and the registry's today both end in `PrismaBoardSource.leafBetween`.
+      reconcileRow({ id: kg.metric_id, version: 1 }, 'same_source', dashboard.leaf ? dashboard.leaf.net_kg.toFixed(1) : null, kg),
+      reconcileRow({ id: amount.metric_id, version: 1 }, 'same_source', dashboard.leaf?.amount_vnd ?? null, amount),
+      // The registry reads `PrismaBoardSource.payable` for it too.
+      reconcileRow({ id: closed.metric_id, version: 1 }, 'same_source', dashboard.payable?.unpaid_lines_vnd ?? null, closed),
+      // Independent: the Dashboard adds three sums over the cooperative, the registry settles every household as a closing would.
+      reconcileRow({ id: open.metric_id, version: 1 }, 'independent', dashboard.payable?.total_vnd ?? null, open),
+      // The Dashboard has no period total.
+      reconcileRow({ id: total.metric_id, version: 1 }, 'no_old_figure', null, total),
     ]
-    return { period_code: periodCode, period, as_of: asOf.toISOString(), rows }
+    return { period_code: periodCode, period: { from: lines.date_from, to: lines.date_to }, as_of: asOf.toISOString(), rows }
   }
 }

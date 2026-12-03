@@ -30,7 +30,7 @@ maybe('metric registry on a real Postgres', () => {
   const A = { htx: '', hh: {} as Record<'h1' | 'h2' | 'h3' | 'h4' | 'h5', string>, period: `M-QT-${run}`, draft: `M-DR-${run}` }
   const B = { htx: '', hh: '', period: `B-QT-${run}` }
   const caller = (htxProfileId: string, role: 'manager' | 'accountant' | 'officer' = 'manager') => ({ htxProfileId, role })
-  const read = (who: ReturnType<typeof caller>, id: string, scope = 'htx', period: { from: string; to: string } | null = DAY) => reader.read(who, id, 1, scope, period, NOW)
+  const read = (who: ReturnType<typeof caller>, id: string, scope = 'htx', period: { from: string; to: string } | null = DAY) => reader.read(who, id, 1, scope, period, NOW, 'synthetic')
   const countObservations = async () => Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>('SELECT count(*) AS n FROM core.metric_observations'))[0].n)
 
   // Runs one statement inside a transaction that always rolls back; returns the database's message, or null when it ran.
@@ -127,14 +127,26 @@ maybe('metric registry on a real Postgres', () => {
     it.each([
       ['unit', "UPDATE core.metric_definitions SET unit = 'x' WHERE metric_id = 'leaf.net_kg'"],
       ['formula_ref', "UPDATE core.metric_definitions SET formula_ref = 'x' WHERE metric_id = 'leaf.net_kg'"],
-      ['change_note', "UPDATE core.metric_definitions SET change_note = 'x' WHERE metric_id = 'leaf.net_kg'"],
       ['version', "UPDATE core.metric_definitions SET version = 9 WHERE metric_id = 'leaf.net_kg'"],
       ['status together with another column', "UPDATE core.metric_definitions SET status = 'deprecated', unit = 'x' WHERE metric_id = 'leaf.net_kg'"],
       ['status back', "UPDATE core.metric_definitions SET status = 'active' WHERE metric_id = 'payable.board_sum_legacy'"],
-      ['status to itself', "UPDATE core.metric_definitions SET status = 'active' WHERE metric_id = 'leaf.net_kg'"],
+      ['min_coverage', "UPDATE core.metric_definitions SET min_coverage = 0.5 WHERE metric_id = 'leaf.net_kg'"],
+      ['status back together with an owner change', "UPDATE core.metric_definitions SET status = 'active', owner_role = 'x' WHERE metric_id = 'payable.board_sum_legacy'"],
       ['status to a value outside the list', "UPDATE core.metric_definitions SET status = 'gone' WHERE metric_id = 'leaf.net_kg'"],
     ])('refuses to change %s of a definition', async (_label, sql) => {
       expect(await attempt(sql)).toMatch(/metric_definitions/)
+    })
+
+    // WP16-02 7.1: owner and change note may change without a version (the owners are still to be named); an update that changes nothing is harmless.
+    it.each([
+      ['the owner', "UPDATE core.metric_definitions SET owner_role = 'someone_else' WHERE metric_id = 'leaf.net_kg'"],
+      ['the change note', "UPDATE core.metric_definitions SET change_note = 'a better note' WHERE metric_id = 'leaf.net_kg'"],
+      ['the owner and the change note together, the status staying as it is', "UPDATE core.metric_definitions SET owner_role = 'x', change_note = 'y', status = 'active' WHERE metric_id = 'leaf.net_kg'"],
+      ['nothing', "UPDATE core.metric_definitions SET unit = unit WHERE metric_id = 'leaf.net_kg'"],
+      ['the status to itself', "UPDATE core.metric_definitions SET status = 'active' WHERE metric_id = 'leaf.net_kg'"],
+      ['the owner while advancing the status', "UPDATE core.metric_definitions SET status = 'deprecated', owner_role = 'x' WHERE metric_id = 'leaf.net_kg'"],
+    ])('allows changing %s of a definition (rolled back here)', async (_label, sql) => {
+      expect(await attempt(sql)).toBeNull()
     })
 
     it('lets the status of a definition advance (rolled back here), one step or two, and not back', async () => {
@@ -173,6 +185,11 @@ maybe('metric registry on a real Postgres', () => {
       expect(await attempt(`DELETE FROM core.metric_observations WHERE id = '${first.id}'`)).toMatch(/DELETE refused/)
       expect(await attempt(`DELETE FROM core.metric_definitions WHERE metric_id = 'leaf.net_kg'`)).toMatch(/append-only/)
       expect((await prisma.metricObservation.findUnique({ where: { id: first.id } }))?.value?.toString()).toBe('62')
+      // Plain numeric: a fifth decimal is kept, not rounded away.
+      const precise = await prisma.metricObservation.create({ data: { ...data, scope_key: 'period:precise', value: '0.12345', numerator: '1', denominator: '8.12345' } })
+      expect((await prisma.metricObservation.findUnique({ where: { id: precise.id } }))).toMatchObject({ value: expect.anything() })
+      const raw = await prisma.$queryRawUnsafe<{ value: string }[]>(`SELECT value::text AS value FROM core.metric_observations WHERE id = '${precise.id}'`)
+      expect(raw[0].value).toBe('0.12345')
     })
 
     it('refuses a value on a state that has none, a state without its value, a state or data status outside the list and a version nobody defined', async () => {
@@ -242,23 +259,26 @@ maybe('metric registry on a real Postgres', () => {
       expect(await read(caller(A.htx), 'settlement.period_total_vnd', `period:${A.draft}`, null)).toMatchObject({ state: 'missing', value: null })
     })
 
-    it('the reconciliation report puts the board number, the registry number and their -30.000 side by side, only with the shadow flag on', async () => {
+    it('the reconciliation report marks what each line proves and shows the -30.000 only where the comparison is independent, only with the shadow flag on', async () => {
       const { ReconcileMetricsUseCase } = require('@/application/metrics/ReconcileMetricsUseCase')
       const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
-      const { PrismaBoardSource } = require('@/infrastructure/db/board/PrismaBoardSource')
-      const boardSource = new PrismaBoardSource()
-      const useCase = new ReconcileMetricsUseCase(reader, new PrismaMetricSource(), board, boardSource)
+      const useCase = new ReconcileMetricsUseCase(reader, new PrismaMetricSource(), board, () => NOW)
       const before = process.env.DXOS_METRIC_SHADOW
       try {
         delete process.env.DXOS_METRIC_SHADOW
-        expect(await useCase.execute(caller(A.htx, 'accountant'), A.period, NOW)).toBeNull()
+        expect(await useCase.execute(caller(A.htx, 'accountant'), A.period, 'synthetic')).toBeNull()
         process.env.DXOS_METRIC_SHADOW = '1'
-        const report = await useCase.execute(caller(A.htx, 'accountant'), A.period, NOW)
+        const report = await useCase.execute(caller(A.htx, 'accountant'), A.period, 'synthetic')
         const by = Object.fromEntries(report.rows.map((r: { metric_id: string }) => [r.metric_id, r]))
-        expect(by['payable.open_total_vnd']).toMatchObject({ old_value: '970000', new_value: '1000000', difference: '-30000', state: 'ok' })
-        expect(by['payable.closed_unpaid_vnd']).toMatchObject({ old_value: '400000', new_value: '400000', difference: '0' })
-        expect(by['settlement.period_total_vnd']).toMatchObject({ old_value: '700000', new_value: '700000', difference: '0' })
-        await expect(useCase.execute(caller(B.htx, 'accountant'), A.period, NOW)).rejects.toBeInstanceOf(errors.NotFoundError)
+        expect(by['payable.open_total_vnd']).toMatchObject({ comparison: 'independent', old_value: '970000', new_value: '1000000', difference: '-30000', state: 'ok', data_status: 'synthetic' })
+        expect(by['payable.open_total_vnd'].detail).toEqual({ closed_unpaid: '400000', open_leaf: '670000', open_advances: '-100000', carried_balance: '-20000', floor_adjustment: '50000' })
+        // These compare the board's own query with itself: they are shown as the same source, with no difference to read as agreement.
+        for (const id of ['leaf.net_kg', 'leaf.amount_vnd', 'payable.closed_unpaid_vnd']) expect(by[id]).toMatchObject({ comparison: 'same_source', difference: null })
+        expect(by['leaf.net_kg']).toMatchObject({ old_value: '62.0', new_value: '62.0' })
+        expect(by['settlement.period_total_vnd']).toMatchObject({ comparison: 'no_old_figure', old_value: null, new_value: '700000', difference: null })
+        await expect(useCase.execute(caller(A.htx, 'accountant'), A.period, 'synthetic', new Date('2026-10-01T00:00:00Z'))).rejects.toMatchObject({ code: 'METRIC_AS_OF_NOT_NOW' })
+        await expect(useCase.execute(caller(A.htx, 'officer'), A.period, 'synthetic')).rejects.toBeInstanceOf(errors.ForbiddenError)
+        await expect(useCase.execute(caller(B.htx, 'accountant'), A.period, 'synthetic')).rejects.toBeInstanceOf(errors.NotFoundError)
       } finally {
         if (before === undefined) delete process.env.DXOS_METRIC_SHADOW
         else process.env.DXOS_METRIC_SHADOW = before

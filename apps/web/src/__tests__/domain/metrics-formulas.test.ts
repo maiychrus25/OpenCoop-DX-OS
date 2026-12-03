@@ -6,7 +6,6 @@
 import { computeTicket } from '@/domain/weighing/ticket-math'
 import { settleHousehold, type SettleInput } from '@/domain/ledger/settlement'
 import { METRIC_CATALOG, findMetric } from '@/domain/metrics/catalog'
-import { isDataProvenance } from '@/domain/shared/data-provenance'
 import { openPayable, ratioOf } from '@/domain/metrics/formulas'
 import { GOLDEN as G } from './metrics-golden.fixture'
 
@@ -115,12 +114,21 @@ describe('metric catalog', () => {
 })
 
 describe('the six mandatory fields of a metric (PO decision 2026-12-04, item 9)', () => {
-  it.each(METRIC_CATALOG.map((m) => [`${m.id}@${m.version}`, m] as const))('%s has unit, window, source, owner, method version and data status', (_name, m) => {
-    for (const field of ['unit', 'window', 'source', 'owner', 'methodVersion'] as const) {
+  // Five sit on the definition. The sixth, the data status, is the cooperative's data's, not the formula's: it is a required
+  // input of MetricReader.read (see MetricReader.test.ts) and a NOT NULL column with a CHECK on every stored observation.
+  it.each(METRIC_CATALOG.map((m) => [`${m.id}@${m.version}`, m] as const))('%s has unit, window, source, owner and a method version', (_name, m) => {
+    for (const field of ['unit', 'window', 'source', 'owner'] as const) {
       expect(typeof m[field]).toBe('string')
       expect(m[field].trim()).not.toBe('')
     }
-    expect(m.methodVersion).toMatch(/^\d+\.\d+\.\d+$/)
-    expect(isDataProvenance(m.dataStatus)).toBe(true)
+    // The method version is `version`: one integer, so there is no second number that can drift from it.
+    expect(Number.isInteger(m.version) && m.version >= 1).toBe(true)
+  })
+
+  it('does not fix a data status on a formula', () => {
+    for (const m of METRIC_CATALOG) {
+      expect(m).not.toHaveProperty('dataStatus')
+      expect(m).not.toHaveProperty('methodVersion')
+    }
   })
 })

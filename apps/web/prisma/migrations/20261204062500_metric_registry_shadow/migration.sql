@@ -45,9 +45,9 @@ CREATE TABLE "core"."metric_observations" (
     "period_to" TIMESTAMPTZ(3) NOT NULL,
     "as_of" TIMESTAMPTZ(3) NOT NULL,
     "published_by" TEXT NOT NULL,
-    "value" DECIMAL(24,4),
-    "numerator" DECIMAL(24,4),
-    "denominator" DECIMAL(24,4),
+    "value" DECIMAL,
+    "numerator" DECIMAL,
+    "denominator" DECIMAL,
     "state" TEXT NOT NULL,
     "data_status" TEXT NOT NULL,
     "detail" JSONB,
@@ -86,7 +86,9 @@ ALTER TABLE "core"."metric_observations" ADD CONSTRAINT "metric_observations_che
   -- A value exists exactly when the state is ok: missing, error and na never carry a 0.
   AND (("state" = 'ok') = ("value" IS NOT NULL)));
 
--- A definition never changes except its status, and the status only moves forward (active, deprecated, retired); no delete.
+-- A definition never changes (WP16-02 7.1) except what 7.1 leaves free: the status (forward only: active, deprecated, retired),
+-- the owner and the change note (the owners are still to be named). Any other column is the formula, so it needs a new version.
+-- An UPDATE that changes nothing is allowed. No delete.
 CREATE FUNCTION core.metric_definitions_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -96,13 +98,15 @@ BEGIN
   IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
     RAISE EXCEPTION 'metric_definitions is append-only (% refused)', TG_OP USING ERRCODE = 'restrict_violation';
   END IF;
-  IF (to_jsonb(NEW) - 'status') IS DISTINCT FROM (to_jsonb(OLD) - 'status') THEN
-    RAISE EXCEPTION 'metric_definitions: only status may change (%, version %)', OLD.metric_id, OLD.version USING ERRCODE = 'restrict_violation';
+  IF (to_jsonb(NEW) - 'status' - 'owner_role' - 'change_note') IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'owner_role' - 'change_note') THEN
+    RAISE EXCEPTION 'metric_definitions: only status, owner_role and change_note may change (%, version %)', OLD.metric_id, OLD.version USING ERRCODE = 'restrict_violation';
   END IF;
-  rank_old := array_position(ARRAY['active', 'deprecated', 'retired'], OLD.status);
-  rank_new := array_position(ARRAY['active', 'deprecated', 'retired'], NEW.status);
-  IF rank_new <= rank_old THEN
-    RAISE EXCEPTION 'metric_definitions: status moves forward only (% to %)', OLD.status, NEW.status USING ERRCODE = 'restrict_violation';
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    rank_old := array_position(ARRAY['active', 'deprecated', 'retired'], OLD.status);
+    rank_new := array_position(ARRAY['active', 'deprecated', 'retired'], NEW.status);
+    IF rank_new <= rank_old THEN
+      RAISE EXCEPTION 'metric_definitions: status moves forward only (% to %)', OLD.status, NEW.status USING ERRCODE = 'restrict_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -133,11 +137,11 @@ VALUES
   ('payable.closed_unpaid_vnd', 1, 'active', 'VND', 'instant', 'sum', 'MetricReader:payable.closed_unpaid_vnd', '{"table":"app_tea.member_settlements","columns":["payable_vnd","paid_at"],"filter":"payable_vnd > 0 AND paid_at IS NULL, period CLOSED"}'::jsonb, 'accountant', NULL, 'always', 'Same figure as the unpaid_lines_vnd of the director board.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
   ('payable.open_total_vnd', 1, 'active', 'VND', 'instant', 'sum', 'domain/metrics/formulas:openPayable', '{"tables":["app_tea.fresh_leaf_tickets","app_tea.input_advances","app_tea.member_ledger_entries","app_tea.member_settlements"],"rule":"closed unpaid + settleHousehold per household with an open slip"}'::jsonb, 'accountant', NULL, 'always', 'settleHousehold per household, so it equals what a closing would pay now. Differs from payable.board_sum_legacy@1 when a household has an old debt or ledger balance, or advances above its leaf money.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
   ('settlement.period_total_vnd', 1, 'active', 'VND', 'period', 'sum', 'MetricReader:settlement.period_total_vnd', '{"table":"app_tea.member_settlements","columns":["payable_vnd","paid_at"],"filter":"period CLOSED"}'::jsonb, 'accountant', NULL, 'always', 'The stored lines are the original; the registry reads and never recomputes them.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('settlement.close_to_paid_hours', 1, 'active', 'hours', 'period', 'median_p90', 'planned', '{"table":"app_tea.member_settlements","columns":["paid_at"],"axis":"settlement_periods.closed_at"}'::jsonb, 'ba', NULL, 'always', 'Unpaid lines are censored, not interpolated. Reader not built yet.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('settlement.line_first_pass_rate', 1, 'active', 'ratio', 'period', 'ratio', 'planned', '{"tables":["app_tea.member_settlements","app_tea.fresh_leaf_tickets","app_tea.member_ledger_entries"],"rule":"WP24-01 conditions b, c, d"}'::jsonb, 'qa_data', NULL, 'always', 'Reader not built yet.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('northstar.settlement_line_ok_rate', 1, 'active', 'ratio', 'period', 'ratio', 'MetricReader:northstar', '{"tables":["app_tea.member_settlements"],"external":"D_ext, not available"}'::jsonb, 'po_ba', NULL, 'external_ledger', 'Always na until the external ledger count D_ext exists (WP24-02, WP24-03); never a rate of the system alone.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('ai.proposal_approval_rate', 1, 'active', 'ratio', 'rolling_28d', 'ratio', 'planned', '{"table":"platform.agent_proposals","columns":["status","decision_channel","decided_at","htx_code"],"filter":"decided by a person, not autopilot"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'Reader not built yet; the A10 and HPDI readers keep their own formulas until the product owner approves the switch.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('payable.board_sum_legacy', 1, 'deprecated', 'VND', 'instant', 'sum', 'DirectorBoardUseCase.payable', '{"rule":"unpaid lines + open leaf - open advances, one sum over the cooperative"}'::jsonb, 'accountant', NULL, 'always', 'The director board formula, registered so old snapshots stay readable and the dual-run can compare. Not computed by the reader.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
-  ('ai.proposal_reject_rate_legacy', 1, 'deprecated', 'ratio', 'rolling_28d', 'ratio', 'improvement-metrics.ts:reject_rate', '{"table":"platform.agent_proposals","rule":"A10 reject_rate: autopilot not excluded, created_at axis, 28 days"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'The A10 formula, registered so existing baselines name the version they were measured with. Not computed by the reader.', TIMESTAMPTZ '2026-12-04 00:00:00+00');
+  ('settlement.close_to_paid_hours', 1, 'active', 'hours', 'period', 'median_p90', 'MetricReader:settlement.close_to_paid_hours', '{"table":"app_tea.member_settlements","columns":["paid_at"],"axis":"settlement_periods.closed_at"}'::jsonb, 'ba', NULL, 'always', 'Unpaid lines are censored, not interpolated.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
+  ('settlement.line_first_pass_rate', 1, 'active', 'ratio', 'period', 'ratio', 'MetricReader:settlement.line_first_pass_rate', '{"tables":["app_tea.member_settlements","app_tea.fresh_leaf_tickets","app_tea.member_ledger_entries"],"rule":"WP24-01 conditions b, c, d"}'::jsonb, 'qa_data', NULL, 'always', 'Conditions b, c and d of WP24-01 over the lines of a closed period.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
+  ('northstar.settlement_line_ok_rate', 1, 'active', 'ratio', 'period', 'ratio', 'MetricReader:northstar.settlement_line_ok_rate', '{"tables":["app_tea.member_settlements"],"external":"D_ext, not available"}'::jsonb, 'po_ba', NULL, 'external_ledger', 'Always na until the external ledger count D_ext exists (WP24-02, WP24-03); never a rate of the system alone.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
+  ('ai.proposal_approval_rate', 1, 'active', 'ratio', 'rolling_28d', 'ratio', 'MetricReader:ai.proposal_approval_rate', '{"table":"platform.agent_proposals","columns":["status","decision_channel","decided_at","htx_code"],"filter":"decided by a person, not autopilot"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'The A10 and HPDI readers keep their own formulas until the product owner approves the switch (WP16-02 decision 5).', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
+  ('payable.board_sum_legacy', 1, 'deprecated', 'VND', 'instant', 'sum', 'DirectorBoardUseCase.payable', '{"rule":"unpaid lines + open leaf - open advances, one sum over the cooperative"}'::jsonb, 'accountant', NULL, 'always', 'The director board formula, registered so old snapshots stay readable and the dual-run can compare.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
+  ('ai.proposal_reject_rate_legacy', 1, 'deprecated', 'ratio', 'rolling_28d', 'ratio', 'improvement-metrics.ts:reject_rate', '{"table":"platform.agent_proposals","rule":"A10 reject_rate: autopilot not excluded, created_at axis, 28 days"}'::jsonb, 'ai_lead', NULL, 'agent_enabled', 'The A10 formula, registered so existing baselines name the version they were measured with.', TIMESTAMPTZ '2026-12-04 00:00:00+00');
 
 COMMIT;
