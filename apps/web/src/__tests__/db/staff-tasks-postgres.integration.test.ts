@@ -343,7 +343,7 @@ maybe('staff tasks on a real Postgres', () => {
     beforeAll(async () => {
       const fs = require('fs') as typeof import('fs')
       const path = require('path') as typeof import('path')
-      await prisma.$executeRawUnsafe(fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261204100000_staff_tasks_acceptance/migration.sql'), 'utf8'))
+      await prisma.$executeRawUnsafe(fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261204061000_step_owners_and_task_acceptance/migration.sql'), 'utf8'))
     })
 
     let seq = 0
@@ -399,22 +399,23 @@ maybe('staff tasks on a real Postgres', () => {
       expect((await tasks.submit(HTX, id, 'a1', null, 'user:a1'))?.outcomeVi).toBeNull()
       await expect(tasks.submit(HTX, id, 'a1', 'again', 'user:a1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // already submitted
       // the assignee cannot accept their own work, whatever the service decided
-      await expect(tasks.accept(HTX, id, 'a1', false)).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      await expect(tasks.accept(HTX, id, 'a1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
       expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress' })
-      const accepted = await tasks.accept(HTX, id, 'm1', false)
+      const accepted = await tasks.accept(HTX, id, 'm1')
       expect(accepted).toMatchObject({ status: 'done' })
       expect(accepted?.doneAt).toBeInstanceOf(Date)
       expect(await eventsOf(id, 'staff.task.submitted')).toEqual([{ actor: 'user:a1', new_data: { actor: 'user:a1', task_id: id } }])
       expect(await eventsOf(id, 'staff.task.accepted')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id } }])
-      await expect(tasks.accept(HTX, id, 'm1', false)).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // done is final
+      await expect(tasks.accept(HTX, id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // done is final
     })
 
-    it('the only manager may accept their own task, and the audit event says so', async () => {
+    it('nobody accepts their own work in the UPDATE itself, a manager submitter included', async () => {
       const { id } = await makeStepTask({ assigneeRef: 'm1', assigneeName: 'Quản lý' })
       await tasks.transition(HTX, id, 'in_progress', 'user:m1', 'm1')
       await tasks.submit(HTX, id, 'm1', 'Tự đối chiếu', 'user:m1')
-      expect((await tasks.accept(HTX, id, 'm1', true))?.status).toBe('done')
-      expect(await eventsOf(id, 'staff.task.accepted')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id, own_task: true, sole_manager: true } }])
+      await expect(tasks.accept(HTX, id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress', assigneeRef: 'm1' })
+      expect((await tasks.accept(HTX, id, 'm2'))?.status).toBe('done')
     })
 
     it('reject clears the submission, keeps the task in progress, keeps the reason in the audit event and blocks done again', async () => {
@@ -433,13 +434,13 @@ maybe('staff tasks on a real Postgres', () => {
       const { id } = await makeStepTask()
       await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
       await tasks.submit(HTX, id, 'a1', null, 'user:a1')
-      expect(await tasks.accept('OTHER', id, 'm9', false)).toBeNull()
+      expect(await tasks.accept('OTHER', id, 'm9')).toBeNull()
       expect(await tasks.reject('OTHER', id, 'm9', 'x')).toBeNull()
       expect(await tasks.submit('OTHER', id, 'a1', null, 'user:a1')).toBeNull()
       expect(await tasks.find('OTHER', id)).toBeNull()
       expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress' })
       expect((await tasks.list(HTX, { statuses: ['in_progress'], awaitingAcceptance: true })).map((t) => t.id)).toContain(id)
-      expect((await tasks.list(HTX, { statuses: ['in_progress'], awaitingAcceptance: true, excludeAssigneeUserId: 'a1' })).map((t) => t.id)).not.toContain(id)
+      expect((await tasks.list(HTX, { statuses: ['open'], awaitingAcceptance: true })).map((t) => t.id)).not.toContain(id)
       expect((await tasks.list('OTHER', { statuses: ['in_progress'], awaitingAcceptance: true })).map((t) => t.id)).not.toContain(id)
     })
 
@@ -472,7 +473,7 @@ maybe('staff tasks on a real Postgres', () => {
       const id = await rowIdOf(first)
       await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
       await tasks.submit(HTX, id, 'a1', null, 'user:a1')
-      await tasks.accept(HTX, id, 'm1', false)
+      await tasks.accept(HTX, id, 'm1')
       const third = await stepProposal()
       expect(await tasks.createFromApproval(stepTask(third, { subject }))).toBe('created')
       const other = await stepProposal()
@@ -487,6 +488,38 @@ maybe('staff tasks on a real Postgres', () => {
       expect(await tasks.find(HTX, await rowIdOf(proposal))).toMatchObject({ stepCode: null, subjectKind: null, subjectId: null, needsAcceptance: false, submittedAt: null, goalKey: null })
       const other = await insertProposal({ title_vi: 'Sai', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } })
       await expect(tasks.createFromApproval(newTask(other, { subject: SUBJECT() }))).rejects.toThrow()
+    })
+
+    it('data_status is kept as given, stays null when not given, and the table refuses any other value', async () => {
+      const { id } = await makeStepTask({ dataStatus: 'synthetic' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ dataStatus: 'synthetic' })
+      const plain = await makeStepTask()
+      expect(await tasks.find(HTX, plain.id)).toMatchObject({ dataStatus: null })
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET data_status = 'verified' WHERE id = ${id}::uuid`).rejects.toThrow()
+    })
+
+    it('core.step_owners: one row per cooperative and step, a backup that differs, and a real cooperative', async () => {
+      const profile = `own-${HTX}`
+      await prisma.$executeRaw`INSERT INTO core.htx_profiles (id, name, address, htx_code, updated_at) VALUES (${profile}, 'HTX owners', 'x', ${`${HTX}O`}, now()) ON CONFLICT DO NOTHING`
+      const insert = (id: string, step: string, accountable: string, backup: string | null) =>
+        prisma.$executeRaw`INSERT INTO core.step_owners (id, htx_profile_id, step_code, accountable_user_id, backup_user_id, updated_at)
+                           VALUES (${id}, ${profile}, ${step}, ${accountable}, ${backup}, now())`
+      try {
+        await insert(`so1-${HTX}`, 'S7', 'm1', 'm2')
+        const { PostgresStepOwnerRepository } = require('@/infrastructure/db/agent/PostgresStepOwnerRepository')
+        const owners = new PostgresStepOwnerRepository()
+        expect(await owners.find(`${HTX}O`, 'S7')).toEqual({ accountableUserId: 'm1', backupUserId: 'm2' })
+        expect(await owners.find(HTX, 'S7')).toBeNull() // another cooperative
+        expect(await owners.find(`${HTX}O`, 'S8')).toBeNull()
+        await expect(insert(`so2-${HTX}`, 'S7', 'm3', null)).rejects.toThrow() // one row per cooperative and step
+        await expect(insert(`so3-${HTX}`, 'S8', 'm1', 'm1')).rejects.toThrow() // backup differs
+        await expect(insert(`so4-${HTX}`, 'S11', 'm1', null)).rejects.toThrow() // a pilot step
+        await expect(prisma.$executeRaw`INSERT INTO core.step_owners (id, htx_profile_id, step_code, accountable_user_id, updated_at)
+                                       VALUES (${`so5-${HTX}`}, 'no-such-profile', 'S7', 'm1', now())`).rejects.toThrow() // a real cooperative
+      } finally {
+        await prisma.$executeRaw`DELETE FROM core.step_owners WHERE htx_profile_id = ${profile}`
+        await prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${profile}`
+      }
     })
 
     it('subjectBelongsToHtx checks the cooperative of a settlement period by its code', async () => {

@@ -7,6 +7,8 @@ import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assign
 import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { StaffAssigneeDirectory } from './StaffAssigneeDirectory'
+import type { AcceptorResolver } from './AcceptorResolver'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 
 export interface TaskViewer {
   userId: string
@@ -40,6 +42,13 @@ export interface StaffTaskView {
   submitted_at: string | null
   /** In progress, needs acceptance and submitted: the tab "Chờ tôi nghiệm thu" of the accountable manager. */
   awaiting_acceptance: boolean
+  /** Whether the content is real, synthetic or without enough evidence; null when the task does not say. */
+  data_status: DataProvenance | null
+  /**
+   * For a manager reading a task that awaits acceptance: true when nobody can accept it now (the accountable person is the one who
+   * submitted it, or nobody is active); such a task stays waiting. Null for every other task and reader.
+   */
+  no_acceptor: boolean | null
 }
 
 export type TaskListScope = 'mine' | 'all' | 'accept'
@@ -51,25 +60,49 @@ const NO_USER_MESSAGE = 'Người nhận không có trong danh sách cán bộ c
 export class StaffTaskService {
   constructor(
     private readonly tasks: Pick<StaffTaskRepository, 'list' | 'find' | 'transition' | 'reassign' | 'submit' | 'accept' | 'reject'>,
-    private readonly directory: Pick<StaffAssigneeDirectory, 'usersStrict'>
+    private readonly directory: Pick<StaffAssigneeDirectory, 'usersStrict'>,
+    private readonly acceptors: Pick<AcceptorResolver, 'resolve'>
   ) {}
 
   /**
    * `mine` is the viewer's own web tasks (never roster ones); `all` is the whole cooperative, for managers; `accept` is what waits for the
-   * viewer's acceptance (managers): tasks submitted and not yet accepted, not their own unless they are the cooperative's only manager.
-   * `statuses` does not apply to `accept` (those tasks are all in progress).
+   * viewer's acceptance (managers): tasks submitted and not yet accepted that the viewer is the accountable person for and did not
+   * submit themselves. `statuses` does not apply to `accept` (those tasks are all in progress).
    */
   async list(viewer: TaskViewer, scope: TaskListScope, statuses: StaffTaskStatus[]): Promise<StaffTaskView[]> {
     if (scope === 'all' && viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX xem được việc của cả HTX.')
     if (scope === 'accept' && viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX nghiệm thu được.')
-    const filter =
-      scope === 'mine'
-        ? { assigneeUserId: viewer.userId, statuses }
-        : scope === 'all'
-          ? { statuses }
-          : { statuses: ['in_progress'] as StaffTaskStatus[], awaitingAcceptance: true, excludeAssigneeUserId: (await this.isSoleManager(viewer)) ? undefined : viewer.userId }
-    const tasks = await this.tasks.list(viewer.htxCode, filter)
-    return tasks.map((t) => this.view(viewer, t))
+    if (scope === 'mine') return (await this.tasks.list(viewer.htxCode, { assigneeUserId: viewer.userId, statuses })).map((t) => this.view(viewer, t))
+    if (scope === 'all') {
+      const tasks = await this.tasks.list(viewer.htxCode, { statuses })
+      const stuck = await this.withoutAcceptor(viewer.htxCode, tasks)
+      return tasks.map((t) => this.view(viewer, t, stuck?.has(t.id) ?? null))
+    }
+    const waiting = await this.tasks.list(viewer.htxCode, { statuses: ['in_progress'], awaitingAcceptance: true })
+    const mine: StaffTask[] = []
+    const memo = new Map<string, Promise<string[]>>()
+    for (const t of waiting) {
+      const key = t.stepCode ?? ''
+      if (!memo.has(key)) memo.set(key, this.acceptors.resolve(viewer.htxCode, t.stepCode).then((a) => a.userIds))
+      if (!isOwn(viewer, t) && (await memo.get(key)!).includes(viewer.userId)) mine.push(t)
+    }
+    return mine.map((t) => this.view(viewer, t, false))
+  }
+
+  /** The ids of the waiting tasks nobody can accept now; null when the directory cannot be read (the flag is then unknown, not false). */
+  private async withoutAcceptor(htxCode: string, tasks: StaffTask[]): Promise<Set<string> | null> {
+    const waiting = tasks.filter(isAwaiting)
+    const stuck = new Set<string>()
+    try {
+      for (const t of waiting) {
+        const { userIds } = await this.acceptors.resolve(htxCode, t.stepCode)
+        if (!userIds.some((id) => !(t.assigneeKind === 'user' && id === t.assigneeRef))) stuck.add(t.id)
+      }
+    } catch (error) {
+      if (error instanceof PolicyCheckUnavailableError) return null
+      throw error
+    }
+    return stuck
   }
 
   async act(viewer: TaskViewer, id: string, action: 'start' | 'done'): Promise<StaffTaskView> {
@@ -97,10 +130,10 @@ export class StaffTaskService {
     return this.view(viewer, moved)
   }
 
-  /** The accountable person closes a submitted task. Today that is any manager of the cooperative (see `assertMayJudge`). */
+  /** The accountable person closes a submitted task (see `assertMayJudge`). */
   async accept(viewer: TaskViewer, id: string): Promise<StaffTaskView> {
-    const allowOwn = await this.assertMayJudge(viewer, id)
-    const moved = await this.tasks.accept(viewer.htxCode, id, viewer.userId, allowOwn)
+    await this.assertMayJudge(viewer, id)
+    const moved = await this.tasks.accept(viewer.htxCode, id, viewer.userId)
     if (!moved) throw new NotFoundError('Không tìm thấy việc này.')
     return this.view(viewer, moved)
   }
@@ -114,26 +147,19 @@ export class StaffTaskService {
   }
 
   /**
-   * Who may accept or reject: a manager of the cooperative, and not for their own work unless they are its only manager (then the
-   * exception is allowed and the repository writes it into the audit event). Returns whether the task is the viewer's own.
-   * Pending core.step_owners: the owner, then the backup, then any manager (the degraded mode of WP05-01 D2) is resolved here.
+   * Who may accept or reject a submitted task: the person accountable for its step now (core.step_owners, resolved here: owner, else
+   * backup, else any manager), and never the person who submitted it, even when A resolves to them: then the task stays waiting and
+   * nobody can accept it (a manager sees it with `no_acceptor` in the cooperative list). Both refusals are 403 and change nothing.
    */
-  private async assertMayJudge(viewer: TaskViewer, id: string): Promise<boolean> {
+  private async assertMayJudge(viewer: TaskViewer, id: string): Promise<void> {
     if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX nghiệm thu được.')
     const task = await this.tasks.find(viewer.htxCode, id)
     if (!task) throw new NotFoundError('Không tìm thấy việc này.')
-    if (!task.needsAcceptance || task.status !== 'in_progress' || task.submittedAt === null) {
-      throw new ConflictError('STAFF_TASK_TRANSITION', 'Việc này chưa được gửi nghiệm thu.')
+    if (!isAwaiting(task)) throw new ConflictError('STAFF_TASK_TRANSITION', 'Việc này chưa được gửi nghiệm thu.')
+    if (isOwn(viewer, task)) throw new ForbiddenError('Bạn không tự nghiệm thu việc của mình được.', 'SELF_ACCEPTANCE_FORBIDDEN')
+    if (!(await this.acceptors.resolve(viewer.htxCode, task.stepCode)).userIds.includes(viewer.userId)) {
+      throw new ForbiddenError('Bạn không phải người chịu trách nhiệm nghiệm thu bước này.', 'NOT_ACCEPTOR')
     }
-    const own = task.assigneeKind === 'user' && task.assigneeRef === viewer.userId
-    if (own && !(await this.isSoleManager(viewer))) throw new ForbiddenError('Bạn không tự nghiệm thu việc của mình được.', 'SELF_ACCEPTANCE_FORBIDDEN')
-    return own
-  }
-
-  /** True when the viewer is the only active manager of the cooperative; a directory that cannot be read is a 503, never a yes. */
-  private async isSoleManager(viewer: TaskViewer): Promise<boolean> {
-    const managers = (await this.users(viewer.htxCode)).filter((u) => u.role === 'manager')
-    return managers.length === 1 && managers[0].ref === formatAssigneeRef('user', viewer.userId)
   }
 
   /** Only to a cooperative member with a web account: a roster task is acked by the staff app once, so it cannot be handed back to the roster. */
@@ -164,7 +190,7 @@ export class StaffTaskService {
     }
   }
 
-  private view(viewer: TaskViewer, t: StaffTask): StaffTaskView {
+  private view(viewer: TaskViewer, t: StaffTask, noAcceptor: boolean | null = null): StaffTaskView {
     return {
       id: t.id,
       title_vi: t.titleVi,
@@ -189,7 +215,9 @@ export class StaffTaskService {
       outcome_vi: t.outcomeVi,
       needs_acceptance: t.needsAcceptance,
       submitted_at: t.submittedAt?.toISOString() ?? null,
-      awaiting_acceptance: t.needsAcceptance && t.status === 'in_progress' && t.submittedAt !== null,
+      awaiting_acceptance: isAwaiting(t),
+      data_status: t.dataStatus,
+      no_acceptor: isAwaiting(t) ? noAcceptor : null,
     }
   }
 }
@@ -198,3 +226,6 @@ export class StaffTaskService {
 function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
   return t.subjectKind === 'settlement_period' && t.subjectId && role !== 'officer' ? `/${role}/settlements/${encodeURIComponent(t.subjectId)}` : null
 }
+
+const isAwaiting = (t: StaffTask): boolean => t.needsAcceptance && t.status === 'in_progress' && t.submittedAt !== null
+const isOwn = (viewer: TaskViewer, t: StaffTask): boolean => t.assigneeKind === 'user' && t.assigneeRef === viewer.userId

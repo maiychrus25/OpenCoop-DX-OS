@@ -97,6 +97,15 @@ describe('staff.task.create with the 5 RÕ fields', () => {
     expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ stepCode: 'S8', needsAcceptance: false, goalKey: null }))
   })
 
+  test('data_status is optional, must be one of the three provenance values and is written as given (never assumed real)', async () => {
+    expect(schema.safeParse({ ...pilot, data_status: 'verified' }).success).toBe(false)
+    expect(schema.safeParse({ ...pilot, data_status: 'synthetic' }).success).toBe(true)
+    await staffTaskCreateAction.execute({ ...pilot, data_status: 'synthetic' } as never, manager, ctx)
+    expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ dataStatus: 'synthetic' }))
+    await staffTaskCreateAction.execute(pilot as never, manager, ctx)
+    expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ dataStatus: null }))
+  })
+
   test('a field task still carries no step and does not need acceptance', async () => {
     await staffTaskCreateAction.execute({ title_vi: 'x', assignee_ref: 'user:o1', due_date: '2026-11-27', source: { kind: 'care.handoff' } } as never, manager, ctx)
     expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ stepCode: null, subject: null, needsAcceptance: false, goalKey: null }))

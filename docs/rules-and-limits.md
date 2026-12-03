@@ -600,6 +600,19 @@ Mọi dòng của hai nhóm "trong chat" ở bảng phủ (`apps/web/src/applica
 - **App xây xong** chỉ vào kho cho HTX yêu cầu (`owner_htx`), chạy trên mạng riêng `dxos-gen-<id>` chỉ thấy `apisix` và `postgres`, và không được khai `agent.actions` (chỉ số liệu chỉ đọc). Cài và gỡ là `miniapp.install` và `miniapp.remove`, mức `high`, qua đường `platform.app_requests` và `./dxos worker`.
 - **Ảnh chụp:** bốn ảnh (desktop và điện thoại, sáng và tối) gửi một lần qua Telegram dưới dạng album; chú thích tối đa 1024 ký tự, mỗi ảnh tối đa 5 MB; album không có nút, nút duyệt nằm ở tin đề xuất `miniapp.install` gửi sau.
 
+### 3.21a Việc có nghiệm thu và người chịu trách nhiệm (WP05-02)
+
+> Giả thuyết cho pilot "thu mua, cân, quyết toán"; RACI cố định nằm ở `domain/agent/pilot-raci.ts`. Không cờ nào được bật bởi thay đổi này.
+
+- **Chỉ bước S7** ("Đối chiếu nháp với sổ giấy") có `needs_acceptance`. Người nhận việc (kế toán) bấm "Gửi nghiệm thu" (`submit`, đặt `submitted_at`, tuỳ chọn `outcome_vi` tối đa 300 ký tự); việc vẫn `in_progress`. `done` thường trên việc này bị **403 `ACCEPTANCE_REQUIRED`**, kể cả của trưởng HTX; chỉ `accept` đóng việc. Trigger `staff_tasks_guard` còn chặn `done` khi chưa có `submitted_at` (trừ `closed_reason = 'source_closed'`), là chốt chặn thứ tự chứ không biết ai đóng.
+- **Ai nghiệm thu: người chịu trách nhiệm (A) của bước, tra lúc hành động** từ `core.step_owners (htx_profile_id, step_code, accountable_user_id, backup_user_id)`: người được ghi nếu còn hoạt động với vai A của bước; nếu không thì người thay thế; nếu không thì bất kỳ trưởng HTX đang hoạt động (**trạng thái suy giảm**: A không còn là một người). Không có hàng cho bước đó cũng là trạng thái suy giảm. Không kiểm được danh bạ (Keycloak) thì **503**, không bao giờ coi là "được".
+- **Không tự nghiệm thu, không có ngoại lệ.** Người đã gửi nghiệm thu (R) không bao giờ nghiệm thu hoặc từ chối việc của chính mình, kể cả khi họ là A, kể cả khi họ là trưởng HTX duy nhất: **403 `SELF_ACCEPTANCE_FORBIDDEN`**, việc không đổi. Khi A trỏ đúng vào người đã gửi, người khác cũng bị **403 `NOT_ACCEPTOR`**: việc nằm chờ và hiện `no_acceptor: true` trong `GET /api/staff-tasks?scope=all` của trưởng HTX (chưa có danh sách mồ côi riêng; WP23-03). Gỡ bằng cách đổi `step_owners` hoặc giao lại việc cho người khác gửi lại.
+- **Từ chối (`reject`)** cần lý do (tối đa 300 ký tự), xoá `submitted_at`, việc vẫn `in_progress` để người nhận làm lại; lý do chỉ nằm ở sự kiện kiểm toán `staff.task.rejected`, người nhận chưa thấy lý do qua API (giới hạn đã biết).
+- **Mỗi chủ thể một việc mở:** hai việc chưa `done` cùng `(htx, step_code, subject_kind, subject_id)` không có; lần tạo thứ hai trả `duplicate_subject` (đề xuất `staff.task.create` thất bại với "Đã có việc chưa xong cho đối tượng này."). Có thể tạo lại khi việc cũ đã `done`. Việc không có chủ thể hoạt động như trước.
+- **Kế toán thấy việc:** `accountant` xem (`scope=mine`), bắt đầu, gửi nghiệm thu và xong việc **của chính mình**; không giao lại, không xem cả HTX, không nghiệm thu. Danh bạ giao việc của A8 vẫn chỉ là trưởng HTX và cán bộ; việc `pilot.<bước>` chỉ giao cho vai R của bước (`assignableRolesFor`).
+- **`data_status`** (`real`, `synthetic`, `insufficient_evidence`; null = chưa nói) nằm trên việc và được trả ra; không bao giờ mặc định là `real`, hàng cũ không được điền.
+- Kiểm soát hai người cho tiền (huỷ phiếu, chi trả, điều chỉnh sổ) **không** thuộc phần này.
+
 ### 3.22 Bàn cân và giá lá tươi hằng ngày (GĐ1 S3)
 
 Bàn cân ghi phiếu cân búp tươi (`fresh_leaf_tickets`) theo phẩm cấp và giá của ngày. Phiếu không sửa được: sai thì huỷ và cân lại.

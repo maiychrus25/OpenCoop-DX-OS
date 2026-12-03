@@ -10,24 +10,21 @@ const SUBMITTED = new Date('2026-12-04T03:00:00Z')
 const task = (o: Partial<StaffTask> = {}): StaffTask => ({
   id: 't1', titleVi: 'Đối chiếu kỳ nháp', noteVi: null, dueDate: '2026-12-05', assigneeKind: 'user', assigneeRef: 'a1', assigneeName: 'Kế toán',
   status: 'in_progress', sourceKind: 'pilot.S7', sourceSessionId: null, createdAt: new Date('2026-12-02T01:00:00Z'), doneAt: null,
-  stepCode: 'S7', subjectKind: 'settlement_period', subjectId: 'per1', needsAcceptance: true, submittedAt: SUBMITTED, outcomeVi: 'Khớp sổ giấy', goalKey: null, ...o,
+  stepCode: 'S7', subjectKind: 'settlement_period', subjectId: 'per1', needsAcceptance: true, submittedAt: SUBMITTED, outcomeVi: 'Khớp sổ giấy', goalKey: null, dataStatus: null, ...o,
 })
 const accountant = { userId: 'a1', role: 'accountant' as const, htxCode: 'TC' }
 const manager = { userId: 'm1', role: 'manager' as const, htxCode: 'TC' }
 const officer = { userId: 'o1', role: 'officer' as const, htxCode: 'TC' }
 
-function build(managers = ['m1', 'm2']) {
+/** `acceptors`: who the resolver says may accept now (the accountable person of the step, or the managers when degraded). */
+function build(acceptors: string[] = ['m1', 'm2'], degraded = true) {
   const repo = {
     list: jest.fn().mockResolvedValue([]), find: jest.fn(), transition: jest.fn(), reassign: jest.fn(),
     submit: jest.fn(), accept: jest.fn(), reject: jest.fn(),
   }
-  const directory = {
-    usersStrict: jest.fn().mockResolvedValue([
-      ...managers.map((id) => ({ kind: 'user', ref: `user:${id}`, name: id, role: 'manager' })),
-      { kind: 'user', ref: 'user:o1', name: 'o1', role: 'officer' },
-    ]),
-  }
-  return { repo, directory, service: new StaffTaskService(repo as never, directory as never) }
+  const directory = { usersStrict: jest.fn().mockResolvedValue([]) }
+  const resolver = { resolve: jest.fn().mockResolvedValue({ userIds: acceptors, degraded }) }
+  return { repo, directory, resolver, service: new StaffTaskService(repo as never, directory as never, resolver as never) }
 }
 
 describe('a plain done on a task that needs acceptance', () => {
@@ -92,12 +89,13 @@ describe('submit', () => {
 })
 
 describe('accept and reject', () => {
-  test('another manager accepts; the repository is told it is not an own-task exception', async () => {
-    const { repo, service } = build()
+  test('the accountable manager accepts; the repository is not told anything about exceptions', async () => {
+    const { repo, resolver, service } = build(['m1'], false)
     repo.find.mockResolvedValue(task())
     repo.accept.mockResolvedValue(task({ status: 'done', doneAt: SUBMITTED }))
     const view = await service.accept(manager, 't1')
-    expect(repo.accept).toHaveBeenCalledWith('TC', 't1', 'm1', false)
+    expect(resolver.resolve).toHaveBeenCalledWith('TC', 'S7')
+    expect(repo.accept).toHaveBeenCalledWith('TC', 't1', 'm1')
     expect(view).toMatchObject({ status: 'done', done_at: SUBMITTED.toISOString(), awaiting_acceptance: false })
   })
 
@@ -135,28 +133,45 @@ describe('accept and reject', () => {
     expect(repo.reject).not.toHaveBeenCalled()
   })
 
-  test('a manager cannot accept their own task while another manager exists', async () => {
-    const { repo, service } = build(['m1', 'm2'])
+  test('a manager who is not the accountable person for the step is 403 NOT_ACCEPTOR and the task is unchanged', async () => {
+    const { repo, service } = build(['m2'], false)
+    repo.find.mockResolvedValue(task())
+    await expect(service.accept(manager, 't1')).rejects.toMatchObject({ code: 'NOT_ACCEPTOR', name: 'ForbiddenError' })
+    await expect(service.reject(manager, 't1', 'sai')).rejects.toMatchObject({ code: 'NOT_ACCEPTOR' })
+    expect(repo.accept).not.toHaveBeenCalled()
+    expect(repo.reject).not.toHaveBeenCalled()
+  })
+
+  test('nobody accepts their own work: a manager submitter is 403 SELF_ACCEPTANCE_FORBIDDEN even when A resolves to them, and even as the only manager', async () => {
+    const { repo, service } = build(['m1'], true)
     repo.find.mockResolvedValue(task({ assigneeRef: 'm1' }))
-    await expect(service.accept(manager, 't1')).rejects.toMatchObject({ code: 'SELF_ACCEPTANCE_FORBIDDEN' })
+    await expect(service.accept(manager, 't1')).rejects.toMatchObject({ code: 'SELF_ACCEPTANCE_FORBIDDEN', name: 'ForbiddenError' })
     await expect(service.reject(manager, 't1', 'sai')).rejects.toMatchObject({ code: 'SELF_ACCEPTANCE_FORBIDDEN' })
     expect(repo.accept).not.toHaveBeenCalled()
+    expect(repo.reject).not.toHaveBeenCalled()
   })
 
-  test('the only manager may accept their own task, and the repository is told so for the audit event', async () => {
-    const { repo, service } = build(['m1'])
+  test('A resolves to the submitter: another manager is 403 too, the task is unchanged and it shows as having no acceptor', async () => {
+    const { repo, resolver, service } = build(['m1'], false) // A = m1, who submitted it
     repo.find.mockResolvedValue(task({ assigneeRef: 'm1' }))
-    repo.accept.mockResolvedValue(task({ assigneeRef: 'm1', status: 'done' }))
-    await service.accept(manager, 't1')
-    expect(repo.accept).toHaveBeenCalledWith('TC', 't1', 'm1', true)
+    await expect(service.accept({ ...manager, userId: 'm2' }, 't1')).rejects.toMatchObject({ code: 'NOT_ACCEPTOR' })
+    expect(repo.accept).not.toHaveBeenCalled()
+    repo.list.mockResolvedValue([task({ assigneeRef: 'm1' })])
+    const [view] = await service.list({ ...manager, userId: 'm2' }, 'all', ['in_progress'])
+    expect(view).toMatchObject({ awaiting_acceptance: true, no_acceptor: true, status: 'in_progress' })
+    expect(resolver.resolve).toHaveBeenCalled()
+    expect(await service.list({ ...manager, userId: 'm2' }, 'accept', [])).toEqual([])
   })
 
-  test('with the directory down an own-task acceptance is a 503, never a yes', async () => {
-    const { repo, directory, service } = build()
-    repo.find.mockResolvedValue(task({ assigneeRef: 'm1' }))
-    directory.usersStrict.mockRejectedValue(new PolicyCheckUnavailableError())
+  test('with the directory down the answer is a 503, never a yes', async () => {
+    const { repo, resolver, service } = build()
+    repo.find.mockResolvedValue(task())
+    resolver.resolve.mockRejectedValue(new PolicyCheckUnavailableError())
     await expect(service.accept(manager, 't1')).rejects.toMatchObject({ code: 'POLICY_CHECK_UNAVAILABLE' })
     expect(repo.accept).not.toHaveBeenCalled()
+    // the cooperative list still answers, with the flag unknown
+    repo.list.mockResolvedValue([task()])
+    expect((await service.list(manager, 'all', ['in_progress']))[0].no_acceptor).toBeNull()
   })
 
   test('reject keeps the task in progress and passes the reason on', async () => {
@@ -170,15 +185,16 @@ describe('accept and reject', () => {
 })
 
 describe('list', () => {
-  test('scope accept is for managers, shows only what waits and leaves out their own tasks unless they are the only manager', async () => {
-    const { repo, service } = build(['m1', 'm2'])
+  test('scope accept is for managers and shows only the waiting tasks the viewer may accept and did not submit', async () => {
+    const { repo, resolver, service } = build()
     await expect(service.list(officer, 'accept', ['open'])).rejects.toBeInstanceOf(ForbiddenError)
     await expect(service.list(accountant, 'accept', ['open'])).rejects.toBeInstanceOf(ForbiddenError)
-    await service.list(manager, 'accept', ['open'])
-    expect(repo.list).toHaveBeenLastCalledWith('TC', { statuses: ['in_progress'], awaitingAcceptance: true, excludeAssigneeUserId: 'm1' })
-    const sole = build(['m1'])
-    await sole.service.list(manager, 'accept', ['open'])
-    expect(sole.repo.list).toHaveBeenLastCalledWith('TC', { statuses: ['in_progress'], awaitingAcceptance: true, excludeAssigneeUserId: undefined })
+    repo.list.mockResolvedValue([task({ id: 'a' }), task({ id: 'b', stepCode: 'S8' }), task({ id: 'c', assigneeRef: 'm1' })])
+    resolver.resolve.mockImplementation(async (_htx: string, step: string | null) => ({ userIds: step === 'S8' ? ['m2'] : ['m1'], degraded: false }))
+    const out = await service.list(manager, 'accept', ['open'])
+    expect(repo.list).toHaveBeenLastCalledWith('TC', { statuses: ['in_progress'], awaitingAcceptance: true })
+    expect(out.map((t) => t.id)).toEqual(['a']) // b: another accountable person, c: the viewer's own
+    expect(out[0].no_acceptor).toBe(false)
   })
 
   test('an accountant lists their own tasks, not the cooperative', async () => {
@@ -194,9 +210,15 @@ describe('list', () => {
     const [pilot, plain] = await service.list(accountant, 'mine', ['in_progress'])
     expect(pilot).toMatchObject({
       step_code: 'S7', step_title_vi: 'Đối chiếu nháp với sổ giấy', standard_vi: expect.stringContaining('khớp sổ'), subject_kind: 'settlement_period', subject_id: 'per1',
-      subject_href: '/accountant/settlements/per1', needs_acceptance: true, goal_key: null, conversation_href: null,
+      subject_href: '/accountant/settlements/per1', needs_acceptance: true, goal_key: null, conversation_href: null, data_status: null, no_acceptor: null,
     })
     expect(plain).toMatchObject({ step_code: null, standard_vi: null, subject_href: null, needs_acceptance: false, awaiting_acceptance: false, submitted_at: null })
     expect((await service.list(manager, 'all', ['in_progress']))[0].subject_href).toBe('/manager/settlements/per1')
+  })
+
+  test('the view says whether the content is real, synthetic or without enough evidence, and null when the task does not say', async () => {
+    const { repo, service } = build()
+    repo.list.mockResolvedValue([task({ dataStatus: 'synthetic' }), task({ id: 't2', dataStatus: 'insufficient_evidence' }), task({ id: 't3' })])
+    expect((await service.list(accountant, 'mine', ['in_progress'])).map((t) => t.data_status)).toEqual(['synthetic', 'insufficient_evidence', null])
   })
 })

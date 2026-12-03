@@ -456,7 +456,7 @@ CREATE INDEX IF NOT EXISTS staff_tasks_source_session ON platform.staff_tasks (s
 
 -- WP05-02: the "5 RÕ" fields of a pilot step task, one open task per subject, and the wait for acceptance. All additive: a row
 -- written before this change keeps NULLs and needs_acceptance = false, so every existing flow behaves as before. The Prisma migration
--- 20261204100000_staff_tasks_acceptance holds the same statements (with the rollback) for existing databases.
+-- 20261204061000_step_owners_and_task_acceptance holds the same statements (with the rollback) for existing databases.
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS step_code text NULL CHECK (step_code IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'));
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_kind text NULL CHECK (subject_kind IN ('settlement_period', 'member_settlement', 'fresh_leaf_ticket'));
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_id text NULL;
@@ -464,6 +464,8 @@ ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS needs_acceptance boole
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS submitted_at timestamptz NULL;
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS outcome_vi text NULL CHECK (outcome_vi IS NULL OR char_length(outcome_vi) <= 300);
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_key text NULL;
+-- Whether the content of the task is real, synthetic or without enough evidence (DataProvenance). NULL = not stated; never back-filled, never defaulted to 'real'.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS data_status text NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence'));
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_plan_id uuid NULL REFERENCES platform.strategy_plans(id);
 ALTER TABLE platform.staff_tasks DROP CONSTRAINT IF EXISTS staff_tasks_subject_check;
 ALTER TABLE platform.staff_tasks ADD CONSTRAINT staff_tasks_subject_check

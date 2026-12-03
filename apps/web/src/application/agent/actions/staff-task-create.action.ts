@@ -6,6 +6,7 @@ import { DomainError, ValidationError } from '@/domain/errors'
 import { assignableRolesFor, PILOT_STEP_CODES, PILOT_STEPS, pilotSourceKind } from '@/domain/agent/pilot-raci'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { GOAL_KEY_PATTERN } from '@/domain/agent/strategy'
+import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PrismaStaffSyncRepository } from '@/infrastructure/db/agent/PrismaStaffSyncRepository'
 import { PostgresStaffTaskRepository } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
@@ -35,6 +36,8 @@ const staffTaskPayloadObject = z.object({
   step_code: z.enum(PILOT_STEP_CODES).optional(),
   subject: z.object({ kind: z.enum(['settlement_period', 'member_settlement', 'fresh_leaf_ticket']), id: z.string().min(1).max(64) }).strict().optional(),
   goal_key: z.string().regex(GOAL_KEY_PATTERN).optional(),
+  // Real, synthetic or not enough evidence; left out when the proposer does not know (never assumed real).
+  data_status: z.custom<DataProvenance>(isDataProvenance).optional(),
 }).strict()
 
 const staffTaskPayloadSchema = staffTaskPayloadObject
@@ -130,6 +133,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
       subject: payload.subject ?? null,
       needsAcceptance: payload.step_code ? PILOT_STEPS[payload.step_code].needsAcceptance : false,
       goalKey: payload.goal_key ?? null,
+      dataStatus: payload.data_status ?? null,
     })
     if (outcome === 'source_closed') throw new DomainError(SOURCE_CLOSED_MESSAGE)
     if (outcome === 'duplicate_subject') throw new DomainError(DUPLICATE_SUBJECT_MESSAGE)

@@ -3,6 +3,7 @@
 
 import type { AssigneeKind } from '../staff-assignee'
 import type { PilotStepCode } from '../pilot-raci'
+import type { DataProvenance } from '../../shared/data-provenance'
 
 export type StaffTaskStatus = 'open' | 'in_progress' | 'done'
 
@@ -37,6 +38,8 @@ export interface StaffTask {
   submittedAt: Date | null
   outcomeVi: string | null
   goalKey: string | null
+  /** Whether the content is real, synthetic or without enough evidence; null = not stated (never assumed real). */
+  dataStatus: DataProvenance | null
 }
 
 export interface NewStaffTask {
@@ -56,6 +59,7 @@ export interface NewStaffTask {
   subject?: TaskSubject | null
   needsAcceptance?: boolean
   goalKey?: string | null
+  dataStatus?: DataProvenance | null
 }
 
 /** `duplicate_subject`: another task of the same step and subject is not done yet, so nothing was written. */
@@ -67,8 +71,6 @@ export interface StaffTaskFilter {
   statuses: readonly StaffTaskStatus[]
   /** Only tasks submitted for acceptance and not yet accepted (`needs_acceptance` with `submitted_at` set). */
   awaitingAcceptance?: boolean
-  /** Leaves out the tasks of this web user (a person does not accept their own work). */
-  excludeAssigneeUserId?: string
   limit?: number
 }
 
@@ -100,10 +102,10 @@ export interface StaffTaskRepository {
    */
   submit(htxCode: string, id: string, owner: string, outcomeVi: string | null, actor: string): Promise<StaffTask | null>
   /**
-   * Closes a submitted task as `done`. Unless `allowOwn`, a task of the accepting user is not touched (ConflictError); `allowOwn` is only
-   * for the sole manager of a cooperative, and writes the exception into the audit event. Null / ConflictError as `transition`.
+   * Closes a submitted task as `done`. The task of the accepting user is never touched (ConflictError): nobody accepts their own work.
+   * Null / ConflictError as `transition`.
    */
-  accept(htxCode: string, id: string, acceptedBy: string, allowOwn: boolean): Promise<StaffTask | null>
+  accept(htxCode: string, id: string, acceptedBy: string): Promise<StaffTask | null>
   /** Sends a submitted task back to its assignee: clears `submitted_at` (the task stays `in_progress`), the reason lands in the audit event. */
   reject(htxCode: string, id: string, rejectedBy: string, reasonVi: string): Promise<StaffTask | null>
 }

@@ -15,9 +15,11 @@ import { requireTenant } from '@/lib/api/tenant'
 
 const repo = { list: jest.fn(), find: jest.fn(), transition: jest.fn(), reassign: jest.fn(), submit: jest.fn(), accept: jest.fn(), reject: jest.fn() }
 const listUsersByRole = jest.fn()
+const findOwner = jest.fn()
 
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/infrastructure/db/agent/PostgresStaffTaskRepository', () => ({ PostgresStaffTaskRepository: jest.fn(() => repo) }))
+jest.mock('@/infrastructure/db/agent/PostgresStepOwnerRepository', () => ({ PostgresStepOwnerRepository: jest.fn(() => ({ find: findOwner })) }))
 jest.mock('@/infrastructure/db/agent/PrismaStaffSyncRepository', () => ({ PrismaStaffSyncRepository: jest.fn(() => ({ activeRoster: jest.fn().mockResolvedValue([]) })) }))
 jest.mock('@/infrastructure/db/auth/keycloak-admin.adapter', () => ({ KeycloakAdminAdapter: jest.fn(() => ({ listUsersByRole })) }))
 
@@ -29,13 +31,14 @@ const SUBMITTED = new Date('2026-12-04T03:00:00Z')
 const row = (o = {}) => ({
   id: ID, titleVi: 'Đối chiếu kỳ nháp', noteVi: null, dueDate: '2026-12-05', assigneeKind: 'user', assigneeRef: 'a1', assigneeName: 'Kế toán',
   status: 'in_progress', sourceKind: 'pilot.S7', sourceSessionId: null, createdAt: new Date('2026-12-02T00:00:00Z'), doneAt: null,
-  stepCode: 'S7', subjectKind: 'settlement_period', subjectId: 'per1', needsAcceptance: true, submittedAt: SUBMITTED, outcomeVi: 'Khớp', goalKey: null, ...o,
+  stepCode: 'S7', subjectKind: 'settlement_period', subjectId: 'per1', needsAcceptance: true, submittedAt: SUBMITTED, outcomeVi: 'Khớp', goalKey: null, dataStatus: null, ...o,
 })
 
 describe('staff task acceptance API', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    // two managers, so nobody is the only one; a distinct cooperative per test keeps the directory's cache apart
+    // two managers and no owner row (degraded: any manager); a distinct cooperative per test keeps the directory's cache apart
+    findOwner.mockResolvedValue(null)
     listUsersByRole.mockImplementation(async (role: string) => (role === 'manager' ? [{ id: 'm1', full_name: 'Quản lý 1', is_active: true }, { id: 'm2', full_name: 'Quản lý 2', is_active: true }] : []))
   })
 
@@ -96,7 +99,7 @@ describe('staff task acceptance API', () => {
     const res = await accept(req('/x', {}), ctx)
     expect(res.status).toBe(200)
     expect((await res.json()).task).toMatchObject({ status: 'done', awaiting_acceptance: false })
-    expect(repo.accept).toHaveBeenCalledWith('T-OK', ID, 'm1', false)
+    expect(repo.accept).toHaveBeenCalledWith('T-OK', ID, 'm1')
     repo.reject.mockResolvedValue(row({ submittedAt: null }))
     expect((await reject(req('/x', { reason_vi: 'Số kg chưa khớp' }), ctx)).status).toBe(200)
     expect(repo.reject).toHaveBeenCalledWith('T-OK', ID, 'm1', 'Số kg chưa khớp')
@@ -126,7 +129,7 @@ describe('staff task acceptance API', () => {
     expect(repo.submit).not.toHaveBeenCalled()
   })
 
-  test('a manager accepting their own task is 403 SELF_ACCEPTANCE_FORBIDDEN while another manager exists, and 200 for the only manager', async () => {
+  test('nobody accepts their own work, not even the only manager; and a manager who is not A for the step is 403', async () => {
     as('manager', 'm1', 'T-SELF')
     repo.find.mockResolvedValue(row({ assigneeRef: 'm1' }))
     const res = await accept(req('/x', {}), ctx)
@@ -134,9 +137,20 @@ describe('staff task acceptance API', () => {
     expect((await res.json()).error.code).toBe('SELF_ACCEPTANCE_FORBIDDEN')
     listUsersByRole.mockImplementation(async (role: string) => (role === 'manager' ? [{ id: 'm1', full_name: 'Quản lý 1', is_active: true }] : []))
     as('manager', 'm1', 'T-SOLE')
-    repo.accept.mockResolvedValue(row({ assigneeRef: 'm1', status: 'done' }))
+    expect((await accept(req('/x', {}), ctx)).status).toBe(403)
+    listUsersByRole.mockImplementation(async (role: string) => (role === 'manager' ? [{ id: 'm1', full_name: 'Quản lý 1', is_active: true }, { id: 'm2', full_name: 'Quản lý 2', is_active: true }] : []))
+    // A is m2 (core.step_owners): m1 is a manager but not the accountable person
+    findOwner.mockResolvedValue({ accountableUserId: 'm2', backupUserId: null })
+    as('manager', 'm1', 'T-OWNER')
+    repo.find.mockResolvedValue(row())
+    const other = await accept(req('/x', {}), ctx)
+    expect(other.status).toBe(403)
+    expect((await other.json()).error.code).toBe('NOT_ACCEPTOR')
+    as('manager', 'm2', 'T-OWNER')
+    repo.accept.mockResolvedValue(row({ status: 'done' }))
     expect((await accept(req('/x', {}), ctx)).status).toBe(200)
-    expect(repo.accept).toHaveBeenCalledWith('T-SOLE', ID, 'm1', true)
+    expect(repo.accept).toHaveBeenCalledTimes(1)
+    expect(repo.accept).toHaveBeenCalledWith('T-OWNER', ID, 'm2')
   })
 
   test('a task that was not submitted is 409 STAFF_TASK_TRANSITION; a lost race to the repository is 409 too', async () => {
@@ -154,7 +168,7 @@ describe('staff task acceptance API', () => {
     as('manager', 'm1', 'T-ACC')
     repo.list.mockResolvedValue([row()])
     const res = await list(req('/api/staff-tasks?scope=accept'), {})
-    expect(repo.list).toHaveBeenCalledWith('T-ACC', { statuses: ['in_progress'], awaitingAcceptance: true, excludeAssigneeUserId: 'm1' })
+    expect(repo.list).toHaveBeenCalledWith('T-ACC', { statuses: ['in_progress'], awaitingAcceptance: true })
     expect((await res.json()).tasks[0]).toMatchObject({ awaiting_acceptance: true, step_code: 'S7', standard_vi: expect.any(String), subject_href: '/manager/settlements/per1' })
     as('officer')
     expect((await list(req('/api/staff-tasks?scope=accept'), {})).status).toBe(403)

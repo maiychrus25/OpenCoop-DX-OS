@@ -16,6 +16,7 @@ import { ConflictError, ForbiddenError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { AssigneeKind } from '@/domain/agent/staff-assignee'
 import type { PilotStepCode } from '@/domain/agent/pilot-raci'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 
 const LIST_LIMIT = 200
 
@@ -39,18 +40,19 @@ type TaskRow = {
   submitted_at: Date | null
   outcome_vi: string | null
   goal_key: string | null
+  data_status: DataProvenance | null
 }
 
 const COLUMNS = Prisma.raw(`
   id::text AS id, title_vi, note_vi, to_char(due_date, 'YYYY-MM-DD') AS due_date, assignee_kind, assignee_ref, assignee_name,
   status, source_kind, source_session_id::text AS source_session_id, created_at, done_at,
-  step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key`)
+  step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key, data_status`)
 
 const toTask = (r: TaskRow): StaffTask => ({
   id: r.id, titleVi: r.title_vi, noteVi: r.note_vi, dueDate: r.due_date, assigneeKind: r.assignee_kind, assigneeRef: r.assignee_ref,
   assigneeName: r.assignee_name, status: r.status, sourceKind: r.source_kind, sourceSessionId: r.source_session_id, createdAt: r.created_at,
   doneAt: r.done_at, stepCode: r.step_code, subjectKind: r.subject_kind, subjectId: r.subject_id, needsAcceptance: r.needs_acceptance,
-  submittedAt: r.submitted_at, outcomeVi: r.outcome_vi, goalKey: r.goal_key,
+  submittedAt: r.submitted_at, outcomeVi: r.outcome_vi, goalKey: r.goal_key, dataStatus: r.data_status,
 })
 
 /** Closes the unfinished tasks of sessions that just closed, in the transaction that closed them (spec 5.7); a null cooperative covers erasure across cooperatives. */
@@ -81,13 +83,13 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       const inserted = await tx.$executeRaw`
         INSERT INTO platform.staff_tasks (htx_code, title_vi, note_vi, due_date, assignee_kind, assignee_ref, assignee_name,
                                           source_kind, source_session_id, source_proposal_id, proposal_id,
-                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key)
+                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status)
         VALUES (${task.htxCode}, ${task.titleVi}, ${task.noteVi}, ${task.dueDate}::date, ${task.assigneeKind}, ${task.assigneeRef},
                 COALESCE((SELECT left(name, 80) FROM platform.staff_roster
                           WHERE htx_code = ${task.htxCode} AND staff_ref = ${task.assigneeRef} AND ${task.assigneeKind} = 'roster'),
                          left(${task.assigneeName}, 80)),
                 ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid,
-                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null})
+                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null})
         ON CONFLICT DO NOTHING
       `
       // No target on the conflict: a repeated proposal and a subject that already has an open task both write nothing.
@@ -165,7 +167,6 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       WHERE htx_code = ${htxCode} AND status = ANY(${[...filter.statuses]}::text[])
         AND (${filter.assigneeUserId ?? null}::text IS NULL OR (assignee_kind = 'user' AND assignee_ref = ${filter.assigneeUserId ?? null}))
         AND (NOT ${filter.awaitingAcceptance === true} OR (needs_acceptance AND submitted_at IS NOT NULL))
-        AND (${filter.excludeAssigneeUserId ?? null}::text IS NULL OR NOT (assignee_kind = 'user' AND assignee_ref = ${filter.excludeAssigneeUserId ?? null}))
       ORDER BY ${order}
       LIMIT ${limit}
     `
@@ -217,15 +218,15 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       `, owner)
   }
 
-  async accept(htxCode: string, id: string, acceptedBy: string, allowOwn: boolean): Promise<StaffTask | null> {
+  async accept(htxCode: string, id: string, acceptedBy: string): Promise<StaffTask | null> {
     // The own-task check sits in the UPDATE, so a task that changed hands after the service looked cannot be accepted by its new assignee.
     return this.write(htxCode, id, `user:${acceptedBy}`, 'staff.task.accepted', (tx) =>
       tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks SET status = 'done', closed_reason = 'done', done_at = now(), updated_at = now()
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'in_progress' AND needs_acceptance AND submitted_at IS NOT NULL
-          AND (${allowOwn} OR NOT (assignee_kind = 'user' AND assignee_ref = ${acceptedBy}))
+          AND NOT (assignee_kind = 'user' AND assignee_ref = ${acceptedBy})
         RETURNING ${COLUMNS}
-      `, null, allowOwn ? { own_task: true, sole_manager: true } : {})
+      `)
   }
 
   async reject(htxCode: string, id: string, rejectedBy: string, reasonVi: string): Promise<StaffTask | null> {
