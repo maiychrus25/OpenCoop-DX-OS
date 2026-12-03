@@ -67,6 +67,7 @@ type Fn = ts.FunctionLikeDeclaration
 const isFn = (n: ts.Node | undefined): n is Fn =>
   !!n && (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n))
 
+// shortcut: proves a guard call is present in the handler, not that it runs first on every path; tighten when a handler is found that reads before it guards
 /** True when the subtree has a call to an identifier accepted by `pred`. Comments are not nodes, so they never count. */
 function calls(node: ts.Node, pred: (name: string) => boolean): boolean {
   let hit = false

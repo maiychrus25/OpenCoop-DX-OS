@@ -22,6 +22,7 @@ def test_gateway_reads_are_scoped_to_the_cooperative_for_staff():
         "app_tea_parcels": {"household": {"htx_profile": HTX}},
         "core_households": {"htx_profile": HTX},
         "app_tea_journal_entries": {"parcel": {"household": {"htx_profile": HTX}}},
+        "app_tea_disease_reports": {"household": {"htx_profile": HTX}},
     }
     for stem, filter_ in expected.items():
         perms = permissions(stem)
@@ -35,6 +36,7 @@ def test_gateway_reads_give_a_farmer_only_its_own_rows():
         "app_tea_parcels": {"household": OWN},
         "core_households": OWN,
         "app_tea_journal_entries": {"parcel": {"household": OWN}},
+        "app_tea_disease_reports": {"household": OWN},
     }
     for stem, filter_ in expected.items():
         assert permissions(stem)["farmer"]["filter"] == filter_, stem
