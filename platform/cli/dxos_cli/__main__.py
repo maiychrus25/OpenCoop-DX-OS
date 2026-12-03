@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 import argparse
+import json
 import os
 import sys
 import time
@@ -159,6 +160,26 @@ def cmd_demo_data(args) -> int:
         return 1
 
 
+def cmd_para(args) -> int:
+    """para seed [HTX] [--output-dir DIR] [--dry-run] [--json]: synthetic-only PARA bundle generator (PO Item 13)."""
+    from dxos_cli.para_seed import ParaSeedError
+
+    try:
+        out_dir = Path(args.output_dir) if args.output_dir else None
+        result = commands.para_seed(
+            args.htx,
+            output_dir=out_dir,
+            dry_run=args.dry_run,
+            emit_json=args.json,
+        )
+        if args.json or (out_dir is None and not args.dry_run):
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    except (ParaSeedError, OSError, ValueError) as exc:
+        print(f"para {args.para_command}: {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dxos")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -216,6 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument("--allow-other-htx", action="store_true", help="Chạy dù cơ sở dữ liệu có HTX ngoài sáu HTX mẫu (máy dev có HTX thử)")
     demo.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Hạt giống ngẫu nhiên (mặc định 2026): cùng hạt giống và ngày neo cho cùng dữ liệu")
     demo.add_argument("--anchor", metavar="YYYY-MM-DD", help="Ngày neo: lịch sử là 365 ngày trước đó (mặc định hôm nay theo giờ Việt Nam)")
+    para = sub.add_parser("para", help="Sinh bộ tài liệu PARA mẫu tổng hợp (PO Item 13)").add_subparsers(dest="para_command", required=True)
+    p_seed = para.add_parser("seed", help="Sinh bộ tài liệu PARA tổng hợp không PII (chỉ dùng ngoài production)")
+    p_seed.add_argument("htx", nargs="?", default="TC", help="Mã HTX (mặc định TC)")
+    p_seed.add_argument("--output-dir", metavar="DIR", help="Thư mục ghi gói JSON/Markdown")
+    p_seed.add_argument("--dry-run", action="store_true", help="Chỉ kiểm tra và in kế hoạch, không ghi tệp")
+    p_seed.add_argument("--json", action="store_true", help="In kết quả JSON có cấu trúc")
     args = parser.parse_args(argv)
     if args.command in ("prepare", "commit", "enable", "abort", "remove", "list", "upgrade-prepare", "upgrade-commit", "workflows-archive", "workflows-rollback"):
         return cmd_install(args)
@@ -227,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_events(args)
     if args.command == "demo-data":
         return cmd_demo_data(args)
+    if args.command == "para":
+        return cmd_para(args)
     if args.command == "manifest-id":
         return cmd_manifest_id(args.dir)
     if args.command == "gateway-sync":

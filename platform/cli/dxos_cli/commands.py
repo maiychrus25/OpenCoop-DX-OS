@@ -14,7 +14,7 @@ from pathlib import Path
 import psycopg
 import yaml
 
-from dxos_cli import appenv, database, outbox, registry, telemetry, workflows
+from dxos_cli import appenv, database, outbox, para_seed as para_seed_mod, registry, telemetry, workflows
 from dxos_cli.compose import render_app_compose
 from dxos_cli.gateway import app_routes, sync_gateway
 from dxos_cli.manifest import load_manifest, read_core_version, receiver_pattern, validate_manifest
@@ -552,3 +552,19 @@ def list_lines() -> list[str]:
     with _connect() as conn:
         return [f"{app_id}\t{version}\t{installed_at.isoformat()}"
                 for app_id, version, installed_at in registry.installed_apps(conn)]
+
+
+def para_seed(
+    htx_code: str = "TC",
+    *,
+    output_dir: Path | None = None,
+    dry_run: bool = False,
+    emit_json: bool = False,
+) -> dict:
+    """Delegate `para seed` to the synthetic-only PARA bundle generator (PO Item 13)."""
+    return para_seed_mod.run_para_seed(
+        htx_code,
+        output_dir=output_dir,
+        dry_run=dry_run,
+        emit_json=emit_json,
+    )
