@@ -5,8 +5,9 @@
 // after the workflow has created the first platform_admin with the README kcadm steps.
 // The cooperatives and accounts stay in place: later release specs log in as them (release-helpers.ts).
 import { test, expect, type APIRequestContext } from '@playwright/test'
+import { homeFor } from '../../../src/lib/auth/roles'
 import {
-  ADMIN_USERNAME, answerOtp, COOPS, GOOD_PIN_FARMER, changePasswordAtFirstLogin, enableUser, findUsers, loginAs, releasePassword, sessionCount, settleTemporaryPassword, submitLoginForm,
+  ADMIN_USERNAME, answerOtp, COOPS, GOOD_PIN_FARMER, changePasswordAtFirstLogin, enableUser, findUsers, loginAs, releasePassword, sessionCount, settleTemporaryPassword, submitLoginForm, submitNewPassword,
 } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
@@ -179,9 +180,9 @@ test('raising a farmer to officer ends the open sessions and asks for a new pass
   }
 })
 
-// The realm asks the OTP role for a one-time code set-up (CONFIGURE_TOTP, priority 10 in docker/keycloak/realm-agrimarket.json) before the password change
-// (UPDATE_PASSWORD, priority 30): required actions run in priority order after the password is accepted. The old PIN opens the first step only.
-test('raising a farmer to accountant ends the sessions; the next login sets up the OTP, then the new password, and only then the accountant home opens', async ({ page, browser }) => {
+// Keycloak 24 runs the actions stored on the user (UPDATE_PASSWORD, set by the raise) before the ones the browser flow adds to the login (CONFIGURE_TOTP, from the
+// conditional OTP step of the realm), whatever their priorities: so the order is password form, new password, OTP set-up, application. Neither step can be skipped.
+test('raising a farmer to accountant ends the sessions; the next login sets the new password, then sets up the OTP, and only then the accountant home opens', async ({ page, browser }) => {
   const farmer = { phone: '0900000043', pin: '482915', newPassword: `${releasePassword()}-accountant` }
   await loginAs(page, COOPS.TC.managerPhone, releasePassword(), 'manager')
   const invite = await page.request.post('/api/members/invite', { data: { fullName: 'Nong Dan Len Ke Toan', phone: farmer.phone, pin: farmer.pin, role: 'farmer' } })
@@ -203,14 +204,16 @@ test('raising a farmer to accountant ends the sessions; the next login sets up t
   try {
     const nextPage = await next.newPage()
     await submitLoginForm(nextPage, farmer.phone, farmer.pin)
-    // Step 1: the OTP set-up. The web home must not be reachable before it is done.
-    await expect(nextPage.locator('#totp'), 'the OTP set-up comes first').toBeVisible()
-    expect(new URL(nextPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
+    const away = () => expect(new URL(nextPage.url()).origin, 'the application is not reachable yet').not.toBe(new URL(BASE_URL).origin)
+    // Step 1: the new password, which replaces the old PIN.
+    await expect(nextPage.locator('#password-new'), 'the update-password step comes first').toBeVisible()
+    away()
+    await submitNewPassword(nextPage, farmer.newPassword)
+    // Step 2: the OTP set-up, still before the application.
+    await expect(nextPage.locator('#totp'), 'the OTP set-up follows the new password').toBeVisible()
+    away()
     await answerOtp(nextPage, farmer.phone)
-    // Step 2: the new password, still before the application.
-    await expect(nextPage.locator('#password-new'), 'the update-password step follows the OTP set-up').toBeVisible()
-    expect(new URL(nextPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
-    await changePasswordAtFirstLogin(nextPage, farmer.newPassword, 'accountant')
+    await nextPage.waitForURL((url) => url.origin === new URL(BASE_URL).origin && url.pathname.startsWith(homeFor('accountant')))
   } finally {
     await next.close()
   }

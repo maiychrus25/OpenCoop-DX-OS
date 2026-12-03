@@ -159,10 +159,15 @@ export async function submitLoginForm(page: Page, username: string, password: st
   await page.locator('#kc-login').click()
 }
 
-/** On Keycloak's update-password page: sets the new password and waits for the role's home page. */
-export async function changePasswordAtFirstLogin(page: Page, newPassword: string, role: HumanRole) {
+/** On Keycloak's update-password page: fills and submits the new password and returns at once (another step may follow, such as the OTP set-up). */
+export async function submitNewPassword(page: Page, newPassword: string) {
   await page.locator('#password-new').fill(newPassword)
   await page.locator('#password-confirm').fill(newPassword)
   await page.locator('#kc-passwd-update-form').locator('input[type="submit"], button[type="submit"]').first().click()
+}
+
+/** On Keycloak's update-password page: sets the new password and waits for the role's home page. */
+export async function changePasswordAtFirstLogin(page: Page, newPassword: string, role: HumanRole) {
+  await submitNewPassword(page, newPassword)
   await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }
