@@ -9,7 +9,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 ## A. File chỉ có ở Workspace (không có ở Core 1.46.0)
 
 **Shell Workspace và giao diện**
-- `apps/web/src/components/layout/WorkspaceShell/*` (shell, màn khoá, ứng dụng, lớp phủ, biểu tượng, danh mục app, tuỳ chọn) và `apps/web/src/__tests__/components/WorkspaceShell.test.tsx`
+- `apps/web/src/components/layout/WorkspaceShell/*` (shell, màn khoá, ứng dụng, lớp phủ, biểu tượng, danh mục app, tuỳ chọn) và `apps/web/src/__tests__/components/WorkspaceShell.test.tsx`, `apps/web/src/__tests__/components/WorkspaceShell.production.test.tsx` (chế độ production, W3-18)
 - `apps/web/public/opencoop-mark.svg`, `apps/web/public/workspace/*.svg`
 - `apps/web/src/components/features/agent/AgentNavigation.tsx` và `.module.css` (thanh điều hướng công cụ AI)
 - `DESIGN.md` (đã sửa nhiều; file này có ở Core, xem mục C)

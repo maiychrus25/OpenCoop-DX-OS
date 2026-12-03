@@ -42,7 +42,6 @@ import {
   ControlCenterModal,
   HelpModal,
   LauncherModal,
-  NotificationsPanel,
   ProfileModal,
   SpotlightModal,
   useAppMenuTriggers,
@@ -92,7 +91,7 @@ export interface WorkspaceShellProps {
   phone?: string
 }
 
-type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'notifications' | 'profile' | 'help' | null
+type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'profile' | 'help' | null
 
 const ASSISTANT_TITLE = 'Trợ lý OpenCoop'
 
@@ -985,20 +984,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             <span>Phím tắt</span>
           </button>
 
-          {notificationItem ? (
-            <NotificationBell role={role} className={styles.workspaceBell} />
-          ) : (
-            <button
-              type="button"
-              className={styles.systemIconBtn}
-              aria-label={prefs.readAll ? 'Thông báo: tất cả đã đọc' : 'Thông báo: 3 chưa đọc'}
-              title="Thông báo"
-              onClick={() => openOverlay('notifications')}
-            >
-              <WorkspaceIcon name="bell" size={18} />
-              {!prefs.readAll && <span className={styles.notifDot} aria-hidden="true" />}
-            </button>
-          )}
+          {notificationItem && <NotificationBell role={role} className={styles.workspaceBell} />}
 
           <button
             type="button"
@@ -1435,16 +1421,6 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         }
         onLockScreen={triggerLock}
         onOpenProfile={() => openOverlay('profile')}
-        onClose={closeOverlay}
-      />
-
-      <NotificationsPanel
-        open={overlay === 'notifications'}
-        readAll={prefs.readAll}
-        onMarkReadAll={() => {
-          setPrefs((prev) => ({ ...prev, readAll: true }))
-        }}
-        onOpenApp={openAppWindow}
         onClose={closeOverlay}
       />
 

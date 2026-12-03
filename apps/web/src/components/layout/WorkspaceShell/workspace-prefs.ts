@@ -63,7 +63,6 @@ export interface WorkspacePreferences {
   showClock: boolean
   reducedMotion: boolean
   scalePercent: number
-  readAll: boolean
   installedDemos: string[]
   decisions: Record<string, ProposalDecision>
   windows: WindowInstance[]
@@ -237,7 +236,6 @@ export function defaultWorkspacePreferences(stageW = 1280, stageH = 652, subRout
     showClock: true,
     reducedMotion: false,
     scalePercent: MIN_WORKSPACE_SCALE,
-    readAll: false,
     installedDemos: [],
     decisions: {},
     windows: createDefaultWindows(stageW, stageH, subRouteTitle),
@@ -336,7 +334,6 @@ export function loadWorkspacePreferences(
       showClock: typeof parsed.showClock === 'boolean' ? parsed.showClock : base.showClock,
       reducedMotion: typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : base.reducedMotion,
       scalePercent,
-      readAll: Boolean(parsed.readAll),
       installedDemos,
       decisions,
       windows: windows ?? base.windows,
