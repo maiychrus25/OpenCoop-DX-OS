@@ -11,6 +11,7 @@ import kit from '@/components/features/farmer-web/kit.module.css'
 import { HouseholdSearch, type HouseholdHit } from '@/components/features/weighing/HouseholdSearch'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { BankOption, HouseholdBank } from '@/lib/ledger/types'
+import { BankNoticeChannels } from './BankNoticeChannels'
 import { ReauthDialog } from './ReauthDialog'
 import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from './reauth-draft'
 import styles from './ledger.module.css'
@@ -80,6 +81,8 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
   const [resumed, setResumed] = useState(resume !== null)
   const [reauth, setReauth] = useState(false)
   const [saved, setSaved] = useState<HouseholdBank | null>(null)
+  // Only the answer of a save carries the notice fields; the initial GET never fills this.
+  const [notice, setNotice] = useState<HouseholdBank | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
@@ -135,6 +138,7 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
       discardDraft(key)
       setResumed(false)
       setSaved(json.data)
+      setNotice(json.data)
     } catch {
       setError('Lỗi kết nối máy chủ.')
     } finally {
@@ -148,6 +152,21 @@ function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: 
       {resumed && <p role="status" className={styles.status}>Đã xác nhận lại. Anh/chị kiểm tra thông tin rồi bấm lưu lần nữa.</p>}
       {saved && (
         <p role="status" className={styles.status}>Đã lưu: {saved.bank_name} · {saved.account_masked}</p>
+      )}
+      {notice?.notice_skipped !== undefined && (
+        <div role="status" className={styles.notice}>
+          {notice.notice_skipped === null && (
+            <>
+              <p>Đã báo cho chủ hộ qua:</p>
+              <BankNoticeChannels states={{
+                in_app: notice.notice_channels?.includes('in_app') ? { on: true, text: 'Đã gửi' } : { on: false, text: 'Chưa gửi' },
+                telegram: notice.notice_channels?.includes('telegram') ? { on: true, text: 'Đã gửi' } : { on: false, text: 'chủ hộ chưa liên kết' },
+              }} />
+            </>
+          )}
+          {notice.notice_skipped === 'unchanged' && <p>Ngân hàng và số tài khoản không đổi nên không gửi cảnh báo cho chủ hộ.</p>}
+          {notice.notice_skipped === 'no_recipient' && <p>Hộ chưa có tài khoản đăng nhập liên kết nên chưa báo được cho chủ hộ. Anh/chị báo trực tiếp cho hộ.</p>}
+        </div>
       )}
       <div className={styles.formGrid}>
         <label className={kit.fl}>

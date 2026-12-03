@@ -37,6 +37,9 @@
 .options li + li { border-top: 1px solid var(--color-border-row); }
 .options small { display: block; font-size: 11.5px; font-weight: 400; color: var(--color-ink-secondary); }
 .icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--rounded-md); background: var(--color-primary-subtle); color: var(--color-primary); }
+.alert { display: flex; flex-direction: column; gap: 10px; padding: 0 18px 12px; }
+.alertLead, .alertNote { margin: 0; font-size: 13px; color: var(--color-ink-primary); }
+.alertNote { font-size: 12px; color: var(--color-ink-secondary); }
 .foot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; }
 .foot p { margin: 0; font-size: 11.5px; color: var(--color-ink-secondary); }
 
