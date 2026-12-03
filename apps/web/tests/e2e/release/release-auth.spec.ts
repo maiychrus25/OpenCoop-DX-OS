@@ -6,7 +6,7 @@
 // The cooperatives and accounts stay in place: later release specs log in as them (release-helpers.ts).
 import { test, expect, type APIRequestContext } from '@playwright/test'
 import {
-  ADMIN_USERNAME, COOPS, GOOD_PIN_FARMER, changePasswordAtFirstLogin, enableUser, findUsers, loginAs, releasePassword, sessionCount, settleTemporaryPassword, submitLoginForm,
+  ADMIN_USERNAME, answerOtp, COOPS, GOOD_PIN_FARMER, changePasswordAtFirstLogin, enableUser, findUsers, loginAs, releasePassword, sessionCount, settleTemporaryPassword, submitLoginForm,
 } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
@@ -146,7 +146,7 @@ test('a staff account created by invite is sent to the update-password step at i
 })
 
 // This proves the Keycloak state of a raise (no session, UPDATE_PASSWORD, update-password page at the next login). That a web session whose Keycloak session was
-// ended is then refused is proved by release-session.spec.ts ("the ended session is refused within 90 s"). The OTP half of a raise to accountant needs the OTP flow of W3-24.
+// ended is then refused is proved by release-session.spec.ts ("the ended session is refused within 90 s"). The OTP half (a raise to accountant) is the last test of this file.
 test('raising a farmer to officer ends the open sessions and asks for a new password at the next login', async ({ page, browser }) => {
   const farmer = { phone: '0900000042', pin: '482915' }
   const [user] = await findUsers(farmer.phone)
@@ -176,5 +176,62 @@ test('raising a farmer to officer ends the open sessions and asks for a new pass
     await expect(nextPage.locator('#password-new'), 'the update-password step after the raise').toBeVisible()
   } finally {
     await next.close()
+  }
+})
+
+// The realm asks the OTP role for a one-time code set-up (CONFIGURE_TOTP, priority 10 in docker/keycloak/realm-agrimarket.json) before the password change
+// (UPDATE_PASSWORD, priority 30): required actions run in priority order after the password is accepted. The old PIN opens the first step only.
+test('raising a farmer to accountant ends the sessions; the next login sets up the OTP, then the new password, and only then the accountant home opens', async ({ page, browser }) => {
+  const farmer = { phone: '0900000043', pin: '482915', newPassword: `${releasePassword()}-accountant` }
+  await loginAs(page, COOPS.TC.managerPhone, releasePassword(), 'manager')
+  const invite = await page.request.post('/api/members/invite', { data: { fullName: 'Nong Dan Len Ke Toan', phone: farmer.phone, pin: farmer.pin, role: 'farmer' } })
+  expect(invite.status()).toBe(201)
+  const [user] = await findUsers(farmer.phone)
+
+  const open = await browser.newContext({ baseURL: BASE_URL })
+  try {
+    await loginAs(await open.newPage(), farmer.phone, farmer.pin, 'farmer')
+    expect(await sessionCount(user.id), 'the farmer has a session').toBeGreaterThan(0)
+    const raise = await page.request.put(`/api/members/${user.id}/roles`, { data: { roles: ['farmer', 'accountant'] } })
+    expect(raise.status()).toBe(200)
+    expect(await sessionCount(user.id), 'the raise ended the sessions').toBe(0)
+  } finally {
+    await open.close()
+  }
+
+  const next = await browser.newContext({ baseURL: BASE_URL })
+  try {
+    const nextPage = await next.newPage()
+    await submitLoginForm(nextPage, farmer.phone, farmer.pin)
+    // Step 1: the OTP set-up. The web home must not be reachable before it is done.
+    await expect(nextPage.locator('#totp'), 'the OTP set-up comes first').toBeVisible()
+    expect(new URL(nextPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
+    await answerOtp(nextPage, farmer.phone)
+    // Step 2: the new password, still before the application.
+    await expect(nextPage.locator('#password-new'), 'the update-password step follows the OTP set-up').toBeVisible()
+    expect(new URL(nextPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
+    await changePasswordAtFirstLogin(nextPage, farmer.newPassword, 'accountant')
+  } finally {
+    await next.close()
+  }
+
+  // The old PIN is dead: the form answers again on the Keycloak page, with no OTP step and no redirect to the application.
+  const old = await browser.newContext({ baseURL: BASE_URL })
+  try {
+    const oldPage = await old.newPage()
+    await submitLoginForm(oldPage, farmer.phone, farmer.pin)
+    await expect(oldPage.locator('#password')).toBeVisible()
+    await expect(oldPage.locator('#otp, #totp, #password-new')).toHaveCount(0)
+    expect(new URL(oldPage.url()).origin).not.toBe(new URL(BASE_URL).origin)
+  } finally {
+    await old.close()
+  }
+
+  // The new password plus the OTP of the account opens the accountant home.
+  const again = await browser.newContext({ baseURL: BASE_URL })
+  try {
+    await loginAs(await again.newPage(), farmer.phone, farmer.newPassword, 'accountant')
+  } finally {
+    await again.close()
   }
 })

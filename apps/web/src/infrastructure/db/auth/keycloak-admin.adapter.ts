@@ -135,7 +135,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
     }
     const userId = location.substring(location.lastIndexOf('/') + 1);
 
-    // 3. Assign roles. The realm's browser flow (not this adapter) asks the money roles for an OTP at their first login and farmer/officer only if they set one up.
+    // 3. Assign roles. The realm's browser flow (not this adapter) asks the OTP roles (OTP_ROLES in lib/auth/roles.ts) for a one-time code at every login, and sets one up at the first login after the account gets such a role (also after a raise, see members/[id]/roles). farmer and officer only use one if they set it up.
     for (const role of roles) await this.assignRealmRole(userId, role, token);
 
     return userId;

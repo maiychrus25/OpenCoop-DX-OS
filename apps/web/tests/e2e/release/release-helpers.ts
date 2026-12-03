@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
-import { homeFor, type HumanRole } from '../../../src/lib/auth/roles'
+import { homeFor, OTP_ROLES, type HumanRole } from '../../../src/lib/auth/roles'
 import { base32Decode, totpCode } from '../helpers/totp'
 
 const KEYCLOAK = 'http://localhost:8080'
@@ -30,8 +30,7 @@ export const COOPS = {
 /** The farmer registered with a good PIN (the one value the brief fixes); the account has no other use. */
 export const GOOD_PIN_FARMER = { phone: '0900000010', pin: '482915' }
 
-/** The roles whose login asks for a one-time code (W3-24). The production realm has no fixed secret: the first login sets one up. */
-const OTP_ROLES: readonly HumanRole[] = ['manager', 'accountant', 'platform_admin']
+// OTP_ROLES (the roles whose login asks for a one-time code, W3-24) comes from src/lib/auth/roles.ts. The production realm has no fixed secret: the first login sets one up.
 const OTP_FILE = path.join(os.tmpdir(), 'dxos-release-otp.json')  // outside the repo and the uploaded artifact; the stack is throwaway
 const OTP_PERIOD_MS = 30_000
 type OtpState = Record<string, { secret: string; lastStep: number }>
@@ -42,7 +41,7 @@ const readOtpState = (): OtpState => (fs.existsSync(OTP_FILE) ? (JSON.parse(fs.r
  * from its manual mode, keeps it for the next login of that user and submits the first code. The production realm refuses a code it has
  * already accepted, so a second login in the same 30 s step waits for the next one.
  */
-async function answerOtp(page: Page, username: string) {
+export async function answerOtp(page: Page, username: string) {
   await page.locator('#otp, #totp').first().waitFor()
   const state = readOtpState()
   const enrolling = await page.locator('#totp').count() > 0

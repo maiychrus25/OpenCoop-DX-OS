@@ -68,7 +68,13 @@ async function editRoles(request: Request, { params }: { params: { id: string } 
       const rolesRestored = !rolesChanged || (await undo('roles', () => adapter.setRealmRoles(target.id, remove, add)))
       // The forced password change stays while the roles could not be put back: the account must not keep the new role with its old PIN.
       if (rolesRestored && passwordUpdateAdded) await undo('password update', () => adapter.dropPasswordUpdate(target.id))
-      if (!rolesRestored) throw new DomainError('Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này.')
+      if (!rolesRestored) {
+        // The account may keep the new role: close what can still be closed (open sessions, chat links), best effort, each step logged on its own.
+        await undo('end sessions', () => adapter.endSessions(target.id))
+        await undo('telegram link', () => telegramRepository().unlinkUser({ userId: target.id }))
+        await undo('zalo link', () => zaloInboundRepository().unlinkUser(target.id, new Date()))
+        throw new DomainError('Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này.')
+      }
       throw new DomainError('Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại.')
     }
   }

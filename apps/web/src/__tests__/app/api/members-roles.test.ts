@@ -228,6 +228,19 @@ describe('PUT /api/members/[id]/roles', () => {
         expect(kc.dropPasswordUpdate).not.toHaveBeenCalled()
       })
 
+      test('the best-effort closing keeps going when it fails itself, and the answer does not change', async () => {
+        const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+        kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
+        kc.endSessions.mockRejectedValue(new Error('keycloak down'))
+        kc.setRealmRoles.mockResolvedValueOnce(undefined).mockRejectedValue(new Error('still down'))
+        telegramUnlink.mockRejectedValue(new Error('db down'))
+        const response = await put('u2', { roles: ['farmer', 'officer'] })
+        expect(response.status).toBe(422)
+        expect(zaloUnlink).toHaveBeenCalledTimes(1)
+        expect(JSON.stringify(logged.mock.calls)).not.toMatch(/db down|still down|keycloak down/)
+        logged.mockRestore()
+      })
+
       test('an undo that fails too: the forced password change stays, the answer says plainly the change could not be undone, and the log holds only the account id', async () => {
         const logged = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
         kc.getMember.mockResolvedValue(member({ roles: ['farmer'] }))
@@ -237,6 +250,11 @@ describe('PUT /api/members/[id]/roles', () => {
         expect(response.status).toBe(422)
         expect((await response.json()).error.message).toBe('Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này.')
         expect(kc.dropPasswordUpdate).not.toHaveBeenCalled()
+        // Best effort: the sessions are ended and the chat links cut once more, whatever the earlier failures.
+        expect(kc.endSessions).toHaveBeenCalledTimes(2)
+        expect(telegramUnlink).toHaveBeenCalledTimes(1)
+        expect(zaloUnlink).toHaveBeenCalledTimes(1)
+        expect(serviceUnlink).not.toHaveBeenCalled()
         expect(JSON.stringify(logged.mock.calls)).toContain('u2')
         expect(JSON.stringify(logged.mock.calls)).not.toMatch(/still down|keycloak down/)
         logged.mockRestore()
