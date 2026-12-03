@@ -216,10 +216,17 @@ jobs:
         if: always()
         shell: bash
         run: |
-          bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
-            --commit "${{ needs.prepare.outputs.ref }}" \
-            --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
-            > "$RUNNER_TEMP/release-manifest.json" || echo "release manifest not written" >&2
+          M="$RUNNER_TEMP/release-manifest.json"
+          if bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
+              --commit "${{ needs.prepare.outputs.ref }}" \
+              --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
+              > "$M.tmp"; then
+            mv "$M.tmp" "$M"
+          else
+            rm -f "$M.tmp"
+            echo "::error::release manifest was not written"
+            exit 1
+          fi
 
       - name: Collect compose logs
         if: always()
@@ -323,21 +330,7 @@ jobs:
         shell: bash
         run: bash platform/tests/release-upgrade.sh rollback 2>&1 | tee "$RUNNER_TEMP/upgrade-4-rollback.txt"
 
-      # The stack is the 1.45.0 one after the rollback phase: the manifest records what is running at the end of the rehearsal.
-      # Compose files and environment are the 1.45.0 ones the phases used (OLD_DIR); the images are the published 1.45.0 images.
-      - name: Write the release manifest
-        if: always()
-        shell: bash
-        working-directory: ${{ env.OLD_DIR }}
-        env:
-          OPENTEA_IMAGE_PREFIX: ghcr.io/maiychrus25/opencoop-dx-os
-          OPENTEA_VERSION: "1.45.0"
-        run: |
-          bash "$GITHUB_WORKSPACE/scripts/release-manifest.sh" --environment ci-upgrade-rehearsal-rollback --version 1.45.0 \
-            --commit "$(git rev-parse HEAD)" --tag v1.45.0 \
-            --compose "docker compose -p docker --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
-            > "$RUNNER_TEMP/upgrade-release-manifest.json" || echo "release manifest not written" >&2
-
+      # No release manifest here: the stack ends as the rolled-back 1.45.0 one on the candidate's schema, so it would not say what was accepted; the acceptance job records the candidate (same commit, same images).
       # Same scrub as the boot job: blank every generated value in the files before they are uploaded. Fails closed.
       - name: Scrub secrets from the artifact files
         id: scrub
@@ -345,7 +338,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in "$RUNNER_TEMP"/upgrade-*.txt "$RUNNER_TEMP"/upgrade-*.log "$RUNNER_TEMP"/upgrade-*.json; do
+          for f in "$RUNNER_TEMP"/upgrade-*.txt "$RUNNER_TEMP"/upgrade-*.log; do
             [ -f "$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$f"; then echo "secret still present in $(basename "$f")" >&2; exit 1; fi
@@ -358,7 +351,6 @@ jobs:
           path: |
             ${{ runner.temp }}/upgrade-*.txt
             ${{ runner.temp }}/upgrade-*.log
-            ${{ runner.temp }}/upgrade-release-manifest.json
           if-no-files-found: warn
 
       # Both stacks are one compose project, docker, so the project name alone finds every container and volume.

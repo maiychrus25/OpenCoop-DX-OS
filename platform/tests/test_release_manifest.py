@@ -37,7 +37,11 @@ case "$1" in
           *installed_apps*) cat "$d/apps.txt" || exit 1 ;;
         esac ;;
     esac ;;
-  inspect) cat "$d/container-image-${@: -1}" || exit 1 ;;
+  inspect)
+    case "$*" in
+      *Config.Env*) cat "$d/container-env-${@: -1}" || exit 1 ;;
+      *) cat "$d/container-image-${@: -1}" || exit 1 ;;
+    esac ;;
   image) t="${@: -1}"; [ -f "$d/image-$t" ] || exit 1; cat "$d/image-$t" ;;
 esac
 """
@@ -52,6 +56,16 @@ def compose_config():
     services["mosquitto"] = {"environment": {"DXOS_MQTT_REQUIRE_STRONG": "1"}}
     services["seaweedfs"] = {"environment": {"DXOS_S3_REQUIRE_STRONG": "1"}}
     return {"services": services}
+
+
+def container_env(service):
+    """Config.Env of a stub container: the flags as the container really runs them (differs from the compose config on purpose)."""
+    env = ["PATH=/usr/bin", f"AUTH_SECRET={CANARY}", f"OUTSIDE_ALLOWLIST_TOKEN={CANARY}"]
+    if service == "web":
+        env += ["DXOS_LABS=true", "DXOS_AGENT_PROVIDER=ollama", "DXOS_APP_PUBLIC_LIMIT=300=x"]
+    if service == "dxos-agent":
+        env += ["DXOS_LABS=", "DXOS_AGENT_PROVIDER=openai"]
+    return env
 
 
 @pytest.fixture
@@ -69,10 +83,13 @@ def stack(tmp_path):
     for s in SERVICES:
         if s != "migrate":
             (d / f"cid-{s}").write_text(f"cid{s}\n")
-            (d / f"container-image-cid{s}").write_text(f"sha256:id{s}\n")
+            (d / f"container-image-cid{s}").write_text(f"sha256:id{s} local/opentea-{s}:1.46.0\n")
+            (d / f"container-env-cid{s}").write_text(json.dumps(container_env(s)))
             # an image made by docker build or docker load has no RepoDigests; the pulled postgres image has one
             digests = '["ghcr.io/x/opentea-postgres@sha256:abc"]' if s == "postgres" else "[]"
             (d / f"image-sha256:id{s}").write_text(f"sha256:id{s} {digests}\n")
+    (d / "cid-keycloak").write_text("cidkeycloak\n")  # running, without DXOS_DEMO_REALM; dxos-cli, mosquitto, seaweedfs have no container
+    (d / "container-env-cidkeycloak").write_text(json.dumps(container_env("keycloak")))
     (d / "image-local" / "opentea-migrate:1.46.0").write_text("sha256:idmigrate []\n")
 
     def run(*extra, env=None, base=BASE):
@@ -106,11 +123,11 @@ def test_required_keys_and_types(stack):
     assert m["ui"] == {"repo": "maiychrus25/OpenCoop-UI-Workspace", "commit": "b" * 40}
     assert [i["service"] for i in m["images"]] == SERVICES
     for i in m["images"]:
-        assert set(i) == {"service", "image", "id", "repo_digest"}
+        assert set(i) == {"service", "image", "id", "repo_digest", "source"}
         assert i["image"].startswith("local/opentea-") and i["id"].startswith("sha256:")
     assert m["schema"] == {"latest_migration": "20261202090000_w2_core_outbox", "applied_count": 57}
     assert m["plugins"] == [{"id": "hello", "version": "0.1.0"}, {"id": "vitality", "version": "0.3.2"}]
-    assert all(isinstance(v, str) for v in m["flags"].values())
+    assert all(set(f) == {"service", "name", "value", "source"} and isinstance(f["value"], str) for f in m["flags"])
 
 
 def test_tag_and_ui_are_null_when_not_given(stack):
@@ -142,20 +159,64 @@ def test_service_without_container_or_image_has_nulls_and_a_warning(stack):
     assert "migrate" in r.stderr
 
 
-def test_flags_are_exactly_the_allowlist_and_unset_is_empty(stack):
-    run, _ = stack
-    flags = manifest(run())["flags"]
-    assert set(flags) == FLAG_NAMES
-    assert flags["DXOS_LABS"] == "1"
-    assert flags["DXOS_MQTT_REQUIRE_STRONG"] == "1"
-    assert flags["DXOS_DEMO_REALM"] == ""  # no demo overlay in this stack: unset is "", not omitted
+def flag(m, service, name):
+    return next(f for f in m["flags"] if f["service"] == service and f["name"] == name)
 
 
-def test_secret_outside_the_allowlist_never_appears(stack):
+def test_image_source_is_container_or_image_ref(stack):
     run, _ = stack
-    r = run(env={"DXOS_LABS": CANARY + "-env"})
+    by_service = {i["service"]: i for i in manifest(run())["images"]}
+    assert by_service["web"]["source"] == "container"
+    assert by_service["migrate"]["source"] == "image-ref"
+
+
+def test_flags_come_from_the_running_container_not_the_compose_config(stack):
+    run, _ = stack
+    m = manifest(run())
+    assert {(f["service"], f["name"]) for f in m["flags"]} == {
+        ("web", "DXOS_LABS"), ("dxos-agent", "DXOS_LABS"), ("web", "DXOS_AGENT_PROVIDER"), ("dxos-agent", "DXOS_AGENT_PROVIDER"),
+        ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
+        ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
+    }
+    # the container says "true" where the compose config says "1": the container wins
+    assert flag(m, "web", "DXOS_LABS") == {"service": "web", "name": "DXOS_LABS", "value": "true", "source": "container"}
+    # services are not merged: web and the agent disagree and both are recorded
+    assert flag(m, "dxos-agent", "DXOS_LABS")["value"] == ""
+    assert flag(m, "dxos-agent", "DXOS_AGENT_PROVIDER")["value"] == "openai"
+    assert flag(m, "web", "DXOS_APP_PUBLIC_LIMIT")["value"] == "300=x"  # only the first "=" splits
+    # a container that lacks the name: ""
+    assert flag(m, "keycloak", "DXOS_DEMO_REALM")["value"] == "" and flag(m, "keycloak", "DXOS_DEMO_REALM")["source"] == "container"
+
+
+def test_service_without_container_falls_back_to_the_compose_config(stack):
+    run, d = stack
+    (d / "cid-dxos-cli").write_text("")
+    m = manifest(run())
+    assert flag(m, "dxos-cli", "DXOS_ALLOW_DEMO_DATA") == {"service": "dxos-cli", "name": "DXOS_ALLOW_DEMO_DATA", "value": "0", "source": "compose-config"}
+
+
+def test_container_with_another_image_than_the_compose_config_fails(stack):
+    run, d = stack
+    (d / "container-image-cidweb").write_text("sha256:idweb ghcr.io/x/opentea-web:1.45.0\n")
+    r = run()
+    assert r.returncode == 1 and r.stdout == ""
+    assert "web" in r.stderr and "ghcr.io/x/opentea-web:1.45.0" in r.stderr and "local/opentea-web:1.46.0" in r.stderr
+
+
+def test_secrets_in_the_container_env_and_the_compose_config_never_appear(stack):
+    run, _ = stack
+    r = run(env={"DXOS_EVIDENCE_SIGNING_KEY": CANARY})
     assert r.returncode == 0
     assert CANARY not in r.stdout and CANARY not in r.stderr
+
+
+def test_a_very_large_compose_config_is_not_an_argument_limit_problem(stack):
+    run, d = stack
+    config = json.loads((d / "config.json").read_text())
+    config["services"]["web"]["environment"]["FILLER"] = "x" * 400_000
+    (d / "config.json").write_text(json.dumps(config))
+    (d / "cid-dxos-cli").write_text("")  # forces the flag read through the compose config too
+    assert flag(manifest(run()), "dxos-cli", "DXOS_ALLOW_DEMO_DATA")["value"] == "0"
 
 
 def test_database_down_gives_nulls_not_an_empty_plugin_list(stack):
@@ -220,7 +281,15 @@ def test_the_ten_services_have_a_release_image():
     assert all("image" in services[s] for s in SERVICES)
 
 
-def test_workflow_writes_the_manifest_into_the_uploaded_files():
-    text = (ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8")
-    assert text.count("scripts/release-manifest.sh") == 2
-    assert text.count("release-manifest.json") >= 3  # written and listed for upload in both jobs
+def test_workflow_writes_the_manifest_in_the_acceptance_job_only():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = jobs["acceptance"]["steps"]
+    write = [x for x in steps if "scripts/release-manifest.sh" in x.get("run", "")]
+    assert len(write) == 1 and write[0]["if"] == "always()"
+    assert steps.index(write[0]) + 1 == next(i for i, x in enumerate(steps) if x.get("name") == "Collect compose logs")
+    assert "exit 1" in write[0]["run"] and "::error::" in write[0]["run"] and "mv " in write[0]["run"]
+    scrub = next(x for x in steps if x.get("id") == "scrub")
+    assert "release-manifest.json" in scrub["run"]
+    upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact"))
+    assert any(line.strip().endswith("/release-manifest.json") for line in upload["with"]["path"].splitlines())
+    assert not [x for x in jobs["upgrade-rehearsal"]["steps"] if "release-manifest" in str(x)]

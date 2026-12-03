@@ -10,24 +10,30 @@
 #               any other compose call (the workflow passes the same two files it booted with)
 # Prints the JSON on stdout and nothing else; warnings and errors go to stderr.
 #
-# Exit codes and the empty-result rule: exit 1 on bad arguments, or when the compose file set cannot be resolved (nothing is known).
-# Everything the running stack should answer is best effort, because the manifest of a FAILED run is the one most worth having:
-#   a service with no container (migrate is a one-shot run with --rm) still gets its image reference from the compose file, and
-#   its id/repo_digest when that image is present; when the image is absent too, id and repo_digest are null;
+# Exit codes and the empty-result rule: exit 1 on bad arguments, when the compose file set cannot be resolved (nothing is known),
+# when a service of the ten has no image in the compose files, and when a container's Config.Image differs from the image reference
+# of the compose config (the stack is not the one the compose files describe; both references are named on stderr, nothing else).
+# Everything else the running stack should answer is best effort, because the manifest of a FAILED run is the one most worth having:
+#   a service with no container (migrate is a one-shot run with --rm) gets its image reference from the compose file and its id and
+#   repo_digest by looking that reference up (images[].source "image-ref"; "container" when the id comes from the container); when
+#   the image is absent too, id and repo_digest are null;
 #   a database that cannot be queried gives schema.latest_migration and schema.applied_count null and plugins null (never an
 #   empty list, which means "fresh stack"). Each such gap prints a warning on stderr and the script still exits 0.
 # Image identifiers: `docker inspect` reports a container's image as its image id (sha256 of the image config). RepoDigests is
 #   empty for an image made by `docker build` or `docker load` (the acceptance job) so repo_digest is null there; an image that
-#   was pulled has "repo@sha256:..." in RepoDigests (the upgrade rehearsal pulls the published 1.45.0 images).
-# Secrets: flags are an allowlist of (service, name) pairs read from `compose config`; nothing else of the environment, no
-#   image label, no `docker inspect` Env and no connection string is ever read into the output.
+#   was pulled has "repo@sha256:..." in RepoDigests.
+# Flags: a list of {service, name, value, source}, one entry per allowlisted (service, name) pair. The value is read from the
+#   running container's Config.Env when the service has a container (source "container", "" when the container lacks the name),
+#   else from `compose config` (source "compose-config", "" when unset). Services are never merged.
+# Secrets: the resolved compose JSON and every Config.Env array only ever travel through pipes into jq, which selects by name;
+#   they are never a command-line argument, never echoed and never in a message. No image label and no connection string is read.
 set -euo pipefail
 
 # Ten release services (docker-compose.release.yml); the image of each is read from the resolved compose file.
 SERVICES=(web disease-api postgres dxos-scanner migrate dxos-ingest dxos-agent dxos-telegram dxos-zalo dxos-outbox)
 # Flag allowlist, service:NAME. Derived from the environment blocks of docker-compose.yml, .release.yml and .demo.yml: the
 # feature, mode and security switches (DXOS_LABS, demo realm and demo data, strong-secret refusal, public rate limit, agent
-# provider), never a key, token, password or URL. The first non-empty value among the services listed for a name is used.
+# provider), never a key, token, password or URL.
 FLAGS=(
   web:DXOS_LABS dxos-agent:DXOS_LABS
   web:DXOS_AGENT_PROVIDER dxos-agent:DXOS_AGENT_PROVIDER
@@ -68,16 +74,20 @@ read -r -a COMPOSE <<<"$COMPOSE_CMD"
 CONFIG="$("${COMPOSE[@]}" --profile '*' config --format json)" || { echo "release-manifest: compose config failed" >&2; exit 1; }
 printf '%s' "$CONFIG" | jq -e '.services' >/dev/null || { echo "release-manifest: compose config has no services" >&2; exit 1; }
 
+# Container id of a service, or nothing (a one-shot run with --rm leaves none). Prints only; sets no variable.
+container_of() { local c; c="$("${COMPOSE[@]}" ps -a -q "$1" 2>/dev/null || true)"; printf '%s' "${c%%$'\n'*}"; }
+
 IMAGES="[]"
 for svc in "${SERVICES[@]}"; do
   ref="$(printf '%s' "$CONFIG" | jq -r --arg s "$svc" '.services[$s].image // empty')"
   [ -n "$ref" ] || { echo "release-manifest: service $svc has no image in the compose files" >&2; exit 1; }
-  cid="$("${COMPOSE[@]}" ps -a -q "$svc" 2>/dev/null || true)"
-  cid="${cid%%$'\n'*}"
-  target="$ref"
+  cid="$(container_of "$svc")"
+  target="$ref" source="image-ref"
   if [ -n "$cid" ]; then
-    target="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
-    [ -n "$target" ] || target="$ref"
+    # Only the id and the image reference are asked for: never the whole inspect document (it holds Config.Env).
+    pair="$(docker inspect --format '{{.Image}} {{.Config.Image}}' "$cid")" || { echo "release-manifest: cannot inspect the container of $svc" >&2; exit 1; }
+    target="${pair%% *}" cimage="${pair#* }" source="container"
+    [ "$cimage" = "$ref" ] || { echo "release-manifest: $svc runs image $cimage but the compose files say $ref" >&2; exit 1; }
   fi
   id="" digests="null"
   if inspected="$(docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$target" 2>/dev/null)"; then
@@ -86,16 +96,23 @@ for svc in "${SERVICES[@]}"; do
   else
     warn "no image information for $svc ($ref): id and repo_digest are null"
   fi
-  IMAGES="$(printf '%s' "$IMAGES" | jq --arg s "$svc" --arg i "$ref" --arg id "$id" --argjson d "$digests" \
-    '. + [{service: $s, image: $i, id: ($id | if . == "" then null else . end), repo_digest: ($d[0]? // null)}]')"
+  IMAGES="$(printf '%s' "$IMAGES" | jq --arg s "$svc" --arg i "$ref" --arg id "$id" --arg src "$source" --argjson d "$digests" \
+    '. + [{service: $s, image: $i, id: ($id | if . == "" then null else . end), repo_digest: ($d[0]? // null), source: $src}]')"
 done
 
-# Flags: only the allowlisted keys of the named service; unset or absent is an empty string.
-FLAG_OBJ="{}"
+# Flags: one entry per allowlisted pair, value of that name only (selected by jq), "" when unset or absent.
+FLAG_LIST="[]"
 for entry in "${FLAGS[@]}"; do
   fsvc="${entry%%:*}" fname="${entry#*:}"
-  FLAG_OBJ="$(jq -n --argjson cur "$FLAG_OBJ" --argjson cfg "$CONFIG" --arg s "$fsvc" --arg n "$fname" \
-    '$cur | if has($n) and .[$n] != "" then . else . + {($n): (($cfg.services[$s].environment[$n] // "") | tostring)} end')"
+  cid="$(container_of "$fsvc")"
+  if [ -n "$cid" ]; then
+    src="container"
+    val="$(docker inspect --format '{{json .Config.Env}}' "$cid" | jq -r --arg n "$fname" '((. // []) | map(select(startswith($n + "="))) | .[0] // "") | sub("^[^=]*="; "")')"
+  else
+    src="compose-config"
+    val="$(printf '%s' "$CONFIG" | jq -r --arg s "$fsvc" --arg n "$fname" '(.services[$s].environment[$n] // "") | tostring')"
+  fi
+  FLAG_LIST="$(printf '%s' "$FLAG_LIST" | jq --arg s "$fsvc" --arg n "$fname" --arg v "$val" --arg src "$src" '. + [{service: $s, name: $n, value: $v, source: $src}]')"
 done
 
 # Applied migrations: Prisma's own table, public._prisma_migrations (platform/postgres/init/15-core-outbox.sql reads it too).
@@ -119,7 +136,7 @@ fi
 jq -n \
   --arg generated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg environment "$ENVIRONMENT" \
   --arg version "$VERSION" --arg commit "$COMMIT" --arg tag "$TAG" --arg ui_repo "$UI_REPO" --arg ui_commit "$UI_COMMIT" \
-  --argjson images "$IMAGES" --argjson flags "$FLAG_OBJ" --argjson latest "$LATEST" --argjson count "$COUNT" --argjson plugins "$PLUGINS" '
+  --argjson images "$IMAGES" --argjson flags "$FLAG_LIST" --argjson latest "$LATEST" --argjson count "$COUNT" --argjson plugins "$PLUGINS" '
   {
     manifest_version: 1,
     generated_at: $generated_at,
