@@ -174,9 +174,7 @@ export async function dropWebSession(context: BrowserContext) {
  */
 export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: () => Promise<T>): Promise<T> {
   const real = await sessionCookie(context)
-  const session = await readSession(context)
-  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
-  await context.addCookies([{ ...real, value: forged }])
+  await ageSession(context, authTime)
   try {
     return await action()
   } finally {
