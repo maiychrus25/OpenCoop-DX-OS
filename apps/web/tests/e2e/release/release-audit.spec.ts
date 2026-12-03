@@ -9,6 +9,7 @@
 // append-only by design, a household with audit rows cannot be erased from it, and `down -v` removes the whole stack.
 import { test, expect, type Page } from '@playwright/test'
 import { ADMIN_USERNAME, COOPS, loginAs, releasePassword } from './release-helpers'
+import { verifyEvidenceBundle, type SignedLotEvidenceBundle } from '../../../src/infrastructure/crypto/evidence-bundle-signer'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -63,4 +64,18 @@ test('the manager sets the bank account: PUT /api/households/[id]/bank answers 2
   const stored = await manager.request.get(`/api/households/${householdId}/bank`)
   expect(stored.status()).toBe(200)
   expect(((await stored.json()) as { data: { bank_account: string } }).data.bank_account).toBe(BANK.bank_account)
+})
+
+// W3-38: the evidence bundle follows public_show_names (false by default, and the release stack never turns it on). Uses the exported lot of
+// platform/tests/fixtures/release-lots.sql, which release-public.spec.ts needed already; its household name is a fake fixture value.
+test('the evidence bundle of a lot hides the household name while the cooperative hides names, and still verifies', async () => {
+  const res = await manager.request.get('/api/lineage/bundle?lot=REL-PROBE-EXPORTED')
+  expect(res.status()).toBe(200)
+  const text = await res.text()
+  const bundle = JSON.parse(text) as SignedLotEvidenceBundle
+  // Control: the bundle really carries the lot's parcel, so "no name" is not an empty bundle.
+  expect(bundle.trace.parcels.map((p) => p.parcel_code)).toContain('P-REL-PROBE-001')
+  expect(text).not.toContain('Fake Household Probe')
+  expect(bundle.trace.parcels.every((p) => p.household_name === '')).toBe(true)
+  expect(verifyEvidenceBundle(bundle)).toBe(true)
 })
