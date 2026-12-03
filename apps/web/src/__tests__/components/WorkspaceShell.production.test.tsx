@@ -192,8 +192,7 @@ describe('WorkspaceShell in production mode', () => {
   })
 
   it('login page is dynamic and hides demo accounts when the flag is off', () => {
-    // The page exports `dynamic` only after the flag lands; the cast keeps this file compiling before then.
-    expect((loginPage as Record<string, unknown>).dynamic).toBe('force-dynamic')
+    expect(loginPage.dynamic).toBe('force-dynamic')
 
     render(<LoginForm />)
     expect(document.querySelector('[data-testid^="demo-login-"]')).toBeNull()
@@ -250,10 +249,8 @@ describe('WorkspaceShell in production mode', () => {
   })
 
   it('demo=true keeps every sample screen', () => {
-    // `demo` is added by the flag task; the spread keeps this file compiling until then.
-    const demoProps = { demo: true }
     render(
-      <WorkspaceShell role="manager" userName="Ca Giữ Mẫu" navItems={navFor('manager')} htxName={HTX} {...demoProps}>
+      <WorkspaceShell role="manager" userName="Ca Giữ Mẫu" navItems={navFor('manager')} htxName={HTX} demo={true}>
         <p>Trang</p>
       </WorkspaceShell>,
     )
