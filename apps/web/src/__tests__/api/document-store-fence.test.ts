@@ -188,3 +188,32 @@ describe('lifecycle on, classification off (both defaults): the stricter level s
     expect(out.lines.join('\n')).not.toMatch(/orig\.pdf/)
   })
 })
+
+describe('an adopted key takes the document level alone while classification is off (D1)', () => {
+  const FLAT = 'para/TC/Areas/cert.pdf'
+  const adoptedAs = (classification: string) => mock(prisma.$queryRaw).mockResolvedValue([{ adopted_from_key: FLAT, classification }])
+  beforeEach(() => {
+    process.env.DXOS_DOC_LIFECYCLE = '1'
+    mock(prisma.lot.findUnique).mockResolvedValue({ status: 'QR_EXPORTED', certificate_keys: [FLAT], htx_profile: { htx_code: 'TC' } })
+  })
+
+  test('document PUBLIC: the old lot key still redirects on the public route', async () => {
+    adoptedAs('PUBLIC')
+    expect((await certificate.GET(certificateRequest(FLAT), certificateContext)).status).toBe(302)
+  })
+
+  test('document SECRET: the public route refuses, and an officer is refused on the URL route', async () => {
+    adoptedAs('SECRET')
+    expect((await certificate.GET(certificateRequest(FLAT), certificateContext)).status).toBe(403)
+    mock(auth).mockResolvedValue({ user: { id: 'o1', role: 'officer', htxCode: 'TC', name: 'O' } })
+    expect((await url.GET(urlRequest(FLAT), {})).status).toBe(403)
+  })
+
+  test('classification on: the stricter of the two stays, a SECRET flat label with a PUBLIC document is refused', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    mock(prisma.documentLabel.findMany).mockResolvedValue([{ object_key: FLAT, classification: 'SECRET' }])
+    adoptedAs('PUBLIC')
+    mock(auth).mockResolvedValue({ user: { id: 'o1', role: 'officer', htxCode: 'TC', name: 'O' } })
+    expect((await url.GET(urlRequest(FLAT), {})).status).toBe(403)
+  })
+})

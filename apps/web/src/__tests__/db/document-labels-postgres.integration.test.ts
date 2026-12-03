@@ -92,7 +92,7 @@ maybe('document labels on a real Postgres', () => {
     await setDocumentLabel(A, key, 'INTERNAL', 'user-1')
     await expect(prisma.$executeRaw`
       INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
-      VALUES (${`dup-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`).rejects.toThrow(/unique|duplicate/i)
+      VALUES (${`dup-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`).rejects.toThrow(/23505/)
     expect(await rowsOf(A, key)).toHaveLength(1)
   })
 

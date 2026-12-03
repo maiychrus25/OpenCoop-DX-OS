@@ -34,6 +34,8 @@ export interface PublicationResult {
 }
 
 const UPLOAD_SECONDS = 900
+/** Added to the upload window before a publish, for the skew between two web machines. */
+const WINDOW_MARGIN_SECONDS = 60
 const READ_SECONDS = 900
 const sha256Of = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 
@@ -47,6 +49,8 @@ export class DocumentLifecycleService {
     private readonly store: DocumentObjectStore,
     /** The labels of the flat files (core.document_labels): a file adopted with a label keeps it as its classification. */
     private readonly loadLabels: (htxCode: string, keys: string[]) => Promise<ReadonlyMap<string, DocumentLevel>>,
+    /** The one clock of the upload window: it stamps a version when it is made and judges the window when it is published. */
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   // ---- who may do what ---------------------------------------------------------------------------------------------
@@ -187,7 +191,7 @@ export class DocumentLifecycleService {
     }
     const fileName = safeFileName(input.fileName)
     const version = await this.port.createDraftVersion({
-      htxProfileId: actor.htxProfileId, documentId, actorId: actor.userId, fileName, contentType: input.contentType, changeNote: input.changeNote,
+      htxProfileId: actor.htxProfileId, documentId, actorId: actor.userId, fileName, contentType: input.contentType, changeNote: input.changeNote, createdAt: this.now(),
       keyOf: (versionNo) => storeKey(actor.htxCode, documentId, versionNo, fileName),
     })
     if (!version) throw new ConflictError('DOCUMENT_NOT_WRITABLE', 'Tài liệu không nhận phiên bản mới.')
@@ -274,9 +278,9 @@ export class DocumentLifecycleService {
       if (problem === 'NOT_APPROVED') throw new ConflictError('VERSION_NOT_APPROVED', 'Chỉ phiên bản đã được duyệt mới được công bố.')
       if (problem === 'SELF_PUBLISH') throw new ForbiddenError('Người soạn không được tự công bố phiên bản của mình.', 'SELF_APPROVAL_FORBIDDEN')
       if (problem === 'NOT_PUBLISHABLE') throw new ForbiddenError('Tài liệu Tối mật không được công bố.', 'SECRET_NOT_PUBLISHABLE')
-      // The upload policy of this version may still be valid (900 s): nothing is published while an overwrite is possible.
-      const opensAt = new Date(version.createdAt.getTime() + UPLOAD_SECONDS * 1000)
-      if (!version.adoptedFromKey && opensAt > new Date()) {
+      // The upload policy of this version may still be valid (900 s, from the application clock that stamped it, plus a margin): nothing is published while an overwrite is possible.
+      const opensAt = new Date(version.createdAt.getTime() + (UPLOAD_SECONDS + WINDOW_MARGIN_SECONDS) * 1000)
+      if (!version.adoptedFromKey && opensAt > this.now()) {
         throw new ConflictError('UPLOAD_WINDOW_OPEN', 'Chính sách tải lên của phiên bản này còn hiệu lực; hãy công bố sau thời điểm được nêu.', { opens_at: opensAt.toISOString() })
       }
       await this.assertIntact(version)

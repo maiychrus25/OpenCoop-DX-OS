@@ -56,7 +56,7 @@ function storage() {
 async function managed(title: string, level: DocumentLevel | undefined, options: { fileName?: string; versionNo?: number; text?: string; published?: boolean } = {}) {
   const doc = await lifecycle.createDocument({ htxProfileId: 'htx-tc', spaceId: null, zone: 'RESOURCES', title, docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o', classification: level })
   const key = `para/TC/_store/${doc.id}/v0001/${options.fileName ?? 'a.md'}`
-  const version = await lifecycle.createDraftVersion({ htxProfileId: 'htx-tc', documentId: doc.id, actorId: 'o', fileName: options.fileName ?? 'a.md', contentType: 'text/markdown', changeNote: null, keyOf: () => key })
+  const version = await lifecycle.createDraftVersion({ htxProfileId: 'htx-tc', documentId: doc.id, actorId: 'o', fileName: options.fileName ?? 'a.md', contentType: 'text/markdown', changeNote: null, createdAt: new Date(), keyOf: () => key })
   if (options.versionNo) version!.versionNo = options.versionNo
   if (options.published !== false) doc.currentVersionId = version!.id
   objects[key] = options.text ?? TEXT

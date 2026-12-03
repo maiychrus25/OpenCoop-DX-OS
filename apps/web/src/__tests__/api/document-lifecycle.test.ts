@@ -41,6 +41,7 @@ const IDS: Record<string, string> = { TC: 'htx-tc', LB: 'htx-lb' }
 
 let port: FakeLifecyclePort
 let store: FakeObjectStore
+let clock: () => Date
 let labels: Map<string, 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'SECRET'>
 
 const saved = process.env.DXOS_DOC_LIFECYCLE
@@ -52,7 +53,10 @@ beforeEach(() => {
   port = new FakeLifecyclePort()
   store = new FakeObjectStore()
   labels = new Map()
-  mock(lifecycleService).mockImplementation(() => new DocumentLifecycleService(port, store, async () => labels))
+  // Every reading of the clock is 1000 s after the last, so a version is past its upload window when it is published; the window tests set `clock`.
+  let tick = Date.now()
+  clock = () => new Date(tick += 1_000_000)
+  mock(lifecycleService).mockImplementation(() => new DocumentLifecycleService(port, store, async () => labels, () => clock()))
   mock(prisma.htxProfile.findUnique).mockImplementation(async ({ where }: { where: { htx_code: string } }) => ({ id: IDS[where.htx_code], htx_code: where.htx_code, name: 'HTX', crop_types: [] }))
   asUser('manager', 'mgr-1')
 })
@@ -705,24 +709,36 @@ describe('a document cannot join a closed space (I-8)', () => {
   })
 })
 
-describe('nothing is published while the upload policy of the version is still valid (C1)', () => {
-  test('a version made seconds ago is refused with UPLOAD_WINDOW_OPEN and the time it opens; once the window has passed it is published', async () => {
+describe('nothing is published while the upload policy of the version is still valid (C1, D2)', () => {
+  const at = new Date('2026-12-04T10:00:00.000Z')
+
+  test('startVersion writes the application clock value, not a database default', async () => {
+    const ids = await approved()
+    clock = () => at
+    asUser('officer', 'off-2')
+    const started = await call(versions.POST, { params: { id: ids.documentId }, body: { file_name: 'v2.md', content_type: 'text/markdown' } })
+    expect(started.status).toBe(201)
+    expect(port.versions.find((v) => v.id === started.body!.data.version_id)!.createdAt).toEqual(at)
+  })
+
+  test('900 s plus a 60 s margin: still refused at 930 s with the time it opens, published at 961 s', async () => {
     const ids = await approved()
     const version = port.versions.find((v) => v.id === ids.versionId)!
-    const created = new Date(); version.createdAt = created
+    clock = () => at
+    version.createdAt = new Date(at.getTime() - 930 * 1000)
     asUser('manager', 'mgr-1')
     const refused = await publishCall(ids.documentId, ids.versionId, null)
     expect([refused.status, refused.body!.error!.code]).toEqual([409, 'UPLOAD_WINDOW_OPEN'])
-    expect((refused.body!.error as { opens_at?: string }).opens_at).toBe(new Date(created.getTime() + 900 * 1000).toISOString())
+    expect((refused.body!.error as { opens_at?: string }).opens_at).toBe(new Date(version.createdAt.getTime() + 960 * 1000).toISOString())
     expect(port.publications).toEqual([])
-    version.createdAt = new Date(Date.now() - 901 * 1000)
+    version.createdAt = new Date(at.getTime() - 961 * 1000)
     expect((await publishCall(ids.documentId, ids.versionId, null)).status).toBe(200)
   })
 
   test('a version made by adopt has no upload policy and is exempt', async () => {
     const ids = await approved()
     const version = port.versions.find((v) => v.id === ids.versionId)!
-    version.createdAt = new Date()
+    clock = () => new Date(version.createdAt.getTime() + 1000)
     Object.assign(version, { adoptedFromKey: 'para/TC/Areas/legal/0b6f6a5e-1111-4222-8333-444455556699-old.md' })
     asUser('manager', 'mgr-1')
     expect((await publishCall(ids.documentId, ids.versionId, null)).status).toBe(200)

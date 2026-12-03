@@ -22,7 +22,7 @@ let port: FakeLifecyclePort
 
 async function addDocument(title: string, level: 'PUBLIC' | 'INTERNAL' | 'SECRET', published = true) {
   const doc = await port.createDocument({ htxProfileId: 'htx-tc', spaceId: null, zone: 'RESOURCES', title, docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o', classification: level })
-  const version = await port.createDraftVersion({ htxProfileId: 'htx-tc', documentId: doc.id, actorId: 'o', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, keyOf: (n) => `para/TC/_store/${doc.id}/v${n}/a.md` })
+  const version = await port.createDraftVersion({ htxProfileId: 'htx-tc', documentId: doc.id, actorId: 'o', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, createdAt: new Date(), keyOf: (n) => `para/TC/_store/${doc.id}/v${n}/a.md` })
   if (published) doc.currentVersionId = version!.id
 }
 

@@ -95,10 +95,10 @@ export class FakeLifecyclePort implements DocumentLifecyclePort {
     return { previous }
   }
 
-  private newVersion(input: { htxProfileId: string; documentId: string; versionNo: number; storageKey: string; fileName: string; contentType: string; actorId: string }): StoredVersion {
+  private newVersion(input: { htxProfileId: string; documentId: string; versionNo: number; storageKey: string; fileName: string; contentType: string; actorId: string; createdAt?: Date }): StoredVersion {
     const version: StoredVersion = {
       id: randomUUID(), documentId: input.documentId, htxProfileId: input.htxProfileId, versionNo: input.versionNo, storageKey: input.storageKey, fileName: input.fileName,
-      contentType: input.contentType, sizeBytes: null, sha256: null, etag: null, reviewState: 'DRAFT', createdById: input.actorId, createdAt: new Date(Date.now() - 1000 * 1000), reviewedById: null, adoptedFromKey: null, changeNote: null,
+      contentType: input.contentType, sizeBytes: null, sha256: null, etag: null, reviewState: 'DRAFT', createdById: input.actorId, createdAt: input.createdAt ?? new Date(), reviewedById: null, adoptedFromKey: null, changeNote: null,
     }
     this.versions.push(version)
     return version

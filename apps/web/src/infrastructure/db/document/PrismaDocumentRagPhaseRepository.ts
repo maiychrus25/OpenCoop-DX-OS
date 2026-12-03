@@ -61,8 +61,9 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
       // One approval at a time per cooperative: the phase read below cannot change before the change row is written. NO KEY UPDATE
       // does not block the inserts of documents, versions and spaces that reference the cooperative row.
       const [htx] = await tx.$queryRaw<{ htx_code: string }[]>`SELECT htx_code FROM core.htx_profiles WHERE id = ${input.htxProfileId} FOR NO KEY UPDATE`
-      const htxCode = htx.htx_code
       const refused = (outcome: ApprovePhaseResult['outcome']): ApprovePhaseResult => ({ outcome, from: null, difference: null })
+      if (!htx) return refused('not_found')
+      const htxCode = htx.htx_code
       const [request] = await tx.$queryRawUnsafe<RequestRow[]>(`SELECT ${REQUEST_COLUMNS} FROM core.document_rag_phase_requests WHERE htx_profile_id = $1 AND id = $2`, input.htxProfileId, input.requestId)
       if (!request) return refused('not_found')
       if (request.status !== 'PENDING') return refused('not_pending')

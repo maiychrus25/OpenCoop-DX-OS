@@ -22,7 +22,9 @@ export async function signableDocumentKeys(htxCode: string, keys: string[], audi
   const adopted = lifecycle ? await loadAdoptedLevels(htxCode, sources) : new Map<string, never>()
   return new Set(keys.filter((key) => {
     const source = documentLabelKey(key)
-    if (!classified && !adopted.has(source)) return true
-    return canSignDocument(effectiveFlatLevel(source, labels.get(source), adopted.get(source)), audience)
+    const adoptedLevel = adopted.get(source)
+    // Classification off: no label is read, so the flat side says nothing and an adopted key takes the document's level alone.
+    if (!classified) return adoptedLevel === undefined || canSignDocument(adoptedLevel, audience)
+    return canSignDocument(effectiveFlatLevel(source, labels.get(source), adoptedLevel), audience)
   }))
 }

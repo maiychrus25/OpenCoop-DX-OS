@@ -305,6 +305,12 @@ maybe('document lifecycle on a real Postgres', () => {
       await rejects(publish(htxA, docId, versionId, null, id('k')), /never published|SECRET/i)
     })
 
+    it('approving for a cooperative that does not exist answers not_found, not an error (D4)', async () => {
+      const result = await new (require('@/infrastructure/db/document/PrismaDocumentRagPhaseRepository').PrismaDocumentRagPhaseRepository)()
+        .approveRequest({ htxProfileId: id('nohtx'), requestId: id('req'), approverId: 'm2', measure: jest.fn() })
+      expect(result).toEqual({ outcome: 'not_found', from: null, difference: null })
+    })
+
     it('complete, submit and review pass their guards and are written by the person who acted', async () => {
       const docId = await doc(htxA)
       const versionId = await version(htxA, docId, 1, 'DRAFT', 'writer')

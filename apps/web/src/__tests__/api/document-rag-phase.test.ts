@@ -52,7 +52,7 @@ async function addDocument(options: { zone?: 'AREAS' | 'RESOURCES' | 'PROJECTS';
   const doc = await lifecycle.createDocument({ htxProfileId: IDS[options.htx ?? 'TC'], spaceId: null, zone: options.zone ?? 'RESOURCES', title: 'Tài liệu', docKind: 'GENERAL', ownerUserId: 'o', actorId: 'o', classification: options.level })
   doc.aiAllowed = options.aiAllowed ?? true
   if (options.published !== false) {
-    const version = await lifecycle.createDraftVersion({ htxProfileId: doc.htxProfileId, documentId: doc.id, actorId: 'o', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, keyOf: (n) => `para/TC/_store/${doc.id}/v${n}/a.md` })
+    const version = await lifecycle.createDraftVersion({ htxProfileId: doc.htxProfileId, documentId: doc.id, actorId: 'o', fileName: 'a.md', contentType: 'text/markdown', changeNote: null, createdAt: new Date(), keyOf: (n) => `para/TC/_store/${doc.id}/v${n}/a.md` })
     doc.currentVersionId = version!.id
     store.put(version!.storageKey, `text of ${doc.id}`)
     version!.etag = (await store.stat(version!.storageKey))!.etag
