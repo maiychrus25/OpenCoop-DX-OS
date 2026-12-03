@@ -94,10 +94,14 @@ describe('getAuthErrorMessage', () => {
     expect(getAuthErrorMessage('wrong-pin')).toBe('Sai mã PIN. Vui lòng thử lại.')
   })
 
-  it('trả về thông báo tiếng Việt cho locked', () => {
-    expect(getAuthErrorMessage('locked')).toBe(
-      'Tài khoản đã bị khóa do nhập sai PIN quá nhiều lần.'
+  it('trả về thông báo tiếng Việt cho locked phản ánh khóa tạm thời 1–15 phút', () => {
+    const message = getAuthErrorMessage('locked')
+    expect(message).toBe(
+      'Tài khoản tạm thời bị khóa từ 1–15 phút do nhập sai PIN/mật khẩu quá nhiều lần. Vui lòng chờ rồi thử lại.'
     )
+    expect(message).toContain('tạm thời bị khóa')
+    expect(message).toContain('1–15 phút')
+    expect(message).not.toContain('đã bị khóa')
   })
 
   it('trả về thông báo tiếng Việt cho unavailable', () => {
