@@ -248,6 +248,19 @@ jobs:
           set -o pipefail
           npx playwright test --project=release --reporter=list release-session 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
 
+      # Workspace demo off (W3-18, W3-19): the release stack must show no sample screen, no demo band and no demo account.
+      # DXOS_WORKSPACE_DEMO is unset here (docker/.env.local has it empty), so this is the production default.
+      - name: Browser probes (release project, Workspace demo off)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -a; source ../../docker/.env.local; set +a
+          set -o pipefail
+          npx playwright test --project=release --reporter=list release-workspace-demo-off 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
       # Household personal data through the web product: the TC manager creates a household, changes its phone and address and sets its bank
       # account (needs the cooperatives of release-auth; the spec turns tea-core on for TC itself). Last, so the audit trail check below
       # also covers every event the earlier probes wrote.
@@ -288,6 +301,31 @@ jobs:
             echo "::error::release manifest was not written"
             exit 1
           fi
+
+      # Override probe (W3-19): the demo flag on the release stack must still show no demo. Only the web service is recreated, and the
+      # flag is set in docker/.env.local, the env_file of web (the release file keeps DXOS_DEPLOYMENT=production). The step fails unless
+      # the container really has DXOS_WORKSPACE_DEMO=1 and DXOS_DEPLOYMENT=production; otherwise the probe would prove nothing.
+      # The spec output goes to the same scrubbed browser-output.txt.
+      - name: Workspace demo override probe (web with DXOS_WORKSPACE_DEMO=1 on the release stack)
+        shell: bash
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+          sed -i '/^DXOS_WORKSPACE_DEMO=/d' docker/.env.local
+          echo "DXOS_WORKSPACE_DEMO=1" >> docker/.env.local
+          $COMPOSE up -d --no-deps --force-recreate --wait web
+          CID="$($COMPOSE ps -q web)"
+          [ -n "$CID" ] || { echo "::error::web container not found after the recreate" >&2; exit 1; }
+          FLAG="$(docker exec "$CID" sh -c 'printf %s "$DXOS_WORKSPACE_DEMO"')"
+          MARKER="$(docker exec "$CID" sh -c 'printf %s "$DXOS_DEPLOYMENT"')"
+          [ "$FLAG" = "1" ] || { echo "::error::DXOS_WORKSPACE_DEMO inside web is not 1; the probe would prove nothing" >&2; exit 1; }
+          [ "$MARKER" = "production" ] || { echo "::error::DXOS_DEPLOYMENT inside web is not production" >&2; exit 1; }
+          echo "PASS: web container has DXOS_WORKSPACE_DEMO=1 and DXOS_DEPLOYMENT=production"
+          set -a; source docker/.env.local; set +a
+          (cd apps/web && npx playwright test --project=release --reporter=list release-workspace-demo-off) 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
 
       - name: Collect compose logs
         if: always()

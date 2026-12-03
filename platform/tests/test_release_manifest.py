@@ -287,10 +287,26 @@ def test_workflow_writes_the_manifest_in_the_acceptance_job_only():
     steps = jobs["acceptance"]["steps"]
     write = [x for x in steps if "scripts/release-manifest.sh" in x.get("run", "")]
     assert len(write) == 1 and write[0]["if"] == "always()"
-    assert steps.index(write[0]) + 1 == next(i for i, x in enumerate(steps) if x.get("name") == "Collect compose logs")
+    # The Workspace override probe (W3-19) sits between the manifest and the log collection, and nothing else does.
+    after = steps[steps.index(write[0]) + 1]
+    assert after.get("name") == "Workspace demo override probe (web with DXOS_WORKSPACE_DEMO=1 on the release stack)"
+    assert steps.index(after) + 1 == next(i for i, x in enumerate(steps) if x.get("name") == "Collect compose logs")
     assert "exit 1" in write[0]["run"] and "::error::" in write[0]["run"] and "mv " in write[0]["run"]
     scrub = next(x for x in steps if x.get("id") == "scrub")
     assert "release-manifest.json" in scrub["run"]
     upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact"))
     assert any(line.strip().endswith("/release-manifest.json") for line in upload["with"]["path"].splitlines())
     assert not [x for x in jobs["upgrade-rehearsal"]["steps"] if "release-manifest" in str(x)]
+
+
+def test_workflow_override_probe_sets_the_flag_and_checks_the_container():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = jobs["acceptance"]["steps"]
+    probe = next(x for x in steps if str(x.get("name", "")).startswith("Workspace demo override probe"))
+    run = probe["run"]
+    # Only web is recreated, with the same compose files, and the flag reaches it through docker/.env.local.
+    assert "up -d --no-deps --force-recreate --wait web" in run
+    assert "DXOS_WORKSPACE_DEMO=1" in run and "docker/.env.local" in run
+    # The probe fails unless the container really has the flag and the production marker.
+    assert '[ "$FLAG" = "1" ]' in run and '[ "$MARKER" = "production" ]' in run
+    assert "release-workspace-demo-off" in run

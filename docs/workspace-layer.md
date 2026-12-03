@@ -33,6 +33,8 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 
 - **Batch 2 (W3-18, W3-20, W3-21):** `apps/web/src/components/layout/WorkspaceShell/workspace-demo-data.ts` (dữ liệu mẫu, chỉ đọc khi cờ `DXOS_WORKSPACE_DEMO` bật; dời từ `WorkspaceApps.tsx` và `workspace-prefs.ts`), `apps/web/src/__tests__/components/WorkspaceShell.account-storage.test.tsx` (hai tài khoản cùng tên, đăng xuất chỉ xoá phần demo, không liệt kê khoá lưu trữ) và `apps/web/src/__tests__/components/WorkspaceShell.demo-band.test.ts` (chiều cao băng demo khớp giữa CSS và `DEMO_BAND_HEIGHT`).
 
+- **Probe demo tắt (W3-18/W3-19):** `apps/web/tests/e2e/release/release-workspace-demo-off.spec.ts` (project `release`): trang đăng nhập và quản lý đã đăng nhập không có dải, hộp hay chip tài khoản demo, không có cửa sổ mẫu từ Launcher, Dock, Spotlight; ô `Tài liệu` mở route thật. Workflow chạy spec này hai lần: cờ trống, rồi sau khi tạo lại container `web` với `DXOS_WORKSPACE_DEMO=1`.
+
 **Plugin chờ đưa lên upstream (ngoại lệ 2a của ADR, hết hạn khi WP14-01/02 quyết định)**
 - `miniapps/org-hrm/**`, `miniapps/org-erp/**` (Go, `app.yaml`, migration SQL), cùng hai mục `go vet/test` và hai mục cache `go.sum` trong `.github/workflows/ci.yml`. Cả hai manifest hợp lệ với `manifest.schema.json` của Core 1.45.0 (`dxos validate`; schema không đổi ở 1.46.0, chưa chạy lại). Không thêm việc `org-*` mới tại repo UI.
 
@@ -61,6 +63,8 @@ Các test bảo vệ của Core buộc mọi route/thư mục mới phải đư�
 - **CSS theo shell (Fix round 1):** `app/manager/farm-zones/FarmZoneReadOnly.module.css`, `app/manager/profile/page.module.css`, `components/features/ledger/ledger.module.css`, `components/features/pesticide/PesticideCatalogue.module.css`, `components/features/schedule/HarvestCalendar.module.css`, `components/features/weighing/weighing.module.css`, `components/layout/AppShell/manager-page.module.css`: thêm quy tắc gắn với `[data-workspace-route]` hoặc `[data-workspace-embedded]` (tắt trang trí `::before` trong shell); selector cũ giữ nguyên ngoài shell.
 
 - **Test của Core, batch 2 (W3-20/21):** `apps/web/src/__tests__/design/no-hardcoded-colors.test.ts` đã có dòng `--ws-band-offset` trong danh sách biến runtime (từ fix round 1): shell đặt biến này khi băng demo hiện. `.env.example` (gốc repo UI): ghi chú cờ demo đã trỏ tới `docker/.env.local`, file mà Compose đọc; biến `DXOS_WORKSPACE_DEMO` không còn được khai báo ở file gốc, vì Compose không đọc file này.
+
+- **Probe demo tắt trên stack phát hành (W3-19):** `.github/workflows/release-acceptance.yml` (job boot: một bước chạy spec demo tắt sau bước kiểm tra nhật ký kiểm toán, và một bước ghi đè: tạo lại `web` với `DXOS_WORKSPACE_DEMO=1` trong `docker/.env.local`, kiểm tra trong container, rồi chạy lại spec; đặt trước bước gom nhật ký); `platform/tests/test_release_manifest.py` (ghim thứ tự bước mới và kiểm bước ghi đè).
 
 ## D. Không thuộc lớp Workspace (phải đi qua Core)
 
