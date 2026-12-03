@@ -33,7 +33,21 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
+      // These specs need the booted release stack; only the release project runs them.
+      testIgnore: '**/release/**',
     },
+    // Release Acceptance (.github/workflows/release-acceptance.yml): real Keycloak logins against the release stack, so no dev-realm
+    // storage state and no setup project. Defined only when RELEASE_E2E is set, so a plain `playwright test` never picks it up.
+    // No trace: a trace zip records typed passwords and session cookies, is compressed (the artifact scrub cannot see inside it) and
+    // the artifact is public. Screenshots of failures are kept; the workflow scrubs and checks the output directory before upload.
+    ...(process.env.RELEASE_E2E ? [{
+      name: 'release',
+      testDir: './tests/e2e/release',
+      testMatch: '**/*.spec.ts',
+      // The specs create accounts and a rerun would hit the registration limit.
+      retries: 0,
+      use: { ...devices['Desktop Chrome'], trace: 'off' as const, screenshot: 'only-on-failure' as const },
+    }] : []),
   ],
   // E2E_BASE_URL points at an app that is already running.
   webServer: process.env.E2E_BASE_URL ? undefined : {
