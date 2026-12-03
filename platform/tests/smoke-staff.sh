@@ -126,7 +126,7 @@ wait_stub "any(x['method'] == 'sendMessage' and x['params'].get('chat_id') == $T
 
 # The agent starts with the stub as its provider; its first cycle runs A8 (05:50 and on start, no LLM call).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 M10_FIND="select id from platform.agent_proposals where htx_code='TC' and kind='staff.task.create' and agent='staff-tasks' and created_at >= '$M10_T0' and payload->'source'->>'proposal_id' = '$M10_SOURCE'"
 wait_psql "select count(*) from ($M10_FIND) t" "1" 90 || fail "A8 proposed no staff.task.create for the seeded harvest within 180 s"
@@ -181,7 +181,7 @@ $COMPOSE stop dxos-agent >/dev/null
 M10_SESSION=$(psql_app "insert into platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, handoff_reason, assigned_to, handed_off_at, last_message_at, last_customer_at)
   values ('TC', 'zalo', '$M10_CARE_USER', 'cs', 'handed_off', 'complaint', '$M10_MGR_SUB', now(), now(), now()) returning id" | head -1)
 [ -n "$M10_SESSION" ] || fail "the handed-off care session was not seeded"
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 M10_CARE_FIND="select id from platform.agent_proposals where htx_code='TC' and kind='staff.task.create' and agent='staff-tasks' and created_at >= '$M10_T0' and payload->'source'->>'session_id' = '$M10_SESSION'"
 wait_psql "select count(*) from ($M10_CARE_FIND) t" "1" 90 || fail "A8 proposed no staff.task.create for the complaint within 180 s"

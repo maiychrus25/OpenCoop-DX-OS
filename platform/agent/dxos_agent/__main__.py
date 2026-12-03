@@ -37,6 +37,7 @@ from .providers import (
     ProviderError,
     ReplayProvider,
 )
+from .providers.base import external_llm_enabled
 from .schedule import DailySchedule, IntervalSchedule, ReviewSchedule, SeasonSchedule, WeeklySchedule
 from .settings import AgentSettings, OLLAMA, choose_providers, fetch_settings
 
@@ -163,6 +164,11 @@ def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str
             model=cfg.llm_model,
         ),
     }
+    if not external_llm_enabled():
+        # Without them the settings choice falls back to the internal model; a key alone never sends data out.
+        if cfg.anthropic_api_key or cfg.openai_api_key:
+            log.warning("External provider keys are set but DXOS_EXTERNAL_LLM is off; agents stay on the internal model")
+        return providers
     if cfg.anthropic_api_key:
         providers["anthropic"] = AnthropicProvider(
             api_key=cfg.anthropic_api_key,

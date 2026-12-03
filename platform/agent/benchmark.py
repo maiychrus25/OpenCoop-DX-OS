@@ -26,6 +26,7 @@ from dxos_agent.agents.improvement import RATIONALE_SCHEMA, run_improvement
 from dxos_agent.agents.journal_review import _classify_entry
 from dxos_agent.agents.strategy import PLAN_SCHEMA, run_strategy
 from dxos_agent.config import Config
+from dxos_agent.providers.base import external_llm_enabled
 from dxos_agent.providers import (
     AnthropicProvider,
     LLMMessage,
@@ -445,6 +446,8 @@ def append_section(path: Path, section: str) -> None:
 def make_provider(name: str, model: str) -> LLMProvider:
     """A real provider from the environment, as dxos-agent builds it; a missing key is named, never printed."""
     cfg = Config.from_env()
+    if name in ("anthropic", "openai") and not external_llm_enabled():
+        raise ValueError("set DXOS_EXTERNAL_LLM=true to benchmark an external provider; nothing was run or written")
     if name == "anthropic":
         return AnthropicProvider(
             api_key=_required("ANTHROPIC_API_KEY", cfg.anthropic_api_key),
