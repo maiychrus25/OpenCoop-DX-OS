@@ -20,6 +20,9 @@ import { miniappInstallAction } from './actions/miniapp-install.action'
 import { miniappRemoveAction } from './actions/miniapp-remove.action'
 import { appActionCatalog } from './app-actions/default-app-actions'
 import { strategyAdoptAction } from './actions/strategy-adopt.action'
+import { ticketVoidAction } from './actions/ticket-void.action'
+import { settlementPayoutAction } from './actions/settlement-payout.action'
+import { ledgerAdjustAction } from './actions/ledger-adjust.action'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import type { JournalSubject } from './actions/journal-labels'
 
@@ -59,6 +62,13 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
   autonomy: AutonomyMode
   /** An app action that moves money: unlockable, with a 2 h window in autonomous mode (M9). */
   money?: boolean
+  /**
+   * A money request a person starts and a second person approves (ticket.void, settlement.payout, ledger.adjust): a human
+   * decision, not an AI output, so the AI numbers leave it out. Built-in kinds only; a plugin action is never flagged.
+   */
+  humanRequest?: boolean
+  /** The amount (VND, absolute) the action moves, read when the emergency self-approval rule judges it; null when it cannot be read. */
+  moneyAmountVnd?(payload: P, approver: Tenant): Promise<bigint | null>
   /** An app action that touches food safety: never auto-runs, never decided in a batch. */
   foodSafety?: boolean
   /** Roles that may start a draft (`origins` has `user`). */
@@ -103,7 +113,15 @@ export const ACTION_CATALOG: Readonly<Record<string, ActionDefinition<any>>> = O
   'miniapp.install': miniappInstallAction,
   'miniapp.remove': miniappRemoveAction,
   'strategy.adopt': strategyAdoptAction,
+  'ticket.void': ticketVoidAction,
+  'settlement.payout': settlementPayoutAction,
+  'ledger.adjust': ledgerAdjustAction,
 })
+
+/** The built-in kinds of a human money request. The readers of AI numbers filter by these kinds, not by `origin`. */
+export function humanRequestKinds(): string[] {
+  return Object.values(ACTION_CATALOG).filter((d) => d.humanRequest === true).map((d) => d.kind)
+}
 
 /**
  * A built-in kind, or an `app.<id>.<action>` kind of an installed app from the cache `ensureAppActions` fills.

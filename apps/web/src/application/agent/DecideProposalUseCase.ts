@@ -7,12 +7,17 @@ import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agen
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
 import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
+import { isMoneyStepUpEnabled } from '@/lib/api/recent-auth'
 import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
 import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
+import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emergency-self-approval'
 
+/** Starts the decision note of a request its own requester approved under the emergency rule. */
+export const EMERGENCY_NOTE_PREFIX = 'Tự duyệt khẩn cấp: '
+const STEP_UP_TELEGRAM_VI = 'Duyệt tiền cần đăng nhập lại gần đây. Vui lòng duyệt trên web.'
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
 export interface DecideProposalInput {
@@ -58,7 +63,9 @@ export class DecideProposalUseCase {
     /** The plugin check of the policy layer (3 s, fails closed). */
     private readonly check: PolicyDeps['check'] = appActorCheck,
     /** Tells the sender of a user draft how it ended; never called for an auto-run. */
-    private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>
+    private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>,
+    /** The step-up of the channel (the web route's `requireRecentAuth`); an approval of a human money request calls it before the claim. */
+    private readonly stepUp?: () => Promise<void>
   ) {}
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
@@ -194,6 +201,14 @@ export class DecideProposalUseCase {
       return { outcome: 'rejected' }
     }
 
+    // The approval is the act that writes the money, so the step-up stands here (not on a rejection, not on other kinds).
+    if (definition.money === true && definition.humanRequest === true && isMoneyStepUpEnabled()) {
+      if (input.channel === 'telegram') return { outcome: 'policy_blocked', reasons: [{ rule: 'money', reason_vi: STEP_UP_TELEGRAM_VI }] }
+      // Fail closed: a caller that cannot show a recent sign-in does not approve money.
+      if (!this.stepUp) return { outcome: 'policy_blocked', reasons: [{ rule: 'money', reason_vi: STEP_UP_TELEGRAM_VI }] }
+      await this.stepUp()
+    }
+
     let effectiveRaw: Record<string, unknown> = { ...proposal.payload }
     let editedForDb: Record<string, unknown> | null = null
     if (input.editedPayload && Object.keys(input.editedPayload).length > 0) {
@@ -244,9 +259,20 @@ export class DecideProposalUseCase {
       { check: this.check }
     )
     const blocks = policy.verdicts.filter((v) => v.outcome === 'block')
+    // The one way past a self-approval block: the emergency rule of a money request (PO item 7), judged here and audited in the claim.
+    let emergency: EmergencySelfApproval | null = null
     if (blocks.length > 0) {
-      if (blocks.every((v) => v.rule === 'self_approval')) return { outcome: 'self_approval' }
-      return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
+      if (!blocks.every((v) => v.rule === 'self_approval')) {
+        return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
+      }
+      emergency = await emergencySelfApproval({
+        definition,
+        payload: parsedPayload.data as Record<string, unknown>,
+        approver: input.tenant,
+        requestedBy: proposal.requestedBy,
+        note: input.note,
+      })
+      if (!emergency) return { outcome: 'self_approval' }
     }
     if (policy.staleReasonVi) {
       const reasonVi = policy.staleReasonVi
@@ -266,10 +292,20 @@ export class DecideProposalUseCase {
       userName: input.userName,
       role: input.tenant.role,
       channel: input.channel,
-      note: input.note?.trim() || null,
+      // The reason marks the row: a request decided by its own requester is an emergency self-approval.
+      note: emergency ? `${EMERGENCY_NOTE_PREFIX}${emergency.reason}` : input.note?.trim() || null,
       editedPayload: editedForDb,
       autopilot,
       policy: policyAudit,
+      ...(emergency && {
+        emergency: {
+          requesterId: input.tenant.userId,
+          subjectIds: definition.subjects(parsedPayload.data),
+          amountVnd: emergency.amountVnd.toString(),
+          limitVnd: emergency.limitVnd.toString(),
+          reason: emergency.reason,
+        },
+      }),
     })
     if (!claimed) {
       return this.readConflict(input.tenant.htxCode, proposal.id)

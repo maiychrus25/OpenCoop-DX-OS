@@ -128,6 +128,23 @@ describe('PrismaProposalRepository', () => {
     expect(Object.keys(details.edited)).toEqual(['fee_vnd'])
   })
 
+  test('claim with an emergency record also audits money.emergency_self_approval; a normal claim does not', async () => {
+    const row = { id: 'prop-1', htx_code: 'TC', agent: 'assistant', kind: 'ticket.void', payload: {}, evidence: { rows: [], sha256: 'abc' }, risk: 'high', status: 'approved', origin: 'user', created_at: new Date(), expires_at: new Date() }
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([row])
+    await new PrismaProposalRepository().claim('TC', 'prop-1', {
+      userId: 'm1', userName: 'Trưởng', role: 'manager', channel: 'web', note: 'Tự duyệt khẩn cấp: mất điện, cần chi gấp', editedPayload: null,
+      emergency: { requesterId: 'm1', subjectIds: ['t1'], amountVnd: '200000', limitVnd: '500000', reason: 'mất điện, cần chi gấp' },
+    })
+    const emergency = mockPrisma.__tx.$executeRaw.mock.calls.find((c) => sqlOf(c as unknown[]).includes('money.emergency_self_approval')) as unknown[]
+    expect(JSON.parse(emergency[2] as string)).toEqual({
+      actor: 'user:m1', requester_id: 'm1', approver_id: 'm1', kind: 'ticket.void', subject_ids: ['t1'], amount_vnd: '200000', limit_vnd: '500000', reason: 'mất điện, cần chi gấp', channel: 'web',
+    })
+    jest.clearAllMocks()
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([row])
+    await new PrismaProposalRepository().claim('TC', 'prop-1', { userId: 'm2', userName: 'B', role: 'manager', channel: 'web', note: null, editedPayload: null })
+    expect(mockPrisma.__tx.$executeRaw.mock.calls.some((c) => sqlOf(c as unknown[]).includes('money.emergency_self_approval'))).toBe(false)
+  })
+
   test('claim guards on status=proposed, sets actor and records approved audit event', async () => {
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([
       {

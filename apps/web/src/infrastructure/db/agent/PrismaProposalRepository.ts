@@ -222,6 +222,8 @@ export class PrismaProposalRepository implements ProposalRepository {
     const kindClause = filter.kind ? Prisma.sql`AND kind = ${filter.kind}` : Prisma.empty
     const kindsClause = filter.kinds ? Prisma.sql`AND kind = ANY(${filter.kinds}::text[])` : Prisma.empty
     const agentClause = filter.agent ? Prisma.sql`AND agent = ${filter.agent}` : Prisma.empty
+    const requesterClause = filter.requestedBy ? Prisma.sql`AND requested_by = ${filter.requestedBy}` : Prisma.empty
+    const includeLapsed = filter.includeLapsed === true
 
     // A proposal past its expiry no longer waits for a decision, even before the create path marks it expired.
     const rows = await prisma.$queryRaw<ProposalRow[]>`
@@ -232,8 +234,8 @@ export class PrismaProposalRepository implements ProposalRepository {
              shadow_auto, run_at, blocked_by, blocked_at,
              policy, requested_by_name, requested_by_role, reply_channel, source_ref
       FROM platform.agent_proposals
-      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${kindsClause} ${agentClause}
-        AND NOT (status = 'proposed' AND expires_at <= now())
+      WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${kindsClause} ${agentClause} ${requesterClause}
+        AND (NOT (status = 'proposed' AND expires_at <= now()) OR ${includeLapsed}::boolean)
       ORDER BY created_at DESC
       LIMIT ${filter.limit}
     `
@@ -317,6 +319,23 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.approved', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      if (decision.emergency) {
+        // requester = approver here; kind, subject, amount, limit and reason, never a bank account.
+        const emergencyDetails = {
+          actor,
+          requester_id: decision.emergency.requesterId,
+          approver_id: decision.userId,
+          kind: row.kind,
+          subject_ids: decision.emergency.subjectIds,
+          amount_vnd: decision.emergency.amountVnd,
+          limit_vnd: decision.emergency.limitVnd,
+          reason: truncateText(decision.emergency.reason),
+          channel: decision.channel,
+        }
+        await tx.$executeRaw`
+          SELECT audit.record_event('web', 'money.emergency_self_approval', ${id}, ${JSON.stringify(emergencyDetails)}::jsonb)
+        `
+      }
       await emitEvent(tx, {
         topic: 'core.proposal.decided',
         htxCode,

@@ -199,6 +199,11 @@ services:
       DXOS_LABS: ${DXOS_LABS:-}
       # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
       DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
+      # Two people for money (void a ticket, settlement payout, ledger adjustment): a request, then another manager approves. Off unless "1" or "true".
+      DXOS_TWO_PERSON_MONEY: ${DXOS_TWO_PERSON_MONEY:-}
+      # Emergency self-approval (needs the switch above): a manager approves their own request up to the VND limit, with a reason. Off unless "1" or "true".
+      DXOS_EMERGENCY_SELF_APPROVAL: ${DXOS_EMERGENCY_SELF_APPROVAL:-}
+      DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND: ${DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND:-}
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}

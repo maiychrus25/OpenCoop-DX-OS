@@ -244,7 +244,7 @@ export async function notifyCampaignCreated(htxCode: string, campaignId: string)
 }
 
 /** The decision use case as both channels run it: a decision also moves a draft campaign that holds the item to partial (M7). */
-export function decisionUseCase(): DecideProposalUseCase {
+export function decisionUseCase(stepUp?: () => Promise<void>): DecideProposalUseCase {
   return new DecideProposalUseCase(
     new PrismaProposalRepository(),
     undefined,
@@ -252,7 +252,8 @@ export function decisionUseCase(): DecideProposalUseCase {
     new PrismaCampaignRepository(),
     new PrismaImprovementRepository(),
     undefined,
-    proposalReplies()
+    proposalReplies(),
+    stepUp
   )
 }
 

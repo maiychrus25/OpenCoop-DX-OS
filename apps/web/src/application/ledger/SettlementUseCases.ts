@@ -6,6 +6,7 @@ import { ConflictError, DomainError, ForbiddenError, NotFoundError } from '@/dom
 import type { ZaloEvent } from '@/domain/zalo/zalo-events'
 import type { SettlementPort, SlipSource } from '@/domain/ledger/ports/SettlementPort'
 import type { LedgerEntryView, LineView, PaymentMethod, PeriodView } from '@/domain/ledger/views'
+import { requireSecondPerson, type SecondPersonGrant } from '@/lib/flags/two-person-money'
 import { bankByBin, maskAccount, payload, transferNote } from '@/domain/payment/vietqr'
 import { vnDayOf } from '@/application/agent/campaign/vn-day'
 import { dong, raiseZaloEvents, type ZaloEventSink } from '@/application/zalo/zalo-events'
@@ -161,8 +162,9 @@ function settlementEvents(htxCode: string, detail: PeriodDetail): ZaloEvent[] {
 export class RecordPayoutUseCase {
   constructor(private readonly port: SettlementPort, private readonly clock: () => Date = () => new Date()) {}
 
-  async execute(actor: SettlementActor, periodId: string, lineId: string, input: { method: PaymentMethod; ref?: string }): Promise<LineView> {
+  async execute(actor: SettlementActor, periodId: string, lineId: string, input: { method: PaymentMethod; ref?: string }, grant?: SecondPersonGrant): Promise<LineView> {
     if (!isStaff(actor)) throw new ForbiddenError('Forbidden')
+    requireSecondPerson(grant)
     const outcome = await this.port.payLine({
       htxProfileId: actor.htxProfileId,
       htxCode: actor.htxCode,
@@ -170,7 +172,7 @@ export class RecordPayoutUseCase {
       lineId,
       method: input.method,
       ref: input.ref?.trim() || null,
-      userId: actor.userId,
+      userId: grant?.recordedBy ?? actor.userId,
       at: this.clock(),
     })
     if (outcome.kind === 'not_found') throw new NotFoundError('Không tìm thấy dòng quyết toán')
@@ -183,15 +185,16 @@ export class RecordPayoutUseCase {
 export class CreateLedgerAdjustmentUseCase {
   constructor(private readonly port: SettlementPort) {}
 
-  async execute(actor: SettlementActor, input: { household_id: string; amount_vnd: string; reason: string }): Promise<LedgerEntryView> {
+  async execute(actor: SettlementActor, input: { household_id: string; amount_vnd: string; reason: string }, grant?: SecondPersonGrant): Promise<LedgerEntryView> {
     if (actor.role !== 'manager') throw new ForbiddenError('Forbidden')
+    requireSecondPerson(grant)
     const entry = await this.port.addAdjustment({
       htxProfileId: actor.htxProfileId,
       htxCode: actor.htxCode,
       householdId: input.household_id,
       amountVnd: BigInt(input.amount_vnd),
       reason: input.reason,
-      userId: actor.userId,
+      userId: grant?.recordedBy ?? actor.userId,
     })
     if (!entry) throw new NotFoundError('Không tìm thấy hộ')
     return entry

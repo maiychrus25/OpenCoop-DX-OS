@@ -37,6 +37,10 @@ export interface ProposalFilter {
   kinds?: string[]
   /** One agent's proposals, e.g. the A1 journal review. */
   agent?: string
+  /** Only what this user asked for. */
+  requestedBy?: string
+  /** Keep an open proposal past its expiry (the lazy `proposed` row); the requester's own list shows it as expired. */
+  includeLapsed?: boolean
   limit: number
 }
 
@@ -58,6 +62,8 @@ export interface ProposalDecisionRecord {
   autopilot?: { actor: string; enabledBy: string }
   /** The rules and digest of the evaluation made at decision time, recorded in the audit details of the claim. */
   policy?: PolicyAudit
+  /** A money request approved by its own requester under the emergency rule: the claim also records `money.emergency_self_approval`. */
+  emergency?: { requesterId: string; subjectIds: string[]; amountVnd: string; limitVnd: string; reason: string }
 }
 
 /** Who acted and on what, recorded in the audit details of an execution outcome. */

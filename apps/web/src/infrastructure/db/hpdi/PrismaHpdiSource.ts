@@ -5,6 +5,7 @@ import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutop
 import { MATCH_WINDOW_MS } from '@/domain/agent/autopilot'
 import type { HpdiRawMetrics } from '@/domain/hpdi/hpdi-maturity'
 import type { HpdiSource } from '@/domain/hpdi/ports/HpdiSource'
+import { humanRequestKinds } from '@/application/agent/action-catalog'
 import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import { logger } from '@/lib/logger'
 
@@ -61,7 +62,8 @@ export class PrismaHpdiSource implements HpdiSource {
         FROM platform.agent_proposals
         WHERE htx_code = ${htxCode} AND decided_at >= ${from}
           AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
-          AND decision_channel IS DISTINCT FROM 'autopilot'`,
+          AND decision_channel IS DISTINCT FROM 'autopilot'
+          AND kind <> ALL(${humanRequestKinds()}::text[])`,
       { decided: 0, approved: 0 }),
     ])
     return {

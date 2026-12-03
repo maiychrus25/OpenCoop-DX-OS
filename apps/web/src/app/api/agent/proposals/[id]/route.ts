@@ -7,6 +7,8 @@ import { auth } from '@/auth'
 import { canSeeKind, ensureAppActions, getAction, isApproverRole } from '@/application/agent/action-catalog'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
 import { proposalItem } from '@/application/agent/proposal-item'
+import { derivedRequestStatus, isMoneyRequest } from '@/application/agent/money-request-status'
+import { isMoneyRequestWritten } from '@/infrastructure/db/agent/PrismaMoneyRequestReader'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
 import { NotFoundError } from '@/domain/errors'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
@@ -37,9 +39,13 @@ async function getAgentProposal(_request: Request, context: unknown) {
   if (!proposal) throw new NotFoundError('Không tìm thấy đề xuất')
 
   await ensureAppActions(proposal.kind)
-  if (!canSeeKind(getAction(proposal.kind, tenant.htxCode), tenant.role)) throw new NotFoundError('Không tìm thấy đề xuất')
+  // The sender of a money request may read it (read only) even when their role does not decide that kind.
+  const own = isMoneyRequest(proposal.kind) && proposal.requestedBy === tenant.userId
+  if (!own && !canSeeKind(getAction(proposal.kind, tenant.htxCode), tenant.role)) throw new NotFoundError('Không tìm thấy đề xuất')
   const labels = await loadJournalSubjects([proposal], tenant.htxProfileId)
-  return NextResponse.json({ data: proposalItem(proposal, tenant, labels) })
+  const item = proposalItem(proposal, tenant, labels)
+  if (!isMoneyRequest(proposal.kind)) return NextResponse.json({ data: item })
+  return NextResponse.json({ data: { ...item, status: await derivedRequestStatus(proposal, new Date(), isMoneyRequestWritten) } })
 }
 
 export const GET = withErrorHandler(getAgentProposal)

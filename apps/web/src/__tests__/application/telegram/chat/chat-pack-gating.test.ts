@@ -115,6 +115,15 @@ describe('tea chat work needs the tea-core pack (spec §9)', () => {
     expect(repo.setFlow).not.toHaveBeenCalled()
   })
 
+  test('a money kind named by the assistant starts no flow in chat', async () => {
+    const { engine, repo } = build()
+    for (const name of ['ticket.void', 'settlement.payout', 'ledger.adjust']) {
+      const intent = await engine.applyIntent(TEA, { type: 'action', name, args: {} }, NOW)
+      expect(intent[0].text).not.toContain('Đã gửi')
+    }
+    expect(repo.setFlow).not.toHaveBeenCalled()
+  })
+
   test('the menu button of a tea tool is refused too', async () => {
     const today = { ...journalTool, name: 'today', titleVi: 'Hôm nay' } as unknown as ChatTool
     const eng = new ChatEngine({ repo: { deleteConversation: jest.fn(), conversationOf: jest.fn() } as never, tools: [today], actions: [], photos: {} as never, requests: {} as never, callbackKey: KEY, proposalMessages: jest.fn(async () => []) })
