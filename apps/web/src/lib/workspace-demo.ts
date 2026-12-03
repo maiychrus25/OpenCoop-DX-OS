@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import type { DataProvenance } from '@/domain/shared/data-provenance'
+
 /** Deployments that may show the demo. Anything else (missing, empty, production, staging, ...) means off. */
 const DEMO_DEPLOYMENTS: readonly string[] = ['dev', 'demo']
 
@@ -14,4 +16,12 @@ export function isWorkspaceDemoEnabled(): boolean {
   const flag = (process.env.DXOS_WORKSPACE_DEMO ?? '').trim().toLowerCase()
   const deployment = process.env.DXOS_DEPLOYMENT ?? ''
   return (flag === '1' || flag === 'true') && DEMO_DEPLOYMENTS.includes(deployment)
+}
+
+/**
+ * Provenance of measured Vitality data. real = records observed in this cooperative's tables on a production deployment
+ * (DXOS_DEPLOYMENT is exactly "production"); anything else (dev, demo, staging, missing) may hold seeded data, so it is synthetic.
+ */
+export function measuredDataProvenance(): DataProvenance {
+  return (process.env.DXOS_DEPLOYMENT ?? '') === 'production' ? 'real' : 'synthetic'
 }

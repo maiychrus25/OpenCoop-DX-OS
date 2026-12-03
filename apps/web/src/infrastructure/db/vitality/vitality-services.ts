@@ -8,8 +8,14 @@ import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaPropos
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 import { PostgresOrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import type { VitalityUnavailable } from '@/domain/vitality/organization-vitality'
+import { logger } from '@/lib/logger'
 
-export async function loadOrganizationVitality(htxCode: string, orgName?: string): Promise<VitalityOverview | null> {
+/** A typed `unavailable` result when the source cannot be read: callers show it, they never treat it as "no data". */
+export async function loadOrganizationVitality(
+  htxCode: string,
+  orgName?: string,
+): Promise<VitalityOverview | VitalityUnavailable> {
   try {
     const resolvedName =
       orgName ||
@@ -19,8 +25,9 @@ export async function loadOrganizationVitality(htxCode: string, orgName?: string
       new PostgresOrganizationVitalityReader(),
       new PrismaStrategyPlanRepository(),
     ).execute(htxCode, resolvedName)
-  } catch {
-    return null
+  } catch (error) {
+    logger.error('Organization vitality could not be read', { error })
+    return { unavailable: true, reason: 'source_error' }
   }
 }
 

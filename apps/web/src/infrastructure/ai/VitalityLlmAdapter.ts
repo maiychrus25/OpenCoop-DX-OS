@@ -31,10 +31,12 @@ export interface VitalityStrategyAdvisor {
 
 const SYSTEM_PROMPT = [
   'Bạn là Cố vấn Chiến lược AI cho doanh nghiệp và hợp tác xã trên nền tảng OpenCoop.',
-  'Dựa trên điểm sức sống 5 trụ cột (Tài chính, Nhân sự, Vận hành & Tài sản, Khách hàng & Thị trường, Nhịp Quyết định) và các chỉ số mục tiêu đã tính từ dữ liệu thật:',
+  'Dựa trên điểm sức sống 5 trụ cột (Tài chính, Nhân sự, Vận hành & Tài sản, Khách hàng & Thị trường, Nhịp Quyết định) và các chỉ số mục tiêu tính từ dữ liệu có trạng thái data_status được cung cấp (real = bản ghi quan sát được trong hệ thống của tổ chức trên triển khai production; synthetic = dữ liệu mô phỏng/demo, không phải thực tế; insufficient_evidence = chưa đủ bằng chứng). Không gọi dữ liệu synthetic là dữ liệu thật:',
   '1) Viết 1-2 câu chẩn đoán ngắn gọn (diagnosis_vi) đúng thực trạng sức sống.',
   '2) Đưa ra 3-5 ưu tiên chiến lược (priorities) ngắn gọn, hành động được ngay trong quý.',
   '3) Đưa ra 2-4 sáng kiến cụ thể (initiatives) với kind thuộc ["miniapp","training","partner","expand","outside"].',
+  'Trụ cột có status "no_data" chưa có điểm vì thiếu dữ liệu: không suy đoán điểm cho trụ cột đó và không coi là 0.',
+  'Nếu có overall_note "Chưa đủ dữ liệu vận hành" thì chưa có điểm tổng: ưu tiên đề xuất thu thập bằng chứng nền tảng, không giả định điểm. Điểm tổng (nếu có) không phải điểm chính thức.',
   'Chỉ dùng số liệu được cung cấp, không bịa thêm số. Trả lời ĐÚNG 1 đối tượng JSON có các khóa: diagnosis_vi, priorities, initiatives.',
 ].join('\n')
 
@@ -100,14 +102,19 @@ export class VitalityLlmAdapter implements VitalityStrategyAdvisor {
     const userPayload = JSON.stringify({
       organization: orgName,
       season,
-      overall_score: snapshot.overallScore,
+      // A withheld composite is not sent at all (no null, no 0); a published one is labelled as not official.
+      data_status: snapshot.dataStatus,
+      ...(snapshot.overallScore !== null
+        ? { overall_score: snapshot.overallScore, overall_score_note: 'không phải điểm chính thức' }
+        : { overall_note: 'Chưa đủ dữ liệu vận hành' }),
+      measured_pillars: `${snapshot.coverage.measuredPillars}/${snapshot.coverage.totalPillars}`,
       vitality_state: snapshot.stateLabelVi,
-      pillars: snapshot.pillars.map((p) => ({
-        name: p.nameVi,
-        score: p.score,
-        status: p.status,
-        basis: p.basisVi,
-      })),
+      pillars: snapshot.pillars.map((p) =>
+        // A pillar without a score (no evidence or a failed source) is "no data" with its code, never a score and never 0.
+        p.score === null
+          ? { name: p.nameVi, status: 'no_data', reason_code: p.reasonCode, reason: p.reasonVi, data_status: p.dataStatus }
+          : { name: p.nameVi, score: p.score, status: p.status, basis: p.basisVi, data_status: p.dataStatus },
+      ),
       goals: base.goals,
     })
 

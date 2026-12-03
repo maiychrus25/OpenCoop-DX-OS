@@ -5,6 +5,8 @@ import React from 'react'
 import Link from 'next/link'
 import { ArrowRight, LayoutGrid } from 'lucide-react'
 import type { VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
+import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
+import { compositeLabelVi, isVitalityUnavailable, type VitalityUnavailable } from '@/domain/vitality/organization-vitality'
 import { EmptyState } from '@/components/ui'
 import { NoticesAndWeather } from '@/components/features/dashboard/NoticesAndWeather'
 import { VitalityStrategyPanel } from '@/components/features/vitality/VitalityStrategyPanel'
@@ -146,7 +148,7 @@ export function CoreDashboard({
   userName: string
   htxName: string
   cards: AppCard[]
-  vitalityData?: VitalityOverview | null
+  vitalityData?: VitalityOverview | VitalityUnavailable | null
 }) {
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
@@ -182,12 +184,23 @@ export function CoreDashboard({
 
       {role === 'manager' && vitalityData && <VitalityStrategyPanel initialData={vitalityData} />}
 
-      {role !== 'manager' && vitalityData && (
+      {role !== 'manager' && vitalityData && isVitalityUnavailable(vitalityData) && (
+        <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
+          <div className={styles.pulseInfo}>
+            <strong>Sức sống tổ chức: Không đọc được dữ liệu</strong>
+          </div>
+        </section>
+      )}
+
+      {role !== 'manager' && vitalityData && !isVitalityUnavailable(vitalityData) && (
         <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
           <div className={styles.pulseInfo}>
             <strong>
-              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100` : 'Đang khởi tạo'} ·{' '}
-              {vitalityData.snapshot.stateLabelVi}
+              Sức sống tổ chức: {vitalityData.snapshot.overallScore !== null ? `${vitalityData.snapshot.overallScore}/100 (${compositeLabelVi(vitalityData.snapshot.coverage)})` : 'Chưa đủ dữ liệu'} ·{' '}
+              {/* With a composite the label already says X/5 trụ cột; without one the coverage is shown here, once. */}
+              {vitalityData.snapshot.overallScore === null &&
+                `${vitalityData.snapshot.coverage.measuredPillars}/${vitalityData.snapshot.coverage.totalPillars} trụ cột · `}
+              {DATA_PROVENANCE_LABELS_VI[vitalityData.snapshot.dataStatus]} · {vitalityData.snapshot.stateLabelVi}
             </strong>
             <span>{vitalityData.snapshot.diagnosisVi}</span>
           </div>

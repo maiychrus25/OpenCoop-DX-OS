@@ -13,10 +13,12 @@ import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository
 import type { StrategyPlanRepository } from '@/domain/agent/ports/StrategyPlanRepository'
 import type { EvidenceRow } from '@/domain/agent/proposal'
 import { seasonOfDay, type StrategyPlan } from '@/domain/agent/strategy'
-import { computeVitalitySnapshot, type VitalitySnapshot } from '@/domain/vitality/organization-vitality'
+import { compositeLabelVi, computeVitalitySnapshot, type VitalitySnapshot } from '@/domain/vitality/organization-vitality'
 import type { VitalityStrategyAdvisor } from '@/infrastructure/ai/VitalityLlmAdapter'
 import type { OrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
+import { measuredDataProvenance } from '@/lib/workspace-demo'
 
 export interface SerializedStrategyPlan {
   id: string
@@ -153,7 +155,7 @@ export class GetOrganizationVitalityUseCase {
       this.plans.adoptedFor(htxCode, season),
       this.findOpenDraft(htxCode, season),
     ])
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, measuredDataProvenance())
     return {
       htxCode,
       orgName,
@@ -179,7 +181,7 @@ export class GenerateVitalityStrategyUseCase {
     const now = input.now ?? new Date()
     const season = seasonOfDay(vnDayOf(now))
     const raw = await this.deps.reader.read(input.htxCode, now)
-    const snapshot = computeVitalitySnapshot(raw)
+    const snapshot = computeVitalitySnapshot(raw, measuredDataProvenance())
 
     const findOpenDraft = this.deps.findOpenDraft ?? defaultFindOpenDraft
     const supersedeOpenDraft = this.deps.supersedeOpenDraft ?? defaultSupersedeOpenDraft
@@ -202,7 +204,16 @@ export class GenerateVitalityStrategyUseCase {
       }
     }
 
-    const inputHash = sha256Hex(canonicalJson({ htxCode: input.htxCode, season, score: snapshot.overallScore, state: snapshot.state }))
+    // A withheld composite stays out of the hash; coverage takes its place so a change of evidence still changes the hash.
+    const inputHash = sha256Hex(
+      canonicalJson({
+        htxCode: input.htxCode,
+        season,
+        ...(snapshot.overallScore !== null ? { score: snapshot.overallScore } : {}),
+        coverage: snapshot.coverage.measuredPillars,
+        state: snapshot.state,
+      }),
+    )
     const run = await this.deps.runs.start({
       htxCode: input.htxCode,
       agent: 'strategy',
@@ -267,7 +278,11 @@ export class GenerateVitalityStrategyUseCase {
         agent: 'strategy',
         kind: 'strategy.adopt',
         payload: { plan_id: plan.id },
-        reasonVi: `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore ?? '—'}/100 · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
+        // A withheld composite means the model's text is not trusted to be score-free: the snapshot's own diagnosis is stored.
+        reasonVi:
+          snapshot.overallScore === null
+            ? `Chưa đủ dữ liệu (${snapshot.coverage.measuredPillars}/${snapshot.coverage.totalPillars} trụ cột) · ${snapshot.diagnosisVi}`
+            : `Chiến lược ${season} từ Sức sống Tổ chức (${snapshot.overallScore}/100, ${compositeLabelVi(snapshot.coverage)}, ${DATA_PROVENANCE_LABELS_VI[snapshot.dataStatus]} · ${snapshot.stateLabelVi}): ${synthesized.diagnosisVi}`,
         evidence: { rows: [row], sha256: evidenceDigest([row]) },
         origin: 'agent',
         now,
@@ -301,7 +316,7 @@ export class GenerateVitalityStrategyUseCase {
       htxCode: input.htxCode,
       orgName: input.orgName,
       season,
-      snapshot: { ...snapshot, diagnosisVi: synthesized.diagnosisVi },
+      snapshot: snapshot.overallScore === null ? snapshot : { ...snapshot, diagnosisVi: synthesized.diagnosisVi },
       adoptedPlan: serializeStrategyPlan(adoptedPlan),
       draftPlan: serializeStrategyPlan(draftPlan),
       pendingProposalId: createdProposalId,
