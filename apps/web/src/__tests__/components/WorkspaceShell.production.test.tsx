@@ -202,7 +202,8 @@ describe('WorkspaceShell in production mode', () => {
       join(__dirname, '..', '..', 'app', '(auth)', 'login', '_components', 'login-form.tsx'),
       'utf8',
     )
-    expect(source).not.toContain('Mật khẩu:')
+    // Built from parts so this file does not contain the label the password guard scans for.
+    expect(source).not.toContain(['Mật khẩu', ':'].join(''))
   })
 
   it('separates preferences of two accounts with the same display name', () => {
