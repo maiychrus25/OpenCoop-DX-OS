@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release-manifest.sh"
 SERVICES = ["web", "disease-api", "postgres", "dxos-scanner", "migrate", "dxos-ingest", "dxos-agent", "dxos-telegram", "dxos-zalo", "dxos-outbox"]
 FLAG_NAMES = {
-    "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
+    "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_EXTERNAL_LLM", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
     "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG",
 }
 CANARY = "canary-secret-value-9f3a"
@@ -62,9 +62,9 @@ def container_env(service):
     """Config.Env of a stub container: the flags as the container really runs them (differs from the compose config on purpose)."""
     env = ["PATH=/usr/bin", f"AUTH_SECRET={CANARY}", f"OUTSIDE_ALLOWLIST_TOKEN={CANARY}"]
     if service == "web":
-        env += ["DXOS_LABS=true", "DXOS_AGENT_PROVIDER=ollama", "DXOS_APP_PUBLIC_LIMIT=300=x"]
+        env += ["DXOS_LABS=true", "DXOS_AGENT_PROVIDER=ollama", "DXOS_APP_PUBLIC_LIMIT=300=x", "DXOS_EXTERNAL_LLM=true"]
     if service == "dxos-agent":
-        env += ["DXOS_LABS=", "DXOS_AGENT_PROVIDER=openai"]
+        env += ["DXOS_LABS=", "DXOS_AGENT_PROVIDER=openai", "DXOS_EXTERNAL_LLM="]
     return env
 
 
@@ -175,6 +175,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
     m = manifest(run())
     assert {(f["service"], f["name"]) for f in m["flags"]} == {
         ("web", "DXOS_LABS"), ("dxos-agent", "DXOS_LABS"), ("web", "DXOS_AGENT_PROVIDER"), ("dxos-agent", "DXOS_AGENT_PROVIDER"),
+        ("web", "DXOS_EXTERNAL_LLM"), ("dxos-agent", "DXOS_EXTERNAL_LLM"),
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
         ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
     }
@@ -183,6 +184,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
     # services are not merged: web and the agent disagree and both are recorded
     assert flag(m, "dxos-agent", "DXOS_LABS")["value"] == ""
     assert flag(m, "dxos-agent", "DXOS_AGENT_PROVIDER")["value"] == "openai"
+    assert flag(m, "web", "DXOS_EXTERNAL_LLM")["value"] == "true" and flag(m, "dxos-agent", "DXOS_EXTERNAL_LLM")["value"] == ""
     assert flag(m, "web", "DXOS_APP_PUBLIC_LIMIT")["value"] == "300=x"  # only the first "=" splits
     # a container that lacks the name: ""
     assert flag(m, "keycloak", "DXOS_DEMO_REALM")["value"] == "" and flag(m, "keycloak", "DXOS_DEMO_REALM")["source"] == "container"

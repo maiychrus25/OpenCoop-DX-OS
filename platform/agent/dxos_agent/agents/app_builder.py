@@ -14,7 +14,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient, GatewayHTTPError
-from ..providers.base import LLMMessage, LLMProvider, compute_input_hash
+from ..providers.base import LLMMessage, LLMProvider, compute_input_hash, external_llm_enabled
 from ..providers.pricing import estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER
 
@@ -39,6 +39,10 @@ STOPWORDS = frozenset(
 )
 NEEDS_KEY_REASON_VI = (
     "Viết app mới cần khoá Claude hoặc Codex mà HTX chưa bật. Trước mắt có thể dùng Sổ tự tạo mẫu trống để ghi dữ liệu."
+)
+SWITCH_OFF_REASON_VI = (
+    "Viết app mới cần gửi yêu cầu cho Claude hoặc Codex, nhưng công tắc AI bên ngoài (DXOS_EXTERNAL_LLM) đang tắt. "
+    "Trước mắt có thể dùng Sổ tự tạo mẫu trống để ghi dữ liệu."
 )
 PROMPT_HEAD = (
     "Bạn là trợ lý của hợp tác xã, nhận yêu cầu một phần mềm từ quản lý. Chọn cách rẻ nhất làm được việc: "
@@ -350,7 +354,7 @@ def _handle(gateway: CoreGatewayClient, req: Mapping[str, Any], providers: Seque
         if target is None:
             log.warning("A12 request %s needs code and no book template exists", request_id)
             return False
-        gateway.post_app_route(request_id, {"path": "book", "target": target, "reason_vi": NEEDS_KEY_REASON_VI})
+        gateway.post_app_route(request_id, {"path": "book", "target": target, "reason_vi": NEEDS_KEY_REASON_VI if external_llm_enabled() else SWITCH_OFF_REASON_VI})
     return True
 
 

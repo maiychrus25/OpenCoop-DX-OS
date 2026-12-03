@@ -149,6 +149,12 @@ jobs:
           set_env DXOS_MQTT_DEVICES "TC:$A,LB:$B,ST:$C,BT:$D"
           set_env AUTH_URL "http://localhost:3000"
           set_env KC_PUBLIC_ISSUER "http://localhost:8080/realms/agrimarket"
+          # Evidence bundle signing key: the production web answers 503 for the bundle without it. A fresh Ed25519 PEM on one line with literal \n
+          # (the signer turns them back into newlines); single-quoted because the header has spaces, which Compose --env-file keeps literally and
+          # `source` reads as one word. The base64 body line is the secret: masked, kept in secrets.txt, and re-drawn while it holds a "/" (the scrub uses sed s/value/***/).
+          while :; do EVPEM="$(openssl genpkey -algorithm ed25519)"; EVBODY="$(sed -n 2p <<<"$EVPEM")"; case "$EVBODY" in */*) ;; *) break ;; esac; done
+          echo "::add-mask::$EVBODY"; echo "$EVBODY" >> "$RUNNER_TEMP/secrets.txt"
+          set_env DXOS_EVIDENCE_SIGNING_KEY "'${EVPEM//$'\n'/\\n}'"
           # Guard: every non-comment line is KEY=value and no mask command leaked into the file.
           if grep -vE '^(#|$)' docker/.env.local | grep -vqE '^[A-Za-z_][A-Za-z0-9_]*=' || grep -q 'add-mask' docker/.env.local; then
             echo "docker/.env.local is malformed" >&2; exit 1
