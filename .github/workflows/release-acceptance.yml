@@ -199,7 +199,8 @@ jobs:
 
       # Real logins and API calls against the running stack: project `release` exists only when RELEASE_E2E is set.
       # The Keycloak admin credentials reach the spec as environment variables and are never printed.
-      # Two runs in a fixed order: release-auth creates the cooperatives, the fixture step needs them, release-public needs the fixture.
+      # Three runs in a fixed order: release-auth creates the cooperatives, the lots fixture needs them and release-public needs it, release-session (last:
+      # it changes the realm's access token lifespan for one test and puts it back) needs the staff tasks fixture.
       - name: Browser probes (release project, accounts)
         shell: bash
         working-directory: apps/web
@@ -228,6 +229,24 @@ jobs:
           set -a; source ../../docker/.env.local; set +a
           set -o pipefail
           npx playwright test --project=release --reporter=list release-public 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
+      # Two fake staff tasks (one per cooperative) for the cross-cooperative probe; no web route creates a staff task.
+      - name: Load the release staff tasks fixture
+        shell: bash
+        run: |
+          docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/tests/fixtures/release-staff-tasks.sql
+
+      - name: Browser probes (release project, dead session and cross-cooperative refusals)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -a; source ../../docker/.env.local; set +a
+          set -o pipefail
+          npx playwright test --project=release --reporter=list release-session 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
 
       - name: Collect compose logs
         if: always()
