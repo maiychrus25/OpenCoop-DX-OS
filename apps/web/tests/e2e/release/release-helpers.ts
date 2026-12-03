@@ -69,3 +69,22 @@ export async function enableUser(id: string) {
   })
   if (!res.ok) throw new Error(`Keycloak enable failed with ${res.status}`)
 }
+
+const REALM_URL = `${KEYCLOAK}/admin/realms/agrimarket`
+
+/** Sets the realm's access token lifespan (seconds) and returns the value it had. Used by release-session.spec.ts only. */
+export async function setAccessTokenLifespan(seconds: number): Promise<number> {
+  const headers = { Authorization: `Bearer ${await adminToken()}`, 'Content-Type': 'application/json' }
+  const read = await fetch(REALM_URL, { headers })
+  if (!read.ok) throw new Error(`Keycloak realm read failed with ${read.status}`)
+  const previous = ((await read.json()) as { accessTokenLifespan: number }).accessTokenLifespan
+  const res = await fetch(REALM_URL, { method: 'PUT', headers, body: JSON.stringify({ accessTokenLifespan: seconds }) })
+  if (!res.ok) throw new Error(`Keycloak realm update failed with ${res.status}`)
+  return previous
+}
+
+/** Ends every Keycloak session of the user, as an administrator does with "Sign out" on the user's Sessions tab. */
+export async function endUserSessions(id: string) {
+  const res = await fetch(`${REALM_URL}/users/${id}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${await adminToken()}` } })
+  if (!res.ok) throw new Error(`Keycloak user logout failed with ${res.status}`)
+}

@@ -23,6 +23,9 @@ CA_SID=""
 CA_PRIOR=$(psql_app "select enabled from platform.agent_settings where htx_code='TC' and agent='customer_care'")
 CA_PRIOR_CHOICE=$(psql_app "select provider || '|' || coalesce(model, '') from platform.agent_settings where htx_code='TC' and agent='customer_care'")
 CA_T0=$(psql_app "select now()")
+# Two lots of TC for the trace-link probe (W3-11): one READY (no public page yet) and one QR_EXPORTED. Codes without digits, so no redaction touches them.
+CA_LOT_READY="TC-PROBE-READY"
+CA_LOT_QR="TC-PROBE-QR"
 
 # Restores what this smoke changed. The customer's session goes first: its messages and care requests follow it
 # (ON DELETE CASCADE). The events in core.outbox are append-only and hold ids only, so they stay.
@@ -30,6 +33,7 @@ care_rows_cleanup() {
   psql_app "delete from platform.telegram_outbox where chat_id=$TG_CUSTOMER" >/dev/null 2>&1 || true
   psql_app "delete from platform.chat_sessions where htx_code='TC' and channel='telegram' and external_user_id='$TG_CUSTOMER'" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_runs where htx_code='TC' and agent='customer_care' and started_at >= '$CA_T0'" >/dev/null 2>&1 || true
+  psql_app "delete from lots where id in ('lot_probe_ready', 'lot_probe_qr')" >/dev/null 2>&1 || true
 }
 care_cleanup() {
   care_rows_cleanup
@@ -111,6 +115,10 @@ CA_MGR_SUB="$(python3 -c 'import base64, json, sys; p = sys.argv[1].split(".")[1
 # A leftover of an interrupted run would make "one conversation" false.
 care_rows_cleanup
 
+psql_app "insert into lots (id, lot_code, commodity, harvest_date, status, htx_profile_id, updated_at) values
+  ('lot_probe_ready', '$CA_LOT_READY', 'Chè', now(), 'READY', (select id from htx_profiles where htx_code = 'TC'), now()),
+  ('lot_probe_qr', '$CA_LOT_QR', 'Chè', now(), 'QR_EXPORTED', (select id from htx_profiles where htx_code = 'TC'), now())" >/dev/null
+
 # (a) The manager turns care on for TC.
 CA_R="$(care_web smoke_manager_tc manager PUT /api/agent/settings/care '{"enabled":true}')"
 assert_eq "$(care_status "$CA_R")" "200" "(a) the manager turns customer care on (PUT /api/agent/settings/care)"
@@ -155,6 +163,25 @@ case "$CA_KIND" in
 esac
 assert_eq "$(care_llm_saw "$CA_MARK")" "1" "(c) the agent asked the LLM stub (not the local model) about the customer's sentence"
 
+# (c2) Trace links (release gate row 7): the customer names both lots. The grounding lists both, but only the QR_EXPORTED one has a link
+# (grounding.ts: url is null unless the status is QR_EXPORTED); the stub copies what the grounding shows, so the reply links the exported
+# lot only. A {lot_link:...} for the READY lot would be refused by the guard (guard.ts) and the session handed off, so the reply is queued
+# only if no READY link was asked for; the "3 0" in (d) counts this reply.
+tg_text "$TG_CUSTOMER" "Cho hỏi lô $CA_LOT_READY và lô $CA_LOT_QR smokelots $CA_MARK"
+wait_psql "select count(*) from platform.chat_messages where session_id='$CA_SID' and role='assistant'" "2" 45 \
+  || fail "(c2) no reply about the lots within 90 s (session: $(psql_app "select status from platform.chat_sessions where id='$CA_SID'"))"
+CA_LOT_G="$(psql_app "select grounding::text from platform.care_requests where session_id='$CA_SID' order by created_at desc limit 1")"
+assert_eq "$(python3 -c '
+import json, sys
+lots = {l["code"]: l["url"] for l in json.loads(sys.argv[1]).get("lots") or []}
+ready, qr = sys.argv[2], sys.argv[3]
+print("ok" if ready in lots and lots[ready] is None and (lots.get(qr) or "").endswith("/q/" + qr) else "bad")' "$CA_LOT_G" "$CA_LOT_READY" "$CA_LOT_QR")" "ok" \
+  "(c2) the grounding lists the READY lot without a link and the QR_EXPORTED lot with its /q link"
+CA_LOT_OUT="$(psql_app "select text from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' order by created_at desc limit 1")"
+case "$CA_LOT_OUT" in *"/q/$CA_LOT_QR"*) pass "(c2) the queued reply carries the /q link of the exported lot" ;; *) fail "(c2) the queued reply has no /q/$CA_LOT_QR: $CA_LOT_OUT" ;; esac
+case "$CA_LOT_OUT" in *"$CA_LOT_READY"*) pass "(c2) the queued reply names the READY lot too, so its missing link is the rule and not an omitted lot" ;; *) fail "(c2) the queued reply does not name $CA_LOT_READY: $CA_LOT_OUT" ;; esac
+assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and text like '%/q/$CA_LOT_READY%'")" "0" "(c2) no queued message has a trace link of the READY lot"
+
 # (d) A reply with a digit outside a placeholder sends nothing and hands the session to a person.
 CA_REPLIES=$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply'")
 tg_text "$TG_CUSTOMER" "smokebad hỏi giá $CA_MARK"
@@ -164,7 +191,7 @@ assert_eq "$(psql_app "select status from platform.care_requests where session_i
 # The refused text never reaches the customer: the only new reply is the fixed handoff note (CARE_HANDOFF_NOTE), sent once.
 assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply'")" "$((CA_REPLIES + 1))" "(d) a reply with a digit queued only the handoff note for the customer"
 assert_eq "$(psql_app "select text from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' order by created_at desc limit 1")" "Dạ, em đã chuyển tin nhắn của anh/chị tới cán bộ HTX. Anh/chị vui lòng chờ trong giây lát ạ." "(d) the customer gets the handoff note, not the refused reply"
-assert_eq "$(psql_app "select count(*) || ' ' || count(*) filter (where content like '%50000%') from platform.chat_messages where session_id='$CA_SID' and role='assistant'")" "2 0" "(d) the refused reply is not stored: the assistant turns are the first reply and the handoff note"
+assert_eq "$(psql_app "select count(*) || ' ' || count(*) filter (where content like '%50000%') from platform.chat_messages where session_id='$CA_SID' and role='assistant'")" "3 0" "(d) the refused reply is not stored: the assistant turns are the first reply, the lot reply and the handoff note"
 assert_eq "$(psql_app "select status || ' ' || coalesce(assigned_to, '-') from platform.chat_sessions where id='$CA_SID'")" "handed_off -" "(d) the session is handed_off and held by nobody yet"
 
 # (e) Staff: list, takeover (a second person gets 409), reply (only the holder).

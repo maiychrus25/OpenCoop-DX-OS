@@ -94,6 +94,46 @@ telegram_link_owner() {
   stub_inject "{\"update_id\": __UPDATE_ID__, \"message\": {\"message_id\": 1, \"chat\": {\"id\": $TG_OWNER, \"type\": \"private\"}, \"from\": {\"id\": $TG_OWNER}, \"text\": \"/start $TG_CODE\"}}"
 }
 
+# Links another Telegram account the way telegram_link_owner does, for a smoke user of any role: telegram_link_user <telegram user id>
+# <keycloak user> <role> <display name>. Sets TG_LINK_HASH (the code hash, for the caller's cleanup) and fails unless the welcome comes.
+telegram_link_user() {
+  local code sub
+  code="$(python3 -c 'import secrets; print(secrets.token_hex(4).upper())')"
+  TG_LINK_HASH="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$code")"
+  sub="$(python3 -c 'import base64, json, sys; p = sys.argv[1].split(".")[1]; p += "=" * (-len(p) % 4); print(json.loads(base64.urlsafe_b64decode(p))["sub"])' "$(user_token "$2")")"
+  [ -n "$sub" ] || fail "no token for $2 (telegram_link_user)"
+  psql_app "insert into platform.telegram_link_codes (code_hash, kind, user_id, user_name, role, htx_code, expires_at)
+    values ('$TG_LINK_HASH', 'user', '$sub', '$4', '$3', 'TC', now() + interval '10 minutes')" >/dev/null
+  stub_inject "{\"update_id\": __UPDATE_ID__, \"message\": {\"message_id\": 1, \"chat\": {\"id\": $1, \"type\": \"private\"}, \"from\": {\"id\": $1}, \"text\": \"/start $code\"}}"
+  wait_stub "any(x['method'] == 'sendMessage' and x['params'].get('chat_id') == $1 and 'Đã kết nối tài khoản' in x['params'].get('text', '') for x in c)" 30 \
+    || fail "$2 did not get the welcome after /start within 60 s"
+}
+
+# The bot's answer to "tìm <query>" from a linked account, in TG_SEARCH_REPLY: tg_search_reply <telegram user id> <query>. Call it directly, never
+# inside $(...): stub_inject counts TG_UPDATE_ID, a subshell loses the count, and the web drops a repeated update_id as already seen. Stub calls
+# are reset first. On no answer within 60 s it prints what the stub, the relay and the web saw (no secrets) and fails.
+tg_search_reply() {
+  TG_SEARCH_REPLY=""
+  stub_reset
+  stub_inject "{\"update_id\": __UPDATE_ID__, \"message\": {\"message_id\": 1, \"chat\": {\"id\": $1, \"type\": \"private\"}, \"from\": {\"id\": $1}, \"text\": \"tìm $2\"}}"
+  if ! wait_stub "any(x['method'] == 'sendMessage' and x['params'].get('chat_id') == $1 and 'Tìm kiếm' in x['params'].get('text', '') for x in c)" 30; then
+    echo "no search answer for chat $1 (update $TG_UPDATE_ID); Bot API stub calls for it:" >&2
+    stub_calls | python3 -c '
+import json, sys
+chat = int(sys.argv[1])
+for c in json.load(sys.stdin):
+    if c["params"].get("chat_id") == chat:
+        print("  ", c["method"], str(c["params"].get("text", ""))[:200].replace("\n", " | "))' "$1" >&2 || true
+    echo "relay and web logs (last 40 lines each, secret-like lines dropped):" >&2
+    $COMPOSE logs --no-color --tail 40 dxos-telegram web 2>&1 | grep -viE 'token|secret|password|authorization|bearer|cookie|key' >&2 || true
+    return 1
+  fi
+  TG_SEARCH_REPLY="$(stub_calls | python3 -c '
+import json, sys
+chat = int(sys.argv[1])
+print([c["params"]["text"] for c in json.load(sys.stdin) if c["method"] == "sendMessage" and c["params"].get("chat_id") == chat and "Tìm kiếm" in c["params"].get("text", "")][-1])' "$1")"
+}
+
 # webapp_session <telegram user id> <valid|tampered|nosession>: POSTs Mini App initData (signed with the smoke bot token) to the web's
 # session route from inside the web container, as smoke_manager_tc (a session cookie made with the web's own AUTH_SECRET).
 # Prints "<status> <error code or ->  <cookie set yes|no>".
