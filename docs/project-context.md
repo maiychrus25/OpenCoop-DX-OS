@@ -112,7 +112,7 @@ Next.js READS these tables; it NEVER writes them.
 
 5. **MinIO = pre-signed URLs.** Never expose MinIO endpoint to browser. Generate URLs in API routes.
 
-6. **CSS = Tailwind CSS v4 + CSS Custom Properties.** No inline styles. Design tokens trong `src/styles/globals.css`. Xem chi tiet: `docs/DESIGN.md`
+6. **CSS = Tailwind CSS v4 + CSS Custom Properties.** No inline styles. Design tokens trong `apps/web/src/styles/globals.css`. Xem chi tiet: `DESIGN.md`
 
 7. **n8n owns data ingestion.** Never add USDA/WTO/Open-Meteo calls in Next.js code.
 

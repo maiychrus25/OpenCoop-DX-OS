@@ -131,7 +131,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
     }
     const userId = location.substring(location.lastIndexOf('/') + 1);
 
-    // 3. Assign roles. TOTP is never forced: a user may turn it on in the Keycloak account page.
+    // 3. Assign roles. The realm's browser flow (not this adapter) asks the money roles for an OTP at their first login and farmer/officer only if they set one up.
     for (const role of roles) await this.assignRealmRole(userId, role, token);
 
     return userId;

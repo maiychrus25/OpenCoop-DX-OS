@@ -68,7 +68,7 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 ### Việc còn lại đã biết
 
-Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.
+Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/e2e/tools/store-screenshots.spec.ts` khi có stack đang chạy.
 
 ### Tài khoản quản trị nền tảng và TOTP (Keycloak)
 
