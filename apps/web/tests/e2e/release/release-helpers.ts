@@ -218,12 +218,21 @@ export async function dropWebSession(context: BrowserContext) {
  */
 export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: () => Promise<T>): Promise<T> {
   const real = await sessionCookie(context)
-  const session = await readSession(context)
-  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
-  await context.addCookies([{ ...real, value: forged }])
+  await ageSession(context, authTime)
   try {
     return await action()
   } finally {
     await context.addCookies([real])
   }
+}
+
+/**
+ * Leaves the context with the real session re-encoded with `authTime` (the stack's own secret), so the next money action is refused until a
+ * new sign-in replaces the cookie. Unlike withAuthTime, nothing puts the real cookie back: the page's own sign-in must keep its new session.
+ */
+export async function ageSession(context: BrowserContext, authTime: number) {
+  const real = await sessionCookie(context)
+  const session = await readSession(context)
+  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
+  await context.addCookies([{ ...real, value: forged }])
 }

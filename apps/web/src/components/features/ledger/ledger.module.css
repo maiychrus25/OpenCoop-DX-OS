@@ -314,3 +314,10 @@
   .reportDates { grid-template-columns: 1fr; }
   .reportDates label + label { border-left: 0; border-top: 1px solid var(--color-border-row); }
 }
+
+.reauthActions { display: flex; flex-wrap: wrap; flex-direction: row-reverse; justify-content: flex-start; gap: 8px; margin-top: 16px; }
+/* DOM order is primary then secondary, so Tab and the reading order match the stacked phone layout; the desktop row keeps the other ledger dialogs' look (primary on the right). */
+@media (max-width: 480px) {
+  .reauthActions { flex-direction: column; }
+  .reauthActions > * { width: 100%; }
+}
