@@ -6,6 +6,7 @@
 import { computeTicket } from '@/domain/weighing/ticket-math'
 import { settleHousehold, type SettleInput } from '@/domain/ledger/settlement'
 import { METRIC_CATALOG, findMetric } from '@/domain/metrics/catalog'
+import { isDataProvenance } from '@/domain/shared/data-provenance'
 import { openPayable, ratioOf } from '@/domain/metrics/formulas'
 import { GOLDEN as G } from './metrics-golden.fixture'
 
@@ -110,5 +111,16 @@ describe('metric catalog', () => {
     expect(findMetric('payable.open_total_vnd', 1)?.roles).toEqual(['manager', 'accountant'])
     expect(findMetric('northstar.settlement_line_ok_rate', 1)?.roles).toEqual(['manager'])
     expect(findMetric('leaf.net_kg', 2)).toBeUndefined()
+  })
+})
+
+describe('the six mandatory fields of a metric (PO decision 2026-12-04, item 9)', () => {
+  it.each(METRIC_CATALOG.map((m) => [`${m.id}@${m.version}`, m] as const))('%s has unit, window, source, owner, method version and data status', (_name, m) => {
+    for (const field of ['unit', 'window', 'source', 'owner', 'methodVersion'] as const) {
+      expect(typeof m[field]).toBe('string')
+      expect(m[field].trim()).not.toBe('')
+    }
+    expect(m.methodVersion).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(isDataProvenance(m.dataStatus)).toBe(true)
   })
 })

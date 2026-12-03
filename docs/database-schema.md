@@ -126,7 +126,7 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
 
 ### `metric_definitions`
-**Schema:** `core` (migration `20261204100000_metric_registry`; model `MetricDefinition`)
+**Schema:** `core` (migration `20261204062500_metric_registry_shadow`; model `MetricDefinition`)
 
 Định nghĩa chỉ số có phiên bản (WP16-02/03). Có 12 dòng gieo sẵn: mười chỉ số phiên bản 1 và hai công thức cũ `deprecated` (`payable.board_sum_legacy`, `ai.proposal_reject_rate_legacy`). Danh mục trong mã: `domain/metrics/catalog.ts`.
 
@@ -158,6 +158,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 | `published_by` | text | Nguồn ghi (ví dụ `scheduler`) |
 | `value`, `numerator`, `denominator` | numeric(24,4) | `value` có đúng khi `state = 'ok'` (CHECK); `missing`, `error`, `na` không bao giờ mang 0 |
 | `state` | text | `ok`, `missing`, `error`, `na` |
+| `data_status` | text | Nguyên tắc 9 của PO: `real`, `synthetic`, `insufficient_evidence` (kiểu `DataProvenance`); có CHECK |
 | `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |
 | `source_hash` | text | Băm các id và giá trị nguồn đã đọc; không rỗng |
 | `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
@@ -165,7 +166,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 
 Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán.
 
-**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204100000_metric_registry'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi.
+**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi.
 
 ### `households`
 **Schema:** `core`

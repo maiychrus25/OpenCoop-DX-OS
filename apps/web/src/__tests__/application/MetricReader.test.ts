@@ -123,6 +123,15 @@ describe('MetricReader', () => {
 
   it('reads the north star as na, with no value', async () => {
     const r = await new MetricReader(fakeSource()).read(as('manager'), 'northstar.settlement_line_ok_rate', 1, 'htx', null, AS_OF)
-    expect(r).toMatchObject({ state: 'na', value: null, quality: { reason: 'D_ext missing' } })
+    expect(r).toMatchObject({ state: 'na', value: null, quality: { reason: 'D_ext missing' }, data_status: 'insufficient_evidence' })
+  })
+
+  it('says where a figure comes from: synthetic while it is ok, without enough evidence when it is missing or failed', async () => {
+    const ok = await new MetricReader(fakeSource()).read(as('manager'), 'leaf.net_kg', 1, 'htx', DAY, AS_OF)
+    expect(ok.data_status).toBe('synthetic')
+    const none = await new MetricReader(fakeSource({ ticketCounts: async () => ({ voided: 0, total: 0 }) })).read(as('manager'), 'ticket.void_rate', 1, 'htx', DAY, AS_OF)
+    expect(none.data_status).toBe('insufficient_evidence')
+    const failed = await new MetricReader(fakeSource({ leafBetween: () => Promise.reject(new Error('x')) })).read(as('manager'), 'leaf.net_kg', 1, 'htx', DAY, AS_OF)
+    expect(failed.data_status).toBe('insufficient_evidence')
   })
 })

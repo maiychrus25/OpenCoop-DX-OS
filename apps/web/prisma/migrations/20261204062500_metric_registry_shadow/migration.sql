@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
--- Metric registry (WP16-03, first part): core.metric_definitions and core.metric_observations, with the twelve definitions of
+-- Metric registry, shadow (WP16-03, first part; Wave 4): core.metric_definitions and core.metric_observations, with the twelve definitions of
 -- WP16-02 (ten version 1 and two deprecated legacy formulas). Additive: no existing table is altered, and nothing in the app writes
 -- these tables yet (the MetricReader reads live). Both tables are append-only by their own triggers; no audit capture trigger.
 --
@@ -10,7 +10,7 @@
 --   DROP TABLE core.metric_definitions;
 --   DROP FUNCTION core.metric_observations_refuse_change();
 --   DROP FUNCTION core.metric_definitions_guard();
---   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204100000_metric_registry';
+--   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow';
 --   COMMIT;
 BEGIN;
 
@@ -49,6 +49,7 @@ CREATE TABLE "core"."metric_observations" (
     "numerator" DECIMAL(24,4),
     "denominator" DECIMAL(24,4),
     "state" TEXT NOT NULL,
+    "data_status" TEXT NOT NULL,
     "detail" JSONB,
     "quality" JSONB,
     "source_ref" JSONB,
@@ -80,6 +81,8 @@ ALTER TABLE "core"."metric_definitions" ADD CONSTRAINT "metric_definitions_check
 ALTER TABLE "core"."metric_observations" ADD CONSTRAINT "metric_observations_check" CHECK (
   "version" >= 1 AND "scope_key" <> '' AND "source_hash" <> '' AND "period_from" <= "period_to"
   AND "state" IN ('ok', 'missing', 'error', 'na')
+  -- Principle 9: every stored number says whether it is real, synthetic or without enough evidence (DataProvenance).
+  AND "data_status" IN ('real', 'synthetic', 'insufficient_evidence')
   -- A value exists exactly when the state is ok: missing, error and na never carry a 0.
   AND (("state" = 'ok') = ("value" IS NOT NULL)));
 

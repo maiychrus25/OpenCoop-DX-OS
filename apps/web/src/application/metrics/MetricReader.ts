@@ -4,6 +4,7 @@
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { findMetric, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
 import { openPayable, ratioOf } from '@/domain/metrics/formulas'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import { logger } from '@/lib/logger'
@@ -29,6 +30,8 @@ export interface MetricReading {
   period: MetricPeriod | null
   as_of: string
   state: MetricState
+  /** Real, synthetic or without enough evidence; a figure that is missing, n/a or failed never claims more than the last. */
+  data_status: DataProvenance
   /** Decimal string; null unless the state is `ok`. Money in whole dong, weight in kg to one decimal, a rate to four decimals. */
   value: string | null
   numerator: string | null
@@ -76,7 +79,8 @@ export class MetricReader {
       logger.error(`Metric ${metricId}@${version} failed`, { error })
       outcome = { state: 'error', value: null, numerator: null, denominator: null, detail: null, quality: { error: 'SOURCE_ERROR' } }
     }
-    return { metric_id: metricId, version, scope, period, as_of: asOf.toISOString(), ...outcome, published: false }
+    const data_status = outcome.state === 'ok' ? entry.dataStatus : 'insufficient_evidence'
+    return { metric_id: metricId, version, scope, period, as_of: asOf.toISOString(), ...outcome, data_status, published: false }
   }
 
   /** [from, to) as instants, for the metrics that sum a window; null for the others. */

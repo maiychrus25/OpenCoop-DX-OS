@@ -159,7 +159,7 @@ maybe('metric registry on a real Postgres', () => {
 
     it('keeps an observation as it was written: unique key, no UPDATE, no DELETE, a correction is a new row', async () => {
       const key = { htx_profile_id: A.htx, metric_id: 'leaf.net_kg', version: 1, scope_key: 'htx', period_from: at('2026-11-27T17:00:00Z'), period_to: at('2026-11-28T17:00:00Z'), as_of: at('2026-11-28T17:00:00Z') }
-      const data = { ...key, published_by: 'scheduler', value: '62.0', state: 'ok', source_hash: 'hash-1' }
+      const data = { ...key, published_by: 'scheduler', value: '62.0', state: 'ok', data_status: 'synthetic', source_hash: 'hash-1' }
       const first = await prisma.metricObservation.create({ data })
       await expect(prisma.metricObservation.create({ data })).rejects.toMatchObject({ code: 'P2002' })
       // The same key with another cooperative, scope, or instant is another observation.
@@ -175,8 +175,8 @@ maybe('metric registry on a real Postgres', () => {
       expect((await prisma.metricObservation.findUnique({ where: { id: first.id } }))?.value?.toString()).toBe('62')
     })
 
-    it('refuses a value on a state that has none, a state without its value, a state outside the list and a version nobody defined', async () => {
-      const base = { htx_profile_id: A.htx, metric_id: 'leaf.net_kg', version: 1, scope_key: 'htx', period_from: at('2026-11-01T00:00:00Z'), period_to: at('2026-11-02T00:00:00Z'), as_of: at('2026-11-03T00:00:00Z'), published_by: 'scheduler', source_hash: 'h' }
+    it('refuses a value on a state that has none, a state without its value, a state or data status outside the list and a version nobody defined', async () => {
+      const base = { htx_profile_id: A.htx, metric_id: 'leaf.net_kg', version: 1, scope_key: 'htx', period_from: at('2026-11-01T00:00:00Z'), period_to: at('2026-11-02T00:00:00Z'), as_of: at('2026-11-03T00:00:00Z'), published_by: 'scheduler', data_status: 'synthetic', source_hash: 'h' }
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'missing', value: '0' } })).rejects.toThrow()
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'error', value: '0' } })).rejects.toThrow()
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'ok' } })).rejects.toThrow()
@@ -184,6 +184,7 @@ maybe('metric registry on a real Postgres', () => {
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'ok', value: '1', version: 9 } })).rejects.toThrow()
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'ok', value: '1', period_to: at('2026-10-01T00:00:00Z') } })).rejects.toThrow()
       await expect(prisma.metricObservation.create({ data: { ...base, state: 'ok', value: '1', htx_profile_id: 'no-such-htx' } })).rejects.toThrow()
+      await expect(prisma.metricObservation.create({ data: { ...base, state: 'ok', value: '1', data_status: 'official' } })).rejects.toThrow()
       await prisma.metricObservation.create({ data: { ...base, state: 'missing', value: null, period_to: at('2026-11-02T00:00:00Z'), source_hash: 'ok' } })
     })
   })

@@ -213,6 +213,7 @@ model MetricObservation {
   numerator      Decimal?            @db.Decimal(24, 4)
   denominator    Decimal?            @db.Decimal(24, 4)
   state          String // ok | missing | error | na
+  data_status    String // real | synthetic | insufficient_evidence (DataProvenance)
   detail         Json?
   quality        Json?
   source_ref     Json?
