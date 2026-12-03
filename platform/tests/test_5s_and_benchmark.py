@@ -27,15 +27,19 @@ def _make_sample_repo(tmp_path: Path) -> Path:
 
     (repo / "apps" / "web" / "src" / "lib" / "flags").mkdir(parents=True)
     (repo / "apps" / "web" / "src" / "lib" / "flags" / "data-lifecycle.ts").write_text(
+        # REUSE-IgnoreStart
         "// SPDX-License-Identifier: MIT\n"
         "// SPDX-FileCopyrightText: 2026 OpenTea Developers\n"
+        # REUSE-IgnoreEnd
         "export function isDataLifecycleEnabled() { return process.env.DXOS_DATA_LIFECYCLE === '1' || process.env.DXOS_DATA_LIFECYCLE === 'true' }\n",
         encoding="utf-8",
     )
     (repo / "apps" / "web" / "src" / "domain" / "governance").mkdir(parents=True)
     (repo / "apps" / "web" / "src" / "domain" / "governance" / "legal-hold.ts").write_text(
+        # REUSE-IgnoreStart
         "// SPDX-License-Identifier: MIT\n"
         "// SPDX-FileCopyrightText: 2026 OpenTea Developers\n"
+        # REUSE-IgnoreEnd
         "export interface LegalHoldPort {}\n",
         encoding="utf-8",
     )

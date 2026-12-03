@@ -225,7 +225,9 @@ def _has_spdx_mit(path: Path) -> bool:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             head = "".join(fh.readline() for _ in range(12))
+        # REUSE-IgnoreStart
         return "SPDX-License-Identifier: MIT" in head
+        # REUSE-IgnoreEnd
     except OSError:
         return False
 
@@ -422,8 +424,10 @@ def render_markdown(report: dict[str, Any]) -> str:
     pillars = report["pillars"]
     lines = [
         "<!--",
+        # REUSE-IgnoreStart
         "SPDX-License-Identifier: MIT",
         "SPDX-FileCopyrightText: 2026 OpenTea Developers",
+        # REUSE-IgnoreEnd
         "-->",
         "",
         "# WP25-02 — Báo cáo 5S Dry-Run & Kiểm toán Định kỳ",

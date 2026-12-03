@@ -2,6 +2,9 @@
 SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
+
+<!-- REUSE-IgnoreStart -->
+
 # Wave 6 — Phân rã công việc & Giao làn Dev (`integrate/wave6`)
 
 - **Ngày khóa kế hoạch:** 2026-12-04
@@ -142,3 +145,5 @@ PHẠM VI NHIỆM VỤ (`WP08-02`, `WP08-03`, `WP10-02` + UI shell phối hợp)
 RÀO CHẮN UI & VERIFY:
 - Kiểm tra `expectNoOverflow` ở 390px và 1280px (Sáng & Tối), nút đóng modal >= 44px, không đè chữ, chạy Jest + Playwright UI specs trước khi báo xong.
 ```
+
+<!-- REUSE-IgnoreEnd -->

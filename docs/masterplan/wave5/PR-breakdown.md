@@ -2,6 +2,9 @@
 SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
+
+<!-- REUSE-IgnoreStart -->
+
 # Wave 5 — Phân rã công việc & Giao làn Dev (`integrate/wave5`)
 
 - **Ngày khóa kế hoạch:** 2026-12-04
@@ -148,3 +151,5 @@ RÀO CHẮN REPO & UI:
 - UI kiểm tra đủ Desktop `1280px`/`1440px` và Mobile `390px`, cả Sáng & Tối, không tràn ngang, nút đóng modal >= 44px.
 - Core tuân thủ 5 file ratchet (`docs/database-schema.md`, `core-model-access.test.ts`, `test_workflow_schema_names.py`, `route-guards.test.ts`).
 ```
+
+<!-- REUSE-IgnoreEnd -->

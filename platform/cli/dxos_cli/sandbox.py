@@ -275,7 +275,9 @@ def write_env_overrides(output_dir: Path, htx_code: str) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     env_path = output_dir / ".env.sandbox"
     lines = [
+        # REUSE-IgnoreStart
         "# SPDX-License-Identifier: MIT",
+        # REUSE-IgnoreEnd
         f"# Isolated sandbox environment overrides for {htx_code} (synthetic-only)",
         f"DXOS_SANDBOX_HTX={htx_code}",
         *(f"{key}={value}" for key, value in ISOLATION_ENV_OVERRIDES.items()),

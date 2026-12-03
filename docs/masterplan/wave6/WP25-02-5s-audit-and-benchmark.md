@@ -2,6 +2,9 @@
 SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
+
+<!-- REUSE-IgnoreStart -->
+
 # WP25-02 — Kiểm toán 5S Số Dry-Run, Báo cáo Định kỳ & Benchmark Staging
 
 - **Trạng thái:** Triển khai công cụ chỉ đọc (non-destructive dry-run) & trình đánh giá benchmark trên nhánh `feat/w6-light-5s-and-benchmark`.
@@ -67,3 +70,5 @@ Các ngưỡng cấu hình (`--p95-threshold-ms`, `--error-rate-threshold`, `--o
 - Bộ kiểm thử đơn vị & CLI: `platform/tests/test_5s_and_benchmark.py`
   - Lệnh chạy: `uv run --with pytest --with pyyaml --with jsonschema pytest platform/tests/test_5s_and_benchmark.py -v`
 - **Lưu ý trung thực (PO Nguyên tắc 9):** Công cụ và kiểm thử trong gói này xác minh logic dry-run 5S và tính toán benchmark trên fixture tổng hợp/thư mục tạm và HTTP stub cục bộ; chưa chạy đo tải thực tế trên cụm Staging đa dịch vụ hoặc dữ liệu HTX thật (các hạng mục thực địa nằm trong [docs/masterplan/external-kits/README.md](../external-kits/README.md)).
+
+<!-- REUSE-IgnoreEnd -->
