@@ -25,6 +25,8 @@ export type Tenant = {
 /** The signed-in user and their HTX. Throws rather than ever falling back to another HTX. */
 export async function requireTenant(): Promise<Tenant> {
   const session = await auth()
+  // Defence in depth: the middleware already treats a failed refresh as signed out.
+  if (session?.error) throw new UnauthorizedError()
   const user = session?.user
   if (!user?.id) throw new UnauthorizedError()
   if (!user.role || user.role === 'platform_admin') throw new ForbiddenError('Forbidden')
