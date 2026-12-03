@@ -111,17 +111,30 @@ maybe('document labels on a real Postgres', () => {
     expect((await eventsOf(rowB.id))[0].new_data).toMatchObject({ htx_code: B, previous_classification: null })
   })
 
-  it('serialises two parallel first labels: one event has no previous level, the other names the first writer\'s level', async () => {
-    for (let i = 0; i < 5; i++) {
-      const key = keyOf(A, `race-${i}-${run}.pdf`)
-      await Promise.all([setDocumentLabel(A, key, 'SECRET', 'user-1'), setDocumentLabel(A, key, 'PUBLIC', 'user-2')])
-      const [row] = await rowsOf(A, key)
-      const events = await eventsOf(row.id)
-      expect(events).toHaveLength(2)
-      expect(events[0].new_data.previous_classification).toBeNull()
-      expect(events[1].new_data.previous_classification).toBe(events[0].new_data.classification)
-      expect(row.classification).toBe(events[1].new_data.classification)
-    }
+  // Deterministic: the first writer holds the per-file lock and has inserted the first label in a transaction that is still open. Without
+  // the lock the second writer would read "no row" and record a null previous level; with it, it waits and sees the first writer's level.
+  it('makes a second first-label writer wait for the first and record the first one\'s level as its previous level', async () => {
+    const key = keyOf(A, `lock-${run}.pdf`)
+    let second: Promise<void> = Promise.resolve()
+    let secondDone = false
+    let waited = false
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${A}/${key}`}, 0))`
+      await tx.$executeRaw`
+        INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at)
+        VALUES (${`first-${run}`}, ${A}, ${key}, 'SECRET'::core.document_classification, 'user-1', CURRENT_TIMESTAMP)`
+      second = setDocumentLabel(A, key, 'PUBLIC', 'user-2').then(() => { secondDone = true })
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      waited = !secondDone
+    }, { timeout: 30000 })
+    await second
+
+    expect(waited).toBe(true)
+    const [row] = await rowsOf(A, key)
+    expect(row.classification).toBe('PUBLIC')
+    const events = await eventsOf(row.id)
+    expect(events).toHaveLength(1)
+    expect(events[0].new_data).toMatchObject({ classification: 'PUBLIC', previous_classification: 'SECRET' })
   })
 
   // Last on purpose: the DDL below holds a lock on core.document_labels until the transaction is rolled back at the end.

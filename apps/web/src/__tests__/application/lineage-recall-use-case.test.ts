@@ -5,6 +5,10 @@
 import { LineageRecallUseCase, type LineageReader } from '@/application/lineage/LineageRecallUseCase'
 import { verifyEvidenceBundle } from '@/infrastructure/crypto/evidence-bundle-signer'
 import type { LotTraceData } from '@/domain/entities/lot-trace-data'
+import { signableTrace } from '@/lib/signable-documents'
+
+const mockFindMany = jest.fn()
+jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { documentLabel: { findMany: (...args: unknown[]) => mockFindMany(...args) } } }))
 
 const data = {
   parcels: [{ id: 'p1', code: 'TC-A1' }], tickets: [{ id: 't1', parcel_id: 'p1', batch_id: 'b1', weighed_at: new Date() }],
@@ -82,5 +86,44 @@ describe('LineageRecallUseCase', () => {
     expect(b.trace.journal_summaries[0].performed_by).toBe('Trần Thị B')
     expect(b.trace.batches![0].master_name).toBe('Lê Văn C')
     expect(verifyEvidenceBundle(JSON.parse(JSON.stringify(b)))).toBe(true)
+  })
+})
+
+// Issue #280: the bundle leaves the cooperative, so with classification on it holds only what the public may be signed.
+describe('evidence bundle and document classification', () => {
+  const SECRET = 'para/TC/Certificates/secret-name.pdf'
+  const OPEN = 'para/TC/Certificates/open.pdf'
+  const cert = (file_key: string) => ({ id: file_key, kind: 'VIETGAP', number: '1', issuer: 'x', issued_on: '2026-01-01', expires_on: '2027-01-01', file_key, revoked_at: null })
+  const withCerts = { ...namedTrace, certificates: [cert(SECRET), cert(OPEN)], certificate_keys: [SECRET, OPEN] } as unknown as LotTraceData
+  const certTraces = { getLotByCode: jest.fn(async () => withCerts), getParcelHarvests: jest.fn() }
+  const filtering = new LineageRecallUseCase(reader, certTraces, (trace, htxCode) => signableTrace(trace, htxCode, 'public'))
+  const before = process.env.DXOS_DOC_CLASSIFICATION
+  beforeEach(() => {
+    mockFindMany.mockReset().mockResolvedValue([{ object_key: SECRET, classification: 'SECRET' }])
+  })
+  afterEach(() => { if (before === undefined) delete process.env.DXOS_DOC_CLASSIFICATION; else process.env.DXOS_DOC_CLASSIFICATION = before })
+
+  it('flag on: the signed bundle holds only the PUBLIC certificate, no name and no key of the SECRET one, and still verifies', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    const b = await filtering.bundle(caller('manager'), 'TC-L1')
+    expect(b.trace.certificates!.map((c) => c.file_key)).toEqual([OPEN])
+    expect(b.trace.certificate_keys).toEqual([OPEN])
+    expect(JSON.stringify(b)).not.toContain('secret-name')
+    // The signature is computed over the filtered trace: changing a byte of it breaks verification, and the shipped copy verifies.
+    const shipped = JSON.parse(JSON.stringify(b))
+    expect(verifyEvidenceBundle(shipped)).toBe(true)
+    shipped.trace.certificate_keys.push(SECRET)
+    expect(verifyEvidenceBundle(shipped)).toBe(false)
+    expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { htx_code: 'TC', object_key: { in: [SECRET, OPEN] } } }))
+  })
+
+  it('flag off: the bundle trace is the same as without the filter, nothing is read, and it verifies', async () => {
+    delete process.env.DXOS_DOC_CLASSIFICATION
+    const plain = await new LineageRecallUseCase(reader, certTraces).bundle(caller('manager'), 'TC-L1')
+    const filtered = await filtering.bundle(caller('manager'), 'TC-L1')
+    expect(JSON.stringify(filtered.trace)).toBe(JSON.stringify(plain.trace))
+    expect(filtered.trace.certificates).toHaveLength(2)
+    expect(mockFindMany).not.toHaveBeenCalled()
+    expect(verifyEvidenceBundle(JSON.parse(JSON.stringify(filtered)))).toBe(true)
   })
 })
