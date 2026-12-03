@@ -1,0 +1,181 @@
+# Copyright (c) 2026 OpenTea Developers
+# Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+name: Release Acceptance
+
+# Boots the RELEASE stack (docker-compose.release.yml, no demo overlay, production Keycloak realm) from images built at
+# the commit under test, then runs platform/tests/release-acceptance.sh against it. CI Quality Gate only boots the dev
+# stack; this is the real-stack evidence for the Release Gate. Not part of ci.yml so ordinary PRs pay no extra minutes.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit SHA, branch or tag to test - default is the selected ref
+        required: false
+        type: string
+  pull_request:
+    types: [labeled, synchronize]
+  push:
+    branches: ["release/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-acceptance-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The release compose reads ${OPENTEA_IMAGE_PREFIX}-<name>:${OPENTEA_VERSION}; local images, nothing is pushed.
+  OPENTEA_IMAGE_PREFIX: local/opentea
+
+jobs:
+  prepare:
+    name: Resolve commit and version
+    # A pull request runs only with the release-gate label (the labeled event of any other label does nothing).
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'release-gate') &&
+       (github.event.action == 'synchronize' || github.event.label.name == 'release-gate'))
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: resolve
+        run: |
+          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version apps/web/package.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.service }} image
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        # Same service/context list as docker-publish.yml; keep the two in step.
+        include:
+          - service: web
+            context: ./apps/web
+          - service: api
+            context: ./apps/disease-api
+          - service: postgres
+            context: ./platform/postgres
+          - service: scanner
+            context: ./platform/scanner
+          - service: migrate
+            context: ./apps/web/prisma
+          - service: dataops
+            context: ./platform/dataops
+          - service: agent
+            context: ./platform/agent
+          - service: telegram
+            context: ./platform/telegram
+          - service: zalo
+            context: ./platform/zalo
+          - service: outbox
+            context: ./platform/outbox
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+      - uses: docker/setup-buildx-action@v3
+      # Each matrix job is its own runner, so the image leaves as a tar artifact that the boot job loads.
+      - name: Build image (not pushed)
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          tags: ${{ env.OPENTEA_IMAGE_PREFIX }}-${{ matrix.service }}:${{ needs.prepare.outputs.version }}
+          outputs: type=docker,dest=${{ runner.temp }}/image-${{ matrix.service }}.tar
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.service }}
+          path: ${{ runner.temp }}/image-${{ matrix.service }}.tar
+          retention-days: 1
+
+  acceptance:
+    name: Boot release stack and probe
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OPENTEA_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+
+      - name: Load images
+        run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; done
+
+      # Random secrets into a temporary docker/.env.local built from the tracked example; values are masked and never printed.
+      - name: Write docker/.env.local with random secrets
+        run: |
+          cp docker/.env.local.example docker/.env.local
+          set_env() { grep -v "^$1=" docker/.env.local > docker/.env.local.tmp || true; echo "$1=$2" >> docker/.env.local.tmp; mv docker/.env.local.tmp docker/.env.local; }
+          rnd() { local v; v="$(openssl rand -hex 24)"; echo "::add-mask::$v"; printf %s "$v"; }
+          PG="$(rnd)"
+          set_env POSTGRES_PASSWORD "$PG"
+          set_env DATABASE_URL "postgresql://agrimarket:$PG@postgres:5432/agrimarket"
+          set_env AUTH_SECRET "$(rnd)"
+          set_env KEYCLOAK_CLIENT_SECRET "$(rnd)"
+          set_env KEYCLOAK_ADMIN_PASSWORD "$(rnd)"
+          set_env HASURA_GRAPHQL_ADMIN_SECRET "$(rnd)"
+          set_env MINIO_ACCESS_KEY "$(rnd)"
+          set_env MINIO_SECRET_KEY "$(rnd)"
+          set_env N8N_ENCRYPTION_KEY "$(rnd)"
+          set_env DXOS_INTERNAL_GATEWAY_SECRET "$(rnd)"
+          set_env DXOS_TELEGRAM_CALLBACK_KEY "$(rnd)"
+          set_env DXOS_OUTBOX_SECRET "$(rnd)"
+          set_env DXOS_MQTT_INGEST_PASSWORD "$(rnd)"
+          set_env DXOS_MQTT_DEVICES "TC:$(rnd),LB:$(rnd),ST:$(rnd),BT:$(rnd)"
+          set_env AUTH_URL "http://localhost:3000"
+          set_env KC_PUBLIC_ISSUER "http://localhost:8080/realms/agrimarket"
+
+      # Order from the README release block; no docker-compose.demo.yml. ollama-init (model pull) is skipped: nothing probed needs it.
+      - name: Boot the release stack
+        run: |
+          COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+          $COMPOSE up -d --wait postgres
+          $COMPOSE run --rm platform-init
+          $COMPOSE --profile tools run --rm migrate
+          $COMPOSE run --rm platform-init
+          $COMPOSE up -d --no-build
+
+      - name: Probes
+        run: bash platform/tests/release-acceptance.sh 2>&1 | tee "$RUNNER_TEMP/probe-output.txt"
+
+      - name: Collect compose logs
+        if: always()
+        run: |
+          docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+            logs --no-color --timestamps > "$RUNNER_TEMP/compose.log" 2>&1 || true
+          docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+            ps -a > "$RUNNER_TEMP/compose-ps.txt" 2>&1 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-acceptance-logs
+          path: |
+            ${{ runner.temp }}/compose.log
+            ${{ runner.temp }}/compose-ps.txt
+            ${{ runner.temp }}/probe-output.txt
+          if-no-files-found: warn
+
+      - name: Tear down
+        if: always()
+        run: docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml down -v
