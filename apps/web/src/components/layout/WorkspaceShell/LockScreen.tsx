@@ -112,7 +112,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({
 
   const initial = userName.trim().charAt(0).toUpperCase() || 'U'
   const firstName = getDisplayFirstName(userName)
-  const htxDisplay = htxName?.trim() || 'HTX Tân Cương'
+  // Same neutral label the role layouts use for a cooperative without a profile; never a sample cooperative name.
+  const htxDisplay = htxName?.trim() || 'Chưa cập nhật'
 
   const handleContinue = async () => {
     setVerifying(true)

@@ -5,6 +5,7 @@ import React from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AppShell } from '@/components/layout/AppShell/AppShell'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell/WorkspaceShell'
+import { LockScreen } from '@/components/layout/WorkspaceShell/LockScreen'
 import type { NavItem } from '@/components/layout/Sidebar/Sidebar'
 
 const mockPush = jest.fn()
@@ -572,5 +573,37 @@ describe('WorkspaceShell & LockScreen (1:1 Core OS)', () => {
 
     expect(screen.getByText('Bảng điều khiển nền tảng')).toBeInTheDocument()
     expect(screen.queryByTestId('workspace-shell')).not.toBeInTheDocument()
+  })
+
+  it('shows a neutral label, never a sample cooperative name, for a whitespace-only HTX name', () => {
+    const { unmount } = render(
+      <WorkspaceShell role="manager" userName="An" navItems={sampleNavItems} htxName="   ">
+        <div>Nội dung</div>
+      </WorkspaceShell>,
+    )
+    expect(screen.getAllByText('Chưa cập nhật').length).toBeGreaterThan(0)
+    expect(screen.queryAllByText(/HTX Tân Cương/)).toHaveLength(0)
+    unmount()
+  })
+
+  it('lock screen shows the neutral label, never a sample cooperative name, for a whitespace-only HTX name', () => {
+    render(
+      <LockScreen
+        open
+        userName="An"
+        role="manager"
+        roleLabel="Quản lý"
+        htxName="   "
+        palette="graphite"
+        theme="light"
+        wallpaper="canopy"
+        reducedMotion={false}
+        onPaletteChange={jest.fn()}
+        onThemeChange={jest.fn()}
+        onUnlock={jest.fn()}
+      />,
+    )
+    expect(screen.getByText(/Chưa cập nhật · Quản lý/)).toBeInTheDocument()
+    expect(screen.queryByText(/HTX Tân Cương/)).toBeNull()
   })
 })

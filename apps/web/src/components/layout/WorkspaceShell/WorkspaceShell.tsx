@@ -684,7 +684,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     window.addEventListener('pointerup', onUp)
   }
 
-  const htxDisplay = htxName?.trim() || 'HTX Tân Cương'
+  // Same neutral label the role layouts use for a cooperative without a profile; never a sample cooperative name.
+  const htxDisplay = htxName?.trim() || 'Chưa cập nhật'
   const roleLabel = getRoleLabel(role)
   const remainingProposals = useMemo(
     () => SAMPLE_PROPOSALS.filter((p) => !prefs.decisions[p.id]).length,
