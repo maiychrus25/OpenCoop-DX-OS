@@ -7,7 +7,7 @@
 // Nothing here is skipped: a missing stack or a missing app is a failure.
 import { expect, test } from '@playwright/test'
 import { openLauncher } from '../helpers/workspace-menu'
-import { DESKTOP, expectWindowShowsPage, openFunctionList, signInAs, signInOther, windowContent } from './support'
+import { DESKTOP, expectWindowShowsPage, openFunctionList, signInAs, signInOther, windowContent, windowIframe } from './support'
 
 test.use({ viewport: DESKTOP })
 
@@ -38,10 +38,22 @@ test.describe('Launcher opens apps and pages with a click', () => {
     // A single-page plugin: the tile's title is the installed app's name (workspace-app-catalog.ts:51, app-nav.ts:26).
     await dialog.getByRole('button', { name: 'Đặt tour đồi chè', exact: true }).click()
     await expect(dialog).toBeHidden()
-    await expect(windowContent(page, 'app:plugin:tea-tour').locator('iframe[title="Đặt tour đồi chè"]')).toHaveCount(1)
+    // The window opens the manager's entry of the app (launchHref, workspace-app-catalog.ts:66; app-nav.ts:27 strips the trailing slash).
+    await expect(windowIframe(page, 'app:plugin:tea-tour')).toHaveAttribute('src', '/manager/apps/tea-tour')
     // Two frames: the window holds the mini-app frame (MiniAppFrame.tsx), which holds the app's own h1 (kit.html app_header).
     const app = windowContent(page, 'app:plugin:tea-tour').frameLocator('iframe[title="Đặt tour đồi chè"]')
     await expect(app.getByRole('heading', { level: 1, name: 'Tour đồi chè HTX TC', exact: true })).toBeVisible()
+  })
+
+  test('farmer_tc: the tea-tour tile opens the guide page "Lịch dẫn tour" in the app frame', async ({ page }) => {
+    await signInAs(page, 'farmer_tc', 'farmer')
+    const dialog = await openLauncher(page)
+    // The farmer's only entry of the plugin is the guide page, so its tile opens that page (launchHref falls back to routes[0]).
+    await dialog.getByRole('button', { name: 'Đặt tour đồi chè', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(windowIframe(page, 'app:plugin:tea-tour')).toHaveAttribute('src', '/farmer/apps/tea-tour/guide')
+    const app = windowContent(page, 'app:plugin:tea-tour').frameLocator('iframe[title="Đặt tour đồi chè"]')
+    await expect(app.getByRole('heading', { level: 1, name: 'Lịch dẫn tour', exact: true })).toBeVisible() // guide.html: kit.app_header("Lịch dẫn tour")
   })
 
   test('manager_tc: the Kho ứng dụng tile (one page) opens the app store in its window', async ({ page }) => {

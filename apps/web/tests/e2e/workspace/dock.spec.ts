@@ -35,6 +35,7 @@ test.describe('Dock on a 390 px phone', () => {
     // On a phone only the top window is shown (WorkspaceShell.tsx isMobileViewport): this window must be the visible one.
     await expect(windowIframe(page, 'app:store')).toBeVisible()
     await expect(windowContent(page, 'app:store').getByRole('heading', { level: 1, name: 'Kho ứng dụng', exact: true })).toBeVisible()
-    await expectNoOverflow(page)
+    // The shell and the framed page: the window's iframe is titled with the route label (WorkspaceShell.tsx:1181), "Kho ứng dụng".
+    await expectNoOverflow(page, 'Kho ứng dụng')
   })
 })
