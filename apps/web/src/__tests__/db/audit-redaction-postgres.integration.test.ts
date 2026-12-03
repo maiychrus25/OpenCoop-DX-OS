@@ -21,9 +21,9 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
   const parcelId = 'audit-redact-parcel'
   const deleteId = 'audit-redact-hh-delete'
 
-  type Row = { op: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }
+  type Row = { op: string; actor: string; occurred_at: Date; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }
   const events = (table: string, rowId: string) =>
-    prisma.$queryRawUnsafe<Row[]>(`SELECT op, old_data, new_data FROM audit.events WHERE table_name = $1 AND row_id = $2 ORDER BY id`, table, rowId)
+    prisma.$queryRawUnsafe<Row[]>(`SELECT op, actor, occurred_at, old_data, new_data FROM audit.events WHERE table_name = $1 AND row_id = $2 ORDER BY id`, table, rowId)
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url
@@ -44,6 +44,7 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     const [insert] = await events('households', id)
     expect(insert.op).toBe('INSERT')
     expect(insert.new_data).toMatchObject({ id, name: 'Audit Redact', phone: '<redacted>', address: '<redacted>', bank_bin: '<redacted>', bank_account: '<redacted>', bank_account_name: '<redacted>' })
+    expect(insert.new_data).not.toHaveProperty('_redacted_last4')
     const text = JSON.stringify(insert)
     for (const raw of [phone, bankAccount, '12 Test Street', '970436', 'AUDIT REDACT']) expect(text).not.toContain(raw)
   })
@@ -53,7 +54,42 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     const update = (await events('households', id)).pop()!
     expect(update.op).toBe('UPDATE')
     expect(update.new_data?._redacted_changed).toEqual(['phone'])
+    expect(update.new_data).not.toHaveProperty('_redacted_last4')
     expect(JSON.stringify(update)).not.toContain('0900-redact-phone-only')
+  })
+
+  it('stores the old and new suffixes only, including when a number is cleared or first set', async () => {
+    const replacement = '123456781234'
+    const verifyChain = () => prisma.$queryRaw<{ checked: bigint; first_bad_id: bigint | null }[]>`SELECT * FROM audit.verify_chain()`
+    const [before] = await verifyChain()
+    const write = (next: string | null) => prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', 'user:audit-redact-actor', true)`
+      await tx.$executeRaw`UPDATE core.households SET bank_account = ${next} WHERE id = ${id}`
+    })
+    for (const [next, oldSuffix, newSuffix] of [
+      [replacement, '7666', '1234'],
+      [null, '1234', null],
+      [bankAccount, null, '7666'],
+    ] as const) {
+      await write(next)
+      const update = (await events('households', id)).pop()!
+      expect(update).toMatchObject({
+        op: 'UPDATE',
+        actor: 'user:audit-redact-actor',
+        occurred_at: expect.any(Date),
+        new_data: { _redacted_changed: ['bank_account'], _redacted_last4: { bank_account: { old: oldSuffix, new: newSuffix } } },
+      })
+      expect(update.old_data).not.toHaveProperty('_redacted_last4')
+      expect(update.old_data?.bank_account).toBe(oldSuffix === null ? null : '<redacted>')
+      expect(update.new_data?.bank_account).toBe(newSuffix === null ? null : '<redacted>')
+      const stored = JSON.stringify(update)
+      expect(stored).not.toContain(bankAccount)
+      expect(stored).not.toContain(replacement)
+    }
+    const [after] = await verifyChain()
+    // The full DB suite can share a database with tests that deliberately tamper with older events.
+    expect(after.first_bad_id).toBe(before.first_bad_id)
+    if (before.first_bad_id === null) expect(after.checked).toBeGreaterThanOrEqual(before.checked + BigInt(3))
   })
 
   it('null stays null and update lists only the redacted fields that changed', async () => {
@@ -70,6 +106,23 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     await prisma.$executeRawUnsafe(`UPDATE core.households SET name = 'Audit Redact 2' WHERE id = $1`, id)
     const last = (await events('households', id)).pop()!
     expect(last.new_data?._redacted_changed).toEqual([])
+  })
+
+  it('uses the available suffix for a legacy short value and null for an empty value', async () => {
+    // The live table validates account length. Exercise the trigger on a legacy row without that constraint.
+    const legacyId = 'audit-redact-hh-legacy'
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`CREATE TEMP TABLE households (id text, bank_account text) ON COMMIT DROP`
+      await tx.$executeRaw`CREATE TRIGGER audit_legacy AFTER UPDATE ON pg_temp.households FOR EACH ROW EXECUTE FUNCTION audit.capture_row()`
+      await tx.$executeRaw`INSERT INTO pg_temp.households VALUES (${legacyId}, '018')`
+      await tx.$executeRaw`UPDATE pg_temp.households SET bank_account = '' WHERE id = ${legacyId}`
+    })
+    const [update] = await events('households', legacyId)
+    expect(update.old_data?.bank_account).toBe('<redacted>')
+    expect(update.new_data).toMatchObject({
+      bank_account: '<redacted>',
+      _redacted_last4: { bank_account: { old: '018', new: null } },
+    })
   })
 
   it('other audited tables are unchanged and the chain still verifies', async () => {
@@ -104,6 +157,7 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     expect(del.new_data).toBeNull()
     expect(del.old_data).toMatchObject({ id: deleteId, name: 'Audit Delete', phone: '<redacted>', address: '<redacted>', bank_bin: '<redacted>', bank_account: '<redacted>', bank_account_name: '<redacted>' })
     expect(del.old_data?._redacted_changed).toEqual([])
+    expect(del.old_data).not.toHaveProperty('_redacted_last4')
     const text = JSON.stringify(del)
     for (const raw of [delPhone, delAccount, '34 Delete Street', '970415', 'AUDIT DELETE']) expect(text).not.toContain(raw)
     // Only this household's events (other suites tamper with the shared chain): each stored hash matches its row's columns.

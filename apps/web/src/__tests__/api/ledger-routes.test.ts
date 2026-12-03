@@ -4,6 +4,7 @@
 
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
+import { logger } from '@/lib/logger'
 import { NotFoundError } from '@/domain/errors'
 import * as items from '@/app/api/input-items/route'
 import * as itemById from '@/app/api/input-items/[id]/route'
@@ -171,6 +172,24 @@ describe('ledger reads', () => {
 describe('money step-up on the bank route', () => {
   const nowSeconds = () => Date.now() / 1000
   afterEach(() => { delete process.env.DXOS_MONEY_STEP_UP })
+
+  it('keeps a bank write error and its account number out of API logs and the response', async () => {
+    signIn('accountant')
+    ledger.setBank.mockRejectedValueOnce(new Error(`Write failed for ${bankBody.bank_account}`))
+    const log = jest.spyOn(logger, 'error').mockImplementation(() => {})
+    try {
+      const response = await putBank(bankBody)
+      expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain(bankBody.bank_account)
+      expect(log).toHaveBeenCalledWith(
+        'Unhandled API Error', expect.objectContaining({ error: expect.objectContaining({ message: 'Household bank write failed' }) }),
+      )
+      expect(JSON.stringify(log.mock.calls, (_key, value) => value instanceof Error ? value.stack : value))
+        .not.toContain(bankBody.bank_account)
+    } finally {
+      log.mockRestore()
+    }
+  })
 
   it('flag off: an old sign-in still stores the account and auth() is never read', async () => {
     signIn('accountant')
