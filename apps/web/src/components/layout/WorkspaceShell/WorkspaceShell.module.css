@@ -293,17 +293,6 @@
   background: var(--secondary);
 }
 
-.notifDot {
-  position: absolute;
-  top: 5px;
-  right: 8px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ws-notif-dot);
-  outline: 2px solid var(--ws-glass);
-}
-
 .avatarButton {
   width: 30px;
   height: 30px;
@@ -1474,16 +1463,6 @@
   font-size: 12px;
 }
 
-.sampleBadge {
-  font-size: 12px;
-  font-weight: 400;
-  background: var(--secondary);
-  color: var(--primary);
-  padding: 4px 7px;
-  border-radius: 5px;
-  white-space: nowrap;
-}
-
 /* Spotlight Search */
 .spotlightInputWrap {
   display: flex;
@@ -1915,89 +1894,6 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.8;
-}
-
-/* Notifications Panel */
-.notifToolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.notifMarkBtn {
-  border: none;
-  background: transparent;
-  color: var(--primary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 5px 0;
-  cursor: pointer;
-}
-
-.notificationCard {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-}
-
-.notificationCardRead {
-  opacity: 0.72;
-}
-
-.notificationIcon {
-  width: 34px;
-  height: 34px;
-  background: var(--secondary);
-  color: var(--primary);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-
-.notificationBody h3 {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-  font-weight: 500;
-}
-
-.notificationBody p {
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--muted-foreground);
-  margin: 6px 0;
-}
-
-.notificationBody small {
-  display: block;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-
-.notificationActionBtn {
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--primary);
-  padding: 6px 0 0;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.unreadDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--primary);
-  flex: none;
-  margin-top: 8px;
 }
 
 /* Profile Dialog */
