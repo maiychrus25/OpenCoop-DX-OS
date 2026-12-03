@@ -113,5 +113,15 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
          FROM audit.events WHERE table_name = 'households' AND row_id = $1`, deleteId)
     expect(Number(total)).toBe(2)
     expect(Number(bad)).toBe(0)
+    // Linkage and head of the new event only (no whole-chain verify_chain(): earlier suites may have tampered with it):
+    // the DELETE links to the event right before it, and it is the chain head (nothing else wrote since the delete).
+    const [link] = await prisma.$queryRawUnsafe<{ id: bigint; linked: boolean | null; is_head: boolean | null }[]>(
+      `SELECT d.id,
+              d.prev_hash = (SELECT p.hash FROM audit.events p WHERE p.id < d.id ORDER BY p.id DESC LIMIT 1) AS linked,
+              (SELECT h.last_id = d.id AND h.last_hash = d.hash FROM audit.chain_head h WHERE h.id) AS is_head
+         FROM audit.events d WHERE d.table_name = 'households' AND d.row_id = $1 AND d.op = 'DELETE'`, deleteId)
+    expect(link).toBeDefined()
+    expect(link.linked).toBe(true)
+    expect(link.is_head).toBe(true)
   })
 })
