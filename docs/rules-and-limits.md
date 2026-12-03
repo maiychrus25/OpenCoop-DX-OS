@@ -41,7 +41,7 @@ KHÔNG hardcode credentials vào bất kỳ file nào được commit.
 
 **Verified MNM stack:** Xem PRD §8 License Compliance Matrix và [ADR 0004](./adr/0004-external-llm-providers.md).
 
-> **Lưu ý chuyển tiếp:** Chatbot hiện tại tự chuyển sang Groq khi có `GROQ_API_KEY`; cơ chế này có từ trước khi lớp provider dùng chung được thiết kế và sẽ chuyển sang dùng chung lớp provider cùng chính sách dữ liệu trong đặc tả §3, §8.3.
+> **Công tắc `DXOS_EXTERNAL_LLM`:** một công tắc chung cho mọi đường gửi dữ liệu tới LLM bên ngoài, mặc định tắt, chỉ giá trị đúng `true` mới bật. Khi tắt, khoá (`GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) không làm gì: chatbot web dùng Ollama nội bộ qua gateway, agent không dựng provider ngoài, workflow bản tin gọi Ollama. Chatbot chỉ dùng Groq khi có `GROQ_API_KEY` và công tắc bật; việc đưa chatbot về chung lớp provider và chính sách dữ liệu trong đặc tả §3, §8.3 vẫn còn lại. Công tắc chưa bao trùm vòng lặp dựng mini-app (`./dxos builder`).
 
 ### 1.3 Security Invariant
 ```
