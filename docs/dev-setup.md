@@ -64,9 +64,9 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 ### Công tắc `DXOS_WORKSPACE_DEMO`
 
-`DXOS_WORKSPACE_DEMO` (trong `docker/.env.local`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để hiện dải "Chế độ trình diễn" trên Workspace và trên màn đăng nhập, cùng hộp tài khoản mẫu ở màn đăng nhập. Cờ được đọc ở mỗi yêu cầu: đổi giá trị chỉ cần khởi động lại container `web`, không dựng lại image. Ở bản này cờ chưa điều khiển các cửa sổ dữ liệu mẫu của Workspace; phần đó đi theo WP01-04.
+`DXOS_WORKSPACE_DEMO` (trong `docker/.env.local`, mẫu ở `.env.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để hiện dải "Chế độ trình diễn" trên Workspace và màn đăng nhập, cùng hộp tài khoản mẫu ở màn đăng nhập. Cờ được đọc ở mỗi yêu cầu: đổi giá trị chỉ cần khởi động lại container `web`, không dựng lại image. Ở bản này cờ chưa điều khiển các cửa sổ dữ liệu mẫu của Workspace; phần đó đi theo WP01-04.
 
-Trên bản phát hành production (`docker/docker-compose.release.yml` đặt `DXOS_DEPLOYMENT=production`) cờ không có tác dụng dù được đặt. `make demo-up` thêm `docker/docker-compose.demo.yml`, đặt `DXOS_DEPLOYMENT=demo` và `DXOS_WORKSPACE_DEMO=1`. Chỉ bật trên máy trình diễn cô lập, không có dữ liệu thật.
+Cờ chỉ có tác dụng khi `DXOS_DEPLOYMENT` đúng là `dev` hoặc `demo`; thiếu, rỗng hoặc bất kỳ giá trị nào khác (kể cả `production`) đều là tắt (fail closed). Lý do: một stack thiếu dấu hiệu không được mở dữ liệu mẫu. `docker/docker-compose.yml` đặt `dev` cho `web` (lệnh `make web-up`, `make platform-up`); `docker/docker-compose.release.yml` đặt `production` như một giá trị cứng, thắng `env_file`, nên `.env.local` không gỡ được; `make demo-up` (thứ tự `docker-compose.yml`, `docker-compose.release.yml`, `docker-compose.demo.yml`) đặt `demo` và `DXOS_WORKSPACE_DEMO=1`. Chỉ bật trên máy trình diễn cô lập, không có dữ liệu thật: một stack có dữ liệu thật được khởi động từ tệp dev hoặc demo sẽ hiện dải.
 
 ### Việc còn lại đã biết
 

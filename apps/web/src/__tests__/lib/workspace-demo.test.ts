@@ -3,54 +3,68 @@
 
 import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 
+const setEnv = (name: string, value: string | undefined) => {
+  if (value === undefined) delete process.env[name]
+  else process.env[name] = value
+}
+
 describe('isWorkspaceDemoEnabled', () => {
   const saved = { demo: process.env.DXOS_WORKSPACE_DEMO, deployment: process.env.DXOS_DEPLOYMENT }
 
   afterEach(() => {
-    if (saved.demo === undefined) delete process.env.DXOS_WORKSPACE_DEMO
-    else process.env.DXOS_WORKSPACE_DEMO = saved.demo
-    if (saved.deployment === undefined) delete process.env.DXOS_DEPLOYMENT
-    else process.env.DXOS_DEPLOYMENT = saved.deployment
+    setEnv('DXOS_WORKSPACE_DEMO', saved.demo)
+    setEnv('DXOS_DEPLOYMENT', saved.deployment)
   })
 
-  it('is off when the flag is unset or empty', () => {
-    delete process.env.DXOS_WORKSPACE_DEMO
-    expect(isWorkspaceDemoEnabled()).toBe(false)
-    process.env.DXOS_WORKSPACE_DEMO = ''
-    expect(isWorkspaceDemoEnabled()).toBe(false)
-  })
+  // Truth table: the flag must be on AND the deployment exactly dev or demo.
+  const deployments: Array<[string, string | undefined, boolean]> = [
+    ['missing', undefined, false],
+    ['empty', '', false],
+    ['production', 'production', false],
+    ['staging', 'staging', false],
+    ['demo', 'demo', true],
+    ['dev', 'dev', true],
+  ]
+  const flags: Array<[string, string | undefined, boolean]> = [
+    ['unset', undefined, false],
+    ['0', '0', false],
+    ['yes', 'yes', false],
+    ['1', '1', true],
+    ['true', 'true', true],
+  ]
 
-  it('is on for 1 and true, in any letter case, and off for other values', () => {
-    process.env.DXOS_WORKSPACE_DEMO = '1'
+  for (const [flagName, flagValue, flagOn] of flags) {
+    for (const [deployName, deployValue, deployOk] of deployments) {
+      const expected = flagOn && deployOk
+      it(`flag ${flagName} with deployment ${deployName} is ${expected ? 'on' : 'off'}`, () => {
+        setEnv('DXOS_WORKSPACE_DEMO', flagValue)
+        setEnv('DXOS_DEPLOYMENT', deployValue)
+        expect(isWorkspaceDemoEnabled()).toBe(expected)
+      })
+    }
+  }
+
+  it('accepts 1 and true in any letter case with surrounding spaces, and nothing else', () => {
+    setEnv('DXOS_DEPLOYMENT', 'dev')
+    setEnv('DXOS_WORKSPACE_DEMO', ' TRUE ')
     expect(isWorkspaceDemoEnabled()).toBe(true)
-    process.env.DXOS_WORKSPACE_DEMO = ' TRUE '
-    expect(isWorkspaceDemoEnabled()).toBe(true)
-    process.env.DXOS_WORKSPACE_DEMO = '0'
-    expect(isWorkspaceDemoEnabled()).toBe(false)
-    process.env.DXOS_WORKSPACE_DEMO = 'yes'
+    setEnv('DXOS_WORKSPACE_DEMO', 'on')
     expect(isWorkspaceDemoEnabled()).toBe(false)
   })
 
-  it('reads the flag at call time, so a new value needs no rebuild', () => {
-    delete process.env.DXOS_WORKSPACE_DEMO
+  it('requires the deployment value exactly: a padded or differently cased marker stays off', () => {
+    setEnv('DXOS_WORKSPACE_DEMO', '1')
+    setEnv('DXOS_DEPLOYMENT', ' Production ')
     expect(isWorkspaceDemoEnabled()).toBe(false)
-    process.env.DXOS_WORKSPACE_DEMO = '1'
-    expect(isWorkspaceDemoEnabled()).toBe(true)
-  })
-
-  it('has no effect on a production deployment, even when the flag is set', () => {
-    process.env.DXOS_WORKSPACE_DEMO = '1'
-    process.env.DXOS_DEPLOYMENT = 'production'
-    expect(isWorkspaceDemoEnabled()).toBe(false)
-    process.env.DXOS_DEPLOYMENT = ' Production '
+    setEnv('DXOS_DEPLOYMENT', 'DEV')
     expect(isWorkspaceDemoEnabled()).toBe(false)
   })
 
-  it('stays on for a demo deployment and for an unmarked development stack', () => {
-    process.env.DXOS_WORKSPACE_DEMO = '1'
-    process.env.DXOS_DEPLOYMENT = 'demo'
-    expect(isWorkspaceDemoEnabled()).toBe(true)
-    delete process.env.DXOS_DEPLOYMENT
+  it('reads the variables at call time, so a new value needs no rebuild', () => {
+    setEnv('DXOS_DEPLOYMENT', 'dev')
+    setEnv('DXOS_WORKSPACE_DEMO', undefined)
+    expect(isWorkspaceDemoEnabled()).toBe(false)
+    setEnv('DXOS_WORKSPACE_DEMO', '1')
     expect(isWorkspaceDemoEnabled()).toBe(true)
   })
 })

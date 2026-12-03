@@ -35,11 +35,12 @@ set -euo pipefail
 SERVICES=(web disease-api postgres dxos-scanner migrate dxos-ingest dxos-agent dxos-telegram dxos-zalo dxos-outbox)
 # Flag allowlist, service:NAME. Derived from the environment blocks of docker-compose.yml, .release.yml and .demo.yml: the
 # feature, mode and security switches (DXOS_LABS, demo realm and demo data, strong-secret refusal, public rate limit, agent
-# provider), never a key, token, password or URL.
+# provider, Workspace demo flag and the deployment marker it needs), never a key, token, password or URL.
 FLAGS=(
   web:DXOS_LABS dxos-agent:DXOS_LABS
   web:DXOS_AGENT_PROVIDER dxos-agent:DXOS_AGENT_PROVIDER
   web:DXOS_APP_PUBLIC_LIMIT
+  web:DXOS_WORKSPACE_DEMO web:DXOS_DEPLOYMENT
   keycloak:DXOS_DEMO_REALM
   dxos-cli:DXOS_ALLOW_DEMO_DATA
   mosquitto:DXOS_MQTT_REQUIRE_STRONG

@@ -18,7 +18,7 @@ SCRIPT = ROOT / "scripts" / "release-manifest.sh"
 SERVICES = ["web", "disease-api", "postgres", "dxos-scanner", "migrate", "dxos-ingest", "dxos-agent", "dxos-telegram", "dxos-zalo", "dxos-outbox"]
 FLAG_NAMES = {
     "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
-    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG",
+    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_WORKSPACE_DEMO", "DXOS_DEPLOYMENT",
 }
 CANARY = "canary-secret-value-9f3a"
 BASE = ("--environment", "ci-release-acceptance", "--version", "1.46.0", "--commit", "a" * 40)
@@ -177,6 +177,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
         ("web", "DXOS_LABS"), ("dxos-agent", "DXOS_LABS"), ("web", "DXOS_AGENT_PROVIDER"), ("dxos-agent", "DXOS_AGENT_PROVIDER"),
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
         ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
+        ("web", "DXOS_WORKSPACE_DEMO"), ("web", "DXOS_DEPLOYMENT"),
     }
     # the container says "true" where the compose config says "1": the container wins
     assert flag(m, "web", "DXOS_LABS") == {"service": "web", "name": "DXOS_LABS", "value": "true", "source": "container"}
