@@ -122,7 +122,7 @@ intake_link "$TG_ST_MANAGER" "$IN_MANAGER_SUB" "Smoke Manager ST" manager
 assert_eq "$(psql_app "select count(*) from platform.telegram_links where telegram_user_id in ($TG_ST_FARMER, $TG_ST_MANAGER) and htx_code='ST' and unlinked_at is null")" "2" "the ST farmer and the ST manager are linked to Telegram"
 
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 wait_psql "select exists(select 1 from platform.service_heartbeats where service='agent:ST' and last_seen_at >= now() - interval '2 minutes')" "t" 60 \
   || fail "agent:ST has no recent heartbeat for the intake smoke"
 

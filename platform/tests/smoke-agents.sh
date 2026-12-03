@@ -91,7 +91,7 @@ assert_eq "$(psql_app "select count(*) from platform.telegram_links where telegr
 
 # The M3 stub is the bulletin provider; llm_stub brings it up, and the agent restarts with the fake key and the stub URL.
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 # One open proposal of each kind. The disease inspection and the household notice both come from the disease cluster.
 for kind in notification.internal notification.households disease.inspection harvest.approve bulletin.publish; do

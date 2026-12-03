@@ -75,13 +75,13 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "url": "={{ $env.DXOS_EXTERNAL_LLM === 'true' ? 'https://api.groq.com/openai/v1/chat/completions' : 'http://ollama:11434/v1/chat/completions' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "Authorization",
-              "value": "=Bearer {{ $env.GROQ_API_KEY }}"
+              "value": "={{ $env.DXOS_EXTERNAL_LLM === 'true' ? 'Bearer ' + $env.GROQ_API_KEY : '' }}"
             }
           ]
         },

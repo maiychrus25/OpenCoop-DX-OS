@@ -71,3 +71,14 @@ def test_missing_provider_key_is_named_without_any_value(monkeypatch):
 
     with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
         benchmark.make_provider("anthropic", "claude-haiku-5-5")
+
+
+@pytest.mark.parametrize("name", ["anthropic", "openai"])
+def test_an_external_benchmark_stops_before_any_case_while_the_switch_is_off(monkeypatch, tmp_path, name):
+    monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    output = tmp_path / "benchmark.md"
+    with pytest.raises(ValueError, match="DXOS_EXTERNAL_LLM"):
+        benchmark.main(["--provider", name, "--model", "m", "--output", str(output)])
+    assert not output.exists()

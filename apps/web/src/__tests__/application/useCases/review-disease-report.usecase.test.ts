@@ -42,6 +42,7 @@ describe('ReviewDiseaseReportUseCase', () => {
     };
     mockDocumentStoragePort = {
       generateUploadUrl: jest.fn(),
+      generateUploadPolicy: jest.fn(),
       generateDownloadUrl: jest.fn(),
       listDocuments: jest.fn(),
       getDocumentContent: jest.fn(),
