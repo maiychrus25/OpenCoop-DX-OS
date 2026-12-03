@@ -7,6 +7,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import { test, expect, Page } from '@playwright/test';
 import { decode } from 'next-auth/jwt';
+import { submitDevOtp } from '../helpers/keycloak-login';
 
 // The tests change the realm and stop Hasura, so they must not run side by side.
 test.describe.configure({ mode: 'default' });
@@ -27,6 +28,7 @@ async function login(page: Page, username: string) {
   await page.locator('#username').fill(username);
   await page.locator('#password').fill(PASSWORD);
   await page.locator('#kc-login').click();
+  await submitDevOtp(page);
   await page.waitForURL('**/manager/dashboard');
 }
 

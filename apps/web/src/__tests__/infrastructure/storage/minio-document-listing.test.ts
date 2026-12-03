@@ -6,7 +6,8 @@ import { EventEmitter } from 'events'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
 
 // A bucket holding only the marker the "Thư mục mới" button uploads, listed the way S3 does with a delimiter.
-const keys = ['para/TC/Projects/Docs/.folder', 'para/TC/Projects/report.pdf']
+const UUID = '0b0e8f8e-2f4a-4c1e-9d3b-6a1f2e3d4c5b'
+const keys = ['para/TC/Projects/Docs/.folder', 'para/TC/Projects/report.pdf', `para/TC/Projects/${UUID}-minutes.pdf`, `para/TC/Projects/Docs/${UUID}-note.txt`]
 jest.mock('minio', () => ({
   Client: jest.fn(() => ({
     bucketExists: jest.fn().mockResolvedValue(true),
@@ -28,9 +29,16 @@ jest.mock('minio', () => ({
 
 test('an empty folder lists as a folder in its parent', async () => {
   const items = await new MinioDocumentAdapter().listDocuments('para/TC/Projects/')
-  expect(items.map(i => [i.name, i.isDir])).toEqual([['Docs', true], ['report.pdf', false]])
+  expect(items.map(i => [i.name, i.isDir])).toEqual([['Docs', true], ['report.pdf', false], ['minutes.pdf', false]])
 })
 
 test('the folder marker is not listed as a file inside the folder', async () => {
-  expect(await new MinioDocumentAdapter().listDocuments('para/TC/Projects/Docs/')).toEqual([])
+  const items = await new MinioDocumentAdapter().listDocuments('para/TC/Projects/Docs/')
+  expect(items.map(i => i.name)).toEqual(['note.txt'])
+})
+
+test('the listing shows a stored uuid key by its name, keeps the full key, and an old key without a uuid as it was', async () => {
+  const items = await new MinioDocumentAdapter().listDocuments('para/TC/Projects/')
+  expect(items.find(i => i.name === 'minutes.pdf')?.key).toBe(`para/TC/Projects/${UUID}-minutes.pdf`)
+  expect(items.find(i => i.name === 'report.pdf')?.key).toBe('para/TC/Projects/report.pdf')
 })

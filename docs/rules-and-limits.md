@@ -41,7 +41,7 @@ KHÔNG hardcode credentials vào bất kỳ file nào được commit.
 
 **Verified MNM stack:** Xem PRD §8 License Compliance Matrix và [ADR 0004](./adr/0004-external-llm-providers.md).
 
-> **Lưu ý chuyển tiếp:** Chatbot hiện tại tự chuyển sang Groq khi có `GROQ_API_KEY`; cơ chế này có từ trước khi lớp provider dùng chung được thiết kế và sẽ chuyển sang dùng chung lớp provider cùng chính sách dữ liệu trong đặc tả §3, §8.3.
+> **Công tắc `DXOS_EXTERNAL_LLM`:** một công tắc chung cho mọi đường gửi dữ liệu tới LLM bên ngoài, mặc định tắt, chỉ giá trị đúng `true` mới bật. Khi tắt, khoá (`GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) không làm gì: chatbot web dùng Ollama nội bộ qua gateway, agent không dựng provider ngoài, workflow bản tin gọi Ollama. Chatbot chỉ dùng Groq khi có `GROQ_API_KEY` và công tắc bật; việc đưa chatbot về chung lớp provider và chính sách dữ liệu trong đặc tả §3, §8.3 vẫn còn lại. Công tắc chưa bao trùm vòng lặp dựng mini-app (`./dxos builder`).
 
 ### 1.3 Security Invariant
 ```
@@ -674,7 +674,7 @@ Quy trình: phiếu cân búp tươi vào một mẻ sao, mẻ cho ra chè khô 
 - **Bốn tầng, theo thứ tự; tầng rỗng bị bỏ:** (1) Vùng trồng; (2) An toàn cách ly; (3) Mẻ sao chế biến (mã mẻ, ngày, kg tươi vào, kg khô ra, tỷ lệ có đánh dấu khi lệch, phần kg của lô); (4) Chứng nhận (loại, số, nơi cấp, hiệu lực, thu hồi). Kèm khối "Kiểm chứng trong sổ audit" (M14).
 - **Với lô từ mẻ**, trang tính an toàn theo từng phiếu nguồn (mỗi phiếu theo ngày cân của nó, mục 3.24) và liệt kê từng phiếu nguồn: mã thửa, lứa, ngày cân, kg tịnh, ngày an toàn; không có tên hộ và không có mã phiếu.
 - **Chứng nhận đọc trực tiếp lúc dựng trang**, kể cả với lô đã xuất QR: một lần thu hồi hoặc hết hạn sau khi xuất hiện ngay trên trang, dù ảnh chụp lúc xuất vẫn giữ tệp.
-- **Tên người ẩn mặc định.** Tên hộ (`household_name`), người ghi nhật ký (`performed_by`) và tên thợ sao (`master_name`) chỉ hiện khi HTX bật `htx_profiles.public_show_names` (mặc định `false`). Việc ẩn làm **lúc dựng trang**, nên áp cả với ảnh chụp lô xuất từ trước. `manager` bật hoặc tắt qua `PUT /api/htx/public-settings`.
+- **Tên người ẩn mặc định.** Tên hộ (`household_name`), người ghi nhật ký (`performed_by`) và tên thợ sao (`master_name`) chỉ hiện khi HTX bật `htx_profiles.public_show_names` (mặc định `false`). Cùng thiết lập này quyết định tên trong gói bằng chứng đã ký `/api/lineage/bundle` (che trước khi ký). Việc ẩn làm **lúc dựng trang**, nên áp cả với ảnh chụp lô xuất từ trước. `manager` bật hoặc tắt qua `PUT /api/htx/public-settings`.
 - **Tem in.** `officer` và `manager` mở `/officer/lots/[mã lô]/labels` hoặc `/manager/lots/[mã lô]/labels`: chọn khổ 50×30, 40×30 hoặc 60×40 mm và số tem từ 1 đến 500; mỗi tem có QR, mã lô, "Chè {hạng}", khối lượng lô và tên HTX. In bằng hộp thoại in của trình duyệt (lưu PDF bằng trình duyệt); không thêm thư viện PDF.
 
 ### 3.27 Bảng điều hành Giám đốc (GĐ3 S7)
@@ -847,7 +847,7 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 
 - Thu hồi thử là mô phỏng chỉ đọc (`dry_run: true`): một lần đọc theo HTX, không ghi, không cần dòng nhật ký kiểm toán.
 - Duyệt đồ thị tối đa 4 bước, có tập đã thăm nên vòng lặp không treo. Lô cũ (chỉ có `lot_parcels`, không có `batch_sources`) được duyệt qua thửa; lô có mẻ bỏ qua `lot_parcels`, nên mỗi dòng đơn hàng chỉ tính một lần. Mục tiêu dưới 1 giây trên dữ liệu demo.
-- Vai: truy vết cho `manager`, `officer`, `accountant`; gói bằng chứng cho `manager`, `officer`. Tên khách lẻ bị che trừ `manager` và `accountant`.
+- Vai: truy vết cho `manager`, `officer`, `accountant`; gói bằng chứng cho `manager`, `officer`. Tên khách lẻ bị che trừ `manager` và `accountant`. Gói bằng chứng che tên hộ, người thực hiện và thợ sao khi HTX đặt `public_show_names=false` (cùng `publicView` với trang `/q`); bản đầy đủ tên hộ hoãn, chưa có.
 - Truy hồi nguồn gốc của một lô (`direction=backward`): lô → mẻ → phiếu cân hợp lệ → lứa → nhật ký, tối đa 4 bước, mỗi tầng một truy vết gộp theo HTX (không truy vấn từng dòng), mục tiêu dưới 1 giây (`elapsed_ms` trong kết quả). Mỗi nút kèm dấu SHA-256 của bản ghi `audit.events` mới nhất của nó; dòng "Chuỗi kiểm toán: N/M" đếm nút khác nhau, mỗi nút một lần. Một lứa chỉ liệt kê nhật ký một lần, mỗi lứa hiện tối đa 50 nhật ký gần nhất (`truncated: true` khi bị cắt). Không có schema `audit` (CSDL dev trần) thì các nút không có dấu, cây vẫn trả. Gói bằng chứng ký chưa gồm cây này.
 - Khoá ký bằng chứng: `DXOS_EVIDENCE_SIGNING_KEY` là PEM PKCS#8 Ed25519 (`openssl genpkey -algorithm ed25519`). Khoá tạm trong bộ nhớ chỉ có khi `NODE_ENV` khác `production`; production thiếu khoá thì gói trả 503 và `verify-key` trả 404 (khoá mất theo tiến trình thì gói không kiểm chứng được).
 
@@ -1005,8 +1005,9 @@ Bucket duy nhất mà mã dùng: agrimarket-private (mặc định của MINIO_B
       Archives/           → hồ sơ tự lưu (báo cáo bệnh đã duyệt, mã QR và hồ sơ truy xuất lô đã xuất)
       Archives/Disease_Photos/ → ảnh bệnh; `StoragePort.uploadFile` cũng ghi ảnh mã QR của lô vào đây, đọc bằng liên kết ký sẵn 15 phút
 
-Rule: Pre-signed upload URL expires: 15 minutes
-Rule: Pre-signed read URL expires: 60 minutes
+Rule: Pre-signed read URL expires: 60 minutes (chứng nhận công khai, ảnh nhật ký, ảnh bệnh); URL tải tài liệu P.A.R.A (GET /api/documents/url) hết hạn sau 15 phút
+Rule: Tải tài liệu lên (POST /api/documents/upload) dùng POST policy hết hạn sau 15 phút, khoá bucket, khoá đối tượng đúng một khoá `<thư mục>/<uuid>-<tên>`, loại nội dung đúng loại đã khai và tối đa 50 MB (bằng giới hạn quét của scanner); loại được phép: các loại của tệp mini-app, văn bản thuần, Markdown, PDF, Office (doc, docx, xls, xlsx, ppt, pptx), `application/octet-stream` và dấu thư mục; HTML, SVG, XML, JavaScript và loại khác bị từ chối 400 `DOCUMENT_TYPE_NOT_ALLOWED`
+Rule: Tên tài liệu đã có trong thư mục (so theo tên hiển thị, không có uuid) bị từ chối 409 `DOCUMENT_EXISTS`; mọi khoá lưu trữ có uuid nên không tệp nào bị ghi đè, nhưng hai người tải cùng một tên cùng lúc đều giữ tệp và thư mục hiện tên đó hai lần. Tài liệu lưu trước thay đổi này không có uuid và vẫn hiện, mở, tải như cũ; dấu thư mục `.folder` giữ khoá nguyên và tạo lại thư mục có sẵn không báo lỗi; tên `.folder` chỉ dành cho dấu thư mục (loại `application/x-directory`, kích thước 0; loại này chỉ dùng cho tên `.folder`, tệp khác khai loại này bị từ chối 400 `DOCUMENT_TYPE_NOT_ALLOWED`), tệp khác mang tên đó bị từ chối 400 `DOCUMENT_NAME_RESERVED`; tên tệp sau khi làm sạch (ký tự ngoài ASCII thành `_`) tối đa 218 ký tự để `<uuid>-tên` vừa 255 ký tự của một đoạn khoá, dài hơn bị từ chối 400 `DOCUMENT_NAME_TOO_LONG`
 Rule: URL tải tệp của mini-app (POST /files/download-url) hết hạn sau 300 giây (cùng thời hạn với URL tải lên)
 ```
 

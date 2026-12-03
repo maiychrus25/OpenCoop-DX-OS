@@ -129,7 +129,7 @@ psql_app "update platform.agent_settings set provider='anthropic', model=null wh
 
 ./dxos agent enable TC >/dev/null
 llm_stub up
-DXOS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true DXOS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 wait_psql "select exists(select 1 from platform.service_heartbeats where service='agent:TC' and last_seen_at >= now() - interval '2 minutes')" "t" 60 \
   || fail "agent:TC has no recent heartbeat for the care smoke"
 # The relay and the Bot API stub are normally still up from the earlier smokes; bring them up when they are not.

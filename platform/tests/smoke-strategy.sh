@@ -95,7 +95,7 @@ M11_BASE=$(psql_app "select $M11_BASE_SQL")
 
 # The agent starts again with the stub as its provider; its first cycle drafts this quarter's plan (C5, on start).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 wait_psql "select count(*) from platform.strategy_plans where htx_code='TC' and season = $M11_SEASON_SQL and status='draft'" "1" 90 \
   || fail "no TC draft plan for this quarter within 180 s"
@@ -144,7 +144,7 @@ M11_NOTICE=$(m7_post field-watch notification.internal \
 M11_HARVEST=$(m7_post harvest-ready harvest.approve "$(jq -nc --arg parcel "$M11_PARCEL" '{parcel_id: $parcel}')" \
   "$(m7_evidence "[{\"table\":\"parcels\",\"id\":\"$M11_PARCEL\",\"sha256\":\"m11-smoke-parcel\"}]")") \
   || fail "the harvest proposal was not accepted by the internal proposals route (strategy smoke)"
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 wait_psql "select count(*) from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M11_DAY_SQL and i.proposal_id in ('$M11_NOTICE','$M11_HARVEST')" "2" 90 \
   || fail "no TC campaign for today with both proposals within 180 s"

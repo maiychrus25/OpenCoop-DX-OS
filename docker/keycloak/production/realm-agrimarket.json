@@ -27,6 +27,338 @@
   "otpPolicyAlgorithm": "HmacSHA1",
   "otpPolicyDigits": 6,
   "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": false,
+  "browserFlow": "browser",
+  "authenticationFlows": [
+    {
+      "id": "a074c262-b03d-587b-9faa-4e5d0bb122f5",
+      "alias": "Browser - OTP required for manager",
+      "description": "OTP is required when the user has the realm role manager",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-manager-manager",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "9812d91c-fb48-51ef-8b82-8e524c62d81b",
+      "alias": "Browser - OTP required for accountant",
+      "description": "OTP is required when the user has the realm role accountant",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-accountant-accountant",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-accountant-not-manager",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 30,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "6b6b50c8-f65e-5ead-9ad9-31001358ba0b",
+      "alias": "Browser - OTP required for platform_admin",
+      "description": "OTP is required when the user has the realm role platform_admin",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-platform_admin-platform_admin",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-platform_admin-not-manager",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-platform_admin-not-accountant",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 30,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 40,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "237d98fb-78f2-5430-b5aa-0a31508410ad",
+      "alias": "Browser - OTP optional",
+      "description": "OTP is asked only when a user without a money role has set one up",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-optional-not-manager",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-optional-not-accountant",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-role",
+          "authenticatorConfig": "otp-optional-not-platform_admin",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 30,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "conditional-user-configured",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 40,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 50,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "dd6b57f5-db76-554a-aa6b-279050b29312",
+      "alias": "browser",
+      "description": "Browser based authentication: password, then OTP by role (W3-24)",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-spnego",
+          "authenticatorFlow": false,
+          "requirement": "DISABLED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "identity-provider-redirector",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 25,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "forms",
+          "authenticatorFlow": true,
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "id": "df259e1e-b355-57c9-9b60-b27ca51d5611",
+      "alias": "forms",
+      "description": "Username, password, otp and other auth forms.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "Browser - OTP required for manager",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "Browser - OTP required for accountant",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "Browser - OTP required for platform_admin",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 40,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "Browser - OTP optional",
+          "authenticatorFlow": true,
+          "requirement": "CONDITIONAL",
+          "priority": 50,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "id": "69e544ce-4fd6-5be6-a215-ff1c731209c9",
+      "alias": "otp-manager-manager",
+      "config": {
+        "condUserRole": "manager",
+        "negate": "false"
+      }
+    },
+    {
+      "id": "1e7c1657-0838-58e9-80c5-58a7647191fe",
+      "alias": "otp-accountant-accountant",
+      "config": {
+        "condUserRole": "accountant",
+        "negate": "false"
+      }
+    },
+    {
+      "id": "282bbd1b-6b5e-5e7b-adb9-9bd0b7094170",
+      "alias": "otp-accountant-not-manager",
+      "config": {
+        "condUserRole": "manager",
+        "negate": "true"
+      }
+    },
+    {
+      "id": "507dfd53-74e9-5fb3-80ee-f3233e49a333",
+      "alias": "otp-platform_admin-platform_admin",
+      "config": {
+        "condUserRole": "platform_admin",
+        "negate": "false"
+      }
+    },
+    {
+      "id": "afd9eea6-0b71-5b91-9aeb-f664936a6a3e",
+      "alias": "otp-platform_admin-not-manager",
+      "config": {
+        "condUserRole": "manager",
+        "negate": "true"
+      }
+    },
+    {
+      "id": "d6560ecc-6159-51d9-865b-ce6f5a33f881",
+      "alias": "otp-platform_admin-not-accountant",
+      "config": {
+        "condUserRole": "accountant",
+        "negate": "true"
+      }
+    },
+    {
+      "id": "085c6fcc-5242-5422-960b-9a549adb65c9",
+      "alias": "otp-optional-not-manager",
+      "config": {
+        "condUserRole": "manager",
+        "negate": "true"
+      }
+    },
+    {
+      "id": "d719c0df-0ec3-5712-ae01-e9b92814fa06",
+      "alias": "otp-optional-not-accountant",
+      "config": {
+        "condUserRole": "accountant",
+        "negate": "true"
+      }
+    },
+    {
+      "id": "d6b97395-f46e-553a-b34e-2af55ffa04f5",
+      "alias": "otp-optional-not-platform_admin",
+      "config": {
+        "condUserRole": "platform_admin",
+        "negate": "true"
+      }
+    }
+  ],
   "requiredActions": [
     {
       "alias": "VERIFY_EMAIL",
