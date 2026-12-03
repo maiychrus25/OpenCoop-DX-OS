@@ -185,7 +185,7 @@ psql_app "update platform.agent_settings set model=null where htx_code='TC' and 
 
 # E: customer text cannot close a prompt data fence (1.46.0). A closed customer session of TC carries a request that holds
 # <<END_DEMAND_JSON>>; the web hands it to A11 as demand.requests_vi (demand-signals.ts), and strategy.py _demand_section puts
-# it between <<DEMAND_JSON>> and <<END_DEMAND_JSON>> through fenced_json, which writes "<" and ">" as < and >.
+# it between <<DEMAND_JSON>> and <<END_DEMAND_JSON>> through fenced_json, which writes the angle brackets as unicode escapes (backslash u003c and u003e).
 # A11 drafts a plan on its first cycle after start when the quarter has none and last year has a lot (as the strategy smoke).
 LLM_DEMAND_T=$(psql_app "select now()")
 LLM_VN="now() at time zone 'Asia/Ho_Chi_Minh'"
