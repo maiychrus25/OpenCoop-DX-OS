@@ -70,9 +70,12 @@ test('the manager sets the bank account: PUT /api/households/[id]/bank answers 2
 // platform/tests/fixtures/release-lots.sql, which release-public.spec.ts needed already; its household name is a fake fixture value.
 test('the evidence bundle of a lot hides the household name while the cooperative hides names, and still verifies', async () => {
   const res = await manager.request.get('/api/lineage/bundle?lot=REL-PROBE-EXPORTED')
+  // 503 here means the release stack has no DXOS_EVIDENCE_SIGNING_KEY (the workflow writes one into docker/.env.local).
   expect(res.status()).toBe(200)
   const text = await res.text()
   const bundle = JSON.parse(text) as SignedLotEvidenceBundle
+  expect(bundle.lot_code).toBe('REL-PROBE-EXPORTED')
+  expect(text).toContain('REL-PROBE-EXPORTED')
   // Control: the bundle really carries the lot's parcel, so "no name" is not an empty bundle.
   expect(bundle.trace.parcels.map((p) => p.parcel_code)).toContain('P-REL-PROBE-001')
   expect(text).not.toContain('Fake Household Probe')
