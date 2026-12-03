@@ -284,6 +284,8 @@ jobs:
           bash scripts/validate-structure.sh
           python3 scripts/check-schema-doc.py
           python3 scripts/realm-production.py --check
+      - name: Check Domain Layer Purity
+        run: bash scripts/check-domain-purity.sh
 
   # ─── Licensing and secrets: REUSE 3.3 and gitleaks over the whole history ───
   licensing-secrets:
