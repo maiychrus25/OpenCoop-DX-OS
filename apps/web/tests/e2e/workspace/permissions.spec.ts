@@ -41,7 +41,7 @@ test.describe('Each role reaches its own pages and is refused the others', () =>
     expect([200, 404]).toContain(response.status())
   })
 
-  test('officer_tc: an officer page loads; a manager page is refused by URL; the manager-only API and the tea list refuse the officer', async ({ page }) => {
+  test('officer_tc: an officer page loads; a manager page is refused by URL; the manager-only API refuses the officer', async ({ page }) => {
     await signInAs(page, 'officer_tc', 'officer')
     await page.goto('/officer/lots')
     await expect(page.getByRole('heading', { level: 1, name: 'Quản lý Lô hàng', exact: true })).toBeVisible()
