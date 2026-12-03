@@ -395,7 +395,8 @@ def run_audit(
         "readOnly": READ_ONLY,
         "deletedItemsCount": DELETED_ITEMS_COUNT,
         "legalHoldGuardActive": legal_hold_guard_active,
-        "pillars": pillars,
+        # retestDueAt comes from the clock; hashing it would change the digest of an unchanged repo every second.
+        "pillars": {**pillars, "sustain": {k: v for k, v in sustain_res.items() if k != "retestDueAt"}},
     }
     evidence_sha256 = hashlib.sha256(
         json.dumps(evidence_input, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

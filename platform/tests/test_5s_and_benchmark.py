@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import importlib.util
 import json
 import subprocess
 import sys
@@ -115,6 +117,21 @@ def test_audit_5s_dryrun_non_destructive_and_catches_bak(tmp_path: Path) -> None
     assert proc2.returncode == 0
     report2 = json.loads(out_json_2.read_text(encoding="utf-8"))
     assert report2["evidenceSha256"] == report["evidenceSha256"]
+
+
+def test_audit_5s_evidence_hash_ignores_the_clock(tmp_path: Path, monkeypatch) -> None:
+    spec = importlib.util.spec_from_file_location("audit_5s_dryrun", AUDIT_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    repo = _make_sample_repo(tmp_path)
+    t0 = dt.datetime(2026, 12, 4, 10, 0, 0, tzinfo=dt.timezone.utc)
+    reports = []
+    for instant in (t0, t0 + dt.timedelta(seconds=1), t0 + dt.timedelta(days=1)):
+        monkeypatch.setattr(module, "_utc_now", lambda instant=instant: instant)
+        reports.append(module.run_audit(repo, None, "DevOps-Test", 14))
+    assert len({r["evidenceSha256"] for r in reports}) == 1
+    assert len({r["retestDueAt"] for r in reports}) == 3
+    assert len({r["pillars"]["sustain"]["retestDueAt"] for r in reports}) == 3
 
 
 def test_audit_5s_dryrun_with_synthetic_snapshot_and_real_repo(tmp_path: Path) -> None:
