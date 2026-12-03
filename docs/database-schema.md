@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -146,6 +146,21 @@ Khung Legal Hold sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một p
 `reason` và `metadata` chỉ ghi mã vụ việc, không ghi thông tin cá nhân, vì nhật ký kiểm toán giữ một bản sao không xóa được. Chỉ một kiểu UPDATE được phép: gỡ phong tỏa đang hiệu lực, mọi cột khác giữ nguyên (trigger `legal_holds_release_only`). Phong tỏa toàn HTX đúng là `('htx', '*')` (hai CHECK `legal_holds_htx_scope_check`, `legal_holds_wildcard_scope_check`).
 
 Chỉ mục từng phần `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`, không UNIQUE: hai vụ việc có thể cùng phong tỏa một phạm vi. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit`.
+
+### `step_owners`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính, mặc định `gen_random_uuid()::text` ở cơ sở dữ liệu |
+| `htx_profile_id` | text | FK `core.htx_profiles(id)`, ON DELETE RESTRICT |
+| `step_code` | text | `S1`..`S10` (CHECK): bước của luồng pilot |
+| `accountable_user_id` | text | ID Keycloak của người chịu trách nhiệm (A) của bước |
+| `backup_user_id` | text | ID Keycloak của người thay thế; null được; CHECK khác `accountable_user_id` |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm đổi gần nhất, mặc định `CURRENT_TIMESTAMP` |
+
+Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục duy nhất `step_owners_htx_profile_id_step_code_key`). Nguồn duy nhất của "A bây giờ là ai" cho việc có nghiệm thu: web tra lúc nghiệm thu (người được ghi nếu còn hoạt động, rồi người thay thế, rồi trưởng HTX bất kỳ). Người dùng thuộc HTX nào được kiểm lúc tra qua danh bạ Keycloak, không kiểm ở cơ sở dữ liệu. Có trigger kiểm toán `dxos_audit_row` (từ `03-audit-triggers.sql`). Ghi qua `PUT /api/step-owners/[stepCode]` (upsert theo cặp khoá duy nhất, chỉ trưởng HTX của chính HTX). Trigger `staff_tasks_guard` trên `platform.staff_tasks` từ chối đổi `needs_acceptance`, chặn `done` theo `OLD.needs_acceptance`, và từ chối đổi người nhận khi `submitted_at` còn đặt.
 
 ### `households`
 **Schema:** `core`
@@ -901,7 +916,7 @@ Migration Prisma `20261127170000_staff_sync` thêm cột `agent_proposals.extern
 
 - **`platform.staff_roster`**: nhân sự do app nhân sự báo, `UNIQUE (htx_code, staff_ref)`; `staff_ref` là mã nhân viên trong app, `name`, `department`, `active`, `updated_at`. Mỗi lần đẩy danh sách, dòng không có mặt chuyển `active = false` (không xóa). Không lưu số điện thoại hay lương.
 - **`platform.staff_attendance`**: số người có mặt theo ngày, `UNIQUE (htx_code, day)`, `present` ≥ 0, `reported_at`. Quy tắc người của A9 chỉ đọc hàng của hôm nay.
-- **`platform.staff_tasks`** (1.45.0, Đợt 4): việc giao cho người, một dòng cho mỗi đề xuất `staff.task.create` đã duyệt (`proposal_id` duy nhất). `assignee_kind` là `user` (id người dùng web, lưu trần) hoặc `roster` (`staff_ref`); `status` là `open`, `in_progress`, `done`; `closed_reason` có giá trị khi và chỉ khi `done` (`done`, `source_closed`, `handed_to_staff_app`). `source_session_id` là phiên chat nguồn, `external_ref` là id việc trong app nhân viên sau ack. Trigger `staff_tasks_guard` chặn đường đi ngược (`done` không đổi lại, `in_progress` không về `open`) bằng mã `DX409`. Có trigger `dxos_audit_row`. Migration `20261202150000_staff_tasks` tạo bảng và chèn các việc cho đề xuất đang `sent_to_staff_app` chưa hết hạn (chạy lại không thêm dòng). Phiên chat đóng thì việc chưa xong của phiên đó thành `done` với `source_closed`.
+- **`platform.staff_tasks`** (1.45.0, Đợt 4): việc giao cho người, một dòng cho mỗi đề xuất `staff.task.create` đã duyệt (`proposal_id` duy nhất). `assignee_kind` là `user` (id người dùng web, lưu trần) hoặc `roster` (`staff_ref`); `status` là `open`, `in_progress`, `done`; `closed_reason` có giá trị khi và chỉ khi `done` (`done`, `source_closed`, `handed_to_staff_app`). `source_session_id` là phiên chat nguồn, `external_ref` là id việc trong app nhân viên sau ack. Trigger `staff_tasks_guard` chặn đường đi ngược (`done` không đổi lại, `in_progress` không về `open`) bằng mã `DX409`. Có trigger `dxos_audit_row`. Migration `20261202150000_staff_tasks` tạo bảng và chèn các việc cho đề xuất đang `sent_to_staff_app` chưa hết hạn (chạy lại không thêm dòng). Phiên chat đóng thì việc chưa xong của phiên đó thành `done` với `source_closed`. **WP05-02 (migration `20261204061000_step_owners_and_task_acceptance`, cũng ở `08-agent.sql`; thêm cột, hàng cũ giữ NULL / `false`):** `step_code` (`S1`..`S10`), `subject_kind` (`settlement_period`, `member_settlement`, `fresh_leaf_ticket`) và `subject_id` (id trần, cùng có hoặc cùng không; có chủ thể thì phải có `step_code`, CHECK `staff_tasks_subject_check`), `needs_acceptance` (mặc định `false`), `submitted_at`, `outcome_vi` (tối đa 300 ký tự), `goal_key`, `goal_plan_id` (FK `strategy_plans`, chưa dùng), `data_status` (`real`, `synthetic`, `insufficient_evidence` hoặc NULL; không điền lại hàng cũ, không mặc định). Chỉ mục duy nhất một phần `staff_tasks_one_open_per_subject (htx_code, step_code, subject_kind, subject_id) WHERE status <> 'done' AND subject_id IS NOT NULL`. `staff_tasks_guard` thêm nhánh: chuyển sang `done` khi `needs_acceptance` mà chưa có `submitted_at` bị `DX409`, trừ `closed_reason = 'source_closed'`.
 - Ghi kiểm toán dùng tác nhân `system:staff` cho đẩy danh sách, báo có mặt và xác nhận việc; sự kiện `agent.proposal.sent_to_staff_app` khi duyệt, `agent.proposal.executed` khi app nhân sự xác nhận.
 
 ### Kế hoạch mùa vụ (`platform` schema — `platform/postgres/init/08-agent.sql`, M11)

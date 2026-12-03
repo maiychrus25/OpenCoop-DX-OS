@@ -9,10 +9,14 @@ import type {
   StaffTaskFilter,
   StaffTaskRepository,
   StaffTaskStatus,
+  TaskSubject,
+  TaskSubjectKind,
 } from '@/domain/agent/ports/StaffTaskRepository'
 import { ConflictError, ForbiddenError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { AssigneeKind } from '@/domain/agent/staff-assignee'
+import type { PilotStepCode } from '@/domain/agent/pilot-raci'
+import type { DataProvenance } from '@/domain/shared/data-provenance'
 
 const LIST_LIMIT = 200
 
@@ -28,15 +32,27 @@ type TaskRow = {
   source_kind: string
   source_session_id: string | null
   created_at: Date
+  done_at: Date | null
+  step_code: PilotStepCode | null
+  subject_kind: TaskSubjectKind | null
+  subject_id: string | null
+  needs_acceptance: boolean
+  submitted_at: Date | null
+  outcome_vi: string | null
+  goal_key: string | null
+  data_status: DataProvenance | null
 }
 
 const COLUMNS = Prisma.raw(`
   id::text AS id, title_vi, note_vi, to_char(due_date, 'YYYY-MM-DD') AS due_date, assignee_kind, assignee_ref, assignee_name,
-  status, source_kind, source_session_id::text AS source_session_id, created_at`)
+  status, source_kind, source_session_id::text AS source_session_id, created_at, done_at,
+  step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key, data_status`)
 
 const toTask = (r: TaskRow): StaffTask => ({
   id: r.id, titleVi: r.title_vi, noteVi: r.note_vi, dueDate: r.due_date, assigneeKind: r.assignee_kind, assigneeRef: r.assignee_ref,
   assigneeName: r.assignee_name, status: r.status, sourceKind: r.source_kind, sourceSessionId: r.source_session_id, createdAt: r.created_at,
+  doneAt: r.done_at, stepCode: r.step_code, subjectKind: r.subject_kind, subjectId: r.subject_id, needsAcceptance: r.needs_acceptance,
+  submittedAt: r.submitted_at, outcomeVi: r.outcome_vi, goalKey: r.goal_key, dataStatus: r.data_status,
 })
 
 /** Closes the unfinished tasks of sessions that just closed, in the transaction that closed them (spec 5.7); a null cooperative covers erasure across cooperatives. */
@@ -64,18 +80,51 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         if (rows[0]?.status !== 'handed_off') return 'source_closed'
       }
       // A roster task shows the roster's own name; the payload's name is only the fallback.
-      await tx.$executeRaw`
+      const inserted = await tx.$executeRaw`
         INSERT INTO platform.staff_tasks (htx_code, title_vi, note_vi, due_date, assignee_kind, assignee_ref, assignee_name,
-                                          source_kind, source_session_id, source_proposal_id, proposal_id)
+                                          source_kind, source_session_id, source_proposal_id, proposal_id,
+                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status)
         VALUES (${task.htxCode}, ${task.titleVi}, ${task.noteVi}, ${task.dueDate}::date, ${task.assigneeKind}, ${task.assigneeRef},
                 COALESCE((SELECT left(name, 80) FROM platform.staff_roster
                           WHERE htx_code = ${task.htxCode} AND staff_ref = ${task.assigneeRef} AND ${task.assigneeKind} = 'roster'),
                          left(${task.assigneeName}, 80)),
-                ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid)
-        ON CONFLICT (proposal_id) DO NOTHING
+                ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid,
+                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null})
+        ON CONFLICT DO NOTHING
       `
-      return 'created'
+      // No target on the conflict: a repeated proposal and a subject that already has an open task both write nothing.
+      if (inserted > 0) return 'created'
+      const replay = await tx.$queryRaw<{ ok: boolean }[]>`SELECT EXISTS (SELECT 1 FROM platform.staff_tasks WHERE proposal_id = ${task.proposalId}::uuid) AS ok`
+      return replay[0]?.ok ? 'created' : 'duplicate_subject'
     })
+  }
+
+  async subjectBelongsToHtx(htxCode: string, subject: TaskSubject): Promise<boolean> {
+    const id = subject.id
+    const rows =
+      subject.kind === 'settlement_period'
+        ? await prisma.$queryRaw<{ ok: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM app_tea.settlement_periods s JOIN core.htx_profiles h ON h.id = s.htx_profile_id
+                           WHERE s.id = ${id} AND h.htx_code = ${htxCode}) AS ok`
+        : subject.kind === 'member_settlement'
+          ? await prisma.$queryRaw<{ ok: boolean }[]>`
+              SELECT EXISTS (SELECT 1 FROM app_tea.member_settlements m
+                             JOIN app_tea.settlement_periods s ON s.id = m.period_id JOIN core.htx_profiles h ON h.id = s.htx_profile_id
+                             WHERE m.id = ${id} AND h.htx_code = ${htxCode}) AS ok`
+          : await prisma.$queryRaw<{ ok: boolean }[]>`
+              SELECT EXISTS (SELECT 1 FROM app_tea.fresh_leaf_tickets t JOIN core.htx_profiles h ON h.id = t.htx_profile_id
+                             WHERE t.id = ${id} AND h.htx_code = ${htxCode}) AS ok`
+    return rows[0]?.ok === true
+  }
+
+  async hasOpenTaskForSubject(htxCode: string, stepCode: PilotStepCode, subject: TaskSubject): Promise<boolean> {
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM platform.staff_tasks
+        WHERE htx_code = ${htxCode} AND step_code = ${stepCode} AND subject_kind = ${subject.kind} AND subject_id = ${subject.id} AND status <> 'done'
+      ) AS ok
+    `
+    return rows[0]?.ok === true
   }
 
   async isSourceSessionHandedOff(htxCode: string, sessionId: string): Promise<boolean> {
@@ -117,6 +166,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       SELECT ${COLUMNS} FROM platform.staff_tasks
       WHERE htx_code = ${htxCode} AND status = ANY(${[...filter.statuses]}::text[])
         AND (${filter.assigneeUserId ?? null}::text IS NULL OR (assignee_kind = 'user' AND assignee_ref = ${filter.assigneeUserId ?? null}))
+        AND (NOT ${filter.awaitingAcceptance === true} OR (needs_acceptance AND submitted_at IS NOT NULL))
       ORDER BY ${order}
       LIMIT ${limit}
     `
@@ -140,6 +190,8 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         UPDATE platform.staff_tasks SET ${set}, updated_at = now()
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = ANY(${from}::text[])
           AND (${owner}::text IS NULL OR (assignee_kind = 'user' AND assignee_ref = ${owner}))
+          -- a task that needs acceptance is closed by accept alone (the service refuses first; this keeps the repository honest)
+          AND NOT (${to === 'done'} AND needs_acceptance)
         RETURNING ${COLUMNS}
       `
     }, owner)
@@ -149,21 +201,52 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return this.write(htxCode, id, actor, 'staff.task.reassigned', (tx) =>
       tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks
-        SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, updated_at = now()
+        -- a task that changes hands is submitted again by its new assignee (the guard refuses an assignee change on a submitted task)
+        SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, submitted_at = NULL, updated_at = now()
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status <> 'done'
         RETURNING ${COLUMNS}
       `
     )
   }
 
+  async submit(htxCode: string, id: string, owner: string, outcomeVi: string | null, actor: string): Promise<StaffTask | null> {
+    return this.write(htxCode, id, actor, 'staff.task.submitted', (tx) =>
+      tx.$queryRaw<TaskRow[]>`
+        UPDATE platform.staff_tasks SET submitted_at = now(), outcome_vi = ${outcomeVi}, updated_at = now()
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'in_progress' AND needs_acceptance AND submitted_at IS NULL
+          AND assignee_kind = 'user' AND assignee_ref = ${owner}
+        RETURNING ${COLUMNS}
+      `, owner)
+  }
+
+  async accept(htxCode: string, id: string, acceptedBy: string): Promise<StaffTask | null> {
+    // The own-task check sits in the UPDATE, so a task that changed hands after the service looked cannot be accepted by its new assignee.
+    return this.write(htxCode, id, `user:${acceptedBy}`, 'staff.task.accepted', (tx) =>
+      tx.$queryRaw<TaskRow[]>`
+        UPDATE platform.staff_tasks SET status = 'done', closed_reason = 'done', done_at = now(), updated_at = now()
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'in_progress' AND needs_acceptance AND submitted_at IS NOT NULL
+          AND NOT (assignee_kind = 'user' AND assignee_ref = ${acceptedBy})
+        RETURNING ${COLUMNS}
+      `)
+  }
+
+  async reject(htxCode: string, id: string, rejectedBy: string, reasonVi: string): Promise<StaffTask | null> {
+    return this.write(htxCode, id, `user:${rejectedBy}`, 'staff.task.rejected', (tx) =>
+      tx.$queryRaw<TaskRow[]>`
+        UPDATE platform.staff_tasks SET submitted_at = NULL, updated_at = now()
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'in_progress' AND needs_acceptance AND submitted_at IS NOT NULL
+        RETURNING ${COLUMNS}
+      `, null, { reason_vi: reasonVi })
+  }
+
   /** Runs one guarded UPDATE and its audit event; no row means the task is of another cooperative (null) or the move is forbidden (409). */
-  private async write(htxCode: string, id: string, actor: string, auditAction: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>, owner: string | null = null): Promise<StaffTask | null> {
+  private async write(htxCode: string, id: string, actor: string, auditAction: string, update: (tx: Prisma.TransactionClient) => Promise<TaskRow[]>, owner: string | null = null, details: Record<string, unknown> = {}): Promise<StaffTask | null> {
     try {
       const updated = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
         const rows = await update(tx)
-        // The audit event is written with the change or not at all; details hold ids, never text.
-        if (rows[0]) await tx.$executeRaw`SELECT audit.record_event('web', ${auditAction}, ${id}, ${JSON.stringify({ actor, task_id: id })}::jsonb)`
+        // The audit event is written with the change or not at all; details hold ids and flags (and a reject reason), never other text.
+        if (rows[0]) await tx.$executeRaw`SELECT audit.record_event('web', ${auditAction}, ${id}, ${JSON.stringify({ actor, task_id: id, ...details })}::jsonb)`
         return rows
       })
       if (updated[0]) return toTask(updated[0])

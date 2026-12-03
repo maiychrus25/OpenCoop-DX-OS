@@ -194,6 +194,11 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/staff-tasks/[id]/start',
     'POST /api/staff-tasks/[id]/done',
     'POST /api/staff-tasks/[id]/reassign',
+    'POST /api/staff-tasks/[id]/submit',
+    'POST /api/staff-tasks/[id]/accept',
+    'POST /api/staff-tasks/[id]/reject',
+    'GET /api/step-owners',
+    'PUT /api/step-owners/[stepCode]',
   ],
   none: [
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.

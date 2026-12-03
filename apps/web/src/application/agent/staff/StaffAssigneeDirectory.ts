@@ -5,10 +5,11 @@ import type { AuthManagementPort, MemberData } from '@/domain/auth/ports/auth-ma
 import type { StaffSyncRepository } from '@/domain/agent/ports/StaffSyncRepository'
 import { formatAssigneeRef, type AssigneeKind } from '@/domain/agent/staff-assignee'
 import { PolicyCheckUnavailableError } from '@/domain/errors'
+import type { PilotRole } from '@/domain/agent/pilot-raci'
 import { logger } from '@/lib/logger'
 
 const CACHE_MS = 5 * 60_000
-const ROLES = ['manager', 'officer'] as const
+const ROLES: readonly PilotRole[] = ['manager', 'officer']
 
 export interface Assignee {
   kind: AssigneeKind
@@ -18,6 +19,8 @@ export interface Assignee {
   role?: 'officer' | 'manager'
   department?: string | null
 }
+/** A web user found by role; unlike `Assignee`, the role may be `accountant`. */
+export type RoleUser = Omit<Assignee, 'role'> & { role: PilotRole }
 
 type Cached = { at: number; members: MemberData[] }
 /** Shared by every directory in the process, keyed by cooperative and role, so cooperatives never mix. */
@@ -43,10 +46,15 @@ export class StaffAssigneeDirectory {
 
   /** The active officers and managers, or PolicyCheckUnavailableError when Keycloak cannot be asked (a caller must not treat that as "not found"). */
   async usersStrict(htxCode: string): Promise<Assignee[]> {
+    return (await this.usersStrictWithRoles(htxCode, ROLES)) as Assignee[]
+  }
+
+  /** The active users holding any of `roles`, in that order; a user holding two roles is listed once. Same failure as `usersStrict`. */
+  async usersStrictWithRoles(htxCode: string, roles: readonly PilotRole[]): Promise<RoleUser[]> {
     const seen = new Set<string>()
-    const out: Assignee[] = []
+    const out: RoleUser[] = []
     try {
-      for (const role of ROLES) {
+      for (const role of roles) {
         for (const m of await this.members(htxCode, role)) {
           if (!m.is_active || seen.has(m.id)) continue
           seen.add(m.id)
@@ -69,7 +77,7 @@ export class StaffAssigneeDirectory {
     }
   }
 
-  private async members(htxCode: string, role: (typeof ROLES)[number]): Promise<MemberData[]> {
+  private async members(htxCode: string, role: PilotRole): Promise<MemberData[]> {
     const key = `${htxCode}\u0000${role}`
     const hit = this.cache.get(key)
     if (hit && this.now() - hit.at < CACHE_MS) return hit.members

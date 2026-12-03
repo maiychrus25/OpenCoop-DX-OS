@@ -337,4 +337,293 @@ maybe('staff tasks on a real Postgres', () => {
     expect(list.map((t) => t.titleVi)).toEqual(['moi', 'giua', 'xa'])
     await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${C}`
   })
+
+  describe('acceptance, one open task per subject (WP05-02)', () => {
+    // Prisma sends one command per call, so the file is split at the semicolons outside comments and $$ / $tag$ bodies (the DO block and the function hold many).
+    const splitSql = (sql: string) => {
+      const out: string[] = []
+      let start = 0
+      let quote: string | null = null
+      for (const m of Array.from(sql.matchAll(/\$[A-Za-z0-9_]*\$|--[^\n]*|;/g))) {
+        const t = m[0]
+        if (quote) quote = t === quote ? null : quote
+        else if (t.startsWith('$')) quote = t
+        else if (t === ';') {
+          out.push(sql.slice(start, m.index! + 1))
+          start = m.index! + 1
+        }
+      }
+      return out.filter((x) => x.replace(/--[^\n]*/g, '').trim() !== '')
+    }
+    // The first test of this file replays the 20261202150000 migration, which puts back the old guard; this migration is the one that adds the branch.
+    // Every statement of it is safe to run again after `prisma migrate deploy` (IF NOT EXISTS, a guarded DO block with ADD COLUMN IF NOT EXISTS, DROP CONSTRAINT IF EXISTS, CREATE OR REPLACE), so the whole file is replayed.
+    beforeAll(async () => {
+      const fs = require('fs') as typeof import('fs')
+      const path = require('path') as typeof import('path')
+      const sql = fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261204061000_step_owners_and_task_acceptance/migration.sql'), 'utf8')
+      for (const statement of splitSql(sql)) await prisma.$executeRawUnsafe(statement)
+    })
+
+    let seq = 0
+    const SUBJECT = () => ({ kind: 'settlement_period' as const, id: `per-${HTX}-${++seq}` })
+    const stepTask = (proposalId: string, extra: object = {}) =>
+      newTask(proposalId, {
+        assigneeKind: 'user', assigneeRef: 'a1', assigneeName: 'Kế toán An', sourceKind: 'pilot.S7', stepCode: 'S7', subject: SUBJECT(), needsAcceptance: true, ...extra,
+      })
+    const stepProposal = () => insertProposal({ title_vi: 'S7', due_date: '2026-12-05', assignee_ref: 'user:a1', source: { kind: 'pilot.S7' } }, 'executed')
+    const makeStepTask = async (extra: object = {}) => {
+      const proposal = await stepProposal()
+      expect(await tasks.createFromApproval(stepTask(proposal, extra))).toBe('created')
+      return { proposal, id: await rowIdOf(proposal) }
+    }
+    const forceDone = (id: string) =>
+      prisma.$executeRaw`UPDATE platform.staff_tasks SET status = 'done', closed_reason = 'done', done_at = now() WHERE id = ${id}::uuid`
+    const eventsOf = (id: string, op: string) =>
+      prisma.$queryRaw<{ actor: string; new_data: Record<string, unknown> }[]>`SELECT actor, new_data FROM audit.events WHERE op = ${op} AND row_id = ${id} ORDER BY id`
+
+    it('the trigger refuses done on a task that needs acceptance until it was submitted, and allows it after', async () => {
+      const { id } = await makeStepTask()
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await expect(forceDone(id)).rejects.toThrow(/DX409|needs acceptance/)
+      // the repository refuses the plain done too, as the same conflict the other forbidden moves give
+      await expect(tasks.transition(HTX, id, 'done', 'user:m1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress', submittedAt: null, needsAcceptance: true, stepCode: 'S7' })
+      const submitted = await tasks.submit(HTX, id, 'a1', 'Khớp sổ giấy', 'user:a1')
+      expect(submitted).toMatchObject({ status: 'in_progress', outcomeVi: 'Khớp sổ giấy' })
+      expect(submitted?.submittedAt).toBeInstanceOf(Date)
+      await expect(forceDone(id)).resolves.toBe(1)
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'done' })
+    })
+
+    it('a task of the same shape that needs no acceptance still finishes as before', async () => {
+      const { id } = await makeStepTask({ stepCode: 'S8', needsAcceptance: false })
+      expect((await tasks.transition(HTX, id, 'done', 'user:m1'))?.status).toBe('done')
+    })
+
+    it('source_closed is not blocked by the acceptance branch', async () => {
+      const session = await sessionRow()
+      const { id } = await makeStepTask({ sourceSessionId: session, subject: null })
+      expect(await sessions.closeCareSession(HTX, session)).not.toBeNull()
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'done', needsAcceptance: true, submittedAt: null })
+      expect((await prisma.$queryRaw<{ closed_reason: string }[]>`SELECT closed_reason FROM platform.staff_tasks WHERE id = ${id}::uuid`)[0].closed_reason).toBe('source_closed')
+    })
+
+    it('submit is the assignee alone, accept is not the assignee unless allowed, and each leaves one audit event', async () => {
+      const { id } = await makeStepTask()
+      // not started: nothing is written
+      await expect(tasks.submit(HTX, id, 'a1', null, 'user:a1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await expect(tasks.submit(HTX, id, 'a2', null, 'user:a2')).rejects.toMatchObject({ name: 'ForbiddenError' })
+      expect((await tasks.submit(HTX, id, 'a1', null, 'user:a1'))?.outcomeVi).toBeNull()
+      await expect(tasks.submit(HTX, id, 'a1', 'again', 'user:a1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // already submitted
+      // the assignee cannot accept their own work, whatever the service decided
+      await expect(tasks.accept(HTX, id, 'a1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress' })
+      const accepted = await tasks.accept(HTX, id, 'm1')
+      expect(accepted).toMatchObject({ status: 'done' })
+      expect(accepted?.doneAt).toBeInstanceOf(Date)
+      expect(await eventsOf(id, 'staff.task.submitted')).toEqual([{ actor: 'user:a1', new_data: { actor: 'user:a1', task_id: id } }])
+      expect(await eventsOf(id, 'staff.task.accepted')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id } }])
+      await expect(tasks.accept(HTX, id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // done is final
+    })
+
+    it('nobody accepts their own work in the UPDATE itself, a manager submitter included', async () => {
+      const { id } = await makeStepTask({ assigneeRef: 'm1', assigneeName: 'Quản lý' })
+      await tasks.transition(HTX, id, 'in_progress', 'user:m1', 'm1')
+      await tasks.submit(HTX, id, 'm1', 'Tự đối chiếu', 'user:m1')
+      await expect(tasks.accept(HTX, id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress', assigneeRef: 'm1' })
+      expect((await tasks.accept(HTX, id, 'm2'))?.status).toBe('done')
+    })
+
+    it('reject clears the submission, keeps the task in progress, keeps the reason in the audit event and blocks done again', async () => {
+      const { id } = await makeStepTask()
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await tasks.submit(HTX, id, 'a1', 'Lần 1', 'user:a1')
+      const rejected = await tasks.reject(HTX, id, 'm1', 'Số kg chưa khớp')
+      expect(rejected).toMatchObject({ status: 'in_progress', submittedAt: null, outcomeVi: 'Lần 1' })
+      expect(await eventsOf(id, 'staff.task.rejected')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id, reason_vi: 'Số kg chưa khớp' } }])
+      await expect(tasks.reject(HTX, id, 'm1', 'again')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // nothing submitted any more
+      await expect(forceDone(id)).rejects.toThrow(/DX409|needs acceptance/)
+      expect((await tasks.submit(HTX, id, 'a1', 'Lần 2', 'user:a1'))?.outcomeVi).toBe('Lần 2')
+    })
+
+    it('reassigning clears the submission, so the new assignee cannot be the acceptor of work another person submitted', async () => {
+      // sequence 1: K submits, the task is reassigned to M (the accountable person), M tries to accept
+      const first = await makeStepTask({ assigneeRef: 'k1', assigneeName: 'Cán bộ K' })
+      await tasks.transition(HTX, first.id, 'in_progress', 'user:k1', 'k1')
+      await tasks.submit(HTX, first.id, 'k1', 'K đối chiếu', 'user:k1')
+      const moved = await tasks.reassign(HTX, first.id, { kind: 'user', ref: 'm1', name: 'Quản lý' }, 'user:m1')
+      expect(moved).toMatchObject({ assigneeRef: 'm1', submittedAt: null, status: 'in_progress' })
+      await expect(tasks.accept(HTX, first.id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' }) // nothing submitted
+      // M can only submit it himself, and then still cannot accept it; another manager can
+      await tasks.submit(HTX, first.id, 'm1', 'M tự làm', 'user:m1')
+      await expect(tasks.accept(HTX, first.id, 'm1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      expect((await tasks.accept(HTX, first.id, 'm2'))?.status).toBe('done')
+      // sequence 2: submitted, reassigned to the accountable person and straight to done by the plain transition
+      const second = await makeStepTask({ assigneeRef: 'k1', assigneeName: 'Cán bộ K' })
+      await tasks.transition(HTX, second.id, 'in_progress', 'user:k1', 'k1')
+      await tasks.submit(HTX, second.id, 'k1', 'K đối chiếu', 'user:k1')
+      await tasks.reassign(HTX, second.id, { kind: 'user', ref: 'm1', name: 'Quản lý' }, 'user:m1')
+      await expect(tasks.transition(HTX, second.id, 'done', 'user:m1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+      await expect(forceDone(second.id)).rejects.toThrow(/DX409|needs acceptance/)
+      expect(await tasks.find(HTX, second.id)).toMatchObject({ status: 'in_progress', assigneeRef: 'm1', submittedAt: null })
+    })
+
+    it('the trigger refuses an assignee change while the task is submitted, whoever writes it', async () => {
+      const { id } = await makeStepTask()
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await tasks.submit(HTX, id, 'a1', 'Khớp', 'user:a1')
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_ref = 'm1' WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|submitted/)
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_kind = 'roster' WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|submitted/)
+      expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'a1', submittedAt: expect.any(Date) })
+      // the honest path: A1 submits, M accepts, the assignee never changed
+      expect((await tasks.accept(HTX, id, 'm1'))?.status).toBe('done')
+    })
+
+    it('needs_acceptance cannot be switched by an UPDATE, and the done guard reads the old value', async () => {
+      const { id } = await makeStepTask()
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = false WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|needs acceptance/)
+      // turning the flag off in the same statement as done does not skip the acceptance
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = false, status = 'done', closed_reason = 'done', done_at = now() WHERE id = ${id}::uuid`).rejects.toThrow(/DX409/)
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = true WHERE id = ${(await makeStepTask({ stepCode: 'S8', needsAcceptance: false })).id}::uuid`).rejects.toThrow(/DX409|needs acceptance/)
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress', needsAcceptance: true })
+    })
+
+    it('another cooperative finds nothing: submit, accept, reject and the list leave the task alone', async () => {
+      const { id } = await makeStepTask()
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await tasks.submit(HTX, id, 'a1', null, 'user:a1')
+      expect(await tasks.accept('OTHER', id, 'm9')).toBeNull()
+      expect(await tasks.reject('OTHER', id, 'm9', 'x')).toBeNull()
+      expect(await tasks.submit('OTHER', id, 'a1', null, 'user:a1')).toBeNull()
+      expect(await tasks.find('OTHER', id)).toBeNull()
+      expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress' })
+      expect((await tasks.list(HTX, { statuses: ['in_progress'], awaitingAcceptance: true })).map((t) => t.id)).toContain(id)
+      expect((await tasks.list(HTX, { statuses: ['open'], awaitingAcceptance: true })).map((t) => t.id)).not.toContain(id)
+      expect((await tasks.list('OTHER', { statuses: ['in_progress'], awaitingAcceptance: true })).map((t) => t.id)).not.toContain(id)
+    })
+
+    it('two concurrent creations for one subject leave one open task and the second answers duplicate_subject', async () => {
+      const subject = SUBJECT()
+      const p1 = await stepProposal()
+      const p2 = await stepProposal()
+      const outcomes = await Promise.all([tasks.createFromApproval(stepTask(p1, { subject })), tasks.createFromApproval(stepTask(p2, { subject }))])
+      expect([...outcomes].sort()).toEqual(['created', 'duplicate_subject'])
+      const count = async () =>
+        (await prisma.$queryRaw<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM platform.staff_tasks WHERE htx_code = ${HTX} AND subject_id = ${subject.id} AND status <> 'done'`)[0].n
+      expect(await count()).toBe(1)
+      // the loser wrote nothing, and repeating the winner's proposal is the same no-op as before
+      const winner = outcomes[0] === 'created' ? p1 : p2
+      expect(await tasks.createFromApproval(stepTask(winner, { subject }))).toBe('created')
+      expect(await count()).toBe(1)
+      expect(await tasks.hasOpenTaskForSubject(HTX, 'S7', subject)).toBe(true)
+      expect(await tasks.hasOpenTaskForSubject(HTX, 'S8', subject)).toBe(false)
+      expect(await tasks.hasOpenTaskForSubject('OTHER', 'S7', subject)).toBe(false)
+    })
+
+    it('a second task for the same subject is allowed once the first is done, and for another step or cooperative at any time', async () => {
+      const subject = SUBJECT()
+      const first = await stepProposal()
+      expect(await tasks.createFromApproval(stepTask(first, { subject }))).toBe('created')
+      const second = await stepProposal()
+      expect(await tasks.createFromApproval(stepTask(second, { subject }))).toBe('duplicate_subject')
+      expect(await tasks.createFromApproval(stepTask(second, { subject, stepCode: 'S8', needsAcceptance: false }))).toBe('created') // another step
+      const id = await rowIdOf(first)
+      await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
+      await tasks.submit(HTX, id, 'a1', null, 'user:a1')
+      await tasks.accept(HTX, id, 'm1')
+      const third = await stepProposal()
+      expect(await tasks.createFromApproval(stepTask(third, { subject }))).toBe('created')
+      const other = await stepProposal()
+      expect(await tasks.createFromApproval(stepTask(other, { subject, htxCode: `${HTX}Z` }))).toBe('created')
+      await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code = ${`${HTX}Z`}`
+    })
+
+    it('a task without a subject is written as before, and the table refuses a subject without a step', async () => {
+      const proposal = await insertProposal({ title_vi: 'Cũ', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } })
+      expect(await tasks.createFromApproval(newTask(proposal))).toBe('created')
+      expect(await tasks.createFromApproval(newTask(proposal))).toBe('created') // a replay
+      expect(await tasks.find(HTX, await rowIdOf(proposal))).toMatchObject({ stepCode: null, subjectKind: null, subjectId: null, needsAcceptance: false, submittedAt: null, goalKey: null })
+      const other = await insertProposal({ title_vi: 'Sai', due_date: '2026-12-05', assignee_ref: 'E1', source: { kind: 'x' } })
+      await expect(tasks.createFromApproval(newTask(other, { subject: SUBJECT() }))).rejects.toThrow()
+    })
+
+    it('data_status is kept as given, stays null when not given, and the table refuses any other value', async () => {
+      const { id } = await makeStepTask({ dataStatus: 'synthetic' })
+      expect(await tasks.find(HTX, id)).toMatchObject({ dataStatus: 'synthetic' })
+      const plain = await makeStepTask()
+      expect(await tasks.find(HTX, plain.id)).toMatchObject({ dataStatus: null })
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET data_status = 'verified' WHERE id = ${id}::uuid`).rejects.toThrow()
+    })
+
+    it('core.step_owners: one row per cooperative and step, a backup that differs, and a real cooperative', async () => {
+      const profile = `own-${HTX}`
+      await prisma.$executeRaw`INSERT INTO core.htx_profiles (id, name, address, htx_code, updated_at) VALUES (${profile}, 'HTX owners', 'x', ${`${HTX}O`}, now()) ON CONFLICT DO NOTHING`
+      const insert = (id: string, step: string, accountable: string, backup: string | null) =>
+        prisma.$executeRaw`INSERT INTO core.step_owners (id, htx_profile_id, step_code, accountable_user_id, backup_user_id, updated_at)
+                           VALUES (${id}, ${profile}, ${step}, ${accountable}, ${backup}, now())`
+      try {
+        await insert(`so1-${HTX}`, 'S7', 'm1', 'm2')
+        const { PostgresStepOwnerRepository } = require('@/infrastructure/db/agent/PostgresStepOwnerRepository')
+        const owners = new PostgresStepOwnerRepository()
+        expect(await owners.find(`${HTX}O`, 'S7')).toEqual({ step: 'S7', accountableUserId: 'm1', backupUserId: 'm2' })
+        expect(await owners.find(HTX, 'S7')).toBeNull() // another cooperative
+        expect(await owners.find(`${HTX}O`, 'S8')).toBeNull()
+        await expect(insert(`so2-${HTX}`, 'S7', 'm3', null)).rejects.toThrow() // one row per cooperative and step
+        await expect(insert(`so3-${HTX}`, 'S8', 'm1', 'm1')).rejects.toThrow() // backup differs
+        await expect(insert(`so4-${HTX}`, 'S11', 'm1', null)).rejects.toThrow() // a pilot step
+        await expect(prisma.$executeRaw`INSERT INTO core.step_owners (id, htx_profile_id, step_code, accountable_user_id, updated_at)
+                                       VALUES (${`so5-${HTX}`}, 'no-such-profile', 'S7', 'm1', now())`).rejects.toThrow() // a real cooperative
+      } finally {
+        await prisma.$executeRaw`DELETE FROM core.step_owners WHERE htx_profile_id = ${profile}`
+        await prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${profile}`
+      }
+    })
+
+    it('core.step_owners upsert: DB defaults fill id and updated_at, a second call updates in place, another cooperative is untouched', async () => {
+      const profile = `ups-${HTX}`
+      const code = `${HTX}U`
+      await prisma.$executeRaw`INSERT INTO core.htx_profiles (id, name, address, htx_code, updated_at) VALUES (${profile}, 'HTX upsert', 'x', ${code}, now()) ON CONFLICT DO NOTHING`
+      try {
+        const { PostgresStepOwnerRepository } = require('@/infrastructure/db/agent/PostgresStepOwnerRepository')
+        const owners = new PostgresStepOwnerRepository()
+        expect(await owners.upsert(code, 'S7', 'm1', 'm2', 'user:m1')).toEqual({ step: 'S7', accountableUserId: 'm1', backupUserId: 'm2' })
+        expect(await owners.upsert(code, 'S7', 'm2', null, 'user:m1')).toEqual({ step: 'S7', accountableUserId: 'm2', backupUserId: null })
+        expect(await owners.upsert('NO-SUCH-HTX', 'S7', 'm1', null, 'user:m1')).toBeNull()
+        const rows = await prisma.$queryRaw<{ id: string; updated_at: Date }[]>`SELECT id, updated_at FROM core.step_owners WHERE htx_profile_id = ${profile}`
+        expect(rows).toHaveLength(1)
+        expect(rows[0].id).toMatch(/^[0-9a-f-]{36}$/)
+        expect(rows[0].updated_at).toBeInstanceOf(Date)
+        expect(await owners.list(code)).toEqual([{ step: 'S7', accountableUserId: 'm2', backupUserId: null }])
+        expect(await owners.list(HTX)).toEqual([])
+        await expect(owners.upsert(code, 'S7', 'm1', 'm1', 'user:m1')).rejects.toThrow() // backup equal to owner is refused by the CHECK
+      } finally {
+        await prisma.$executeRaw`DELETE FROM core.step_owners WHERE htx_profile_id = ${profile}`
+        await prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${profile}`
+      }
+    })
+
+    it('subjectBelongsToHtx checks the cooperative of a settlement period by its code', async () => {
+      const profile = `prof-${HTX}`
+      const period = `per-real-${HTX}`
+      await prisma.$executeRaw`
+        INSERT INTO core.htx_profiles (id, name, address, htx_code, updated_at) VALUES (${profile}, 'HTX thử', 'x', ${HTX}, now()) ON CONFLICT DO NOTHING`
+      await prisma.$executeRaw`
+        INSERT INTO app_tea.settlement_periods (id, htx_profile_id, code, date_from, date_to, created_by_id)
+        VALUES (${period}, ${profile}, ${`${HTX}-QT-20261231`}, '2026-12-01', '2026-12-31', 'm1') ON CONFLICT DO NOTHING`
+      try {
+        expect(await tasks.subjectBelongsToHtx(HTX, { kind: 'settlement_period', id: period })).toBe(true)
+        expect(await tasks.subjectBelongsToHtx('OTHER', { kind: 'settlement_period', id: period })).toBe(false)
+        expect(await tasks.subjectBelongsToHtx(HTX, { kind: 'settlement_period', id: 'missing' })).toBe(false)
+        expect(await tasks.subjectBelongsToHtx(HTX, { kind: 'fresh_leaf_ticket', id: period })).toBe(false)
+        expect(await tasks.subjectBelongsToHtx(HTX, { kind: 'member_settlement', id: period })).toBe(false)
+      } finally {
+        await prisma.$executeRaw`DELETE FROM app_tea.settlement_periods WHERE id = ${period}`
+        await prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${profile}`
+      }
+    })
+  })
 })
