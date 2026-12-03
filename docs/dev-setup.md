@@ -202,6 +202,26 @@ WHERE NOT EXISTS (
 ORDER BY l.lot_code, k.key;
 ```
 
+#### Dòng kiểm toán cũ còn dữ liệu cá nhân của hộ
+
+Từ 1.46.0, trigger ghi `<redacted>` thay cho năm trường `phone`, `address`, `bank_bin`, `bank_account` và `bank_account_name` của `households`. Các dòng ghi trước bản này giữ giá trị gốc và không sửa được, vì `audit.events` chỉ được thêm dòng và được băm nối chuỗi. Câu đầu chỉ đếm tổng số dòng `households` để đối chiếu. Trước khi đưa dữ liệu thật vào vận hành, câu thứ hai phải trả về `0`; nếu không, chủ sở hữu quyết định giữa một cơ sở dữ liệu thí điểm mới và việc băm nối lại (WP22-02, quyết định 6). Kiểm tra này không ghi gì.
+
+```sql
+SELECT count(*) FROM audit.events WHERE table_name = 'households';
+```
+
+```sql
+SELECT count(*) AS rows_with_personal_values
+FROM audit.events e
+WHERE e.table_name = 'households'
+  AND EXISTS (
+    SELECT 1
+    FROM unnest(ARRAY['phone','address','bank_bin','bank_account','bank_account_name']) AS f(k)
+    WHERE coalesce(e.old_data ->> f.k, '<redacted>') <> '<redacted>'
+       OR coalesce(e.new_data ->> f.k, '<redacted>') <> '<redacted>'
+  );
+```
+
 ## Demo sân khấu 10 phút
 
 Bộ dữ liệu kín cho buổi trình diễn, chỉ của HTX Tân Cương (TC). Chạy sau khi stack lên (`make platform-up`) và đã có dữ liệu nền `npm run seed` (trong `apps/web`).
