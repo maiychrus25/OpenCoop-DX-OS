@@ -22,6 +22,7 @@ INTENT_KEYS = ('"type"', '"name"', '"args"')  # the A7 intent prompt asks for th
 INTENT_WEATHER = {"type": "tool", "name": "weather", "args": {}}
 CARE_MARKER = "customer_message"  # the A13 prompt names this field of its user message (platform/agent/dxos_agent/agents/customer_care.py)
 CARE_BAD_WORD = "smokebad"  # a customer sentence containing it gets a reply with a digit, which the web's guard refuses
+CARE_LOTS_WORD = "smokelots"  # a customer sentence containing it names lot codes; the reply gives each one the way the grounding offers it
 BULLETIN_TEXT = "Giá chè trên thị trường tuần này đi ngang, nhu cầu ổn định. Bà con tiếp tục theo dõi thị trường trước khi bán."
 
 _lock = threading.Lock()
@@ -102,12 +103,28 @@ def _intent_text(messages):
     return json.dumps({"type": "unknown"})
 
 
+def _lot_parts(payload, text):
+    """For each lot code the customer wrote that the grounding lists: its code placeholder, and its link placeholder only where the grounding
+    offers one (`link` is null for a lot with no public page). Like the model, it copies what the grounding shows; the web's guard decides. One part, so the reply is one message."""
+    parts = []
+    for lot in (payload.get("grounding") or {}).get("lots") or []:
+        found = re.fullmatch(r"\{lot:(.+)\}", str(lot.get("code") or ""))
+        if found is None or found.group(1).lower() not in text.lower():
+            continue
+        link = lot.get("link")
+        parts.append(f"Dạ, lô {lot['code']} xem tại {link} ạ." if link else f"Dạ, lô {lot['code']} chưa có trang truy xuất ạ.")
+    return parts
+
+
 def _care_text(messages):
     """The A13 answer (schema of spec 2.2): placeholders only, as the web renders them. A product in the grounding is named with its
     price, else the cooperative's page; the bad word gives a reply with a digit."""
     payload = _user_payload(messages)
     text = (payload.get("customer_message") or {}).get("text", "")
     products = (payload.get("grounding") or {}).get("products") or []
+    lot_parts = _lot_parts(payload, text) if CARE_LOTS_WORD in text else []
+    if lot_parts:
+        return json.dumps({"reply_parts": [" ".join(lot_parts)], "intent": "other", "needs_human": False, "quick_replies": []}, ensure_ascii=False)
     if CARE_BAD_WORD in text:
         part, intent = "Dạ giá 50000 đồng ạ.", "price"
     elif products:

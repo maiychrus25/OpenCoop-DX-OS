@@ -111,6 +111,40 @@ wait_stub "any(x['method'] == 'editMessageText' and x['params'].get('chat_id') =
   && pass "approval from Telegram edits the message to the decision" || fail "no decision edit sent to the owner within 90 s"
 assert_eq "$(psql_app "select count(*) from platform.agent_proposals where id='$TG_PROPOSAL' and status <> 'proposed'")" "1" "approval from Telegram moved the proposal out of proposed"
 
+# Search scope (W3-11, release gate row 14): a farmer's "tìm" lists only lots on their own parcels; an officer and the manager see
+# the whole cooperative (searchTool, apps/web/src/application/telegram/chat/tools/search.ts). Two lots in TC: one on hh_tc_1's
+# parcel (smoke_farmer_tc's household), one on hh_tc_2's. Each link below is a throwaway account that is unlinked again.
+TG_SEARCH_FARMER=900010
+TG_SEARCH_OFFICER=900011
+psql_app "delete from platform.telegram_links where telegram_user_id in ($TG_SEARCH_FARMER, $TG_SEARCH_OFFICER)" >/dev/null
+psql_app "insert into lots (id, lot_code, commodity, harvest_date, status, htx_profile_id, updated_at) values
+  ('lot_probe_own', 'TC-PROBE-OWN', 'Chè', now(), 'READY', (select id from htx_profiles where htx_code = 'TC'), now()),
+  ('lot_probe_other', 'TC-PROBE-OTHER', 'Chè', now(), 'READY', (select id from htx_profiles where htx_code = 'TC'), now())
+  on conflict (id) do nothing" >/dev/null
+psql_app "insert into lot_parcels (id, lot_id, parcel_id) values ('lp_probe_own', 'lot_probe_own', 'pc_tc_1'), ('lp_probe_other', 'lot_probe_other', 'pc_tc_2')
+  on conflict (id) do nothing" >/dev/null
+telegram_link_user "$TG_SEARCH_FARMER" smoke_farmer_tc farmer "Smoke Search Farmer"
+TG_SEARCH_HASH_FARMER="$TG_LINK_HASH"
+telegram_link_user "$TG_SEARCH_OFFICER" smoke_officer_tc officer "Smoke Search Officer"
+TG_SEARCH_HASH_OFFICER="$TG_LINK_HASH"
+# Controls first: the officer and the manager get the other household's lot, so an empty farmer answer below is the scope and not a broken search.
+tg_search_reply "$TG_SEARCH_OFFICER" TC-PROBE-OTHER || fail "no search answer for the officer within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
+case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) pass "search: the officer finds the lot of another household";; *) fail "search: the officer's answer lacks Lô TC-PROBE-OTHER";; esac
+tg_search_reply "$TG_OWNER" TC-PROBE-OTHER || fail "no search answer for the manager within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
+case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) pass "search: the manager finds the lot of another household";; *) fail "search: the manager's answer lacks Lô TC-PROBE-OTHER";; esac
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OTHER || fail "no search answer for the farmer within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
+case "$SEARCH_R" in *"Không có kết quả"*) ;; *) fail "search: the farmer's answer for another household's lot is not the empty answer";; esac
+case "$SEARCH_R" in *"Lô TC-PROBE-OTHER"*) fail "search: the farmer was shown another household's lot";; *) pass "search: a farmer searching another household's lot code gets no result";; esac
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE-OWN || fail "no search answer for the farmer (own lot) within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
+case "$SEARCH_R" in *"Lô TC-PROBE-OWN"*) pass "search: a farmer finds the lot on their own parcel";; *) fail "search: the farmer's answer lacks Lô TC-PROBE-OWN";; esac
+tg_search_reply "$TG_SEARCH_FARMER" TC-PROBE || fail "no search answer for the farmer (both lots) within 60 s"
+SEARCH_R="$TG_SEARCH_REPLY"
+case "$SEARCH_R" in *"Lô TC-PROBE-OWN"*"Lô TC-PROBE-OTHER"*|*"Lô TC-PROBE-OTHER"*"Lô TC-PROBE-OWN"*) fail "search: a search matching both lots showed the farmer both";; *"Lô TC-PROBE-OWN"*) pass "search: a search matching both lots shows the farmer only their own";; *) fail "search: the farmer's answer to the shared prefix lacks their own lot";; esac
+
 # Internal port only: the relay route is closed on 9080 and refuses the agent token on 9081.
 assert_http 404 "public port 9080 refuses /api/internal/telegram/updates" -- -X POST "$GATEWAY/api/internal/telegram/updates"
 TG_RELAY_TOKEN="$(telegram_client_token)"
@@ -134,10 +168,13 @@ async function status(token) {
 telegram_relay_down
 ./dxos agent disable TC >/dev/null
 # Messages and reject-reason conversations reference the proposal, so they go first.
-psql_app "delete from platform.telegram_outbox where proposal_id='$TG_PROPOSAL' or chat_id in ($TG_OWNER, $TG_STRANGER, $TG_GROUP)" >/dev/null
+psql_app "delete from platform.telegram_outbox where proposal_id='$TG_PROPOSAL' or chat_id in ($TG_OWNER, $TG_STRANGER, $TG_GROUP, $TG_SEARCH_FARMER, $TG_SEARCH_OFFICER)" >/dev/null
 psql_app "delete from platform.telegram_conversations where proposal_id='$TG_PROPOSAL'" >/dev/null
 psql_app "delete from platform.agent_proposals where id='$TG_PROPOSAL'" >/dev/null
 psql_app "delete from journal_entries where id='je_smoke_telegram_tc'" >/dev/null
-psql_app "delete from platform.telegram_links where telegram_user_id in ($TG_OWNER, $TG_STRANGER)" >/dev/null
-psql_app "delete from platform.telegram_link_codes where code_hash='$TG_HASH'" >/dev/null
+psql_app "delete from lot_parcels where id in ('lp_probe_own', 'lp_probe_other')" >/dev/null
+psql_app "delete from lots where id in ('lot_probe_own', 'lot_probe_other')" >/dev/null
+psql_app "delete from platform.telegram_conversations where telegram_user_id in ($TG_SEARCH_FARMER, $TG_SEARCH_OFFICER)" >/dev/null
+psql_app "delete from platform.telegram_links where telegram_user_id in ($TG_OWNER, $TG_STRANGER, $TG_SEARCH_FARMER, $TG_SEARCH_OFFICER)" >/dev/null
+psql_app "delete from platform.telegram_link_codes where code_hash in ('$TG_HASH', '$TG_SEARCH_HASH_FARMER', '$TG_SEARCH_HASH_OFFICER')" >/dev/null
 pass "telegram smoke cleaned up (credentials disabled, stub stopped)"
