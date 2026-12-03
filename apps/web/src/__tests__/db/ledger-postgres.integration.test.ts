@@ -142,15 +142,27 @@ maybe('ledger on a real Postgres', () => {
     const household = await prisma.household.create({ data: { name: 'Hộ đổi ngân hàng', phone: `06${run.slice(-8)}`, htx_profile_id: htxId, keycloak_user_id: recipientId } })
     await prisma.htxMembership.create({ data: { keycloak_user_id: recipientId, htx_profile_id: htxId, roles: ['farmer'] } })
     const notices = () => prisma.notification.findMany({ where: { household_id: household.id } })
+    // The farmer has an active Telegram link: the change also queues one short message, without bank data.
+    const chatId = BigInt(run)
+    await prisma.$executeRaw`
+      INSERT INTO platform.telegram_links (kind, user_id, htx_code, telegram_user_id, chat_id)
+      VALUES ('user', ${recipientId}, ${htxCode}, ${chatId}, ${chatId})`
+    const queued = () => prisma.$queryRaw<{ text: string; purpose: string }[]>`
+      SELECT text, purpose FROM platform.telegram_outbox WHERE htx_code = ${htxCode} AND chat_id = ${chatId}`
+    const fixedText = 'Tài khoản nhận tiền của hộ vừa được thay đổi. Mở ứng dụng để xem chi tiết. Nếu không phải anh/chị yêu cầu, hãy liên hệ HTX ngay.'
 
-    await useCase.execute(actor(), household.id, details)
+    const first = await useCase.execute(actor(), household.id, details)
+    expect(first).toMatchObject({ notice_channels: ['in_app', 'telegram'], notice_skipped: null })
     expect(await notices()).toHaveLength(1)
+    expect(await queued()).toEqual([{ text: fixedText, purpose: 'report' }])
     // Same bank and number saved again: no new notice.
-    await useCase.execute(actor(), household.id, details)
+    const repeat = await useCase.execute(actor(), household.id, details)
+    expect(repeat).toMatchObject({ notice_channels: [], notice_skipped: 'unchanged' })
     expect(await notices()).toHaveLength(1)
     // Holder name only: no new notice.
     await useCase.execute(actor(), household.id, { ...details, bank_account_name: 'RENAMED HOLDER' })
     expect(await notices()).toHaveLength(1)
+    expect(await queued()).toHaveLength(1)
     // Same number, different bank: exactly one new notice naming the new bank.
     await useCase.execute(actor(), household.id, { ...details, bank_bin: '970405' })
     const rows = await notices()
@@ -159,6 +171,7 @@ maybe('ledger on a real Postgres', () => {
     expect(latest).toMatchObject({ recipient_id: recipientId, htx_profile_id: htxId, type: 'SYSTEM' })
     expect(latest?.body).toContain('Agribank ****4567')
     expect(latest?.body).not.toContain(details.bank_account)
+    expect(await queued()).toHaveLength(2)
   })
 
   it('puts a pesticide advanced to the household first in the catalogue', async () => {
