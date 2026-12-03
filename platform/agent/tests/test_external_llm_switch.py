@@ -39,7 +39,7 @@ def test_an_external_provider_refuses_to_send_while_the_switch_is_off(monkeypatc
     assert "DXOS_EXTERNAL_LLM" in caplog.text
 
 
-@pytest.mark.parametrize("value", ["", "false", "0", "yes"])
+@pytest.mark.parametrize("value", ["", "false", "0", "yes", "1", "TRUE", "True", " true", "true "])
 def test_only_true_turns_the_switch_on(monkeypatch, value):
     monkeypatch.setenv("DXOS_EXTERNAL_LLM", value)
     urlopen = Recorder()
@@ -48,11 +48,13 @@ def test_only_true_turns_the_switch_on(monkeypatch, value):
     assert urlopen.calls == 0
 
 
-def test_the_agent_builds_no_external_provider_while_the_switch_is_off_so_the_internal_model_answers(monkeypatch):
+def test_the_agent_builds_no_external_provider_while_the_switch_is_off_so_the_internal_model_answers(monkeypatch, caplog):
     monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)
     cfg = Config(interval_seconds=30, heartbeat_path="/tmp/x", anthropic_api_key="sk", openai_api_key="sk2", openai_model="m")
-    providers = agent_main._build_providers(cfg, SimpleNamespace(get_token=lambda: "t"))
+    with caplog.at_level(logging.WARNING):
+        providers = agent_main._build_providers(cfg, SimpleNamespace(get_token=lambda: "t"))
     assert list(providers) == [OLLAMA]
+    assert "DXOS_EXTERNAL_LLM is off" in caplog.text
     settings = AgentSettings(agents={"journal-review": AgentChoice("anthropic", "claude-haiku-5-5")})
     primary, fallback = choose_providers(settings, "journal-review", providers, default_provider="anthropic")
     assert primary is providers[OLLAMA] and fallback is None
@@ -62,3 +64,13 @@ def test_the_switch_on_builds_the_configured_external_providers(monkeypatch):
     monkeypatch.setenv("DXOS_EXTERNAL_LLM", "true")
     cfg = Config(interval_seconds=30, heartbeat_path="/tmp/x", anthropic_api_key="sk")
     assert list(agent_main._build_providers(cfg, SimpleNamespace(get_token=lambda: "t"))) == [OLLAMA, "anthropic"]
+
+
+def test_only_the_exact_word_true_is_on(monkeypatch):
+    from dxos_agent.providers.base import external_llm_enabled
+
+    monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)
+    assert external_llm_enabled() is False  # unset
+    for value, expected in [("", False), ("0", False), ("false", False), ("TRUE", False), ("1", False), ("true", True)]:
+        monkeypatch.setenv("DXOS_EXTERNAL_LLM", value)
+        assert external_llm_enabled() is expected, value

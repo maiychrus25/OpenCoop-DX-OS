@@ -15,8 +15,9 @@ log = logging.getLogger("dxos_agent")
 
 
 def external_llm_enabled() -> bool:
-    """The one switch for sending data to an external LLM provider; only the exact value `true` turns it on (default off)."""
-    return os.environ.get("DXOS_EXTERNAL_LLM", "").strip().lower() == "true"
+    """The one switch for sending data to an external LLM provider. On only for the exact value `true`: `TRUE`, `True`,
+    `1`, `yes`, an empty or an unset value are all off. Web and the n8n workflow read it by the same rule."""
+    return os.environ.get("DXOS_EXTERNAL_LLM", "") == "true"
 
 
 class ProviderError(Exception):
