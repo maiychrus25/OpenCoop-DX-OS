@@ -81,8 +81,8 @@ llm_cleanup() {
   psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_tc','je_smoke_llm_tc_2'] or run_id in (select id from platform.agent_runs where htx_code='TC' and agent='journal-review' and started_at >= '$LLM_T0')" >/dev/null 2>&1 || true
   psql_app "delete from platform.agent_runs where htx_code='TC' and agent='journal-review' and started_at >= '$LLM_T0'" >/dev/null 2>&1 || true
   psql_app "delete from journal_entries where id in ('je_smoke_llm_tc','je_smoke_llm_tc_2')" >/dev/null 2>&1 || true
-  psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4']" >/dev/null 2>&1 || true
-  psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4')" >/dev/null 2>&1 || true
+  psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4','je_smoke_llm_off_1']" >/dev/null 2>&1 || true
+  psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4','je_smoke_llm_off_1')" >/dev/null 2>&1 || true
   llm_demand_cleanup
   psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null 2>&1 || true
   psql_app "update platform.agent_settings set provider='ollama', model=null where htx_code='TC' and agent='journal-review'" >/dev/null 2>&1 || true
@@ -102,7 +102,7 @@ psql_app "insert into journal_entries (id, parcel_id, entry_date, activity_type,
 llm_stub up
 # The agent gets the fake key and the stub as its Anthropic endpoint through this command only; the agent then reads
 # its provider for journal-review from the web settings, which the manager's choice on the settings tab writes.
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 psql_app "update platform.agent_settings set provider='anthropic' where htx_code='TC' and agent='journal-review'" >/dev/null
 
 AT_TC=$(client_token TC)
@@ -240,7 +240,7 @@ LLM_STRAT_SET=1  # only now: a failed read must never lead to restoring an empty
 psql_app "insert into platform.agent_settings (htx_code, agent, provider) values ('TC', 'strategy', 'anthropic')
   on conflict (htx_code, agent) do update set provider = 'anthropic', model = null" >/dev/null
 curl -sf -X POST "$LLM_STUB/control/reset" >/dev/null
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 # The probe is about what the agent SENDS, not about the answer: the stub has no plan answer, so the reply fails plan validation,
 # the run falls back to the rules and the request is retried once; the request was sent either way, so the first one is read.
 llm_demand_body() {  # prints the first user message that carries the demand fence opening, or nothing
@@ -278,8 +278,18 @@ else  # the stop is the script's own way to quiet the agent; it is started again
   LLM_DEMAND_RESTART=1
 fi
 llm_demand_cleanup
-[ -z "$LLM_DEMAND_RESTART" ] || ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+[ -z "$LLM_DEMAND_RESTART" ] || DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 LLM_DEMAND_T=  # the exit trap must not sweep what later smokes create
+
+# 1.47 external LLM switch (W3-33): DXOS_EXTERNAL_LLM off (the default) with a key and the manager's choice of anthropic sends nothing out.
+ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+wait_psql "select coalesce(details->'providers' ? 'anthropic', false) from platform.service_heartbeats where service='agent:TC'" "f" 30 \
+  && pass "switch off: the agent heartbeat no longer lists anthropic although the key is set (W3-33)" \
+  || fail "switch off: the agent heartbeat for TC still lists anthropic"
+llm_budget_run je_smoke_llm_off_1
+assert_eq "$(llm_stub_calls)" "0" "switch off: no request reaches the external endpoint although anthropic is chosen and the key is set (W3-33)"
+assert_eq "$(llm_run_value provider)" "ollama" "switch off: journal-review answers with the internal model (W3-33)"
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 # Provider gone: the next run must still propose (fallback, spec test 8). The second entry appears only after the stop.
 llm_stub stop

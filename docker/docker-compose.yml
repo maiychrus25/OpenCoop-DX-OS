@@ -530,6 +530,8 @@ services:
       DXOS_AGENT_ENV_DIR: /run/dxos-agent
       DXOS_LLM_MODEL: ${DXOS_LLM_MODEL:-qwen2.5:0.5b}
       # External LLM providers (ADR 0004). The keys exist only in this container; empty keys leave every agent on Ollama.
+      # The one switch for external LLMs (also read by web and n8n through .env.local). Off by default: the keys below send nothing.
+      DXOS_EXTERNAL_LLM: ${DXOS_EXTERNAL_LLM:-}
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

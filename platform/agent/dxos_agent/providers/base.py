@@ -4,9 +4,19 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import json
+import logging
+import os
 from typing import Any, Mapping, Sequence
 
 from ..evidence import canonical_json, sha256_hex
+
+
+log = logging.getLogger("dxos_agent")
+
+
+def external_llm_enabled() -> bool:
+    """The one switch for sending data to an external LLM provider; only the exact value `true` turns it on (default off)."""
+    return os.environ.get("DXOS_EXTERNAL_LLM", "").strip().lower() == "true"
 
 
 class ProviderError(Exception):
@@ -170,6 +180,9 @@ class LLMProvider(ABC):
 
     def complete_json(self, messages: Sequence[LLMMessage], schema: Mapping[str, Any]) -> LLMResult:
         """Request JSON conforming to *schema*, retrying once if validation fails."""
+        if self.external and not external_llm_enabled():
+            log.warning("Refused a call to external provider %s: DXOS_EXTERNAL_LLM is off", self.name)
+            raise ProviderError(f"External provider {self.name} refused: DXOS_EXTERNAL_LLM is off")
         prompt_messages = list(messages)
         input_hash = compute_input_hash(prompt_messages, schema)
         total_in = 0
