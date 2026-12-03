@@ -227,7 +227,7 @@ export class PrismaDocumentLifecycleRepository implements DocumentLifecyclePort 
       const [{ next }] = await tx.$queryRaw<{ next: number }[]>`SELECT coalesce(max(version_no), 0) + 1 AS next FROM core.document_versions WHERE document_id = ${input.documentId}`
       const [row] = await tx.$queryRaw<VersionRow[]>`
         INSERT INTO core.document_versions AS v (id, document_id, htx_profile_id, version_no, storage_key, file_name, content_type, change_note, created_by_id, created_at)
-        VALUES (${randomUUID()}, ${input.documentId}, ${input.htxProfileId}, ${next}, ${input.keyOf(next)}, ${input.fileName}, ${input.contentType}, ${input.changeNote}, ${input.actorId}, ${input.createdAt})
+        VALUES (${randomUUID()}, ${input.documentId}, ${input.htxProfileId}, ${next}, ${input.keyOf(next)}, ${input.fileName}, ${input.contentType}, ${input.changeNote}, ${input.actorId}, (${input.createdAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'))
         RETURNING ${VERSION_COLUMNS}`
       return toVersion(row)
     })

@@ -14,7 +14,7 @@ const cert = (file_key: string) => ({ id: file_key, kind: 'VIETGAP', number: '1'
 const trace = () => ({ lot_code: 'L-1', certificates: [cert(SECRET), cert(OPEN)], certificate_keys: [SECRET, OPEN] }) as unknown as LotTraceData
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
-jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { documentLabel: { findMany: jest.fn() } } }))
+jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { documentLabel: { findMany: jest.fn() }, $queryRaw: jest.fn() } }))
 jest.mock('@/infrastructure/core/core-gateway.client', () => ({ CoreGatewayClient: jest.fn() }))
 jest.mock('@/infrastructure/core/gateway-lot-reader', () => ({
   GatewayLotReader: jest.fn(() => ({ findById: jest.fn().mockResolvedValue({ id: 'l1', lot_code: 'L-1' }) })),
@@ -27,21 +27,27 @@ const mock = (fn: unknown) => fn as jest.Mock
 const as = (role: string) => mock(auth).mockResolvedValue({ user: { id: 'u1', role, htxCode: 'TC', name: 'U' } })
 const detail = async () => (await (await lot.GET(new Request('http://localhost/api/lots/l1'), { params: Promise.resolve({ id: 'l1' }) })).json()).data.trace
 const before = process.env.DXOS_DOC_CLASSIFICATION
+const beforeLifecycle = process.env.DXOS_DOC_LIFECYCLE
 
 beforeEach(() => {
   jest.clearAllMocks()
   mock(prisma.documentLabel.findMany).mockResolvedValue([{ object_key: SECRET, classification: 'SECRET' }])
 })
-afterEach(() => { if (before === undefined) delete process.env.DXOS_DOC_CLASSIFICATION; else process.env.DXOS_DOC_CLASSIFICATION = before })
+afterEach(() => {
+  if (before === undefined) delete process.env.DXOS_DOC_CLASSIFICATION; else process.env.DXOS_DOC_CLASSIFICATION = before
+  if (beforeLifecycle === undefined) delete process.env.DXOS_DOC_LIFECYCLE; else process.env.DXOS_DOC_LIFECYCLE = beforeLifecycle
+})
 
 describe('GET /api/lots/[id] and the certificates of its trace (issue #280)', () => {
   test('flag off: officer and manager get the trace as it is and no label is read', async () => {
     delete process.env.DXOS_DOC_CLASSIFICATION
+    delete process.env.DXOS_DOC_LIFECYCLE // both off: nothing is read, the adopted levels included
     for (const role of ['officer', 'manager']) {
       as(role)
       expect(await detail()).toEqual(JSON.parse(JSON.stringify(trace())))
     }
     expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
   })
 
   test('flag on: the officer gets no SECRET certificate key or name, the manager gets everything', async () => {
@@ -71,9 +77,11 @@ describe('signableTrace', () => {
 
   test('flag off returns the very same object and reads nothing', async () => {
     delete process.env.DXOS_DOC_CLASSIFICATION
+    delete process.env.DXOS_DOC_LIFECYCLE // both off
     const t = trace()
     expect(await signableTrace(t, 'TC', 'public')).toBe(t)
     expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+    expect(prisma.$queryRaw).not.toHaveBeenCalled()
   })
 
   test('no cooperative code keeps no certificate when the flag is on', async () => {

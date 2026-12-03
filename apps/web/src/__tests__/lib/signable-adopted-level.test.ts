@@ -58,3 +58,23 @@ describe('the trace of a lot with classification off and the lifecycle on (round
     expect((await signableTrace(trace(KEY), 'TC', 'public') as unknown as Out).certificate_keys).toEqual([KEY])
   })
 })
+
+describe('a trace without a cooperative code (F1)', () => {
+  const bare = () => ({ certificates: [{ file_key: KEY, file_name: 'a-name.pdf' }], certificate_keys: [KEY] }) as never
+
+  test('classification off, lifecycle on: the same object comes back and nothing is read', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = ''
+    ;(loadAdoptedLevels as jest.Mock).mockClear()
+    ;(loadDocumentLabels as jest.Mock).mockClear()
+    const t = bare()
+    expect(await signableTrace(t, undefined, 'public')).toBe(t)
+    expect(loadAdoptedLevels).not.toHaveBeenCalled()
+    expect(loadDocumentLabels).not.toHaveBeenCalled()
+  })
+
+  test('classification on: no cooperative code still keeps nothing', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    const out = await signableTrace(bare(), undefined, 'public') as unknown as { certificates: unknown[]; certificate_keys: string[]; certificates_withheld?: number }
+    expect([out.certificates, out.certificate_keys, out.certificates_withheld]).toEqual([[], [], 1])
+  })
+})
