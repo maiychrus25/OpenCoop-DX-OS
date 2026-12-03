@@ -118,10 +118,9 @@
   box-shadow: var(--shadow-modal);
 }
 
-/* Workspace shell only: the Dock sits over the bottom 106 px of the screen at 1151-1599 px (WorkspaceShell.module.css .dockWrap);
-   the form scrolls inside itself instead of running under the Dock. */
+/* Workspace shell only: --ws-dock-clearance is set on the shell root; the form scrolls inside itself above the Dock. Without the token (iframe apps, other shells) this is 90vh. */
 :global([data-workspace-route]) .modal {
-  max-height: calc(100vh - 244px);
+  max-height: min(90vh, calc(100vh - 2 * var(--ws-dock-clearance, 0px)));
 }
 
 .modalTitle {
