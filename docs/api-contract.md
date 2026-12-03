@@ -1466,7 +1466,7 @@ Phiếu quyết toán của một dòng. **Vai:** `manager`, `accountant`, `farm
 ### `POST /api/ledger/adjustments`
 Sửa sai sổ bằng một dòng `ADJUSTMENT` (sổ không sửa hay xoá dòng cũ). **Vai:** `manager`. **Request:** `{ "household_id": "cuid", "amount_vnd": "-50000", "reason": "Sửa nhầm số lượng phiếu ứng" }`: `amount_vnd` là chuỗi số nguyên khác 0 (có thể âm, tối đa 15 chữ số), `reason` 5 đến 200 ký tự. **Response:** 201 `{ "data": <dòng sổ> }`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`.
 
-**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** `accountant` cũng được gọi (để đề nghị); route trả **202** `{ "pending": true, "proposal_id": "uuid" }` cho cả `accountant` lẫn `manager` (đề xuất loại `ledger.adjust`), chưa ghi dòng sổ nào; dòng `ADJUSTMENT` chỉ ghi khi một `manager` khác người gửi duyệt, với `created_by_id` là người gửi. Lúc gửi thêm: 409 `REQUEST_ALREADY_OPEN` như `void`, và 409 `REQUEST_ALREADY_DONE` khi cùng người, hộ, số tiền, lý do với một đề nghị `interrupted` mà dòng sổ đã ghi (kiểm sổ cái trước khi gửi lại).
+**Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** `accountant` cũng được gọi (để đề nghị); route trả **202** `{ "pending": true, "proposal_id": "uuid" }` cho cả `accountant` lẫn `manager` (đề xuất loại `ledger.adjust`), chưa ghi dòng sổ nào; dòng `ADJUSTMENT` chỉ ghi khi một `manager` khác người gửi duyệt, với `created_by_id` là người gửi. Lúc gửi thêm: 409 `REQUEST_ALREADY_OPEN` như `void`, và 409 `REQUEST_ALREADY_DONE` khi cùng người, hộ, số tiền, lý do với một đề nghị `interrupted` mà dòng sổ đã ghi (kiểm sổ cái; nếu là khoản mới, ghi lý do khác).
 
 ---
 

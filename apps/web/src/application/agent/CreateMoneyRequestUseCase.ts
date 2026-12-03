@@ -76,7 +76,7 @@ export class CreateMoneyRequestUseCase {
     const same = (p: Proposal) => ['household_id', 'amount_vnd', 'reason'].every((k) => p.payload[k] === payload[k])
     for (const p of failed) {
       if (p.result?.error === 'interrupted' && same(p) && (await this.written(p))) {
-        throw new ConflictError('REQUEST_ALREADY_DONE', 'Đề nghị trước đó đã được thực hiện. Vui lòng kiểm tra sổ cái trước khi gửi lại.')
+        throw new ConflictError('REQUEST_ALREADY_DONE', 'Đề nghị trước đó đã được thực hiện. Vui lòng kiểm tra sổ cái; nếu đây là một khoản mới, hãy ghi lý do khác.')
       }
     }
   }

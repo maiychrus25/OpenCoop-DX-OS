@@ -34,7 +34,7 @@ maybe('two people for money on a real Postgres', () => {
   let periodId = ''
   let seq = 0
   const saved: Record<string, string | undefined> = {}
-  const KEYS = ['DXOS_TWO_PERSON_MONEY', 'DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND']
+  const KEYS = ['DXOS_MONEY_STEP_UP', 'DXOS_TWO_PERSON_MONEY','DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND']
 
   const tenant = (userId: string, role: Role) => ({ userId, role, htxCode, htxProfileId: htxId, userName: userId })
   const accountantA = () => tenant('acc-A', 'accountant')

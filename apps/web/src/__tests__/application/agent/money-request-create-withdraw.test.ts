@@ -218,7 +218,7 @@ describe('a ledger adjustment whose earlier request was interrupted after the mo
 
   it('is refused 409 REQUEST_ALREADY_DONE when that money is written', async () => {
     const { repo, out } = await run([earlier()], true)
-    await expect(out).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DONE' })
+    await expect(out).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DONE', message: 'Đề nghị trước đó đã được thực hiện. Vui lòng kiểm tra sổ cái; nếu đây là một khoản mới, hãy ghi lý do khác.' })
     expect(repo.create).not.toHaveBeenCalled()
   })
 
