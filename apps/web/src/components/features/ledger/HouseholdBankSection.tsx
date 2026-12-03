@@ -3,29 +3,58 @@
 
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { Landmark, Save } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { HouseholdSearch, type HouseholdHit } from '@/components/features/weighing/HouseholdSearch'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { BankOption, HouseholdBank } from '@/lib/ledger/types'
+import { ReauthDialog } from './ReauthDialog'
+import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain } from './reauth-draft'
 import styles from './ledger.module.css'
 
 const ACCOUNT_PATTERN = /^\d{6,19}$/
 
+type HouseholdRef = Pick<HouseholdHit, 'id' | 'name'>
+interface BankFields { bin: string; account: string; accountName: string }
+/** What the sign-in draft keeps: the household and the three fields. */
+interface BankDraft { household: HouseholdRef; fields: BankFields }
+
 /** Bank account of the household: the cooperative pays settlements into it. */
 export function HouseholdBankSection({ managerView }: { managerView: boolean }) {
-  const [household, setHousehold] = useState<HouseholdHit | null>(null)
+  const { data: session } = useSession()
+  const userId = session?.user?.id
+  const key = draftKey('bank', userId ?? '')
+  const [household, setHousehold] = useState<HouseholdRef | null>(null)
+  const [resume, setResume] = useState<BankFields | null>(null)
   const [formKey, setFormKey] = useState(0)
+
+  // Back from the sign-in: the draft brings the household back, and the form starts with the fields it kept.
+  useEffect(() => {
+    if (!userId) return
+    const draft = readDraft<BankDraft>(key)
+    if (!draft) return
+    discardDraft(key)
+    setHousehold(draft.household)
+    setResume(draft.fields)
+  }, [key, userId])
 
   return (
     <section className={kit.pn} aria-labelledby="household-bank-title">
       <div className={kit.ph}><h2 id="household-bank-title">{managerView && <Landmark aria-hidden="true" />}Tài khoản nhận tiền</h2></div>
       <div className={styles.form}>
-        <HouseholdSearch key={formKey} label="Hộ" onSelect={setHousehold} />
+        <HouseholdSearch key={formKey} label="Hộ" onSelect={h => { setResume(null); setHousehold(h) }} />
         {household && (
-          <HouseholdBankForm key={household.id} managerView={managerView} household={household} onClear={() => { setHousehold(null); setFormKey(k => k + 1) }} />
+          <HouseholdBankForm
+            key={household.id}
+            managerView={managerView}
+            household={household}
+            resume={resume}
+            draftKey={key}
+            onClear={() => { setHousehold(null); setResume(null); setFormKey(k => k + 1) }}
+          />
         )}
       </div>
     </section>
@@ -34,19 +63,25 @@ export function HouseholdBankSection({ managerView }: { managerView: boolean }) 
 
 interface FormProps {
   managerView: boolean
-  household: HouseholdHit
+  household: HouseholdRef
+  resume: BankFields | null
+  draftKey: string
   onClear: () => void
 }
 
-function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
+function HouseholdBankForm({ household, onClear, managerView, resume, draftKey: key }: FormProps) {
   const [banks, setBanks] = useState<BankOption[]>([])
-  const [bin, setBin] = useState('')
-  const [account, setAccount] = useState('')
-  const [accountName, setAccountName] = useState('')
+  const [bin, setBin] = useState(resume?.bin ?? '')
+  const [account, setAccount] = useState(resume?.account ?? '')
+  const [accountName, setAccountName] = useState(resume?.accountName ?? '')
+  const [resumed, setResumed] = useState(resume !== null)
+  const [reauth, setReauth] = useState(false)
   const [saved, setSaved] = useState<HouseholdBank | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
+  // The fields kept before the sign-in win over the saved account, which is only read at mount.
+  const restored = useRef(resume)
 
   // Prefill from the household's saved details; null means nothing is saved yet. The account is never logged.
   useEffect(() => {
@@ -60,9 +95,11 @@ function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
         setBanks(banksBody.data)
         const current = bankBody.data
         if (current) {
-          setBin(current.bank_bin ?? '')
-          setAccount(current.bank_account ?? '')
-          setAccountName(current.bank_account_name ?? '')
+          if (!restored.current) {
+            setBin(current.bank_bin ?? '')
+            setAccount(current.bank_account ?? '')
+            setAccountName(current.bank_account_name ?? '')
+          }
           setSaved(current)
         }
         setReady(true)
@@ -90,7 +127,10 @@ function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
         body: JSON.stringify({ bank_bin: bin, bank_account: account, bank_account_name: accountName.trim() }),
       })
       const json = await res.json().catch(() => ({}))
+      if (isReauthRequired(res.status, json)) { setReauth(true); return }
       if (!res.ok) { setError(json?.error?.message || 'Không lưu được tài khoản.'); return }
+      discardDraft(key)
+      setResumed(false)
       setSaved(json.data)
     } catch {
       setError('Lỗi kết nối máy chủ.')
@@ -102,6 +142,7 @@ function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
   return (
     <div className={styles.bankForm}>
       <p>Hộ: <strong>{household.name}</strong></p>
+      {resumed && <p role="status" className={styles.status}>Đã xác nhận lại. Anh/chị kiểm tra thông tin rồi bấm lưu lần nữa.</p>}
       {saved && (
         <p role="status" className={styles.status}>Đã lưu: {saved.bank_name} · {saved.account_masked}</p>
       )}
@@ -128,6 +169,11 @@ function HouseholdBankForm({ household, onClear, managerView }: FormProps) {
         <Button variant="secondary" onClick={onClear}>Chọn hộ khác</Button>
         <Button isLoading={busy} disabled={!ready} onClick={save}>{managerView && <Save size={18} aria-hidden="true" />}Lưu tài khoản</Button>
       </div>
+      <ReauthDialog
+        open={reauth}
+        onLater={() => { setReauth(false); discardDraft(key) }}
+        onSignIn={() => signInAgain(key, { household: { id: household.id, name: household.name }, fields: { bin, account, accountName } })}
+      />
     </div>
   )
 }

@@ -314,3 +314,9 @@
   .reportDates { grid-template-columns: 1fr; }
   .reportDates label + label { border-left: 0; border-top: 1px solid var(--color-border-row); }
 }
+
+.reauthActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (max-width: 480px) {
+  .reauthActions { flex-direction: column; }
+  .reauthActions > * { width: 100%; }
+}
