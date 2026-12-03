@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -124,6 +124,48 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | `updated_at` | timestamp(3) | Thời điểm đổi nhãn gần nhất |
 
 Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
+
+### `metric_definitions`
+**Schema:** `core` (migration `20261204100000_metric_registry`; model `MetricDefinition`)
+
+Định nghĩa chỉ số có phiên bản (WP16-02/03). Có 12 dòng gieo sẵn: mười chỉ số phiên bản 1 và hai công thức cũ `deprecated` (`payable.board_sum_legacy`, `ai.proposal_reject_rate_legacy`). Danh mục trong mã: `domain/metrics/catalog.ts`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `metric_id`, `version` | text, integer | Khóa chính ghép; `version >= 1` |
+| `status` | text | `active`, `deprecated`, `retired`; chỉ tiến theo thứ tự đó |
+| `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
+| `formula_ref` | text | Nơi công thức nằm trong mã; `planned` khi chưa có reader |
+| `source` | jsonb | Bảng, cột, bộ lọc nguồn |
+| `owner_role`, `applicability`, `change_note` | text | Vai trò chủ chỉ số (đề xuất, chờ duyệt), điều kiện áp dụng, ghi chú |
+| `min_coverage` | numeric(5,4) | Nullable, trong 0..1 |
+| `valid_from`, `created_at` | timestamptz(3) |  |
+
+Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` ngoài cột `status`; `status` chỉ được đổi sang bậc cao hơn. Không có trigger kiểm toán `dxos_audit_row`.
+
+### `metric_observations`
+**Schema:** `core` (cùng migration; model `MetricObservation`)
+
+Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi nào trong ứng dụng**: `MetricReader` chỉ tính trực tiếp và không ghi (bản ghi theo sự kiện thuộc phần sau của WP16-03).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID |
+| `htx_profile_id` | text | FK `core.htx_profiles`, khóa tenant chuẩn của sổ chỉ số |
+| `metric_id`, `version` | text, integer | FK ghép vào `metric_definitions` |
+| `scope_key` | text | `htx`, `household:<id>`, `period:<code>`, `agent:<a>/label:<l>`; không rỗng |
+| `period_from`, `period_to`, `as_of` | timestamptz(3) | NOT NULL, `period_from <= period_to`. Chỉ số tức thời đặt `period_from = period_to = as_of`, để khóa duy nhất không bị NULL làm lọt trùng |
+| `published_by` | text | Nguồn ghi (ví dụ `scheduler`) |
+| `value`, `numerator`, `denominator` | numeric(24,4) | `value` có đúng khi `state = 'ok'` (CHECK); `missing`, `error`, `na` không bao giờ mang 0 |
+| `state` | text | `ok`, `missing`, `error`, `na` |
+| `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |
+| `source_hash` | text | Băm các id và giá trị nguồn đã đọc; không rỗng |
+| `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
+| `created_at` | timestamptz(3) |  |
+
+Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán.
+
+**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204100000_metric_registry'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi.
 
 ### `households`
 **Schema:** `core`
