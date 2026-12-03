@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { FOLDER_MARKER_TYPE } from '@/domain/document/document-key'
 import { APP_FILE_TYPES } from '@/lib/api/app-files'
 
 /**
@@ -17,7 +18,7 @@ export const DOCUMENT_TYPES: readonly string[] = [
   'application/vnd.ms-excel',
   'application/vnd.ms-powerpoint',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'application/x-directory',
+  FOLDER_MARKER_TYPE,
   'application/octet-stream',
 ]
 

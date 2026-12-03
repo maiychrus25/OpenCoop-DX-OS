@@ -68,4 +68,32 @@ test('the folder marker keeps its exact key and is never refused as a duplicate'
   const grant = await run('.folder', 'para/TC/Projects/Docs/', 'application/x-directory')
   expect(grant.key).toBe('para/TC/Projects/Docs/.folder')
   expect(port.listDocuments).not.toHaveBeenCalled()
+  expect(port.generateUploadPolicy).toHaveBeenCalledWith(grant.key, { contentType: 'application/x-directory', maxBytes: 0, expiresIn: 900 })
+})
+
+test('creating the same folder twice gives the same exact key both times', async () => {
+  const one = await run('.folder', 'para/TC/Projects/Docs/', 'application/x-directory')
+  const two = await run('.folder', 'para/TC/Projects/Docs/', 'application/x-directory')
+  expect(two.key).toBe(one.key)
+})
+
+test.each(['text/plain', 'application/pdf', undefined])('a file named .folder with type %s is refused, so nothing can be stored hidden', async (type) => {
+  const refused = run('.folder', 'para/TC/Projects/', type)
+  await expect(refused).rejects.toBeInstanceOf(ValidationError)
+  await expect(refused).rejects.toMatchObject({ code: 'DOCUMENT_NAME_RESERVED' })
+  expect(port.generateUploadPolicy).not.toHaveBeenCalled()
+})
+
+test('the longest name that keeps <uuid>-name within 255 characters is accepted and one more is refused', async () => {
+  const longest = `${'a'.repeat(214)}.pdf`
+  expect(longest.length).toBe(218)
+  const grant = await run(longest, 'para/TC/Projects/')
+  expect(grant.key.split('/').pop()!.length).toBe(255)
+  const refused = run(`a${longest}`, 'para/TC/Projects/')
+  await expect(refused).rejects.toMatchObject({ code: 'DOCUMENT_NAME_TOO_LONG' })
+})
+
+test('the length is counted after sanitising: a character outside the ASCII set becomes _ and an emoji becomes two', async () => {
+  await expect(run(`${'😀'.repeat(110)}.pdf`, 'para/TC/Projects/')).rejects.toMatchObject({ code: 'DOCUMENT_NAME_TOO_LONG' })
+  await expect(run(`${'ạ'.repeat(214)}.pdf`, 'para/TC/Projects/')).resolves.toBeDefined()
 })

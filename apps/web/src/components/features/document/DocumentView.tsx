@@ -3,6 +3,7 @@
 
 'use client'
 
+import { FOLDER_MARKER_TYPE } from '@/domain/document/document-key'
 import React, { useState, useEffect, useCallback } from 'react'
 import { Folder, FileText, Download, Eye, Upload, ChevronRight, Search, Plus, Tag, Shield, FolderInput } from 'lucide-react'
 import { Button } from '@/components/ui'
@@ -220,7 +221,7 @@ export function DocumentView({ htxCode, variant }: { htxCode: string; variant?: 
         body: JSON.stringify({
           fileName: '.folder',
           pathPrefix: folderKey,
-          contentType: 'application/x-directory',
+          contentType: FOLDER_MARKER_TYPE,
         }),
       })
       const grant = res.ok ? (await res.json()).data : null

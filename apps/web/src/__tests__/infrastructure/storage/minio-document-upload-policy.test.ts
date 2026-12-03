@@ -24,3 +24,9 @@ test('the upload policy binds bucket, key, content type and size, and expires wi
   expect(remaining).toBeLessThanOrEqual(900_000)
   expect(grant).toEqual({ url: 'https://files.example/agrimarket-private', fields: { key: 'k', policy: 'p' }, key: 'para/TC/Projects/a.pdf' })
 })
+
+test('a size of 0 only is a policy range 0..0 (the folder marker)', async () => {
+  await new MinioDocumentAdapter().generateUploadPolicy('para/TC/Projects/Docs/.folder', { contentType: 'application/x-directory', maxBytes: 0, expiresIn: 900 })
+  const policy = (presignedPostPolicy.mock.calls.at(-1) as unknown as [{ policy: { conditions: unknown[] } }])[0].policy
+  expect(policy.conditions).toContainEqual(['content-length-range', 0, 0])
+})

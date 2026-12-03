@@ -54,6 +54,12 @@ test('a grant for text/html is refused: POST /api/documents/upload answers 400 D
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe('DOCUMENT_TYPE_NOT_ALLOWED')
 })
 
+test('a file named .folder is refused: POST /api/documents/upload answers 400 DOCUMENT_NAME_RESERVED', async () => {
+  const res = await ask({ ...UPLOAD, fileName: '.folder' })
+  expect(res.status()).toBe(400)
+  expect(((await res.json()) as { error: { code: string } }).error.code).toBe('DOCUMENT_NAME_RESERVED')
+})
+
 test('the storage refuses the form when the content type is not the one the policy names', async () => {
   const res = await manager.request.post(grant.uploadUrl, {
     multipart: { ...grant.fields, 'Content-Type': 'text/html', file: { name: UPLOAD.fileName, mimeType: 'text/html', buffer: Buffer.from('x') } },
