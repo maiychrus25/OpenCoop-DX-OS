@@ -6,6 +6,12 @@ KC="${KC:-http://localhost:8080}"
 KC_REALM_URL="$KC/realms/agrimarket"
 KC_ADMIN_API="$KC/admin/realms/agrimarket"
 SMOKE_PASSWORD="Smoke-Pass-1"
+# The managers, accountants and platform admins of the dev realm have an OTP credential with one fixed test secret (W3-24; the secret
+# lives in the realm file only). totp.py prints its current code; a password grant of such a user must send it as `totp`, and for a
+# user without an OTP Keycloak ignores the extra field, so every password grant below sends it.
+TOTP_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/totp.py"
+REALM_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/docker/keycloak/realm-agrimarket.json"
+totp_code() { python3 "$TOTP_PY"; }
 
 kc_wait() {
   local i
@@ -81,18 +87,31 @@ ensure_client() {
 
 user_id() { ADMIN_T="$(kc_admin_token)"; _kc GET "/users?username=$1&exact=true" | jq -r '.[0].id // empty'; }
 
-# ensure_user <username> <role> [htx_code]: resets the password and required actions, so only smoke_ users.
+# ensure_user <username> <role> [htx_code]: resets the password and required actions, so only smoke_ users. A user of a money role
+# (manager, accountant, platform_admin) gets the fixed dev OTP credential, because the browser flow asks that role for a code: sent with
+# the create, or with the update of an existing user that has none (Keycloak 24 UserResource.updateUser creates credentials that are
+# not yet stored), so an existing smoke user keeps its id.
 ensure_user() {
-  local u="$1" role="$2" htx="${3:-}" ADMIN_T id attrs='{}'
+  local u="$1" role="$2" htx="${3:-}" ADMIN_T id attrs='{}' otp='' body
   case "$u" in smoke_*) ;; *) fail "ensure_user manages only smoke_ users, not $u (demo users keep their password and TOTP)" ;; esac
   ADMIN_T="$(kc_admin_token)"
   [ -n "$htx" ] && attrs="{\"htx_code\":[\"$htx\"]}"
+  case "$role" in manager|accountant|platform_admin)
+    otp="$(jq -c '.users[] | select(.username == "manager_tc") | .credentials[] | select(.type == "otp") | {type, userLabel, createdDate, priority, secretData, credentialData}' "$REALM_FILE")"
+    [ -n "$otp" ] || fail "the dev realm file has no OTP fixture for manager_tc" ;;
+  esac
   id="$(_kc GET "/users?username=$u&exact=true" | jq -r '.[0].id // empty')"
   if [ -z "$id" ]; then
-    ALLOW_409=1 _kc POST /users "{\"username\":\"$u\",\"email\":\"$u@example.test\",\"firstName\":\"$u\",\"lastName\":\"Smoke\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}" >/dev/null
+    body="{\"username\":\"$u\",\"email\":\"$u@example.test\",\"firstName\":\"$u\",\"lastName\":\"Smoke\",\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}"
+    [ -z "$otp" ] || body="$(jq -c --argjson c "$otp" '. + {credentials: [$c]}' <<<"$body")"
+    ALLOW_409=1 _kc POST /users "$body" >/dev/null
     id="$(_kc GET "/users?username=$u&exact=true" | jq -r '.[0].id')"
   else
-    _kc PUT "/users/$id" "{\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}" >/dev/null
+    body="{\"enabled\":true,\"emailVerified\":true,\"requiredActions\":[],\"attributes\":$attrs}"
+    if [ -n "$otp" ] && [ "$(_kc GET "/users/$id/credentials" | jq -r 'any(.[]; .type == "otp")')" != true ]; then
+      body="$(jq -c --argjson c "$otp" '. + {credentials: [$c]}' <<<"$body")"
+    fi
+    _kc PUT "/users/$id" "$body" >/dev/null
   fi
   _kc PUT "/users/$id/reset-password" "{\"type\":\"password\",\"value\":\"$SMOKE_PASSWORD\",\"temporary\":false}" >/dev/null
   local role_json; role_json="$(_kc GET "/roles/$role")"
@@ -102,6 +121,6 @@ ensure_user() {
 
 # user_token <username> [client_id]
 user_token() {
-  curl -sf -d grant_type=password -d "client_id=${2:-dxos-smoke}" -d "username=$1" -d "password=$SMOKE_PASSWORD" \
+  curl -sf -d grant_type=password -d "client_id=${2:-dxos-smoke}" -d "username=$1" -d "password=$SMOKE_PASSWORD" -d "totp=$(totp_code)" \
     "$KC_REALM_URL/protocol/openid-connect/token" | jq -r .access_token
 }

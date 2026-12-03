@@ -43,7 +43,7 @@ ly_outside() { git status --porcelain | grep -v -F ' miniapps/lychee-orchard/' |
 vn_day() { TZ=Asia/Ho_Chi_Minh date -d "$1 days ago" +%Y-%m-%d 2>/dev/null || TZ=Asia/Ho_Chi_Minh date -v-"$1"d +%Y-%m-%d; }
 # demo_token <username>: a token of a demo account (password grant on the smoke client, which ensure_client makes).
 demo_token() {
-  curl -sf -d grant_type=password -d client_id=dxos-smoke -d "username=$1" --data-urlencode "password=$DEMO_PW" \
+  curl -sf -d grant_type=password -d client_id=dxos-smoke -d "username=$1" --data-urlencode "password=$DEMO_PW" -d "totp=$(totp_code)" \
     "$KC_REALM_URL/protocol/openid-connect/token" | jq -r '.access_token // empty'
 }
 # ly_post <token> <path> [curl args]: a form POST (always -X POST: several routes take no body, and curl would send a GET) to a page of the plugin through the gateway; prints the body, then the HTTP code on the last line.

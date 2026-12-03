@@ -19,7 +19,8 @@ WEB_URL = "${AUTH_URL}"  # the public web URL the release stack already reads (d
 
 def build():
     realm = json.loads(DEV.read_text(encoding="utf-8"))
-    realm["users"] = []
+    realm["users"] = []  # also drops the demo accounts' fixed TOTP secret (dev realm only)
+    realm["otpPolicyCodeReusable"] = False  # dev sets true so parallel test logins in one 30 s window pass
     web = next(c for c in realm["clients"] if c["clientId"] == "nextjs-web")
     web["secret"] = "${KEYCLOAK_CLIENT_SECRET}"
     web["redirectUris"] = [f"{WEB_URL}/*"]

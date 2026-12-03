@@ -3,8 +3,12 @@
 
 // Shared by the Release Acceptance browser specs (project `release`), which run against the release stack that
 // .github/workflows/release-acceptance.yml has booted. release-auth.spec.ts creates the accounts below; later specs log in as them.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { homeFor, type HumanRole } from '../../../src/lib/auth/roles'
+import { base32Decode, totpCode } from '../helpers/totp'
 
 const KEYCLOAK = 'http://localhost:8080'
 const WEB_ORIGIN = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:3000').origin
@@ -26,6 +30,40 @@ export const COOPS = {
 /** The farmer registered with a good PIN (the one value the brief fixes); the account has no other use. */
 export const GOOD_PIN_FARMER = { phone: '0900000010', pin: '482915' }
 
+/** The roles whose login asks for a one-time code (W3-24). The production realm has no fixed secret: the first login sets one up. */
+const OTP_ROLES: readonly HumanRole[] = ['manager', 'accountant', 'platform_admin']
+const OTP_FILE = path.join(os.tmpdir(), 'dxos-release-otp.json')  // outside the repo and the uploaded artifact; the stack is throwaway
+const OTP_PERIOD_MS = 30_000
+type OtpState = Record<string, { secret: string; lastStep: number }>
+const readOtpState = (): OtpState => (fs.existsSync(OTP_FILE) ? (JSON.parse(fs.readFileSync(OTP_FILE, 'utf-8')) as OtpState) : {})
+
+/**
+ * Answers the OTP step after the password. A user with no authenticator yet gets Keycloak's "configure" page: the helper reads the secret
+ * from its manual mode, keeps it for the next login of that user and submits the first code. The production realm refuses a code it has
+ * already accepted, so a second login in the same 30 s step waits for the next one.
+ */
+async function answerOtp(page: Page, username: string) {
+  await page.locator('#otp, #totp').first().waitFor()
+  const state = readOtpState()
+  const enrolling = await page.locator('#totp').count() > 0
+  if (enrolling) {
+    await page.locator('#mode-manual').click()
+    const secret = (await page.locator('#kc-totp-secret-key').innerText()).replace(/\s/g, '')
+    state[username] = { secret, lastStep: 0 }
+  }
+  const entry = state[username]
+  if (!entry) throw new Error(`no OTP secret is known for ${username}`)
+  let now = Date.now()
+  if (Math.floor(now / OTP_PERIOD_MS) <= entry.lastStep) {
+    await page.waitForTimeout(OTP_PERIOD_MS - (now % OTP_PERIOD_MS) + 500)
+    now = Date.now()
+  }
+  entry.lastStep = Math.floor(now / OTP_PERIOD_MS)
+  fs.writeFileSync(OTP_FILE, JSON.stringify(state), { mode: 0o600 })
+  await page.locator(enrolling ? '#totp' : '#otp').fill(totpCode(base32Decode(entry.secret), now))
+  await page.locator(enrolling ? '#saveTOTPBtn' : '#kc-login').click()
+}
+
 /** Logs in through the real login page and the Keycloak form; waits for the role's own home page, so /unauthorized (no role) times out and fails. */
 export async function loginAs(page: Page, username: string, password: string, role: HumanRole) {
   await page.goto('/login')
@@ -33,6 +71,7 @@ export async function loginAs(page: Page, username: string, password: string, ro
   await page.locator('#username').fill(username)
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
+  if (OTP_ROLES.includes(role)) await answerOtp(page, username)
   await page.waitForURL((url) => url.origin === WEB_ORIGIN && url.pathname.startsWith(homeFor(role)))
 }
 
