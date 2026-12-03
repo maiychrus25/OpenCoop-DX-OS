@@ -143,6 +143,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
   await test.step('the diagnosis reaches the officer queue and the officer confirms it with a name', async () => {
     await officer.goto('/officer/diseases')
     await expect(officer.locator(`a[href="/officer/diseases/${reportId}"]`)).toBeVisible()
+    await expect(officer.getByText('Chờ duyệt').first()).toBeVisible()
+    await expect(officer.getByText('PENDING', { exact: true })).toHaveCount(0)
     // The status of this report only: its card is the innermost div holding both its link and its status pill (officer/diseases/page.tsx).
     const reportCard = officer.locator('div', { has: officer.locator(`a[href="/officer/diseases/${reportId}"]`) })
       .filter({ has: officer.getByText('Chờ duyệt', { exact: true }) }).last()
