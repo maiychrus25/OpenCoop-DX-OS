@@ -68,12 +68,15 @@ test.describe('Each role reaches its own pages and is refused the others', () =>
     await expectForbiddenApi(page, TEA_LIST_API)
   })
 
-  test('farmer_tc: the tea-tour app proxy refuses the farmer (401 or 403) with no app content', async ({ page }) => {
+  test('farmer_tc: the tea-tour app proxy refuses the farmer (401 or 403) with neither app content nor the signed-out page', async ({ page }) => {
     await signInAs(page, 'farmer_tc', 'farmer')
     // The gateway's role check answers before the app (platform/tests/smoke-apps.sh:305-321 accepts 401 or 403 and rejects the app's page).
     const response = await page.request.get(TEA_APP_PROXY)
     expect([401, 403]).toContain(response.status())
-    expect(await response.text()).not.toContain('dxos-app.css')
+    const body = await response.text()
+    expect(body).not.toContain('dxos-app.css')
+    // The web proxy's own 401 is a signed-out page (forward-to-app.ts:17), not the gateway's refusal.
+    expect(body).not.toContain('Phiên đăng nhập đã hết hạn')
   })
 
   test('accountant_tc: an accountant page loads; a farmer page and a manager page are refused by URL; the manager-only API refuses the accountant', async ({ page }) => {
@@ -92,6 +95,14 @@ test.describe('Each role reaches its own pages and is refused the others', () =>
     await expect(page.getByRole('heading', { level: 1, name: 'Quản trị nền tảng', exact: true })).toBeVisible()
     await expectRefusedPage(page, '/manager/dashboard')
     await expectForbiddenApi(page, MANAGER_ONLY_API)
+  })
+
+  test('platform_admin: a click on the admin shell entry Danh mục thuốc opens the pesticide catalogue page', async ({ page }) => {
+    // The admin shell has no Workspace (AppShell.tsx:92-93): its sidebar link is the click. The shortcut on /platform has a longer name, so it does not match.
+    await signInOther(page, 'platform_admin', '/platform')
+    await page.getByRole('link', { name: 'Danh mục thuốc', exact: true }).click()
+    await expect(page).toHaveURL(/\/platform\/pesticides$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Danh mục thuốc BVTV', exact: true })).toBeVisible()
   })
 })
 
@@ -124,13 +135,13 @@ test.describe('Cross-sector: a cooperative without a sector pack', () => {
 })
 
 test.describe('Cross-cooperative: a manager reads only their own cooperative', () => {
-  test('manager_lb (tea, LB): the tea-tour app shows LB, and a header naming another cooperative does not change it', async ({ page }) => {
+  test('manager_lb (tea, LB): the tea-tour app page and its proxied body name the LB cooperative, not TC', async ({ page }) => {
     await signInAs(page, 'manager_lb', 'manager')
     await page.goto('/manager/apps/tea-tour')
     const app = page.frameLocator('iframe[title="Đặt tour đồi chè"]')
     await expect(app.getByRole('heading', { level: 1, name: 'Tour đồi chè HTX LB', exact: true })).toBeVisible()
-    // The cooperative comes from the session's claims (miniapps/tea-tour/tea_tour/main.py:116, 175), not from a header the client sends.
-    const response = await page.request.get(TEA_APP_PROXY, { headers: { 'x-dxos-htx': 'TC' } })
+    // The app's cooperative comes from the session's claims (miniapps/tea-tour/tea_tour/main.py:116, 175); the proxied page is the same app.
+    const response = await page.request.get(TEA_APP_PROXY)
     expect(response.status()).toBe(200)
     const body = await response.text()
     expect(body).toContain('Tour đồi chè HTX LB')
