@@ -84,6 +84,7 @@ llm_cleanup() {
   psql_app "delete from platform.agent_proposals where subject_ids && array['je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4','je_smoke_llm_off_1']" >/dev/null 2>&1 || true
   psql_app "delete from journal_entries where id in ('je_smoke_llm_bud_1','je_smoke_llm_bud_2','je_smoke_llm_bud_3','je_smoke_llm_bud_4','je_smoke_llm_off_1')" >/dev/null 2>&1 || true
   llm_demand_cleanup
+  type llm_web_restore >/dev/null 2>&1 && llm_web_restore
   psql_app "delete from platform.agent_settings where htx_code='TC' and agent='cooperative'" >/dev/null 2>&1 || true
   psql_app "update platform.agent_settings set provider='ollama', model=null where htx_code='TC' and agent='journal-review'" >/dev/null 2>&1 || true
   # Recreate the agent without the test overrides, then stop it as smoke-agent leaves it.
@@ -282,13 +283,57 @@ llm_demand_cleanup
 LLM_DEMAND_T=  # the exit trap must not sweep what later smokes create
 
 # 1.47 external LLM switch (W3-33): DXOS_EXTERNAL_LLM off (the default) with a key and the manager's choice of anthropic sends nothing out.
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM="" ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 wait_psql "select coalesce(details->'providers' ? 'anthropic', false) from platform.service_heartbeats where service='agent:TC'" "f" 30 \
   && pass "switch off: the agent heartbeat no longer lists anthropic although the key is set (W3-33)" \
   || fail "switch off: the agent heartbeat for TC still lists anthropic"
 llm_budget_run je_smoke_llm_off_1
 assert_eq "$(llm_stub_calls)" "0" "switch off: no request reaches the external endpoint although anthropic is chosen and the key is set (W3-33)"
 assert_eq "$(llm_run_value provider)" "ollama" "switch off: journal-review answers with the internal model (W3-33)"
+$COMPOSE logs --no-log-prefix dxos-agent 2>&1 | grep -qF "DXOS_EXTERNAL_LLM is off" \
+  && pass "switch off: the agent log names the reason (W3-33)" \
+  || fail "switch off: the agent log has no 'DXOS_EXTERNAL_LLM is off' line"
+
+# W3-32, real web: the Groq URL is fixed in the code, so no stub can stand in for it. The probe proves the branch instead: with a fake
+# Groq key in the web container and the switch empty, the chatbot answers through the gateway path and logs why it did not use Groq.
+# It does not capture packets: "nothing reached api.groq.com" rests on the Jest proof that no Groq client is built.
+LLM_WEB_OVERRIDE="$(mktemp)"
+printf 'services:\n  web:\n    environment:\n      GROQ_API_KEY: gsk_smoke_fake_key\n      DXOS_EXTERNAL_LLM: ""\n' > "$LLM_WEB_OVERRIDE"
+llm_web_wait() { local i; for i in $(seq 1 30); do curl -sf -o /dev/null "${WEB:-http://localhost:3000}/api/health" && return 0; sleep 2; done; return 1; }
+llm_web_restore() { [ -z "${LLM_WEB_OVERRIDE:-}" ] || { $COMPOSE up -d --no-deps --force-recreate --wait web >/dev/null 2>&1 && llm_web_wait; rm -f "$LLM_WEB_OVERRIDE"; LLM_WEB_OVERRIDE=; }; }
+$COMPOSE -f "$LLM_WEB_OVERRIDE" up -d --no-deps --force-recreate --wait web >/dev/null && llm_web_wait || fail "the web did not come back with the fake Groq key"
+LLM_CHAT_STATUS="$($COMPOSE exec -T web node -e '
+const crypto = require("node:crypto");
+async function main() {
+  const accessToken = process.argv[1];
+  const token = JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString());
+  const b64u = (b) => Buffer.from(b).toString("base64url");
+  const name = "authjs.session-token";
+  const key = Buffer.from(crypto.hkdfSync("sha256", process.env.AUTH_SECRET, name, "Auth.js Generated Encryption Key (" + name + ")", 64));
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { sub: token.sub, role: "manager", htxCode: "TC", accessToken, refreshToken: "smoke", accessTokenExpiresAt: token.exp, iat: now, exp: now + 3600, jti: crypto.randomUUID() };
+  const header = b64u(JSON.stringify({ alg: "dir", enc: "A256CBC-HS512" }));
+  const iv = crypto.randomBytes(16);
+  const cipher = crypto.createCipheriv("aes-256-cbc", key.subarray(32), iv);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(claims)), cipher.final()]);
+  const al = Buffer.alloc(8);
+  al.writeBigUInt64BE(BigInt(header.length * 8));
+  const tag = crypto.createHmac("sha512", key.subarray(0, 32)).update(Buffer.concat([Buffer.from(header), iv, ct, al])).digest().subarray(0, 32);
+  const res = await fetch("http://localhost:3000/api/chatbot", {
+    method: "POST",
+    headers: { Cookie: name + "=" + [header, "", b64u(iv), b64u(ct), b64u(tag)].join("."), "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "xin chao", type: "market" }),
+  });
+  await res.text();
+  console.log(res.status);
+}
+main().catch((err) => { console.error(err.message); process.exit(1); });
+' "$(user_token smoke_manager_tc)")"
+assert_eq "$LLM_CHAT_STATUS" "200" "switch off, fake Groq key in the web: the chatbot still answers (W3-32)"
+$COMPOSE logs --no-log-prefix web 2>&1 | grep -qF "DXOS_EXTERNAL_LLM is off" \
+  && pass "switch off, fake Groq key in the web: the chatbot took the internal path and logged why (W3-32)" \
+  || fail "switch off: the web log has no 'DXOS_EXTERNAL_LLM is off' line, so the Groq branch may have been taken"
+llm_web_restore
 DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 # Provider gone: the next run must still propose (fallback, spec test 8). The second entry appears only after the stop.
