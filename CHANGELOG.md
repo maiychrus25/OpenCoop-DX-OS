@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Release Acceptance workflow.** `.github/workflows/release-acceptance.yml` builds the ten images from the commit under test, boots the release stack (`docker-compose.release.yml`, no demo overlay, production Keycloak realm, random secrets) and runs `platform/tests/release-acceptance.sh`, which prints `PASS` or `FAIL` per probe: Keycloak started with `start` and not `start-dev`, the realm has no users, the `nextjs-web` secret and redirect URI match the environment, web `/api/health` and `/login` answer 200, and `compose config` without `KEYCLOAK_CLIENT_SECRET` or `AUTH_URL` prints the "Set ... in docker/.env.local" message. It runs on `workflow_dispatch` (input `ref`), on a pull request with the label `release-gate` and on pushes to `release/**`; compose logs and probe output are kept as an artifact. CI only; no product change.
 
+### Fixed
+
+- **The release compose and README name the image prefix releases are published under.** `docker/docker-compose.release.yml` and the README image table now use `ghcr.io/maiychrus25/opencoop-dx-os-*`, the name releases have been published under since the repository was renamed. Before, the default pointed at the old package name `opentea-dx-os-*`, which stops at 1.26.5, so pulling a newer version without `OPENTEA_IMAGE_PREFIX` failed. Upgrade note: installs that set `OPENTEA_IMAGE_PREFIX` themselves are unaffected.
+
 ## [1.46.0] - 2026-12-03
 
 ### Security
