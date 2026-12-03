@@ -6,7 +6,7 @@
 // (src/lib/navigation/role-menus.ts) and the tea-tour plugin's menu (miniapps/tea-tour/app.yaml: manager and farmer only).
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { closeLauncher, expectCooperativeName, openLauncher } from '../helpers/workspace-menu'
-import { DESKTOP, DOCK_NAME, SPOTLIGHT_INPUT, closeSpotlightByButton, openSpotlightByButton, signInAs, signInOther } from './support'
+import { DESKTOP, DOCK_NAME, SPOTLIGHT_INPUT, closeSpotlightByButton, openSpotlightByButton, signInAs, signInOther, windowContent, windowIframe } from './support'
 
 test.use({ viewport: DESKTOP })
 
@@ -64,6 +64,35 @@ test.describe('Each role sees its own entries', () => {
     await signInOther(page, 'accountant_tc', '/accountant/dashboard')
     await expectSpotlightEntries(page, ['Bàn cân', 'Phiếu cân', 'Bán hàng'], ['Quản lý thành viên', 'Chẩn đoán', 'Nhật ký bệnh', 'Tour đồi chè', 'Lịch dẫn tour'])
     await expectTeaApp(page, true, false)
+  })
+})
+
+test.describe('A cooperative without the tea pack opens its apps', () => {
+  // Spotlight rows are used for the officer and the farmer: their pages are not Launcher tiles in this suite's checks (not verified on the stack).
+  test('manager_st (shrimp): the Dock item Kho ứng dụng opens the store, and the cooperative name is on the shell', async ({ page }) => {
+    await signInAs(page, 'manager_st', 'manager')
+    await page.getByRole('navigation', { name: DOCK_NAME }).getByRole('button', { name: 'Kho ứng dụng', exact: true }).click()
+    await expect(windowIframe(page, 'app:store')).toHaveAttribute('src', '/manager/app-store')
+    await expect(windowContent(page, 'app:store').getByRole('heading', { level: 1, name: 'Kho ứng dụng', exact: true })).toBeVisible()
+    await expectCooperativeName(page, 'HTX Nuôi Tôm Sóc Trăng')
+  })
+
+  test('officer_st (shrimp): the Spotlight row Nông hộ opens the households page, and the cooperative name is on the shell', async ({ page }) => {
+    await signInAs(page, 'officer_st', 'officer')
+    const spotlight = await openSpotlightByButton(page)
+    await rowTitled(page, spotlight, 'Nông hộ').click()
+    await expect(windowIframe(page, 'app:members')).toHaveAttribute('src', '/officer/households')
+    await expect(windowContent(page, 'app:members').getByRole('heading', { level: 1, name: 'Quản lý Nông hộ', exact: true })).toBeVisible()
+    await expectCooperativeName(page, 'HTX Nuôi Tôm Sóc Trăng')
+  })
+
+  test('farmer_st (shrimp): the Spotlight row Bản tin opens the bulletin page, and the cooperative name is on the shell', async ({ page }) => {
+    await signInAs(page, 'farmer_st', 'farmer')
+    const spotlight = await openSpotlightByButton(page)
+    await rowTitled(page, spotlight, 'Bản tin').click()
+    await expect(windowIframe(page, 'app:home')).toHaveAttribute('src', '/farmer/bulletin')
+    await expect(windowContent(page, 'app:home').getByRole('heading', { level: 1, name: 'Bản tin', exact: true })).toBeVisible()
+    await expectCooperativeName(page, 'HTX Nuôi Tôm Sóc Trăng')
   })
 })
 
