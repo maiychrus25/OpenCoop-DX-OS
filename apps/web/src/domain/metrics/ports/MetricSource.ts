@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+import type { SettleInput } from '@/domain/ledger/settlement'
+
+/** Raw figures of the metric registry. Read only, one HTX per call; there is no method that writes. */
+export interface MetricSource {
+  /** VALID tickets weighed in [from, to): kg to one decimal, as the board reads them. */
+  leafBetween(htxProfileId: string, from: Date, to: Date): Promise<{ net_kg: string; amount_vnd: bigint; tickets: number }>
+  /** Tickets of any status weighed in [from, to), and how many are VOIDED. */
+  ticketCounts(htxProfileId: string, from: Date, to: Date): Promise<{ voided: number; total: number }>
+  /** Payables above zero of CLOSED periods not paid yet. */
+  closedUnpaidVnd(htxProfileId: string): Promise<bigint>
+  /** One entry per household with an open ticket or advance up to the end of the Vietnam day `throughDay`, as a closing would settle it. */
+  openHouseholds(htxProfileId: string, throughDay: string): Promise<SettleInput[]>
+  /** The lines of the period `code` of this HTX; null when the HTX has no such period. */
+  periodLines(htxProfileId: string, code: string): Promise<{ status: 'DRAFT' | 'CLOSED'; total_vnd: bigint; paid_vnd: bigint } | null>
+}
