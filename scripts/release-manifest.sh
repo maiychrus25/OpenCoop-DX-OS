@@ -19,9 +19,10 @@
 #   the image is absent too, id and repo_digest are null;
 #   a database that cannot be queried gives schema.latest_migration and schema.applied_count null and plugins null (never an
 #   empty list, which means "fresh stack"). Each such gap prints a warning on stderr and the script still exits 0.
-# Image identifiers: `docker inspect` reports a container's image as its image id (sha256 of the image config). RepoDigests is
-#   empty for an image made by `docker build` or `docker load` (the acceptance job) so repo_digest is null there; an image that
-#   was pulled has "repo@sha256:..." in RepoDigests.
+# Image identifiers: `docker inspect` reports a container's image as its image id. repo_digest is the first entry of RepoDigests,
+#   or null when there is none. For an image that was pulled it names what the registry serves ("ghcr.io/...@sha256:..."). For an
+#   image the acceptance job built and loaded it is a local name ("local/opentea-web@sha256:..." with the image id, seen on the CI
+#   runner) or null, depending on the Docker image store: it is not a registry digest, and the `image` field shows which case it is.
 # Flags: a list of {service, name, value, source}, one entry per allowlisted (service, name) pair. The value is read from the
 #   running container's Config.Env when the service has a container (source "container", "" when the container lacks the name),
 #   else from `compose config` (source "compose-config", "" when unset). A name set to the empty string and a name that is absent
