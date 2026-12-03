@@ -8,10 +8,8 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { assertReadableDocument } from '@/domain/document/document-namespace'
 import { GenerateDocumentDownloadUrlUseCase } from '@/application/document/generate-document-download-url.usecase'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
-import { documentLabelKey, levelOf } from '@/domain/document/document-classification'
 import { ForbiddenError } from '@/domain/errors'
-import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
-import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 export const dynamic = 'force-dynamic';
 
@@ -31,12 +29,8 @@ async function getDocumentUrl(req: Request) {
   }
   assertReadableDocument(key, htxCode)
 
-  if (isDocumentClassificationEnabled() && session.user.role !== 'manager') {
-    const sourceKey = documentLabelKey(key)
-    const labels = await loadDocumentLabels(htxCode, [sourceKey])
-    if (levelOf(sourceKey, labels.get(sourceKey)) === 'SECRET') {
-      throw new ForbiddenError('Chỉ quản lý HTX được truy cập tài liệu Tối mật.')
-    }
+  if (!(await signableDocumentKeys(htxCode, [key], session.user.role === 'manager' ? 'manager' : 'member')).has(key)) {
+    throw new ForbiddenError('Chỉ quản lý HTX được truy cập tài liệu Tối mật.')
   }
 
   const download = downloadParam === 'true'

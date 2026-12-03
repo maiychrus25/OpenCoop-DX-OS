@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { isInDocumentRoot } from '@/domain/document/document-namespace'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 /**
  * GET /api/lot/[lot_code]/certificate?key=<minio-key>
@@ -57,6 +58,14 @@ export async function GET(
   // Authorization by inclusion — key must be one of the lot's registered certificates.
   // The namespace check also covers rows written before certificate keys were validated.
   if (!lot.certificate_keys.includes(key) || !lot.htx_profile || !isInDocumentRoot(key, lot.htx_profile.htx_code)) {
+    return NextResponse.json(
+      { error: { code: 'FORBIDDEN', message: 'Chứng nhận không thuộc lô hàng này.' } },
+      { status: 403 },
+    )
+  }
+
+  // With classification on, an unauthenticated reader gets only a file whose effective level is PUBLIC.
+  if (!(await signableDocumentKeys(lot.htx_profile.htx_code, [key], 'public')).has(key)) {
     return NextResponse.json(
       { error: { code: 'FORBIDDEN', message: 'Chứng nhận không thuộc lô hàng này.' } },
       { status: 403 },
