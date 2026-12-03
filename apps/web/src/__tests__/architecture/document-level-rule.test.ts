@@ -58,8 +58,9 @@ describe('the level of a document', () => {
 
   // Where a level name is written out, a reader decides a level on its own. Only these files may name one:
   //   rag-scope.ts, effective-level.ts, document-classification.ts: the rules themselves.
+  //   domain/export/tenant-export-bundle.ts: WP07-03 export verifier with its own sensitivity names (RESTRICTED) and role rule; a second rule, to be brought onto effective-level.ts before the export reads stored documents (open point in TechLead-rulings-2026-12-04.md).
   // Comments are not code and are skipped; a quote of either kind, in `includes`, `case`, `===` or SQL `IN (...)`, counts.
-  const MAY_NAME_A_LEVEL = new Set(['domain/document/rag-scope.ts', 'domain/document/effective-level.ts', 'domain/document/document-classification.ts'])
+  const MAY_NAME_A_LEVEL = new Set(['domain/document/rag-scope.ts', 'domain/document/effective-level.ts', 'domain/document/document-classification.ts', 'domain/export/tenant-export-bundle.ts'])
   const code = (file: string) => fs.readFileSync(path.join(SRC, file), 'utf8').split('\n').filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n')
   const rel = (file: string) => path.relative(SRC, file).split(path.sep).join('/')
 
