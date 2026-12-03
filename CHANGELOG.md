@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Release Acceptance workflow.** `.github/workflows/release-acceptance.yml` builds the ten images from the commit under test, boots the release stack (`docker-compose.release.yml`, no demo overlay, production Keycloak realm, random secrets) and runs `platform/tests/release-acceptance.sh`, which prints `PASS` or `FAIL` per probe: Keycloak started with `start` and not `start-dev`, the realm has no users, the `nextjs-web` secret and redirect URI match the environment, web `/api/health` and `/login` answer 200, and `compose config` without `KEYCLOAK_CLIENT_SECRET` or `AUTH_URL` prints the "Set ... in docker/.env.local" message. It runs on `workflow_dispatch` (input `ref`), on a pull request with the label `release-gate` and on pushes to `release/**`; compose logs and probe output are kept as an artifact. CI only; no product change.
+- **Mini-app Smoke proves the 300-second file download URL.** `platform/tests/smoke-apps.sh` (shrimp-farm section) uploads a throwaway CSV in app mode, waits for the scanner, asks `POST /files/download-url`, checks `X-Amz-Expires=300` in the URL and a 200 at once, and at the end of the script checks that the same URL is refused (4xx) 305 seconds after it was issued, against the real S3 store.
 
 ## [1.46.0] - 2026-12-03
 

@@ -1063,6 +1063,33 @@ assert_eq "$(hn_code "$SF_SECRET" TC POST /audit/events '{"op":"HARVEST_RECORDED
 assert_eq "$(hn_code "$SF_SECRET" TC PUT /assets/pond/A1 '{"name_vi":"Ao của TC","attributes":{}}')" 403 "app mode PUT /assets/pond for TC -> 403"
 assert_eq "$(sf_audit_rows "")" 2 "the refused calls wrote no audit row"
 
+# W3-06: a file download URL lives 300 s (CHANGELOG 1.46.0), proven on the real S3 store. The download-url answer has only
+# download_url (the upload answer carries expires_in), so the number is read from X-Amz-Expires in the URL. The app uploads a CSV through
+# the gateway, waits for the scanner's clean verdict, takes the URL and GETs it at once (must be 200). The expired GET waits for the
+# end of the script (DL_T0 + 305 s; the sleep is only what is left of that), so the 5 minutes run beside the rest of the smoke.
+DL_CSV=$'week,kg\n1,10\n'
+DL_UP=$(hn_core "$SF_SECRET" ST POST /files "{\"filename\":\"ttl-probe.csv\",\"content_type\":\"text/csv\",\"size_bytes\":${#DL_CSV}}")
+assert_eq "${DL_UP##*$'\n'}" 201 "app mode POST /files for ST -> 201"
+DL_UP=${DL_UP%$'\n'*}
+assert_eq "$(jq -r .expires_in <<<"$DL_UP")" 300 "the upload answer says expires_in 300"
+DL_KEY=$(jq -r .key <<<"$DL_UP")
+DL_PUT=$(app_curl -s -w $'\n%{http_code}' -X PUT -K - -H 'X-Dxos-Htx: ST' -H 'Content-Type: text/csv' --data-binary "$DL_CSV" \
+  "$APP_GW/api/internal/apps/core/files/content?key=$DL_KEY" <<<"header = \"X-Dxos-App-Gateway: $SF_SECRET\"")
+assert_eq "${DL_PUT##*$'\n'}" 201 "app mode PUT /files/content stores the throwaway CSV -> 201"
+DL_STATUS=""
+for _ in $(seq 1 45); do  # the scanner polls every 5 s
+  DL_STATUS=$(hn_core "$SF_SECRET" ST GET "/files/status?key=$DL_KEY" | head -n 1 | jq -r .status 2>/dev/null || true)
+  [ "$DL_STATUS" = clean ] && break
+  sleep 2
+done
+assert_eq "$DL_STATUS" clean "the scanner cleared the throwaway CSV"
+DL_OUT=$(hn_core "$SF_SECRET" ST POST /files/download-url "{\"key\":\"$DL_KEY\"}")
+assert_eq "${DL_OUT##*$'\n'}" 200 "app mode POST /files/download-url of the clean file -> 200"
+DL_T0=$(date +%s)  # after the answer, so the URL (signed a moment earlier) is already expired at DL_T0 + 305
+DL_URL=$(jq -r .download_url <<<"${DL_OUT%$'\n'*}")
+[[ "$DL_URL" == *"X-Amz-Expires=300"* ]] && pass "the download URL carries X-Amz-Expires=300" || fail "the download URL has no X-Amz-Expires=300"
+assert_eq "$(curl -s -o /dev/null -w '%{http_code}' "$DL_URL")" 200 "the download URL answers 200 at once"
+
 # Remove with --purge: the app, its route and its schema go; the audit history stays.
 AUDIT_ALL_BEFORE=$(hn_all_audit)
 ./dxos remove shrimp-farm --purge >/dev/null && pass "./dxos remove shrimp-farm --purge exits 0" || fail "./dxos remove shrimp-farm --purge"
@@ -1293,5 +1320,11 @@ stop_worker
 # fixed whatever ran before on this database and the step takes about 3 min instead of 6.
 OUT=$(WEB=http://127.0.0.1:9 make platform-smoke 2>&1) || { tail -20 <<<"$OUT" >&2; fail "make platform-smoke after remove"; }
 assert_eq "$(grep -c '^PASS' <<<"$OUT")" 171 "platform smoke still gives 171 PASS without apps (web checks skipped)"
+
+# W3-06, second half: the same URL after its 300 s. It answered 200 above, so a 4xx now is the expiry, not a broken URL.
+DL_WAIT=$(( DL_T0 + 305 - $(date +%s) ))
+[ "$DL_WAIT" -le 0 ] || sleep "$DL_WAIT"
+DL_CODE=$(curl -s -o /dev/null -w '%{http_code}' "$DL_URL")
+case "$DL_CODE" in 4??) pass "the download URL answers HTTP $DL_CODE 305 s after it was issued (S3 reports an expired signature as 403)";; *) fail "the download URL answered HTTP $DL_CODE 305 s after it was issued, expected a 4xx";; esac
 
 echo "apps smoke: all checks passed"
