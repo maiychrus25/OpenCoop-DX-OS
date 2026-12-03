@@ -339,11 +339,29 @@ maybe('staff tasks on a real Postgres', () => {
   })
 
   describe('acceptance, one open task per subject (WP05-02)', () => {
+    // Prisma sends one command per call, so the file is split at the semicolons outside comments and $$ / $tag$ bodies (the DO block and the function hold many).
+    const splitSql = (sql: string) => {
+      const out: string[] = []
+      let start = 0
+      let quote: string | null = null
+      for (const m of Array.from(sql.matchAll(/\$[A-Za-z0-9_]*\$|--[^\n]*|;/g))) {
+        const t = m[0]
+        if (quote) quote = t === quote ? null : quote
+        else if (t.startsWith('$')) quote = t
+        else if (t === ';') {
+          out.push(sql.slice(start, m.index! + 1))
+          start = m.index! + 1
+        }
+      }
+      return out.filter((x) => x.replace(/--[^\n]*/g, '').trim() !== '')
+    }
     // The first test of this file replays the 20261202150000 migration, which puts back the old guard; this migration is the one that adds the branch.
+    // Every statement of it is safe to run again after `prisma migrate deploy` (IF NOT EXISTS, a guarded DO block with ADD COLUMN IF NOT EXISTS, DROP CONSTRAINT IF EXISTS, CREATE OR REPLACE), so the whole file is replayed.
     beforeAll(async () => {
       const fs = require('fs') as typeof import('fs')
       const path = require('path') as typeof import('path')
-      await prisma.$executeRawUnsafe(fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261204061000_step_owners_and_task_acceptance/migration.sql'), 'utf8'))
+      const sql = fs.readFileSync(path.join(process.cwd(), 'prisma/migrations/20261204061000_step_owners_and_task_acceptance/migration.sql'), 'utf8')
+      for (const statement of splitSql(sql)) await prisma.$executeRawUnsafe(statement)
     })
 
     let seq = 0
@@ -457,7 +475,7 @@ maybe('staff tasks on a real Postgres', () => {
       await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
       await tasks.submit(HTX, id, 'a1', 'Khớp', 'user:a1')
       await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_ref = 'm1' WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|submitted/)
-      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_kind = 'employee' WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|submitted/)
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_kind = 'roster' WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|submitted/)
       expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'a1', submittedAt: expect.any(Date) })
       // the honest path: A1 submits, M accepts, the assignee never changed
       expect((await tasks.accept(HTX, id, 'm1'))?.status).toBe('done')
@@ -466,10 +484,10 @@ maybe('staff tasks on a real Postgres', () => {
     it('needs_acceptance cannot be switched by an UPDATE, and the done guard reads the old value', async () => {
       const { id } = await makeStepTask()
       await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')
-      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = false WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|needs_acceptance/)
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = false WHERE id = ${id}::uuid`).rejects.toThrow(/DX409|needs acceptance/)
       // turning the flag off in the same statement as done does not skip the acceptance
       await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = false, status = 'done', closed_reason = 'done', done_at = now() WHERE id = ${id}::uuid`).rejects.toThrow(/DX409/)
-      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = true WHERE id = ${(await makeStepTask({ stepCode: 'S8', needsAcceptance: false })).id}::uuid`).rejects.toThrow(/DX409|needs_acceptance/)
+      await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET needs_acceptance = true WHERE id = ${(await makeStepTask({ stepCode: 'S8', needsAcceptance: false })).id}::uuid`).rejects.toThrow(/DX409|needs acceptance/)
       expect(await tasks.find(HTX, id)).toMatchObject({ status: 'in_progress', needsAcceptance: true })
     })
 
