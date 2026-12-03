@@ -10,6 +10,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 
 **Shell Workspace và giao diện**
 - `apps/web/src/components/layout/WorkspaceShell/*` (shell, màn khoá, ứng dụng, lớp phủ, biểu tượng, danh mục app, tuỳ chọn) và `apps/web/src/__tests__/components/WorkspaceShell.test.tsx`
+- `apps/web/tests/e2e/workspace/workspace-scale.spec.ts` (kiểm nút "Tạo lô hàng" và "Gửi chờ duyệt" ở 80% và 100%, 1280x720 và 390x844) và `apps/web/tests/e2e/helpers/workspace-menu.ts` (helper điều hướng Workspace: launcher, spotlight, Dock; chỉ thêm, không sửa helper của Core)
 - `apps/web/public/opencoop-mark.svg`, `apps/web/public/workspace/*.svg`
 - `apps/web/src/components/features/agent/AgentNavigation.tsx` và `.module.css` (thanh điều hướng công cụ AI)
 - `DESIGN.md` (đã sửa nhiều; file này có ở Core, xem mục C)
@@ -55,6 +56,11 @@ Các test bảo vệ của Core buộc mọi route/thư mục mới phải đư�
 - **Bản đồ (Fix round 1):** `app/manager/farm-zones/_components/FarmZoneMap.tsx` đặt `zoomAnimation: false` (Leaflet để lại timer chạy sau `remove()` khi cửa sổ đóng). Thiết lập này áp dụng cho mọi bản đồ của component, không chỉ trong shell, nên là thay đổi hành vi ngoài Workspace; ứng viên đưa lên Core bằng PR theo ADR 0007 quyết định 2 (chưa có PR).
 - **CSS theo shell (Fix round 1):** `app/manager/farm-zones/FarmZoneReadOnly.module.css`, `app/manager/profile/page.module.css`, `components/features/ledger/ledger.module.css`, `components/features/pesticide/PesticideCatalogue.module.css`, `components/features/schedule/HarvestCalendar.module.css`, `components/features/weighing/weighing.module.css`, `components/layout/AppShell/manager-page.module.css`: thêm quy tắc gắn với `[data-workspace-route]` hoặc `[data-workspace-embedded]` (tắt trang trí `::before` trong shell); selector cũ giữ nguyên ngoài shell.
 
+- **Dock trên form "Tạo lô hàng" (W3-15):** `apps/web/src/app/officer/lots/lots.module.css`, quy tắc `:global([data-workspace-route]) .modal` (dòng 121-125): trong shell, form giới hạn chiều cao để không nằm dưới Dock (106 px đáy ở 1151-1599 px). Ngoài shell không đổi. Core không có quy tắc này.
+- **tea-a3 (W3-15):** `apps/web/tests/e2e/story/tea-a3.spec.ts`: dòng 73 (chú thích tỉ lệ 80%), 111 (status giới hạn trong vùng "Kết quả AI gợi ý"), 122 (đăng nhập cán bộ giữ 80%), 147-150 (thẻ báo cáo theo `reportId`). Lý do: Dock và tỉ lệ của Workspace; status phải gắn với đối tượng nghiệp vụ.
+- **Đăng xuất (W3-15):** `apps/web/tests/e2e/signout.spec.ts`: đăng nhập thật, mở hồ sơ người dùng từ nút tổ chức của thanh hệ thống, đăng xuất, và trang được bảo vệ không mở lại. Thay phiên bản Core (sidebar) vì Workspace không có sidebar; đăng xuất là hành vi bảo mật nên chuyển đổi trước.
+- **CI (W3-15):** `.github/workflows/ci.yml`, job `browser-core`: hai bước mới "Workspace Scale Browser Test" (dòng 592) và "Sign-out Browser Test" (dòng 599), cùng `E2E_CORE=1`, chỉ chromium.
+
 ## D. Không thuộc lớp Workspace (phải đi qua Core)
 
 Schema/migration Prisma (không đổi), `manifest.schema.json` (giữ nguyên bản Core), các manifest plugin Core, CLI, agent, domain Core, `package.json` (version giữ `1.46.0`). Mọi sửa đổi vào các file này phải vào Core trước.
@@ -64,37 +70,133 @@ Schema/migration Prisma (không đổi), `manifest.schema.json` (giữ nguyên b
 - `scripts/check-domain-purity.sh` báo hai import vi phạm trong `domain/processing/lot-sources.ts` của Core 1.46.0 (file không đổi ở 1.46.0; CI không chạy script này).
 - `GOAL_KEY_PATTERN` của Core không khớp khóa `revenue_30d_vnd` (có chữ số). Vitality tự dựng `PlanGoal` nên không đi qua bộ kiểm này; nếu về sau mục tiêu Vitality đi qua `CreateStrategyPlanUseCase`, Core cần nới mẫu hoặc đổi khóa thành dạng `<app_id>.<key>`.
 
-## F. Bốn khác biệt kiểm thử so với Core (PO duyệt 2026-12-03)
+## F. Bốn khác biệt kiểm thử đã được PO duyệt (2026-12-03)
 
-Bốn bài kiểm thử gốc tại Core giữ nguyên như ở tag `v1.46.0` (cùng số dòng đã kiểm lại trên nhánh `integrate/core-1.46.0`); repo này chỉ thay đổi cách kiểm thử giao diện Workspace, vì giao diện Workspace v4 không có thanh bên (Sidebar) và thanh dưới (BottomNav) của Core. Nguyên tắc của PO: "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
+Bốn bài kiểm thử gốc tại Core giữ nguyên như ở tag `v1.46.0` (số dòng đã kiểm lại trên nhánh `integrate/core-1.46.0` và trên tag). Repo này chỉ thay đổi cách kiểm thử giao diện Workspace v4, vì giao diện này không có thanh bên (Sidebar) và thanh dưới (BottomNav) của Core. Nguyên tắc của PO: "Bài kiểm thử phải bảo vệ đúng hành vi và giá trị sản phẩm, không bắt buộc giao diện mới phải sao chép cấu trúc giao diện cũ."
 
-| # | Bài kiểm thử Core (file, v1.46.0) | Bài kiểm thử Workspace thay thế (file) | Hành vi được bảo vệ | Ghi nhận |
-|---|---|---|---|---|
-| 1 | `apps/web/tests/e2e/story/custom-books.spec.ts`, dòng 138: trên trang sổ, `[data-testid=sidebar] [aria-current=page]` chỉ có 1 mục | `apps/web/tests/e2e/story/custom-books.spec.ts`, dòng 244-247: trong danh sách trang của launcher, đúng 1 mục có `aria-current="page"` và mục đó là liên kết của sổ | Trên trang một sổ, chỉ mục của chính sổ được đánh dấu hiện hành, không đánh dấu thêm mục chung "Sổ của HTX" | PO duyệt 2026-12-03 |
-| 2 | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 91-93: thanh dưới `bottom-nav` của nông dân ST trên điện thoại (390 px) hiển thị và không có mục chè | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 93-96: Dock (`Thanh ứng dụng Dock`) hiển thị, có mục ứng dụng, và không có nút nào tên khớp `/chè\|OpenTea/i` | Nông dân HTX tôm không thấy mục nghiệp vụ chè trên điện thoại | PO duyệt 2026-12-03 |
-| 3 | `apps/web/tests/e2e/story/dragon-fruit.spec.ts`, dòng 114: thanh dưới `bottom-nav` của nông dân BT trên điện thoại không có mục chè | `apps/web/tests/e2e/story/dragon-fruit.spec.ts`, dòng 115-118: cùng kiểm tra Dock như dòng 2 cho nông dân HTX thanh long | Nông dân HTX thanh long không thấy mục nghiệp vụ chè trên điện thoại | PO duyệt 2026-12-03 |
-| 4 | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 164-166: 26 nhãn đầu của thanh bên (sidebar) bằng `TEA_MANAGER_MENU` theo đúng thứ tự | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, dòng 175-178: 15 trang chè đầu của danh sách trang nhóm OpenTea trên launcher bằng `TEA_PAGES` theo đúng thứ tự; dòng 182-186: 26 nhãn menu trên các dòng spotlight theo đúng thứ tự | Thứ tự điều hướng của quản lý HTX chè không đổi khi chuyển sang Workspace | PO duyệt 2026-12-03 |
+Các cột của bảng F và F.2: **Khác biệt** (file Core và dòng ở `v1.46.0`, dòng tương ứng trên nhánh); **Nguyên nhân**; **Phạm vi**; **Coverage bị mất**; **Bài kiểm thử thay thế**; **Trạng thái** (`met`: bài thay thế có trong nhánh và nằm trong workflow CI của nhánh; `open`: chưa có, hoặc chưa được chạy trên nhánh).
 
-Ghi chú: `TEA_MANAGER_MENU` có 26 nhãn (chú thích cũ ghi "24 mục" đã được sửa). Bước bấm thật thêm sau đó: `shrimp-farm.spec.ts`, dòng 192-215 (khối riêng, không nằm trong khối serial), bấm mục "Ao nuôi" trong danh sách trang của "Nuôi tôm" trên launcher, và kiểm launcher đóng, `iframe[title="Nuôi tôm"]` có `src` `/manager/apps/shrimp-farm/ponds`, tiêu đề "Ao nuôi" hiện trong khung, URL trang trên không đổi (`WorkspaceShell.tsx` openCatalogRoute 715, khung 1075-1181). Danh sách 15 trang chè trên launcher không chứa các trang lõi (Tổng quan, Chatbot, Kho ứng dụng, ...), nên thứ tự đầy đủ được kiểm trên dòng spotlight, là một bề mặt Workspace khác.
+| # | Khác biệt | Nguyên nhân | Phạm vi | Coverage bị mất | Bài kiểm thử thay thế | Trạng thái |
+|---|---|---|---|---|---|---|
+| 1 | `apps/web/tests/e2e/story/custom-books.spec.ts`, Core dòng 138: trên trang sổ, `[data-testid=sidebar] [aria-current=page]` chỉ có 1 mục | Workspace không có sidebar; mục hiện hành nằm trong danh sách trang của launcher | Trang sổ tùy chỉnh (`custom-books`) | Trên trang một sổ, không còn đọc được việc mục chung "Sổ của HTX" có bị đánh dấu thêm hay không | `apps/web/tests/e2e/story/custom-books.spec.ts`, nhánh 244-247: trong danh sách trang của launcher, đúng 1 mục có `aria-current="page"` và mục đó là liên kết của sổ | `met` |
+| 2 | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, Core 91-93: `bottom-nav` của nông dân ST trên 390 px hiển thị và không có mục chè | Workspace thay bottom-nav bằng Dock | Nông dân HTX tôm, điện thoại 390 px | Thanh dưới cũ không còn được kiểm | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, nhánh 93-96: Dock (`Thanh ứng dụng Dock`) hiển thị, có mục ứng dụng, và không có nút nào tên khớp `/chè\|OpenTea/i` | `met` |
+| 3 | `apps/web/tests/e2e/story/dragon-fruit.spec.ts`, Core 114: `bottom-nav` của nông dân BT trên điện thoại không có mục chè | Như mục 2 | Nông dân HTX thanh long, điện thoại 390 px | Như mục 2 | `apps/web/tests/e2e/story/dragon-fruit.spec.ts`, nhánh 115-118: cùng kiểm Dock như mục 2 | `met` |
+| 4 | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, Core 164-166: 26 nhãn đầu của sidebar bằng `TEA_MANAGER_MENU` theo đúng thứ tự | Workspace không có sidebar; danh sách trang nằm trong launcher và spotlight | Thứ tự điều hướng của quản lý HTX chè | Thứ tự sidebar cũ không còn được đọc trực tiếp | `apps/web/tests/e2e/story/shrimp-farm.spec.ts`, nhánh 175-178: 15 trang chè đầu của danh sách trang nhóm OpenTea trên launcher bằng `TEA_PAGES` theo đúng thứ tự; nhánh 182-186: 26 nhãn menu trên các dòng spotlight theo đúng thứ tự | `met` |
 
-### F.2 Khác biệt kiểm thử khác so với Core (ghi nhận, CHƯA được chủ dự án chấp nhận)
+Ghi chú: `TEA_MANAGER_MENU` có 26 nhãn (chú thích cũ ghi "24 mục" đã được sửa). Bước bấm thật thêm sau đó: `shrimp-farm.spec.ts`, nhánh 192-215 (khối riêng, không nằm trong khối serial), bấm mục "Ao nuôi" trong danh sách trang của "Nuôi tôm" trên launcher, và kiểm launcher đóng, `iframe[title="Nuôi tôm"]` có `src` `/manager/apps/shrimp-farm/ponds`, tiêu đề "Ao nuôi" hiện trong khung, URL trang trên không đổi (`WorkspaceShell.tsx` openCatalogRoute 715, khung 1075-1181). Danh sách 15 trang chè trên launcher không chứa các trang lõi (Tổng quan, Chatbot, Kho ứng dụng, ...), nên thứ tự đầy đủ được kiểm trên dòng spotlight, là một bề mặt Workspace khác.
 
-Các khác biệt dưới đây do Tech Lead ghi nhận ngày 2026-12-03. Chủ dự án CHƯA chấp nhận chúng: phê duyệt vòng 4 của chủ dự án chỉ nêu bốn khác biệt ở mục F ở trên. Dòng "Core" ghi số dòng trong `apps/web/tests/e2e/...` của tag `v1.46.0`; dòng "nhánh" ghi số dòng trên `integrate/core-1.46.0`. Số dòng đã kiểm bằng `awk` trên nhánh này.
+## F.1 Quyết định của PO (W3-15, 2026-12-03)
 
-| # | Core: file (dòng) làm gì | Nhánh: file (dòng) làm gì | Không còn kiểm |
+Nguồn: quyết định bằng lời của chủ dự án, ghi nguyên văn ngày 2026-12-03 (khoảng 21:20 giờ địa phương). Trích nguyên văn các mục 1–5:
+
+> Sau khi PO rà soát lại mã nguồn, tài liệu tích hợp và trạng thái CI của cả hai repository, PO đồng ý có điều kiện với 8 nhóm khác biệt kiểm thử (a–h) được ghi nhận tại mục F.2 của `docs/workspace-layer.md`.
+>
+> ## 1. Yêu cầu về kiến trúc và kiểm thử
+>
+> - Giữ nguyên kiến trúc Workspace v4, Design System và các bài kiểm thử gốc tại Core.
+> - Không khôi phục Sidebar hoặc Bottom Navigation cũ chỉ để vượt qua bài kiểm thử.
+> - Cho phép sử dụng `gotoMenuEntry` và mở trực tiếp URL trong các bài kiểm thử nghiệp vụ.
+> - Bổ sung bộ kiểm thử điều hướng Workspace chuyên biệt, bao phủ Launcher, Dock, Spotlight, các vai trò và các plugin liên quan. Phải có thao tác mở ứng dụng thật và xác nhận nội dung đích hiển thị đúng.
+> - Kiểm tra cả khả năng truy cập chức năng được phép và từ chối chức năng không được phép. Việc ẩn mục điều hướng không thay thế kiểm tra phân quyền backend.
+>
+> ## 2. Tỷ lệ giao diện và chất lượng UX
+>
+> - Chấp nhận sử dụng tỷ lệ 100% trong test tự động để xử lý hạn chế của Playwright đối với CSS zoom và iframe.
+> - Không thay đổi tỷ lệ mặc định của sản phẩm chỉ để vượt qua bài kiểm thử.
+> - Kiểm chứng trải nghiệm thực tế ở cả tỷ lệ 80% và 100%, đặc biệt tại kích thước mobile 390px.
+> - Xác minh vấn đề Dock có thể che nút “Tạo lô hàng” trong tea-a3. Nếu tái hiện được, sửa lỗi giao diện thay vì né tránh bằng cấu hình test.
+> - Assertion trạng thái phải được giới hạn vào đúng đối tượng nghiệp vụ cần kiểm tra, không chỉ tìm nội dung văn bản bất kỳ trên trang.
+>
+> ## 3. Quản trị khác biệt kiểm thử
+>
+> - Hoàn thiện mục F và F.2, ghi rõ từng khác biệt, nguyên nhân, phạm vi ảnh hưởng, phần coverage bị mất và bài kiểm thử thay thế.
+> - Rà soát các spec hiện không chạy trong CI tại nhóm h. Phân loại rõ test cần chuyển đổi, test trùng lặp và test không còn phù hợp với kiến trúc Workspace.
+> - Không thêm skip, force, phần tử ẩn hoặc nới lỏng assertion để đạt CI xanh.
+> - Không làm suy yếu phân quyền, nghiệp vụ, bảo mật hoặc rào chắn OTP.
+>
+> ## 4. Quản lý PR và tài liệu
+>
+> - Xử lý các PR còn lại tuần tự theo quan hệ phụ thuộc; không yêu cầu tất cả PR phải xanh đồng thời.
+> - Ưu tiên xử lý xung đột liên quan cơ chế đăng nhập tự động của luồng G.
+> - Rebase và chạy lại các kiểm thử bị ảnh hưởng sau khi baseline thay đổi.
+> - Đồng ý gom Delivery Register và CHANGELOG vào một PR tài liệu, nhưng phải hoàn tất trước cổng nghiệm thu cuối.
+> - Cập nhật đầy đủ quyết định PO này vào Decision Register và tài liệu tích hợp để tránh xin duyệt lặp lại.
+>
+> ## 5. Điều kiện nghiệm thu
+>
+> Lấy `integrate/core-1.46.0` làm nhánh tích hợp mục tiêu tại thời điểm quyết định này. Nếu Core có phiên bản mới được phê duyệt, Tech Lead cập nhật baseline theo ADR 0007.
+>
+> Kết quả CI xanh của nhánh `integrate/core-1.45.0` chỉ được sử dụng làm bằng chứng lịch sử, không thay thế kết quả kiểm thử của phiên bản mới.
+>
+> Chỉ trình PO phê duyệt chuyển nhánh tích hợp về main khi:
+>
+> - Toàn bộ khác biệt kiểm thử đã được ghi nhận và xử lý theo quyết định trên.
+> - Có kết quả review độc lập.
+> - Integration Quality Gate xanh trên SHA tích hợp cuối cùng.
+> - Không còn lỗi nghiêm trọng thuộc phạm vi tích hợp.
+> - Có đầy đủ bằng chứng kiểm thử và tài liệu bàn giao.
+>
+> PO chưa phê duyệt chuyển nhánh về main hoặc triển khai production.
+>
+> Cho phép Tech Lead và Codex tiếp tục thực hiện ngay trong phạm vi đã duyệt. Không cần xin duyệt lại nếu không phát sinh thay đổi về kiến trúc, chính sách hoặc phạm vi sản phẩm.
+
+Điều kiện nghiệm thu (theo mục 5 ở trên), trạng thái tại thời điểm viết:
+- [ ] Toàn bộ khác biệt kiểm thử đã được ghi nhận: mục F, F.2 và F.3 đã ghi; còn 5 hàng `open` ở F.2 (a1–a4, b1–b3, c, f, g chờ bộ kiểm thử điều hướng) và hàng d/h còn việc.
+- [ ] Có kết quả review độc lập: **chưa có**.
+- [ ] Integration Quality Gate xanh trên SHA tích hợp cuối cùng: **chưa có**; chưa có CI trên nhánh cho các bước mới.
+- [ ] Không còn lỗi nghiêm trọng thuộc phạm vi tích hợp: **chưa xác nhận** (chưa có kết quả CI).
+- [ ] Đầy đủ bằng chứng kiểm thử và tài liệu bàn giao: **một phần**; xem báo cáo tại `scratchpad/w3/ui-diff-report.md`.
+- Kết quả CI xanh của `integrate/core-1.45.0` là bằng chứng lịch sử, không tính vào các mục trên.
+
+## F.2 Khác biệt kiểm thử khác so với Core (nhóm a–h, PO chấp nhận có điều kiện 2026-12-03)
+
+Tám nhóm dưới đây thuộc quyết định có điều kiện của PO ngày 2026-12-03 (mục F.1). Điều kiện: bài thay thế phải được viết và chạy trong bộ kiểm thử điều hướng Workspace (mục 1 của quyết định), và nhóm h phải được phân loại như mục F.3. Dòng "Core" ghi số dòng trong `apps/web/tests/e2e/...` của tag `v1.46.0`; dòng "nhánh" ghi số dòng trên `integrate/core-1.46.0`. Ô `(điền từ bộ kiểm thử điều hướng)` là bài thay thế chưa có: sẽ được điền khi bộ kiểm thử điều hướng hoàn thành.
+
+| # | Khác biệt | Nguyên nhân | Phạm vi | Coverage bị mất | Bài kiểm thử thay thế | Trạng thái |
+|---|---|---|---|---|---|---|
+| a1 | `story/dragon-fruit.spec.ts` (Core 101-102): sidebar không chứa `NO_TEA`, sidebar chứa tên HTX. Nhánh 101-102 dùng `expectNoTeaInMenu` (`helpers/workspace-menu.ts:180-186`) và `expectCooperativeName` (`workspace-menu.ts:256`) | Workspace không có sidebar; dữ liệu menu đọc từ spotlight và launcher | Thanh long | Chữ khác của sidebar ngoài dữ liệu menu và launcher không còn được đọc | (điền từ bộ kiểm thử điều hướng) | `open` |
+| a2 | `story/lychee-orchard.spec.ts` (Core 124-125); nhánh 116-117, cùng cơ chế như a1 | Như a1 | Vải | Như a1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| a3 | `story/rice-coop.spec.ts` (Core 107-108); nhánh 99-100, cùng cơ chế như a1 | Như a1 | Lúa | Như a1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| a4 | `story/shrimp-farm.spec.ts` (Core 56-58 quản lý, 78-79 cán bộ, 84-85 nông dân); nhánh 58-60, 80-81, 86-87 (`expectMenuEntry`, `expectNoTeaInMenu`, `expectCooperativeName`); kiểm `main` còn nguyên ở nhánh 82 và 88 | Như a1 | Tôm | Như a1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| b1 | `story/households-core.spec.ts` (Core 29-31): dưới 1024 px bấm "Mở menu" rồi bấm liên kết trong sidebar. Nhánh 30-31: `clickMenu` gọi `gotoMenuEntry` ở mọi độ rộng (launcher) | Workspace không có nút hamburger "Mở menu" và không có sidebar trên điện thoại | Hộ gia đình, điện thoại | Nút "Mở menu" và sidebar lệch khung trên điện thoại không còn được kiểm | (điền từ bộ kiểm thử điều hướng) | `open` |
+| b2 | `story/lychee-orchard.spec.ts` (Core 29-40, bấm "Mở menu" ở 38; tiêu đề phone ở 161). Nhánh 31-36 (`openMenu`: mục launcher hiện và trong khung, không bấm nút nào), tiêu đề phone ở 153 | Như b1 | Vải, điện thoại | Như b1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| b3 | `story/rice-coop.spec.ts` (Core 31-40, bấm "Mở menu" ở 38; tiêu đề phone ở 143). Nhánh 31-36, tiêu đề phone ở 135 | Như b1 | Lúa, điện thoại | Như b1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| c | 13 spec (không tính helper và tea-a3): các bước bấm liên kết menu. Có 31 dòng gọi `gotoMenuEntry(` ngoài dòng import (đếm bằng `grep -v '^import'`; theo file: app-kit 1, app-store 2, business-apps 5, custom-books 1, dragon-fruit 6, hello-node 1, households-core 1, htx-dashboard 1, lychee-orchard 1, rice-coop 1, shrimp-farm 3, tea-tour 2, store-screenshots 6). Đó là số dòng, không phải số bước: ba spec households-core, lychee-orchard và rice-coop bọc `gotoMenuEntry` trong `clickMenu`/`goTo`, được gọi 3, 4 và 3 lần, nên số chỗ gọi thật là 38 (32 nếu không tính 6 chỗ của công cụ chụp ảnh `store-screenshots`). `gotoMenuEntry` (`workspace-menu.ts:213-231`): liên kết `A` chỉ đọc `href` rồi `page.goto`, không bấm; ô launcher bấm "Mở", đọc `src` khung, đóng khung, rồi `goto` | Workspace v4 | Không còn bước bấm liên kết và điều hướng tự nhiên của người dùng. Bấm thật còn lại trên mục menu: `shrimp-farm.spec.ts` nhánh 204 (khối 192-215) | Các bài nghiệp vụ dùng `gotoMenuEntry` hoặc mở URL trực tiếp; PO cho phép theo mục 1 | (điền từ bộ kiểm thử điều hướng) | `open` |
+| d | `helpers/keycloak-login.ts`: không có bước đổi tỉ lệ giao diện (Core). Nhánh `keycloak-login.ts:16` (`fullScale = true`), `:23` gọi `setFullInterfaceScale` (`workspace-menu.ts:239-248`); `tea-a3.spec.ts` nhánh 74 và 122 truyền `false` (80%) | Workspace v4 đặt tỉ lệ 80% mặc định; `setFullInterfaceScale` đặt 100% cho các bài nghiệp vụ | Mọi spec gọi `keycloakLogin` mặc định chạy ở 100%; chỉ tea-a3 giữ 80% | Không kiểm tỉ lệ 80% ở các bài nghiệp vụ khác | `apps/web/tests/e2e/workspace/workspace-scale.spec.ts` (mới, 80% và 100%, 1280x720 và 390x844, nút "Tạo lô hàng" và "Gửi chờ duyệt"); tea-a3 giữ 80% (nhánh 74) | `met` (có trong nhánh và trong bước CI "Workspace Scale Browser Test"; chưa có kết quả CI) |
+| e | `story/tea-a3.spec.ts` (Core 109): `getByRole('status')` có text "Đã gửi cán bộ kỹ thuật xem" | Nhiều status có thể cùng hiện trên trang | Một status có text khác không còn làm bài này đỏ | Không còn kiểm mọi status trên trang nông dân | `apps/web/tests/e2e/story/tea-a3.spec.ts` nhánh 111: `getByRole('region', { name: 'Kết quả AI gợi ý' }).getByRole('status')` rồi cùng text | `met` (có trong nhánh; chưa có kết quả CI) |
+| f | `story/custom-books.spec.ts` (Core 260): `getByTestId('sidebar')` hiện trong lúc sổ bị tắt. Nhánh 267-269: `workspace-shell` hiện, cộng `expectMenuEntry` "Kho ứng dụng" và "Sổ của HTX" | Workspace không có sidebar | Trạng thái sổ bị tắt | Phần tử sidebar không còn được kiểm; tên mục kiểm trên spotlight | (điền từ bộ kiểm thử điều hướng) | `open` |
+| g | Các kiểm "có mục" theo nhãn: `expectMenuEntry(page, label)` (`workspace-menu.ts:192-199`) đọc dòng spotlight, không đọc ô launcher | Spotlight là bề mặt điều hướng chính của Workspace | Mọi kiểm "có mục" theo nhãn | Ô launcher của nhãn không được kiểm riêng | (điền từ bộ kiểm thử điều hướng) | `open` |
+| h | Core không do lớp Workspace sửa, không có trong `ci.yml`: `officer-farmer-dashboard.spec.ts` 31-34, 45 (sidebar, bottom-nav); `story-8-2-officer-dashboard.spec.ts` 60-62 (sidebar); `signout.spec.ts` 15-23 (sidebar); `layout/appshell.spec.ts` (mọi test là `test.skip`, dòng 12-115) | Các spec này dùng sidebar và bottom-nav của Core | Các spec ngoài CI | Các spec này sẽ đỏ nếu chạy trên Workspace; hiện không chạy trong CI | Đăng xuất: `apps/web/tests/e2e/signout.spec.ts` (đã chuyển sang hồ sơ người dùng của Workspace, commit `ceb20396`); các spec còn lại theo phân loại ở F.3 | `met` cho đăng xuất; `open` cho phần còn lại |
+
+Vấn đề sản phẩm ghi trong chú thích của tea-a3 (nhánh 73: "lot modal bị cắt, Dock nằm dưới điểm bấm 'Tạo lô hàng'") đã được tái hiện bằng harness tĩnh và đã sửa bằng quy tắc CSS trong `apps/web/src/app/officer/lots/lots.module.css` (xem mục C). Chưa kiểm chứng trên stack thật và chưa có CI.
+
+## F.3 Phân loại các spec ngoài CI (nhóm h)
+
+Phân loại: **1** = cần chuyển đổi sang Workspace; **2** = trùng lặp với bài đang chạy trong CI; **3** = không còn phù hợp với kiến trúc Workspace. Cỡ việc còn lại: S (nhỏ), M (vừa), L (lớn). Không spec nào được thêm `skip`, `force`, phần tử ẩn hoặc nới assertion. Spec release (`release-*`) chạy bởi `release-acceptance.yml`, không thuộc nhóm này. `tools/store-screenshots.spec.ts` là công cụ chụp ảnh, không phải bài kiểm thử, nên không phân loại.
+
+| Spec | Phân loại | Ghi chú | Việc còn lại |
 |---|---|---|---|
-| a1 | `story/dragon-fruit.spec.ts` (Core 101-102): sidebar không chứa `NO_TEA`, sidebar chứa tên HTX | nhánh 101-102: `expectNoTeaInMenu` (spotlight và text launcher, `helpers/workspace-menu.ts:180-186`), `expectCooperativeName` (nút tenant hoặc chân launcher, `workspace-menu.ts:256`) | Chữ khác của sidebar ngoài dữ liệu menu và launcher không còn được đọc |
-| a2 | `story/lychee-orchard.spec.ts` (Core 124-125) | nhánh 116-117, cùng cơ chế như a1 | như a1 |
-| a3 | `story/rice-coop.spec.ts` (Core 107-108) | nhánh 99-100, cùng cơ chế như a1 | như a1 |
-| a4 | `story/shrimp-farm.spec.ts` (Core 56-58 quản lý, 78-79 cán bộ, 84-85 nông dân) | nhánh 58-60, 80-81, 86-87 (`expectMenuEntry`, `expectNoTeaInMenu`, `expectCooperativeName`); kiểm `main` còn nguyên ở nhánh 82 và 88 | như a1 |
-| b1 | `story/households-core.spec.ts` (Core 29-31): dưới 1024 px bấm "Mở menu" rồi bấm liên kết trong sidebar | nhánh 30-31: `clickMenu` gọi `gotoMenuEntry` ở mọi độ rộng (launcher) | Nút hamburger "Mở menu" và sidebar lệch khung trên điện thoại: Workspace không có điều khiển này |
-| b2 | `story/lychee-orchard.spec.ts` (Core 29-40, bấm "Mở menu" ở 38; tiêu đề phone ở 161) | nhánh 31-36 (`openMenu`: mục launcher hiện và trong khung, không bấm nút nào), tiêu đề phone ở 153 | như b1 |
-| b3 | `story/rice-coop.spec.ts` (Core 31-40, bấm "Mở menu" ở 38; tiêu đề phone ở 143) | nhánh 31-36, tiêu đề phone ở 135 | như b1 |
-| c | 13 spec (không tính helper và tea-a3): các bước bấm liên kết menu | 31 dòng gọi `gotoMenuEntry(` ngoài dòng import (đếm bằng `grep -v '^import'`; theo file: app-kit 1, app-store 2, business-apps 5, custom-books 1, dragon-fruit 6, hello-node 1, households-core 1, htx-dashboard 1, lychee-orchard 1, rice-coop 1, shrimp-farm 3, tea-tour 2, store-screenshots 6). Đó là số dòng, không phải số bước: ba spec households-core, lychee-orchard và rice-coop bọc `gotoMenuEntry` trong `clickMenu`/`goTo`, được gọi 3, 4 và 3 lần, nên số chỗ gọi thật là 38 (32 nếu không tính 6 chỗ của công cụ chụp ảnh `store-screenshots`). `gotoMenuEntry` (`workspace-menu.ts:213-231`): liên kết `A` chỉ đọc `href` rồi `page.goto`, không bấm; ô launcher bấm "Mở", đọc `src` khung, đóng khung, rồi `goto` | Không còn bước bấm liên kết và điều hướng tự nhiên của người dùng. Bấm thật còn lại trên mục menu: `shrimp-farm.spec.ts` nhánh 204 (khối 192-215) |
-| d | `helpers/keycloak-login.ts`: không có bước đổi tỉ lệ giao diện | nhánh `keycloak-login.ts:16` (`fullScale = true`), `:23` gọi `setFullInterfaceScale` (`workspace-menu.ts:239-248`); `tea-a3.spec.ts` nhánh 74 và 121 truyền `false` (80%) | Đổi môi trường: mọi spec gọi `keycloakLogin` chạy ở 100%; chỉ tea-a3 giữ 80% |
-| e | `story/tea-a3.spec.ts` (Core 109): `getByRole('status')` có text "Đã gửi cán bộ kỹ thuật xem" | nhánh 110: `getByRole('status').filter({ hasText })` rồi cùng text | Một status có text khác không còn làm bài này đỏ |
-| f | `story/custom-books.spec.ts` (Core 260): `getByTestId('sidebar')` hiện trong lúc sổ bị tắt | nhánh 267-269: `workspace-shell` hiện, cộng `expectMenuEntry` "Kho ứng dụng" và "Sổ của HTX" | Phần tử sidebar không còn được kiểm; tên mục kiểm trên spotlight |
-| g | Các kiểm "có mục" theo nhãn | `expectMenuEntry(page, label)` (`workspace-menu.ts:193-199`) đọc dòng spotlight, không đọc ô launcher | Ô launcher của nhãn không được kiểm riêng |
-| h | Core không do lớp Workspace sửa, không có trong `ci.yml`: `officer-farmer-dashboard.spec.ts` 31-34, 45 (sidebar, bottom-nav); `story-8-2-officer-dashboard.spec.ts` 60-62 (sidebar); `signout.spec.ts` 15-23 (sidebar); `layout/appshell.spec.ts` (mọi test là `test.skip`, dòng 12-115) | không đổi | Các spec này sẽ đỏ nếu chạy trên Workspace; hiện không chạy trong CI |
-
-Vấn đề sản phẩm được ghi trong chú thích của tea-a3 (nhánh 73 và 120: "lot modal bị cắt ... Dock nằm dưới điểm bấm 'Tạo lô hàng'") chưa được kiểm chứng trên nhánh; xem báo cáo Fix round 1.
+| `agent/inbox.spec.ts` | 1 | Overflow và sáng/tối của ProposalInbox; đăng nhập giả (forged session) | M |
+| `auth/login.spec.ts` | 1 | Bố cục đăng nhập và chuyển hướng Keycloak; chuyển hướng không trùng với `core-tenant` (không dùng `keycloakLogin`) | S |
+| `error-pages/error-boundary.spec.ts` | 1 | Trang 404 và skeleton; không đăng nhập | S |
+| `foundation/design-tokens.spec.ts` | 1 | Token font và lỗi console khi đăng nhập | S |
+| `layout/appshell.spec.ts` | 3 | Mọi test là `test.skip` (dòng 12-115); sidebar, BottomNav và hamburger không còn; không xoá skip trong mục này | Xoá hoặc thay bằng bài Workspace (quyết định riêng) |
+| `layout/topbar-notifications.spec.ts` | 1 | NotificationBell (giữ trong Workspace); đăng nhập giả và 17 route mock | L |
+| `lot/public-qr-trace.spec.ts` | 1 (một phần) | Trang truy xuất công khai: 404, lời cảnh báo, tiêu đề SEO | S |
+| `manager-dashboard.spec.ts` | 1 | Chỉ số và bất biến của disclaimer AI/SourceBox | M |
+| `manager-workflows.spec.ts` | 1 | Bộ lọc danh sách lô của quản lý; đăng nhập giả | M |
+| `officer-farmer-dashboard.spec.ts` | 1 (01, 02, 05, 06); 3 (03, 04) | 05 là kiểm phân quyền (bảo mật); 03 và 04 là sidebar và bottom-nav, Dock thay thế (role-menus Jest và F dòng 2-3 bao phủ) | S |
+| `officer-workflows.spec.ts` | 1 và 2 | Trình hướng dẫn thiết lập, duyệt nhật ký (1); "Lot Management: create lot" trùng với bước lô của tea-a3 (2); đăng nhập giả | L |
+| `profile/profile.spec.ts` | 1 | Sửa và lưu hồ sơ quản lý; `storageState` từ project `auth.setup` không chạy trong CI | M |
+| `signout.spec.ts` | 1 (bảo mật) | Đã chuyển đổi (commit `ceb20396`) | Xong |
+| `story/story-0-1-route-smoke.spec.ts` | 1 | QR công khai, QR sai trả 404, chuyển hướng khi chưa đăng nhập; có skip có điều kiện đã có trong Core (không do nhánh thêm) | S |
+| `story/story-1-3-db-smoke.spec.ts` | 2 | Trạng thái route có DB không trả 500; yếu hơn kiểm `/q/` của tea-a3 và smoke của nền tảng | S |
+| `story/story-8-1-bulletin-page.spec.ts` | 1 | Thẻ bản tin và disclaimer AI; dữ liệu mock | M |
+| `story/story-8-10-auth-recovery.spec.ts` | 1 và 3 | Form đăng ký và ghi chú khoá tài khoản (1); các trạng thái PIN sai, SĐT không hợp lệ, PIN hướng dẫn (3, không có tham chiếu trong login-form); AC-5 ở chế độ mock | M |
+| `story/story-8-11-member-household.spec.ts` | 2 (một phần) và 1 (bảo mật) | Chi tiết hộ của cán bộ (2, so với `households-core` trong CI); nông dân không vào được danh sách thành viên quản lý, SEC-001 (1) | S |
+| `story/story-8-13.spec.ts` | 1 và 3 | Hồ sơ có thay đổi chưa lưu, tài liệu, đối tác (1); tìm kiếm toàn cục UNIT-003 (3, Spotlight). Phân loại theo tiêu đề và danh sách `goto`; xác nhận khi chuyển đổi | M |
+| `story/story-8-2-officer-dashboard.spec.ts` | 1 và 3 | T1–T4 là giá trị theo mock (05, 12, 04, 14/18) (1); T5 là huy hiệu sidebar (3); T6 quản lý không vào được bảng cán bộ (1, bảo mật) | M |
+| `story/story-8-6-chat-interface.spec.ts` | 1 và 3 | Gửi chat, markdown, cuộn (1); test drawer trên điện thoại không tìm thấy drawer trong component chat (3); nông dân vào chat (1, bảo mật) | M |
+| `story/story-8-8-account-profile.spec.ts` | 1 | Guard theo vai trò T9/T10 (1, bảo mật); T6/T7 đăng xuất (1); mock | M |
+| `story/story-8-9-notifications.spec.ts` | 1 và 3 | Trang thông báo và tab nông dân (1); guard theo vai trò (1, bảo mật); test sidebar (dòng ~48) (3) | M |
+| `story/story-9-1-critical-path.spec.ts` | 1 và 2 | Đường đi chính FE-BE; TC-9.1-04/05 trùng với bước của tea-a3 (2); N1–N3 bảo mật (1); đăng nhập giả | L |
