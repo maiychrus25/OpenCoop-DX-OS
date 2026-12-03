@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 import pytest
 
-from dxos_agent.agents.improvement import SYSTEM_PROMPT, run_improvement
+from dxos_agent.agents.improvement import SYSTEM_PROMPT, measurement_verdict, plan_measurements, run_improvement
 from dxos_agent.client import GatewayHTTPError
 from dxos_agent.providers import ProviderError, ReplayProvider
 
@@ -200,3 +200,152 @@ def test_plugin_goal_unit_is_spaced_from_the_value_except_percent() -> None:
     texts = [body["rationale_vi"] for body in gateway.posted]
     assert "4 kg trong" in texts[0] and "(ngưỡng 10 kg)" in texts[0]
     assert "4% trong" in texts[1]
+
+
+def test_upward_non_cumulative_season_goal_rising_is_helped() -> None:
+    inputs = _inputs({
+        "improvements": [
+            {"id": "i1", "kind": "process", "metric_key": "season_goal:journal_on_time_rate", "status": "adopted", "baseline": 50.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+            {"id": "i2", "kind": "process", "metric_key": "season_goal:shrimp-farm.survival_rate", "status": "adopted", "baseline": 50.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+        ],
+        "metrics": {"season_goal:journal_on_time_rate": 60.0, "season_goal:shrimp-farm.survival_rate": 62.0},
+        "season_progress": [
+            {"key": "journal_on_time_rate", "direction": "up", "cumulative": False, "target": 84.0, "pro_rated_target": 84.0},
+            {"key": "shrimp-farm.survival_rate", "direction": "up", "cumulative": False, "target": 80.0, "pro_rated_target": 80.0},
+        ],
+    })
+    gateway = ImprovementGateway(inputs)
+
+    outcome = run_improvement(gateway, NOW, [])
+
+    assert outcome.measured == 2
+    assert gateway.effects == [
+        ("i1", {"after": "2w", "value": 60.0, "verdict": "helped"}),
+        ("i2", {"after": "2w", "value": 62.0, "verdict": "helped"}),
+    ]
+    assert measurement_verdict(50.0, 55.0, "up") == "no_effect"
+
+
+def test_upward_non_cumulative_season_goal_falling_is_drop() -> None:
+    inputs = _inputs({
+        "improvements": [
+            {"id": "i1", "kind": "process", "metric_key": "season_goal:journal_on_time_rate", "status": "adopted", "baseline": 50.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+            {"id": "i2", "kind": "process", "metric_key": "season_goal:shrimp-farm.survival_rate", "status": "adopted", "baseline": 50.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+        ],
+        "metrics": {"season_goal:journal_on_time_rate": 40.0, "season_goal:shrimp-farm.survival_rate": 38.0},
+        "season_progress": [
+            {"key": "journal_on_time_rate", "direction": "up", "cumulative": False, "target": 84.0, "pro_rated_target": 84.0},
+            {"key": "shrimp-farm.survival_rate", "direction": "up", "cumulative": False, "target": 80.0, "pro_rated_target": 80.0},
+        ],
+    })
+    gateway = ImprovementGateway(inputs)
+
+    run_improvement(gateway, NOW, [])
+
+    assert gateway.effects == [
+        ("i1", {"after": "2w", "value": 40.0, "verdict": "drop"}),
+        ("i2", {"after": "2w", "value": 38.0, "verdict": "drop"}),
+    ]
+
+
+def test_downward_goal_and_incident_metric_keep_lower_is_better_verdicts() -> None:
+    inputs = _inputs({
+        "improvements": [
+            {"id": "i1", "kind": "process", "metric_key": "season_goal:diseased_parcel_rate", "status": "adopted", "baseline": 20.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+            {"id": "i2", "kind": "process", "metric_key": "season_goal:coop_shop.returns", "status": "adopted", "baseline": 20.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+            {"id": "i3", "kind": "setting", "metric_key": "reject_rate:field-watch:sensor_silent", "status": "adopted", "baseline": 0.5, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}},
+        ],
+        "metrics": {
+            "season_goal:diseased_parcel_rate": 24.0,
+            "season_goal:coop_shop.returns": 16.0,
+            "reject_rate:field-watch:sensor_silent": 0.4,
+        },
+        "season_progress": [
+            {"key": "diseased_parcel_rate", "direction": "down", "cumulative": False, "target": 10.0, "pro_rated_target": 10.0},
+            {"key": "coop_shop.returns", "direction": "down", "cumulative": False, "target": 10.0, "pro_rated_target": 10.0},
+        ],
+    })
+
+    measurements = plan_measurements(inputs, NOW)
+
+    assert [(m.improvement_id, m.verdict) for m in measurements] == [
+        ("i1", "drop"),
+        ("i2", "helped"),
+        ("i3", "helped"),
+    ]
+    assert measurement_verdict(20.0, 24.0) == "drop"
+    assert measurement_verdict(20.0, 16.0) == "helped"
+
+
+def test_cumulative_upward_season_goal_is_measured_by_pro_rated_pace_not_raw_total() -> None:
+    # At proposal time: 400 kg out of 600 kg pro-rated target (pace = 2/3).
+    # At measurement time: pro_rated_target grew to 900 kg.
+    # - 600 kg raw (+50% over 400) is still 2/3 pace -> no_effect
+    # - 480 kg raw (+20% over 400) slowed to 8/15 pace (-20% pace) -> drop
+    # - 720 kg raw caught up to 4/5 pace (+20% pace) -> helped
+    def case(key: str, baseline: float, baseline_target: float, current: float, current_target: float, cumulative: bool = True) -> dict[str, Any]:
+        return _inputs({
+            "improvements": [
+                {
+                    "id": "i1",
+                    "kind": "process",
+                    "metric_key": f"season_goal:{key}",
+                    "status": "adopted",
+                    "baseline": baseline,
+                    "adopted_at": "2026-11-10T00:00:00Z",
+                    "effect": {},
+                    "baseline_pro_rated_target": baseline_target,
+                }
+            ],
+            "metrics": {f"season_goal:{key}": current},
+            "season_progress": [
+                {
+                    "key": key,
+                    "direction": "up",
+                    "cumulative": cumulative,
+                    "target": 1050.0,
+                    "pro_rated_target": current_target,
+                }
+            ],
+        })
+
+    assert plan_measurements(case("yield_kg", 400.0, 600.0, 600.0, 900.0), NOW)[0].verdict == "no_effect"
+    assert plan_measurements(case("yield_kg", 400.0, 600.0, 480.0, 900.0), NOW)[0].verdict == "drop"
+    helped = plan_measurements(case("shrimp-farm.harvest_kg", 400.0, 600.0, 720.0, 900.0), NOW)[0]
+    assert helped.verdict == "helped" and helped.value == 720.0
+    # Fallback when baseline_pro_rated_target is absent, using adopted_at quarter fraction (40/92 of 1050 ~= 456.5; 400/456.5 ~= 0.876 vs 600/900 ~= 0.667 -> drop).
+    fallback_inputs = _inputs({
+        "improvements": [{"id": "i1", "kind": "process", "metric_key": "season_goal:yield_kg", "status": "adopted", "baseline": 400.0, "adopted_at": "2026-11-10T00:00:00Z", "effect": {}}],
+        "metrics": {"season_goal:yield_kg": 600.0},
+        "season_progress": [{"key": "yield_kg", "direction": "up", "cumulative": True, "target": 1050.0, "pro_rated_target": 900.0}],
+    })
+    assert plan_measurements(fallback_inputs, NOW)[0].verdict == "drop"
+
+
+def test_measurement_verdict_handles_zero_baselines_and_zero_targets() -> None:
+    assert measurement_verdict(0.0, 5.0, "up") == "helped"
+    assert measurement_verdict(0.0, 0.0, "up") == "no_effect"
+    assert measurement_verdict(0.0, 5.0, "down") == "drop"
+    assert measurement_verdict(0.0, 0.0, "down") == "no_effect"
+    assert measurement_verdict(0.0, 300.0, "up", baseline_target=600.0, current_target=900.0) == "helped"
+    # Zero target must not divide by zero and safely falls back to direct comparison.
+    assert measurement_verdict(50.0, 60.0, "up", baseline_target=0.0, current_target=900.0) == "helped"
+    assert measurement_verdict(50.0, 60.0, "up", baseline_target=600.0, current_target=0.0) == "helped"
+
+
+def test_cumulative_goal_cross_quarter_without_baseline_target_is_no_effect_and_same_quarter_uses_fraction() -> None:
+    # Adopted in Q3 with cumulative baseline 900; measured in early Q4 with reset cumulative total 50 and no Q3 baseline target.
+    cross_quarter = _inputs({
+        "improvements": [{"id": "i1", "kind": "process", "metric_key": "season_goal:yield_kg", "status": "adopted", "baseline": 900.0, "adopted_at": "2026-09-20T00:00:00Z", "effect": {}}],
+        "metrics": {"season_goal:yield_kg": 50.0},
+        "season_progress": [{"key": "yield_kg", "direction": "up", "cumulative": True, "target": 1000.0, "pro_rated_target": 200.0}],
+    })
+    assert plan_measurements(cross_quarter, NOW)[0].verdict == "no_effect"
+
+    # Same quarter without a plan target: quarter elapsed fraction compares pace (approx 27/92 vs 55/92 -> doubling total in 2x elapsed time is no_effect).
+    same_quarter_no_plan = _inputs({
+        "improvements": [{"id": "i2", "kind": "process", "metric_key": "season_goal:yield_kg", "status": "adopted", "baseline": 270.0, "adopted_at": "2026-10-28T00:00:00Z", "effect": {}}],
+        "metrics": {"season_goal:yield_kg": 550.0},
+        "season_progress": [],
+    })
+    assert plan_measurements(same_quarter_no_plan, NOW)[0].verdict == "no_effect"

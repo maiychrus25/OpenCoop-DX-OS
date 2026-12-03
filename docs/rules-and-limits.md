@@ -394,7 +394,7 @@ Trợ lý chỉ hoạt động trong chat riêng giữa bot và một tài kho�
 
 - **Xem trước:** mỗi thay đổi hiện một dòng `<nhãn>: <cũ> → <mới> (siết|nới)`. Đề xuất có mức tự chủ `auto`, nhưng M12 sẽ quy định chiều nào được tự chạy (đặc tả §11.1).
 - **Đề xuất đã lỗi thời:** nếu cài đặt đổi sau khi đề xuất được tạo, quyết định sẽ là `stale` và không thay đổi gì.
-- **Đo lại:** cải tiến đã áp dụng được đo sau 2 và 4 tuần so với `baseline`. Giảm ít nhất 20 % là `helped` (đã giúp), tăng ít nhất 20 % là `drop` (nên bỏ), còn lại là `no_effect` (chưa thấy tác dụng). Chỉ số không có giá trị thì không đo.
+- **Đo lại:** cải tiến đã áp dụng được đo sau 2 và 4 tuần so với `baseline` theo chiều tốt lên của chỉ số (giảm là tốt cho chỉ số sự cố và mục tiêu `direction: "down"`; tăng là tốt cho mục tiêu mùa vụ `direction: "up"`). Tốt lên từ 20 % trở lên là `helped` (đã giúp), xấu đi từ 20 % trở lên là `drop` (nên bỏ), còn lại là `no_effect` (chưa thấy tác dụng). Với mục tiêu cộng dồn (`cumulative: true`), A10 so nhịp độ theo mục tiêu chia đều (`current / pro_rated_target` lúc đo so với `baseline / baseline_pro_rated_target` lúc đề xuất) thay vì tổng cộng dồn thô. Chỉ số không có giá trị thì không đo.
 - **Trạng thái theo đề xuất:** đề xuất được duyệt và chạy thì cải tiến thành `adopted`; bị từ chối thì thành `declined`. Cải tiến bị từ chối hoặc không có dữ liệu không được đo.
 - **Nhắc theo mẫu:** tin 06:00 của đúng thứ trong tuần hiển thị tối đa 2 dòng `Nhắc theo mẫu: <tiêu đề>` (chiến dịch ngày, mục 3.12).
 
