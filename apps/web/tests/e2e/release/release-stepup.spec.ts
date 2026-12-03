@@ -8,13 +8,15 @@
 // NOT shown here: nobody waits 15 minutes, and test 3 uses a session whose authTime the test rewrote with the stack's own secret.
 // Close and payout are covered by Jest only (a payout needs a closed period with a weigh ticket, which no release fixture has).
 import { test, expect, type Page } from '@playwright/test'
-import { ADMIN_USERNAME, COOPS, dropWebSession, loginAs, readSession, releasePassword, ssoRelogin, withAuthTime } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, ageSession, answerOtp, dropWebSession, loginAs, readSession, releasePassword, ssoRelogin, withAuthTime } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
 const ACCOUNTANT = { name: 'Ke Toan Probe 147', phone: '0900000147' }
 const BANK = { bank_bin: '970436', bank_account: '1470000000147', bank_account_name: 'PROBE ACCOUNT 147' }
 const FIFTEEN_MINUTES = 15 * 60
+const SIXTEEN_MINUTES = 16 * 60
+const REAUTH_TITLE = 'Xác nhận lại danh tính'
 
 let accountant: Page
 let householdId = ''
@@ -92,3 +94,49 @@ test('after signing in again with credentials in a fresh browser, PUT bank answe
     await fresh.context().close()
   }
 })
+
+// W3-28: the same money action from the screen, at desktop and at a 390 px phone. Each run ages the session in the page's own context, saves,
+// reads the dialog (light, then dark: the screenshots of the open dialog), signs in again with the password and the one-time code, and comes
+// back to /accountant/inputs with the three fields restored and the notice; the second save then stores the typed account.
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`a bank save with a sign-in older than 15 minutes opens the dialog, and after a fresh sign-in the typed fields come back (${viewport.width} px)`, async () => {
+    const page = accountant
+    const section = page.locator('section[aria-labelledby="household-bank-title"]')
+    await page.setViewportSize(viewport)
+    await page.goto('/accountant/inputs')
+    await page.getByLabel('Hộ', { exact: true }).fill('Probe Household 147')
+    await page.getByRole('button', { name: /Probe Household 147/ }).click()
+    await section.getByRole('combobox').selectOption(BANK.bank_bin)
+    await section.getByLabel('Số tài khoản', { exact: true }).fill(BANK.bank_account)
+    await section.getByLabel('Tên chủ tài khoản', { exact: true }).fill(BANK.bank_account_name)
+
+    await ageSession(page.context(), Math.floor(Date.now() / 1000) - SIXTEEN_MINUTES)
+    await section.getByRole('button', { name: 'Lưu tài khoản' }).click()
+    const dialog = page.getByRole('dialog', { name: REAUTH_TITLE })
+    await expect(dialog).toBeVisible()
+    await expect(section.getByLabel('Số tài khoản', { exact: true })).toHaveValue(BANK.bank_account)
+    if (viewport.width === 390) {
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      expect(overflow, 'no page-level horizontal overflow with the dialog open').toBeLessThanOrEqual(0)
+    }
+    await page.screenshot({ path: test.info().outputPath(`reauth-${viewport.width}-light.png`) })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.screenshot({ path: test.info().outputPath(`reauth-${viewport.width}-dark.png`) })
+    await page.emulateMedia({ colorScheme: 'light' })
+
+    await dialog.getByRole('button', { name: 'Đăng nhập lại' }).click()
+    await page.locator('#username').fill(ACCOUNTANT.phone)
+    await page.locator('#password').fill(releasePassword())
+    await page.locator('#kc-login').click()
+    await answerOtp(page, ACCOUNTANT.phone)
+    await page.waitForURL((url) => url.origin === new URL(process.env.E2E_BASE_URL ?? 'http://localhost:3000').origin && url.pathname === '/accountant/inputs')
+
+    await expect(section.getByText('Đã xác nhận lại.')).toBeVisible()
+    await expect(section.getByRole('combobox')).toHaveValue(BANK.bank_bin)
+    await expect(section.getByLabel('Số tài khoản', { exact: true })).toHaveValue(BANK.bank_account)
+    await expect(section.getByLabel('Tên chủ tài khoản', { exact: true })).toHaveValue(BANK.bank_account_name)
+    await section.getByRole('button', { name: 'Lưu tài khoản' }).click()
+    await expect(section.getByRole('status')).toContainText('Đã lưu:')
+    expect((await readBank(page))?.bank_account).toBe(BANK.bank_account)
+  })
+}

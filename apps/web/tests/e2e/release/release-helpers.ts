@@ -43,7 +43,7 @@ const readOtpState = (): OtpState => (fs.existsSync(OTP_FILE) ? (JSON.parse(fs.r
  * from its manual mode, keeps it for the next login of that user and submits the first code. The production realm refuses a code it has
  * already accepted, so a second login in the same 30 s step waits for the next one.
  */
-async function answerOtp(page: Page, username: string) {
+export async function answerOtp(page: Page, username: string) {
   await page.locator('#otp, #totp').first().waitFor()
   const state = readOtpState()
   const enrolling = await page.locator('#totp').count() > 0
@@ -182,4 +182,15 @@ export async function withAuthTime<T>(context: BrowserContext, authTime: number,
   } finally {
     await context.addCookies([real])
   }
+}
+
+/**
+ * Leaves the context with the real session re-encoded with `authTime` (the stack's own secret), so the next money action is refused until a
+ * new sign-in replaces the cookie. Unlike withAuthTime, nothing puts the real cookie back: the page's own sign-in must keep its new session.
+ */
+export async function ageSession(context: BrowserContext, authTime: number) {
+  const real = await sessionCookie(context)
+  const session = await readSession(context)
+  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
+  await context.addCookies([{ ...real, value: forged }])
 }
