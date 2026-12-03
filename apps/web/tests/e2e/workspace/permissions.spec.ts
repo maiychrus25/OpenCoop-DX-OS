@@ -43,10 +43,8 @@ test.describe('Each role reaches its own pages and is refused the others', () =>
     await expect(routeWindow(page).getByRole('heading', { level: 1, name: 'Phiếu cân', exact: true })).toBeVisible()
     await expectRefusedPage(page, '/officer/lots')
     await expect(routeWindow(page).getByRole('heading', { level: 1, name: 'Quản lý Lô hàng', exact: true })).toHaveCount(0)
-    // The control of the refusals below: the same API is open to the manager. 200 when the app is in the store; 404 only with APP_NOT_FOUND.
-    const detail = await page.request.get(MANAGER_ONLY_API)
-    if (detail.status() === 404) expect((await detail.json()).error.code).toBe('APP_NOT_FOUND')
-    else expect(detail.status()).toBe(200)
+    // The control of the refusals below: the same API is open to the manager. The browser-core job installs tea-tour first (ci.yml, "Install Tea Tour App").
+    expect((await page.request.get(MANAGER_ONLY_API)).status()).toBe(200)
   })
 
   test('officer_tc: an officer page loads; a manager page is refused by URL; the manager-only API refuses the officer', async ({ page }) => {

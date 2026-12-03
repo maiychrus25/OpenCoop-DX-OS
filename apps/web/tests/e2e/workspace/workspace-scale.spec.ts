@@ -97,6 +97,7 @@ test.describe('Workspace scale: the lot form at 1280x720', () => {
       await keycloakLogin(page, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', scale.fullScale)
       await expectScale(page, scale.percent)
       await openLotForm(page)
+      await expectScale(page, scale.percent)
 
       const submit = page.getByRole('button', { name: 'Tạo lô hàng', exact: true })
       await expectReachablePrimaryAction(page, submit, `desktop-${scale.percent}`, testInfo)
@@ -122,6 +123,7 @@ test.describe('Workspace scale: phone 390x844', () => {
       await keycloakLogin(page, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', scale.fullScale)
       await expectScale(page, scale.percent)
       await openLotForm(page)
+      await expectScale(page, scale.percent)
 
       const submit = page.getByRole('button', { name: 'Tạo lô hàng', exact: true })
       await expectReachablePrimaryAction(page, submit, `phone-lot-${scale.percent}`, testInfo)
@@ -144,6 +146,7 @@ test.describe('Workspace scale: phone 390x844', () => {
       await keycloakLogin(page, 'farmer_tc', DEMO_PASSWORD, 'farmer', scale.fullScale)
       await expectScale(page, scale.percent)
       await page.goto('/farmer/journal/new')
+      await expectScale(page, scale.percent)
       await expectReachablePrimaryAction(page, page.getByRole('button', { name: 'Gửi chờ duyệt' }), `phone-journal-${scale.percent}`, testInfo)
     })
   }
