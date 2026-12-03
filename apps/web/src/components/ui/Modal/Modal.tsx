@@ -16,6 +16,8 @@ export interface ModalProps {
   children: React.ReactNode
   size?: 'sm' | 'md' | 'lg'
   headingLevel?: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+  /** Id of the element that describes the dialog (aria-describedby); optional. */
+  describedBy?: string
 }
 
 let modalCount = 0
@@ -28,6 +30,7 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   size = 'md',
   headingLevel: Heading = 'h2',
+  describedBy,
 }) => {
   const titleId = useId()
   const triggerRef = useRef<HTMLElement | null>(null)
@@ -111,6 +114,7 @@ export const Modal: React.FC<ModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby={title ? titleId : undefined}
+          aria-describedby={describedBy}
           aria-label={!title ? 'Hộp thoại' : undefined}
           onClick={(e) => e.stopPropagation()}
         >
