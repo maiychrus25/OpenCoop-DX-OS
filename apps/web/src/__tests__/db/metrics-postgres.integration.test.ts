@@ -188,7 +188,7 @@ maybe('metric registry on a real Postgres', () => {
       class Done extends Error {}
       const hid = `audit-id-${run}`
       await expect(prisma.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(`INSERT INTO core.households (id, name, phone, address, updated_at) VALUES ($1, 'Audit Id', $2, 'x', now())`, hid, `0${run.slice(-9)}`)
+        await tx.$executeRawUnsafe(`INSERT INTO core.households (id, name, phone, address, updated_at) VALUES ($1, 'Audit Id', $2, 'x', now())`, hid, `00${run.slice(-9)}`) // eleven digits: the fixture households above have ten (0, a digit, eight of run), so no phone can equal this one under either phone index
         const rows = await tx.$queryRawUnsafe<{ row_id: string }[]>("SELECT row_id FROM audit.events WHERE table_name = 'households' AND op = 'INSERT' AND row_id = $1", hid)
         expect(rows).toHaveLength(1)
         throw new Done('roll back')
