@@ -10,6 +10,7 @@ import { prisma } from '@/infrastructure/db/prisma.client'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
 import { logger } from '@/lib/logger'
+import { staffPasswordProblem } from '@/domain/auth/weak-pin'
 
 const bodySchema = z.object({
   htx_code: z.string().regex(/^[A-Z0-9]{2,6}$/),
@@ -18,8 +19,11 @@ const bodySchema = z.object({
   manager: z.object({
     fullName: z.string().trim().min(2).max(120),
     phone: z.string().min(10).max(15),
-    pin: z.string().min(6).max(64),
+    pin: z.string().max(64),
   }),
+}).superRefine((data, ctx) => {
+  const problem = staffPasswordProblem(data.manager.pin, data.manager.phone)
+  if (problem) ctx.addIssue({ code: 'custom', path: ['manager', 'pin'], message: problem })
 })
 
 const conflict = (message: string) => NextResponse.json({ error: { code: 'CONFLICT', message } }, { status: 409 })
@@ -27,7 +31,14 @@ const conflict = (message: string) => NextResponse.json({ error: { code: 'CONFLI
 /** Creates a cooperative and its first manager. A Keycloak failure removes the profile row again, so no cooperative is left without a manager. */
 async function createHtx(request: Request) {
   await requirePlatformAdmin()
-  const body = bodySchema.parse(await request.json().catch(() => null))
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) {
+    // Only the password refusal is worded for the form; any other invalid field keeps the generic answer of withErrorHandler.
+    const pin = parsed.error.issues.find((issue) => issue.code === 'custom' && issue.path.join('.') === 'manager.pin')
+    if (!pin) throw parsed.error
+    return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: pin.message } }, { status: 400 })
+  }
+  const body = parsed.data
 
   if (await prisma.htxProfile.findUnique({ where: { htx_code: body.htx_code } })) return conflict('Mã HTX này đã tồn tại')
 

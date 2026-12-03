@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 import { Prisma } from '@prisma/client'
-import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError, PolicyBlockedError, PolicyCheckUnavailableError } from '@/domain/errors'
+import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError, PolicyBlockedError, PolicyCheckUnavailableError, ReauthRequiredError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
 type RouteHandler<TContext = any> = (req: Request, context: TContext) => Promise<NextResponse>
@@ -62,6 +62,12 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
         return NextResponse.json(
           { error: { code: 'DATABASE_ERROR', message: 'Database Error' } },
           { status: 400 }
+        )
+      }
+      if (err instanceof ReauthRequiredError) {
+        return NextResponse.json(
+          { error: { code: 'REAUTH_REQUIRED', message: 'Vui lòng đăng nhập lại để thực hiện thao tác tiền.' } },
+          { status: 401 }
         )
       }
       if (err instanceof UnauthorizedError) {

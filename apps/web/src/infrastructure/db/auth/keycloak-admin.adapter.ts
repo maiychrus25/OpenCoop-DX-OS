@@ -12,6 +12,7 @@ export interface KeycloakUserResponse {
   firstName?: string;
   lastName?: string;
   enabled?: boolean;
+  requiredActions?: string[];
   createdTimestamp?: number;
   attributes?: {
     fullName?: string[];
@@ -84,6 +85,9 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
   async registerUser(data: RegisterData, roles: string[], enabled: boolean): Promise<string> {
     const token = await this.getAdminToken();
     const usersUrl = `${this.baseUrl}/admin/realms/${this.realm}/users`;
+    // A staff password is set by someone else (the manager or the platform admin), so it is temporary: Keycloak asks for a new one at the first login.
+    // A farmer PIN is the farmer's own choice and stays.
+    const temporary = roles.some((role) => role !== 'farmer');
 
     // 1. Create User
     const userPayload = {
@@ -101,7 +105,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
         {
           type: 'password',
           value: data.pin,
-          temporary: false
+          temporary
         }
       ]
     };
@@ -131,7 +135,7 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
     }
     const userId = location.substring(location.lastIndexOf('/') + 1);
 
-    // 3. Assign roles. The realm's browser flow (not this adapter) asks the money roles for an OTP at their first login and farmer/officer only if they set one up.
+    // 3. Assign roles. The realm's browser flow (not this adapter) asks the OTP roles (OTP_ROLES in lib/auth/roles.ts) for a one-time code at every login, and sets one up at the first login after the account gets such a role (also after a raise, see members/[id]/roles). farmer and officer only use one if they set it up.
     for (const role of roles) await this.assignRealmRole(userId, role, token);
 
     return userId;
@@ -155,6 +159,57 @@ export class KeycloakAdminAdapter implements AuthManagementPort {
         logger.error('Failed to change realm roles', { status: res.status, userId });
         throw new Error('Could not change roles of user');
       }
+    }
+  }
+
+  /**
+   * Makes Keycloak ask this user for a new password at the next login. The actions the user already has stay.
+   * Returns false when the user already had the action (so a caller that undoes its work leaves it alone).
+   */
+  async requirePasswordUpdate(userId: string): Promise<boolean> {
+    const current = await this.readRequiredActions(userId);
+    if (current.includes('UPDATE_PASSWORD')) return false;
+    await this.writeRequiredActions(userId, [...current, 'UPDATE_PASSWORD']);
+    return true;
+  }
+
+  /** Takes the UPDATE_PASSWORD action off again (the undo of requirePasswordUpdate). */
+  async dropPasswordUpdate(userId: string): Promise<void> {
+    const current = await this.readRequiredActions(userId);
+    await this.writeRequiredActions(userId, current.filter((action) => action !== 'UPDATE_PASSWORD'));
+  }
+
+  private async readRequiredActions(userId: string): Promise<string[]> {
+    const token = await this.getAdminToken();
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`, { headers: { 'Authorization': `Bearer ${token}` } });
+    if (!res.ok) throw new Error('Could not read user');
+    const user: KeycloakUserResponse = await res.json();
+    return user.requiredActions ?? [];
+  }
+
+  private async writeRequiredActions(userId: string, requiredActions: string[]): Promise<void> {
+    const token = await this.getAdminToken();
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ requiredActions }),
+    });
+    if (!res.ok) {
+      logger.error('Failed to change required actions', { status: res.status, userId });
+      throw new Error('Could not change required actions');
+    }
+  }
+
+  /** Ends every Keycloak session of the user: the next token refresh fails, so the next action goes through a fresh login. */
+  async endSessions(userId: string): Promise<void> {
+    const token = await this.getAdminToken();
+    const res = await fetch(`${this.baseUrl}/admin/realms/${this.realm}/users/${userId}/logout`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      logger.error('Failed to end the sessions of a user', { status: res.status, userId });
+      throw new Error('Could not end the sessions of user');
     }
   }
 

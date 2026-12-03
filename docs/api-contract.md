@@ -1165,9 +1165,9 @@ Mỗi người một dòng. Thêm `roles` (mọi vai người này giữ trong H
 
 **Request:**
 ```json
-{ "fullName": "Nguyễn Thị C", "phone": "0912345678", "pin": "123456", "role": "farmer", "roles": ["farmer", "accountant"], "address": "Xóm 3" }
+{ "fullName": "Nguyễn Thị C", "phone": "0912345678", "pin": "Tra-Xanh-2026", "role": "accountant", "roles": ["farmer", "accountant"], "address": "Xóm 3" }
 ```
-`fullName` tối thiểu 2 ký tự, `phone` tối thiểu 10 ký tự, `pin` tối thiểu 6 ký tự. `roles` (tuỳ chọn, ít nhất một) là tập vai thuộc `farmer`, `officer`, `accountant`; thiếu thì dùng `[role]`, và `role` mặc định `farmer`. Không có trường email. Thêm vai `farmer` thì tạo hoặc nối hồ sơ nông hộ như trước; số điện thoại đã dùng thì 400 `VALIDATION_ERROR`.
+`fullName` tối thiểu 2 ký tự, `phone` tối thiểu 10 ký tự. `pin` theo loại tài khoản: chỉ có vai `farmer` thì là mã PIN đúng 6 chữ số và không dễ đoán (như đăng ký); có bất kỳ vai nào khác `farmer` (kể cả cùng `farmer`) thì là mật khẩu nhân viên, tối thiểu 10 ký tự, không nằm trong danh sách yếu (toàn chữ số, toàn một ký tự, dãy liên tiếp, đơn vị ngắn lặp lại, phần chữ cái quá ngắn quanh một dãy số, mật khẩu phổ biến như `password`, `matkhau` kể cả viết kiểu `P@ssw0rd123`, hay số điện thoại hoặc số cách nó một chữ số), và là mật khẩu tạm: Keycloak bắt đổi ở lần đăng nhập đầu. `roles` (tuỳ chọn, ít nhất một) là tập vai thuộc `farmer`, `officer`, `accountant`; thiếu thì dùng `[role]`, và `role` mặc định `farmer`. Không có trường email. Thêm vai `farmer` thì tạo hoặc nối hồ sơ nông hộ như trước; số điện thoại đã dùng thì 400 `VALIDATION_ERROR`.
 
 **Response:** 201 `{ "data": { "keycloakUserId": "...", "householdId": "...|null", "username": "<phone>", "role": "...", "roles": ["..."], "message": "..." } }`.
 
@@ -1180,9 +1180,11 @@ Mỗi người một dòng. Thêm `roles` (mọi vai người này giữ trong H
 
 Hệ thống thêm và bớt realm role trong Keycloak cho đúng tập này, rồi đồng bộ `htx_memberships`. Thêm `farmer` thì tạo hoặc nối hồ sơ nông hộ; bớt `farmer` thì giữ hồ sơ và lịch sử.
 
+Nâng vai có hệ quả đăng nhập (W3-26): tài khoản chỉ có `farmer` được thêm `officer` hoặc `accountant` thì Keycloak bắt đặt mật khẩu mới ở lần đăng nhập kế (action `UPDATE_PASSWORD`, thay mã PIN), mọi phiên đăng nhập đang mở bị kết thúc và liên kết Telegram, Zalo của người đó bị gỡ (chỉ đánh dấu gỡ liên kết, không xoá tin nhắn; liên kết lại cần đăng nhập web mới); tài khoản đã có vai nhân viên được thêm `accountant` (vai bắt OTP) cũng bị kết thúc phiên để lần đăng nhập kế áp OTP của vai mới. Thứ tự: đặt `UPDATE_PASSWORD`, đổi vai, kết thúc phiên, gỡ liên kết. Nếu một bước lỗi thì vai (cả vai bị bớt) và yêu cầu đổi mật khẩu được trả về như trước; phiên đã kết thúc và liên kết đã gỡ thì không. Route trả 422 `DOMAIN_ERROR` "Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại." Khi cả bước hoàn tác lỗi, route vẫn cố kết thúc phiên và gỡ liên kết một lần nữa rồi trả câu "Không đổi được vai và cũng không hoàn tác được…". Mật khẩu mới do trang đổi mật khẩu của Keycloak giữ theo chính sách mật khẩu của realm (`length(6) and notUsername`), chưa phải 10 ký tự.
+
 **Response:** `{ "data": { "id": "<keycloak id>", "roles": ["manager", "farmer"] } }` (`roles` gồm cả `manager` nếu người đó là Trưởng HTX).
 
-**Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN` (không phải `manager`, hoặc sửa vai của Trưởng HTX khác; một Trưởng HTX sửa được vai phụ của chính mình); 404 `NOT_FOUND` (thành viên không thuộc HTX này); 422 `DOMAIN_ERROR` ("Thành viên phải có ít nhất một vai" khi tập rỗng và người đó không phải Trưởng HTX).
+**Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN` (không phải `manager`, hoặc sửa vai của Trưởng HTX khác; một Trưởng HTX sửa được vai phụ của chính mình); 404 `NOT_FOUND` (thành viên không thuộc HTX này); 422 `DOMAIN_ERROR` ("Thành viên phải có ít nhất một vai" khi tập rỗng và người đó không phải Trưởng HTX; hoặc nâng vai thất bại: "Không đổi được vai lúc này, vai cũ được giữ nguyên. Vui lòng thử lại.", hay "Không đổi được vai và cũng không hoàn tác được. Hãy kiểm tra lại tài khoản này." khi cả bước hoàn tác lỗi).
 
 ### `DELETE /api/members/[id]` (thay đổi GĐ1)
 Thêm: không xoá được Trưởng HTX (403 `FORBIDDEN` "Không thể xóa Trưởng HTX"). Thành viên của HTX khác trả 404 `NOT_FOUND`. Thành công trả `{ "success": true }`.
@@ -1193,9 +1195,9 @@ Tạo HTX và tài khoản Trưởng HTX đầu tiên. **Vai:** `platform_admin`
 **Request:**
 ```json
 { "htx_code": "TC", "name": "HTX Chè Tân Cương", "address": "Thái Nguyên",
-  "manager": { "fullName": "Trần Văn D", "phone": "0987654321", "pin": "secret1" } }
+  "manager": { "fullName": "Trần Văn D", "phone": "0987654321", "pin": "Tra-Xanh-2026" } }
 ```
-`htx_code` khớp `^[A-Z0-9]{2,6}$`; `name` 2 đến 120 ký tự; `address` tuỳ chọn, tối đa 200; `manager.fullName` 2 đến 120; `manager.phone` 10 đến 15 ký tự; `manager.pin` 6 đến 64 ký tự. Nếu tạo tài khoản ở Keycloak lỗi, hồ sơ HTX vừa tạo bị xoá lại.
+`htx_code` khớp `^[A-Z0-9]{2,6}$`; `name` 2 đến 120 ký tự; `address` tuỳ chọn, tối đa 200; `manager.fullName` 2 đến 120; `manager.phone` 10 đến 15 ký tự; `manager.pin` là mật khẩu nhân viên: 10 đến 64 ký tự, không nằm trong danh sách yếu (cùng hàm với `POST /api/members/invite`), và là mật khẩu tạm bắt đổi ở lần đăng nhập đầu. Mật khẩu bị từ chối thì 400 `VALIDATION_ERROR` kèm câu tiếng Việt của lý do, và không tạo HTX nào. Nếu tạo tài khoản ở Keycloak lỗi, hồ sơ HTX vừa tạo bị xoá lại.
 
 **Response:** 201 `{ "data": { "id": "cuid", "htx_code": "TC", "name": "HTX Chè Tân Cương" } }`.
 
@@ -1379,7 +1381,7 @@ CSV UTF-8 có BOM, `phieu-ung-<from>_<to>.csv`. **Vai:** `manager`, `accountant`
 Danh sách 21 ngân hàng nhận tiền. **Vai:** mọi vai của HTX. **Response:** `{ "data": [ { "bin": "970405", "name": "Agribank" } ] }`.
 
 ### `PUT /api/households/[id]/bank`
-Đặt tài khoản nhận tiền của một hộ. **Vai:** `manager`, `accountant`. **Request:** `{ "bank_bin": "970405", "bank_account": "8600201001234", "bank_account_name": "NGUYEN VAN A" }`: `bank_bin` đúng 6 chữ số và có trong `GET /api/banks`; `bank_account` 6 đến 19 chữ số; `bank_account_name` 1 đến 60 ký tự. **Response:** `{ "data": { "bank_bin", "bank_name", "account_masked": "*********1234", "bank_account_name" } }` (không có số đủ). **Errors:** 400 `VALIDATION_ERROR` (kể cả "Ngân hàng không có trong danh sách."); 403 `FORBIDDEN`; 404 `NOT_FOUND`.
+Đặt tài khoản nhận tiền của một hộ. **Vai:** `manager`, `accountant`. **Request:** `{ "bank_bin": "970405", "bank_account": "8600201001234", "bank_account_name": "NGUYEN VAN A" }`: `bank_bin` đúng 6 chữ số và có trong `GET /api/banks`; `bank_account` 6 đến 19 chữ số; `bank_account_name` 1 đến 60 ký tự. **Response:** `{ "data": { "bank_bin", "bank_name", "account_masked": "*********1234", "bank_account_name" } }` (không có số đủ). **Errors:** `401 REAUTH_REQUIRED` khi `auth_time` của phiên (claim của Keycloak, giây) cũ hơn 15 phút hoặc không có (chỉ khi bật `DXOS_MONEY_STEP_UP`; kiểm sau vai và trước mọi ghi); 400 `VALIDATION_ERROR` (kể cả "Ngân hàng không có trong danh sách."); 403 `FORBIDDEN`; 404 `NOT_FOUND`.
 
 ### `GET /api/households/[id]/bank`
 Điền sẵn biểu mẫu tài khoản. **Vai:** `manager`, `accountant`. **Response:** `{ "data": null }` khi hộ chưa khai, nếu không `{ "data": { "bank_bin", "bank_name", "bank_account", "account_masked", "bank_account_name" } }` với `bank_account` là số đủ. **Errors:** 403 `FORBIDDEN`; 404 `NOT_FOUND`.
@@ -1419,10 +1421,10 @@ Chốt kỳ cho cả HTX trong một giao dịch. **Vai:** `manager` (chỉ vai 
 
 Chốt gom mọi phiếu cân và phiếu ứng `VALID` chưa quyết toán đến hết `date_to` (kể cả phiếu trước `date_from`), ghi dòng quyết toán và dòng sổ, đặt kỳ `CLOSED`. **Response:** như `GET /api/settlements/[id]` của kỳ đã chốt.
 
-**Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `PERIOD_CLOSED` (đã chốt); 409 `PERIOD_CHANGED` (số tính lại khác `expected_*`, hoặc phiếu vừa đổi; lỗi có thêm `error.totals` là số mới khi khác `expected_*`, không ghi gì).
+**Errors:** `401 REAUTH_REQUIRED` khi `auth_time` của phiên (claim của Keycloak, giây) cũ hơn 15 phút hoặc không có (chỉ khi bật `DXOS_MONEY_STEP_UP`; kiểm sau vai và trước mọi ghi); 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `PERIOD_CLOSED` (đã chốt); 409 `PERIOD_CHANGED` (số tính lại khác `expected_*`, hoặc phiếu vừa đổi; lỗi có thêm `error.totals` là số mới khi khác `expected_*`, không ghi gì).
 
 ### `POST /api/settlements/[id]/lines/[lineId]/payout`
-Ghi đã trả cho một dòng của kỳ đã chốt. **Vai:** `accountant`, `manager`. **Request:** `{ "method": "TRANSFER" | "CASH", "ref": "..." }` (`ref` tuỳ chọn, tối đa 60 ký tự). Ghi một dòng sổ `PAYOUT` âm bằng `payable_vnd`. **Response:** `{ "data": <dòng quyết toán> }` với `paid_at`, `payment_method`, `payment_ref`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `NOTHING_TO_PAY` (`payable_vnd` bằng 0); 409 `ALREADY_PAID`.
+Ghi đã trả cho một dòng của kỳ đã chốt. **Vai:** `accountant`, `manager`. **Request:** `{ "method": "TRANSFER" | "CASH", "ref": "..." }` (`ref` tuỳ chọn, tối đa 60 ký tự). Ghi một dòng sổ `PAYOUT` âm bằng `payable_vnd`. **Response:** `{ "data": <dòng quyết toán> }` với `paid_at`, `payment_method`, `payment_ref`. **Errors:** `401 REAUTH_REQUIRED` khi `auth_time` của phiên (claim của Keycloak, giây) cũ hơn 15 phút hoặc không có (chỉ khi bật `DXOS_MONEY_STEP_UP`; kiểm sau vai và trước mọi ghi); 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `NOTHING_TO_PAY` (`payable_vnd` bằng 0); 409 `ALREADY_PAID`.
 
 ### `GET /api/settlements/[id]/lines/[lineId]/slip`
 Phiếu quyết toán của một dòng. **Vai:** `manager`, `accountant`, `farmer` (chỉ dòng của hộ gắn với tài khoản mình; dòng của hộ khác trả 404).
