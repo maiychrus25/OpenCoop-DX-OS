@@ -22,6 +22,8 @@ make demo-up OPENTEA_VERSION=1.46.0
 | **LN** (`HTX Vải thiều Lục Ngạn`) | `lychee-orchard` (Go `FROM scratch`) | `manager_ln`, `officer_ln`, `farmer_ln` | Dự phòng hỏi sâu: khóa cách ly PHI & chiếu xạ lô US |
 | **TC** (`HTX Chè Tân Cương`) | `tea-core` + `coop-finance` + AI `A13` | `manager_tc`, `accountant_tc`, `officer_tc`, `farmer_tc` | Dự phòng hỏi sâu: AI đối soát, quyết toán VietQR, `/q/TC-CHE-A3-001` |
 
+**Mã OTP của vai tiền (realm dev nhập mới, từ W3-24):** sau mật khẩu, `manager_*`, `accountant_tc` và `platform_admin` bị hỏi mã OTP; `officer_*` và `farmer_*` không. Các tài khoản này dùng chung một khóa TOTP cố định của realm dev (chỉ dùng để thử; realm production không có): chạy `python3 platform/tests/totp.py` để in mã hiện tại (đổi mỗi 30 giây). Một Keycloak đã chạy từ trước không đổi gì cho đến khi chủ dự án làm tay theo hướng dẫn.
+
 **Kiểm tra 30 giây trước khi bấm giờ:**
 1. Mở sẵn 4 tab: `/login`, `/manager/dashboard` (đăng nhập `manager_st` hoặc `manager_mx`), `/manager/ai` (`manager_tc`), và `/q/TC-CHE-A3-001` (ẩn danh).
 2. Chạy trước `docker compose -f docker/docker-compose.yml exec dxos-agent python -m dxos_agent --once cross-check --htx TC` để đề xuất AI `A13` đã sẵn sàng trong `/manager/ai`.
