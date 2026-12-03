@@ -1518,7 +1518,7 @@ Tồn chè khô: các dòng sản lượng của mẻ `FINISHED` còn kg lớn h
 **Vai:** `officer`, `manager`. **Query:** `status` (`DRAFT`, `READY`, `QR_EXPORTED`), `visibility` (`published` giữ lô `READY` và `QR_EXPORTED`). **Response:** `{ "data": [ { "id", "lot_code", "commodity", "harvest_date", "estimated_weight_kg", "actual_weight_kg", "status", "parcel_count", "created_at" } ] }`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`.
 
 ### `POST /api/lots` (đóng băng)
-Tạo lô từ thửa (`parcel_ids`). Chỉ chạy khi `DXOS_LABS` bật; tắt thì **404 `NOT_FOUND`** ("Tính năng này chưa mở.") trước mọi xử lý khác. **Vai:** `officer`. Khi bật, dạng thân và lỗi như mục "Lots & QR Traceability" ở trên (kèm `certificate_keys` phải nằm dưới thư mục tài liệu của HTX); mã lô `{HTX}-{CROP}-{YYYYMMDD}-{NNN}` đánh dưới khoá tư vấn.
+Tạo lô từ thửa (`parcel_ids`). Chỉ chạy khi `DXOS_LABS` bật; tắt thì **404 `NOT_FOUND`** ("Tính năng này chưa mở.") trước mọi xử lý khác. **Vai:** `officer`. Khi bật, dạng thân và lỗi như mục "Lots & QR Traceability" ở trên (kèm `certificate_keys` phải nằm dưới thư mục tài liệu của HTX và phải là `file_key` của một chứng nhận còn hiệu lực hôm nay của HTX trong sổ chứng nhận (400 `VALIDATION_ERROR` nếu không); khoá đã lưu trên lô trước 1.46.0 vẫn được phục vụ); mã lô `{HTX}-{CROP}-{YYYYMMDD}-{NNN}` đánh dưới khoá tư vấn.
 
 ### `GET /api/lots/[id]`
 **Vai:** `officer`, `manager`. **Response:** `{ "data": { ...tóm tắt lô, "trace": <dữ liệu truy xuất> } }`. Dữ liệu truy xuất của lô từ mẻ có thêm `dry_grade`, `batches[]` (`batch_code`, `processed_on`, `master_name`, `fresh_kg`, `dry_kg`, `recovery_ratio`, `out_of_band`, `grade`, `kg_in_lot`, `ticket_count`, `parcel_codes[]`), `intake[]` (mỗi phiếu nguồn: `parcel_code`, `cycle_label`, `weighed_on`, `net_kg`, `safe_on`; không tên hộ, không mã phiếu) và `certificates[]` (`id`, `kind`, `number`, `issuer`, `issued_on`, `expires_on`, `file_key`, `revoked_at`). **Errors:** 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND`.
@@ -1526,7 +1526,7 @@ Tạo lô từ thửa (`parcel_ids`). Chỉ chạy khi `DXOS_LABS` bật; tắt 
 ### `POST /api/lots/[id]/export-qr` (thay đổi GĐ2)
 Xuất QR, chốt ảnh chụp dữ liệu truy xuất và gắn chứng nhận. **Vai:** `officer`, `manager`.
 
-**Request (tuỳ chọn cả thân):** `{ "certificate_ids": ["cuid"], "certificate_keys": ["para/TC/Certificates/..."] }`. `certificate_ids` tối đa 20; không gửi thì gắn mọi chứng nhận còn hiệu lực của HTX. `certificate_keys` là khoá tệp phải nằm dưới thư mục tài liệu của HTX (400 `VALIDATION_ERROR` nếu sai). Thân sai dạng trả 400, không bao giờ hiểu là "gắn tất cả".
+**Request (tuỳ chọn cả thân):** `{ "certificate_ids": ["cuid"], "certificate_keys": ["para/TC/Certificates/..."] }`. `certificate_ids` tối đa 20; không gửi thì gắn mọi chứng nhận còn hiệu lực của HTX. `certificate_keys` là khoá tệp phải nằm dưới thư mục tài liệu của HTX và phải là `file_key` của một chứng nhận còn hiệu lực hôm nay của HTX trong sổ chứng nhận (400 `VALIDATION_ERROR` nếu không); khoá đã lưu trên lô trước 1.46.0 vẫn được phục vụ. Khoá sai namespace cũng là 400. Thân sai dạng trả 400, không bao giờ hiểu là "gắn tất cả".
 
 Điều kiện: lô `READY`; lô phải có nguồn mẻ (trừ khi `DXOS_LABS` bật); lô có ít nhất một thửa liên kết; không còn lần phun chặn. Lô từ mẻ được kiểm theo từng phiếu nguồn, không kiểm "mỗi thửa có lứa đã hái" như lô từ thửa. Mỗi chứng nhận gửi lên phải thuộc HTX và còn hiệu lực hôm nay, và được kiểm lại dưới khoá dòng khi ghi.
 

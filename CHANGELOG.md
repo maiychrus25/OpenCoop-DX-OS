@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Angle brackets are escaped inside prompt data fences.** `platform/agent/dxos_agent/fence.py` writes `<` and `>` of the fenced JSON as the JSON escapes `\u003c` and `\u003e`, so user text cannot close a fence such as `<<END_DEMAND_JSON>>`; the session summarizer and the strategy agent use it. The JSON the model reads decodes to the same values. Closes #210.
 - **Security fixes that need no owner decision (Wave 2).** Plan `docs/plans/2026-12-03-wave2-security-small-fixes.md`.
   - **App file download URLs live 300 seconds.** The download URL of a mini-app file (`POST /api/internal/app-core/<app>/files/download-url`) now lives 300 seconds, like its upload URL; it lived 3600 seconds.
+  - **Raw certificate keys must be files of valid certificates.** `POST /api/lots` and `POST /api/lots/[id]/export-qr` accept a raw `certificate_keys` entry only when it is the file of a certificate of the caller's cooperative that is valid today (the rule of `certificate_ids`); otherwise 400 `VALIDATION_ERROR`. Lots that already carry other keys keep serving them.
 
 ### Fixed
 
@@ -54,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run the usual steps: `make platform-up` before `make web-up` (loop A), `make demo-up` (loop B) or the release steps of the README (loop C). There is no schema migration in this release.
 - Rollback: put the images (or the checkout) back to 1.45.x; nothing in the schema changed. The Keycloak settings you changed by hand stay, including the rotated secret. On a release package, copy the new `KEYCLOAK_CLIENT_SECRET` into the `docker/.env.local` of the 1.45.x folder before you roll back: the realm keeps the rotated value, and a 1.45.x web with the old value cannot sign anyone in. The audit function: rollback blocks A and B run the 1.45.x `platform-init`, which restores the old `audit.capture_row()`, so from then on new `households` audit events store phone, address and bank fields again; block C leaves the redacting function in place, which 1.45.x accepts (the code that reads `audit.events`, lot verification and the autopilot counts, does not read household fields). Rows already written keep their redacted values. 1.45.x starts Keycloak in `start-dev` mode with the dev realm, which an existing database ignores.
 - **App file download URLs expire after 300 seconds.** A plugin that keeps a `download_url` longer than that must ask `POST /files/download-url` for a new one.
+- **An API client that attached arbitrary document keys as certificates now gets 400.** List the lots that carry such keys with the read-only query in `docs/dev-setup.md`, section 'Kiểm trước go-live'.
 
 ## [1.45.0] - 2026-12-02
 

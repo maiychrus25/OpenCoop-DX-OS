@@ -12,6 +12,7 @@ import { CreateJournalEntryUseCase } from '@/application/journal/CreateJournalEn
 import { ListJournalEntriesUseCase } from '@/application/journal/ListJournalEntriesUseCase'
 import { MinioStorageAdapter } from '@/infrastructure/storage/minio-storage.adapter'
 import { isInDocumentRoot } from '@/domain/document/document-namespace'
+import { localDay } from '@/domain/shared/local-day'
 import * as list from '@/app/api/documents/route'
 import * as url from '@/app/api/documents/url/route'
 import * as upload from '@/app/api/documents/upload/route'
@@ -27,6 +28,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
     htxProfile: { findUnique: jest.fn() },
     lot: { findUnique: jest.fn() },
     parcel: { findUnique: jest.fn() },
+    htxCertificate: { findMany: jest.fn() },
   },
 }))
 jest.mock('@/infrastructure/storage/minio-document.adapter', () => ({ MinioDocumentAdapter: jest.fn() }))
@@ -52,6 +54,15 @@ const uploadRequest = (pathPrefix: string, fileName = 'a.pdf') =>
   new Request('http://localhost/api/documents/upload', { method: 'POST', body: JSON.stringify({ fileName, pathPrefix }) })
 const post = (body: unknown) => new Request('http://localhost/api/x', { method: 'POST', body: JSON.stringify(body) })
 const ctx = { params: Promise.resolve({ id: 'lot-1' }) }
+const today = localDay(new Date())
+const yesterday = localDay(new Date(Date.now() - 86_400_000))
+const FILE = 'para/TC/Certificates/c1-vietgap.pdf'
+const cert = (o: Record<string, unknown> = {}) => ({
+  id: 'c1', htx_profile_id: 'htx-tc', kind: 'VIETGAP', number: 'VG-1', issuer: 'Sở NN&PTNT',
+  issued_on: new Date('2026-01-01T00:00:00Z'), expires_on: new Date(`${today}T00:00:00Z`), scope_note: null,
+  file_key: FILE, file_name: 'vietgap.pdf', file_mime: 'application/pdf', file_size: 1, revoked_at: null, revoke_reason: null, ...o,
+})
+const lotBody = (keys: string[]) => ({ crop: 'Chè', harvest_date: '2026-01-01', parcel_ids: ['p1'], certificate_keys: keys })
 
 // Creating a lot from parcels is frozen behind DXOS_LABS (phase 2); these tests exercise that old path.
 const labsBefore = process.env.DXOS_LABS
@@ -65,6 +76,7 @@ beforeEach(() => {
   mock(prisma.htxProfile.findUnique).mockResolvedValue({ id: 'htx-tc', htx_code: 'TC', name: 'HTX TC', crop_types: [] })
   mock(prisma.lot.findUnique).mockResolvedValue({ htx_profile_id: 'htx-tc' })
   mock(prisma.parcel.findUnique).mockResolvedValue({ household: { htx_profile_id: 'htx-tc' } })
+  mock(prisma.htxCertificate.findMany).mockResolvedValue([])
   mock(MinioDocumentAdapter).mockImplementation(() => storage)
   mock(ExportQrUseCase).mockImplementation(() => ({ execute: exportExecute }))
   mock(CreateLotUseCase).mockImplementation(() => ({ execute: createExecute }))
@@ -136,6 +148,7 @@ describe('certificate keys stay inside the namespace of the caller', () => {
     expect(exportExecute).not.toHaveBeenCalled()
   })
   test('export-qr accepts keys of the caller', async () => {
+    mock(prisma.htxCertificate.findMany).mockResolvedValue([cert({ file_key: 'para/TC/ok.pdf' })])
     expect((await exportQr.POST(post({ certificate_keys: ['para/TC/ok.pdf'] }), ctx)).status).toBe(200)
     expect(exportExecute.mock.calls[0].slice(0, 2)).toEqual(['lot-1', ['para/TC/ok.pdf']])
   })
@@ -147,6 +160,38 @@ describe('certificate keys stay inside the namespace of the caller', () => {
     const body = { crop: 'Chè', harvest_date: '2026-01-01', parcel_ids: ['p1'], certificate_keys: ['para/LB/x.pdf'] }
     expect((await lots.POST(post(body), {})).status).toBe(400)
     expect(createExecute).not.toHaveBeenCalled()
+  })
+})
+
+describe('raw certificate keys must be files of valid certificates of the HTX (02j)', () => {
+  const body = async (r: Response) => (await r.json()).error.code
+  test('certificate keys that are not a valid registry file of the HTX are refused', async () => {
+    mock(prisma.htxCertificate.findMany).mockResolvedValue([cert()])
+    const res = await exportQr.POST(post({ certificate_keys: ['para/TC/Projects/x.pdf'] }), ctx)
+    expect(res.status).toBe(400)
+    expect(await body(res)).toBe('VALIDATION_ERROR')
+    expect(exportExecute).not.toHaveBeenCalled()
+    expect((await lots.POST(post(lotBody(['para/TC/Projects/x.pdf'])), {})).status).toBe(400)
+    expect(createExecute).not.toHaveBeenCalled()
+  })
+  test('a revoked or expired certificate file key is refused', async () => {
+    for (const row of [cert({ revoked_at: new Date() }), cert({ expires_on: new Date(`${yesterday}T00:00:00Z`) })]) {
+      mock(prisma.htxCertificate.findMany).mockResolvedValue([row])
+      expect((await exportQr.POST(post({ certificate_keys: [FILE] }), ctx)).status).toBe(400)
+    }
+    expect(exportExecute).not.toHaveBeenCalled()
+  })
+  test('the file key of a valid certificate is accepted', async () => {
+    mock(prisma.htxCertificate.findMany).mockResolvedValue([cert()])
+    expect((await exportQr.POST(post({ certificate_keys: [FILE] }), ctx)).status).toBe(200)
+    expect(exportExecute.mock.calls[0].slice(0, 2)).toEqual(['lot-1', [FILE]])
+    expect(prisma.htxCertificate.findMany).toHaveBeenCalledWith({ where: { htx_profile_id: 'htx-tc' } })
+    expect((await lots.POST(post(lotBody([FILE])), {})).status).toBe(201)
+  })
+  test('export-qr without certificate_keys never queries the registry', async () => {
+    expect((await exportQr.POST(post({}), ctx)).status).toBe(200)
+    expect((await exportQr.POST(post({ certificate_keys: [] }), ctx)).status).toBe(200)
+    expect(prisma.htxCertificate.findMany).not.toHaveBeenCalled()
   })
 })
 
@@ -226,6 +271,12 @@ describe('the public certificate route signs only keys of the owning HTX', () =>
     mock(prisma.lot.findUnique).mockResolvedValue(lot(['para/TC/x.pdf']))
     expect((await get('para/TC/x.pdf')).status).toBe(302)
     expect(signCertificate).toHaveBeenCalledWith('para/TC/x.pdf', 3600)
+  })
+  test('a legacy key stored before the registry check still redirects, with no registry lookup', async () => {
+    mock(prisma.lot.findUnique).mockResolvedValue(lot(['para/TC/Projects/old.pdf']))
+    expect((await get('para/TC/Projects/old.pdf')).status).toBe(302)
+    expect(signCertificate).toHaveBeenCalledWith('para/TC/Projects/old.pdf', 3600)
+    expect(prisma.htxCertificate.findMany).not.toHaveBeenCalled()
   })
 })
 

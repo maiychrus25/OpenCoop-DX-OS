@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { NotFoundError, ValidationError } from '@/domain/errors'
+import type { CertificatePort } from '@/domain/certificate/ports/CertificatePort'
+import { localDay } from '@/domain/shared/local-day'
 
 // Object keys are flat, so an encoded or relative step is refused rather than resolved.
 const UNSAFE = /[\\\0]|%2e|%2f|%5c/i
@@ -55,5 +57,20 @@ export function assertJournalPhotoKey(key: string | undefined, htxCode: string):
 export function assertCertificateKeys(keys: string[] | undefined, htxCode: string): void {
   if (keys?.some((key) => !isInDocumentRoot(key, htxCode))) {
     throw new ValidationError('certificate_keys must belong to your HTX')
+  }
+}
+
+/** A raw key attached to a lot must also be the file of a certificate of the HTX that is valid today; keys already stored are not re-checked. */
+export async function assertAttachableCertificateKeys(
+  keys: string[] | undefined,
+  tenant: { htxCode: string; htxProfileId: string },
+  certificates: Pick<CertificatePort, 'validForLot'>,
+): Promise<void> {
+  assertCertificateKeys(keys, tenant.htxCode)
+  if (!keys?.length) return
+  const found = await certificates.validForLot(tenant.htxProfileId, null, localDay(new Date()))
+  const files = new Set('ok' in found ? found.ok.map((row) => row.file_key) : [])
+  if (keys.some((key) => !files.has(key))) {
+    throw new ValidationError('certificate_keys must be files of valid certificates of your HTX')
   }
 }
