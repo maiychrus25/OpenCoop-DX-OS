@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { NotFoundError } from '@/domain/errors'
 import * as items from '@/app/api/input-items/route'
@@ -164,6 +165,40 @@ describe('ledger reads', () => {
     expect((await householdLedger.GET(new Request('http://x'), ctx('hh-1'))).status).toBe(403)
     signIn('officer')
     expect((await householdLedger.GET(new Request('http://x'), ctx('hh-1'))).status).toBe(403)
+  })
+})
+
+describe('money step-up on the bank route', () => {
+  const nowSeconds = () => Date.now() / 1000
+  afterEach(() => { delete process.env.DXOS_MONEY_STEP_UP })
+
+  it('flag off: an old sign-in still stores the account and auth() is never read', async () => {
+    signIn('accountant')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 86_400 })
+    expect((await putBank(bankBody)).status).toBe(200)
+    expect(ledger.setBank).toHaveBeenCalledTimes(1)
+    expect(auth).not.toHaveBeenCalled()
+  })
+
+  it('PUT bank answers 401 REAUTH_REQUIRED when auth_time is older than the limit, and writes nothing', async () => {
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    signIn('accountant')
+    for (const session of [{ authTime: nowSeconds() - 16 * 60 }, {}, null]) {
+      ;(auth as jest.Mock).mockResolvedValue(session)
+      const res = await putBank(bankBody)
+      expect(res.status).toBe(401)
+      expect((await res.json()).error.code).toBe('REAUTH_REQUIRED')
+    }
+    expect(ledger.setBank).not.toHaveBeenCalled()
+    expect(guard.household).not.toHaveBeenCalled()
+  })
+
+  it('flag on: a sign-in within fifteen minutes stores the account as before', async () => {
+    process.env.DXOS_MONEY_STEP_UP = 'true'
+    signIn('accountant')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 14 * 60 })
+    expect((await putBank(bankBody)).status).toBe(200)
+    expect(ledger.setBank).toHaveBeenCalledTimes(1)
   })
 })
 

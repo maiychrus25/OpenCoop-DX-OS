@@ -195,6 +195,8 @@ services:
       DXOS_AGENT_PROVIDER: ${DXOS_AGENT_PROVIDER:-ollama}
       # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
+      # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
+      DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
