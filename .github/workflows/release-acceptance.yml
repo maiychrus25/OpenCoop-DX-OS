@@ -387,6 +387,44 @@ jobs:
             "SELECT string_agg(op, ',' ORDER BY id) FROM audit.events WHERE table_name = 'households' AND row_id = (SELECT row_id FROM audit.events WHERE table_name = 'households' AND op = 'INSERT' AND new_data ->> 'name' = 'Probe Household 147')")"
           if [ "$TRAIL" = "INSERT,UPDATE" ]; then echo "PASS the step-up probe household has exactly the events INSERT, UPDATE"; else echo "FAIL the step-up probe household has the events '$TRAIL', expected INSERT,UPDATE"; exit 1; fi
 
+      # One more READY lot of TC for the document classification probe (needs release-lots.sql, loaded above); re-runnable.
+      - name: Load the document classification lot fixture
+        shell: bash
+        run: |
+          docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/tests/fixtures/release-doc-classification.sql
+
+      # Document classification (issue #280), after the step-up probe: the web is recreated again with ONLY DXOS_DOC_CLASSIFICATION=1. The value comes from
+      # this command's environment (Compose interpolation) and is not stored, so the step-up flag of the step before is gone again: both flags
+      # are checked inside the container. It runs after the step-up probe so that probe, its audit check and the manifest keep their own stack state.
+      - name: Browser probes (release project, document classification)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          # Recreating the web drops the container's logs of the step-up probe: keep them first (scrubbed and uploaded below).
+          docker logs opentea-web > "$RUNNER_TEMP/web-before-docclass.log" 2>&1 || true
+          DXOS_DOC_CLASSIFICATION=1 docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          # The flags inside the container: print these two variables only, never the environment.
+          [ "$(docker exec opentea-web printenv DXOS_DOC_CLASSIFICATION)" = "1" ] || { echo "::error::DXOS_DOC_CLASSIFICATION is not 1 in the web container"; exit 1; }
+          [ -z "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP || true)" ] || { echo "::error::DXOS_MONEY_STEP_UP leaked into the document classification step"; exit 1; }
+          echo "PASS DXOS_DOC_CLASSIFICATION is 1 and DXOS_MONEY_STEP_UP is empty in the web container"
+          set -a; source ../../docker/.env.local; set +a
+          npx playwright test --project=release --reporter=list release-doc-classification 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          # The spec has no database access. Its five label writes (certificate SECRET, PUBLIC, INTERNAL, INTERNAL again; Areas file SECRET)
+          # must leave exactly four events (the repeated INTERNAL adds none), all by a signed-in user as `user:<id>`, two of them for files
+          # that had no label before. The stack is fresh per run, so no earlier event of this kind exists.
+          EVENTS="$(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
+            "SELECT count(*) || '|' || count(*) FILTER (WHERE actor ~ '^user:.+') || '|' || count(*) FILTER (WHERE new_data ->> 'previous_classification' IS NULL) FROM audit.events WHERE op = 'document.classification.changed'")"
+          if [ "$EVENTS" = "4|4|2" ]; then echo "PASS the label writes left exactly 4 document.classification.changed events, all with a user actor, 2 first labels"; else echo "FAIL document.classification.changed events (total|user actor|first label) were '$EVENTS', expected 4|4|2"; exit 1; fi
+
       - name: Collect compose logs
         if: always()
         run: |
@@ -402,7 +440,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt web-before-stepup.log release-manifest.json; do
+          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt web-before-stepup.log web-before-docclass.log release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -429,6 +467,7 @@ jobs:
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
             ${{ runner.temp }}/web-before-stepup.log
+            ${{ runner.temp }}/web-before-docclass.log
             ${{ runner.temp }}/release-manifest.json
             apps/web/test-results/
           if-no-files-found: warn
