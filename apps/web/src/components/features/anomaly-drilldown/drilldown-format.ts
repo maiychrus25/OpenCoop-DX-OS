@@ -28,8 +28,9 @@ export const DATA_STATUS_LABEL = { real: 'Số thật', synthetic: 'Dữ liệu 
 
 export const OWNER_ROLE_LABEL = { accountant: 'kế toán', officer: 'cán bộ' } as const
 
-const EVIDENCE_LABEL: Record<string, string> = { 'app_tea.fresh_leaf_tickets': 'Phiếu cân', 'app_tea.processing_batches': 'Mẻ sao' }
-export const evidenceLabel = (table: string): string => EVIDENCE_LABEL[table] ?? table
+/** What the evidence ids are: the numerator's records of the signal ("phiếu hủy" or "mẻ lệch dải"). */
+const EVIDENCE_NOUN: Record<AnomalySignal, string> = { 'ticket.void_rate': 'phiếu hủy', 'batch.out_of_band_rate': 'mẻ lệch dải' }
+export const evidenceNoun = (signal: AnomalySignal): string => EVIDENCE_NOUN[signal]
 
 /** The signals a role may read, in the order the domain lists them (SIGNAL_ROLES is the one list). */
 export const signalsFor = (role: 'manager' | 'accountant' | 'officer'): AnomalySignal[] =>
@@ -43,7 +44,8 @@ export function percentText(fraction: number): string {
 /** The comparison sentence for two rates, in plain words; the difference is in percentage points, one decimal. */
 export function comparisonSentence(current: number, baseline: number): string {
   const tenths = (Math.round(current * 1000) - Math.round(baseline * 1000)) / 10
-  if (tenths === 0) return 'Khoảng này bằng khoảng trước.'
+  // Equal only after rounding to one decimal: the sentence says so, rather than claiming the rates are identical.
+  if (tenths === 0) return 'Hai khoảng có tỷ lệ như nhau khi làm tròn đến một chữ số thập phân.'
   const size = Math.abs(tenths).toFixed(1).replace('.', ',')
   return `Khoảng này ${tenths > 0 ? 'cao hơn' : 'thấp hơn'} ${size} điểm phần trăm so với khoảng trước.`
 }
