@@ -31,7 +31,7 @@ def postgres_nodes():
 
 
 def test_the_list_of_moved_tables_is_read_from_the_schema_file():
-    assert len(moved_tables()) == 48
+    assert len(moved_tables()) == 50
 
 
 def _table_value(params):

@@ -157,6 +157,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/data-quality/issues',
     'POST /api/data-quality/issues/[id]/acknowledge',
     'POST /api/data-quality/issues/[id]/resolve',
+    // The HPDI-Mini self-assessment (WP03-03): a web wizard behind DXOS_HPDI_ASSESSMENT, not a chat action.
+    'GET /api/assessments/hpdi-mini',
+    'POST /api/assessments/hpdi-mini',
+    'PUT /api/assessments/hpdi-mini/[id]/response',
+    'POST /api/assessments/hpdi-mini/[id]/submit',
+    'GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
