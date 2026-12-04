@@ -47,6 +47,9 @@ const SIGNAL_TEXT: Record<AnomalySignal, { confounders: string[]; owner_role: 'a
   },
 }
 
+/** The one place that names who owns the verification of a signal. */
+export const ownerRoleOf = (signal: AnomalySignal): 'accountant' | 'officer' => SIGNAL_TEXT[signal].owner_role
+
 export type DayWindow = { from: string; to: string }
 export type Counts = { numerator: number; denominator: number }
 /** A value's rows; the denominator is null for a dimension that has none of its own. */
