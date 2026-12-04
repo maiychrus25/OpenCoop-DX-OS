@@ -16,6 +16,9 @@ import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { isActionHubEnabled } from '@/lib/flags/action-hub'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -43,8 +46,9 @@ export default async function AccountantDashboard() {
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
   const userId = session.user.id ?? ''
   const hpdiMiniOn = isHpdiAssessmentEnabled()
+  const actionHubOn = isActionHubEnabled()
   if (profileId && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} hpdiMini={hpdiMiniOn && userId ? await loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined} />
+    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} hpdiMini={hpdiMiniOn && userId ? await loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined} actionHubOn={actionHubOn} />
   }
   const [board, cards, hpdiMini] = await Promise.all([
     profileId ? loadDirectorBoard(profileId, new Date(), 'accountant') : null,
@@ -55,6 +59,7 @@ export default async function AccountantDashboard() {
   return (
     <div className={kit.page}>
       <PageHeader icon={<Scale size={28} />} title={`Xin chào, ${session.user.name || 'Kế toán'}`} description="Tiền của HTX: búp thu hôm nay, giá, số tiền phải trả xã viên và cảnh báo về tiền." />
+      {actionHubOn && <ActionHubPanel kpiRow />}
       {board ? (
         <DirectorBoardView board={board} role="accountant" />
       ) : (
@@ -62,7 +67,7 @@ export default async function AccountantDashboard() {
           <EmptyState icon={<Scale size={32} />} title="Chưa có Hợp tác xã để hiển thị bảng điều hành." />
         </div>
       )}
-      {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
+      {hpdiMini !== undefined && (actionHubOn ? <HpdiVitalityFrame state={hpdiMini} /> : <HpdiMiniCard state={hpdiMini} />)}
       <AppCards cards={cards} />
     </div>
   )
