@@ -45,6 +45,27 @@ for (const viewport of viewports) {
       await expect(page.getByText('Gọi lại hộ chè Tuyết Mai', { exact: false })).toBeVisible()
       await shootLayout(page, 'schedule-agenda', 'agenda')
       await expectNoOverflow(page)
+
+      // The scenery is the one fixed ::before layer on the page: found by its computed style, not its class, so CSS-module hashing does not matter.
+      // A visibility or hit test cannot see this defect (the layer has pointer-events: none), so the heading's own pixels are compared.
+      await heading.scrollIntoViewIfNeeded()
+      const sceneryCount = await page.evaluate(() => {
+        const hosts = Array.from(document.querySelectorAll('div')).filter((el) => {
+          const style = getComputedStyle(el, '::before')
+          return style.position === 'fixed' && style.content !== 'none'
+        })
+        hosts.forEach((el) => el.setAttribute('data-scenery-probe', ''))
+        return hosts.length
+      })
+      expect(sceneryCount).toBe(1)
+      const box = await heading.boundingBox()
+      expect(box).not.toBeNull()
+      const withScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
+      await page.addStyleTag({ content: '[data-scenery-probe]::before { display: none !important; }' })
+      const sceneryDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('[data-scenery-probe]')!, '::before').display)
+      expect(sceneryDisplay).toBe('none')
+      const withoutScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
+      expect(Buffer.compare(withScenery, withoutScenery)).toBe(0)
     })
   }
 }
