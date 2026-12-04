@@ -183,6 +183,40 @@ maybe('agent budget: reservation, repeated finish and unknown cost on real Postg
     }
   })
 
+  // Red when: an unknown-cost run is counted as 0 or as money in the spike sums, or the windows move (24 h and the 7 days before them).
+  it('recentSpend counts measured cost only, in the last 24 hours and in the seven days before them', async () => {
+    const at = async (hoursAgo: number, cost: number | null) => {
+      const id = await startRun('openai')
+      await patch(id, { status: 'ok', provider: 'openai', model: cost === null ? 'mystery-model' : 'gpt-5-mini', external_calls: 1, cost_estimate_usd: cost })
+      await prisma.$executeRawUnsafe(`UPDATE platform.agent_runs SET finished_at = now() - ($2 || ' hours')::interval WHERE id = $1::uuid`, id, String(hoursAgo))
+    }
+    await at(1, 0.5) // last 24 h
+    await at(2, null) // unknown cost: in neither sum
+    await at(30, 1) // baseline
+    await at(24 * 7, 2) // baseline (inside the 8 days)
+    await at(24 * 9, 5) // older than 8 days: in neither sum
+    expect(await repo.recentSpend(HTX, new Date())).toEqual({ last24h: 0.5, baseline: 3 })
+    expect(await repo.recentSpend(OTHER, new Date())).toEqual({ last24h: 0, baseline: 0 })
+  })
+
+  // Red when: a queued budget alert leaves no audit event, leaves two, or two racing finishes queue the alert twice.
+  it('a budget alert row and its audit event are written together, once, however many callers race', async () => {
+    const { PrismaTelegramRepository } = require('@/infrastructure/db/telegram/PrismaTelegramRepository')
+    const telegram = new PrismaTelegramRepository()
+    const key = `budget:${HTX}:2026-11:80`
+    const since = new Date(Date.now() - 3600 * 1000)
+    const rows = [{ htxCode: HTX, chatId: '1', op: 'send' as const, text: 'x', purpose: 'health' as const, healthKey: key }]
+    const audit = { op: 'agent.budget.alert', subject: HTX, details: { htx_code: HTX, threshold: 80, month: '2026-11', spent: 8.2, limit: 10 }, since }
+    try {
+      await Promise.all([telegram.enqueue(rows, audit), telegram.enqueue(rows, audit), telegram.enqueue(rows, audit)])
+      const queued = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM platform.telegram_outbox WHERE health_key = $1`, key)
+      const events = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM audit.events WHERE op = 'agent.budget.alert' AND row_id = $1`, HTX)
+      expect([queued[0].n, events[0].n]).toEqual([1, 1])
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.telegram_outbox WHERE health_key = $1`, key)
+    }
+  })
+
   // Red when: an internal-only cooperative reaches warn or exhausted through reservations.
   it('an internal model never reserves, however many runs are going', async () => {
     for (let i = 0; i < 5; i++) await startRun('ollama')
