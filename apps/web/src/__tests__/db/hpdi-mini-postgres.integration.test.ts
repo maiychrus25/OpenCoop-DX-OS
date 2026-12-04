@@ -161,6 +161,23 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
        VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', 200, 100, 100, 600, 2, '{}', '{}', 0, '${'c'.repeat(64)}', 'synthetic', now(), 'u', $3)`, htx, raw[0].id, s1.id)).toMatch(/23505[\s\S]*\(supersedes_id\)/)
   })
 
+  it('HP09: a cooperative with no plugin drafts and publishes; another cooperative cannot read its snapshot', async () => {
+    const htx = (await prisma.htxProfile.create({ data: { name: 'HTX hpdi zero', address: 'x', crop_types: [], enabled_packs: [], htx_code: `HZ${run.slice(-6)}` } })).id
+    const other = await newHtx()
+    expect((await prisma.htxProfile.findUniqueOrThrow({ where: { id: htx } })).enabled_packs).toEqual([])
+    const a = await repo.startCollecting(htx, 'u1')
+    await expect(repo.putResponse(htx, a.id, response('u1'))).resolves.toEqual({ rowVersion: 2 })
+    const s = await repo.publish(htx, a.id, 2, snapshot())
+    expect(s).toMatchObject({ htxProfileId: htx, assessmentId: a.id, respondentCount: 1 })
+    const id = (s as { id: string }).id
+    await expect(repo.snapshotById(htx, id)).resolves.toMatchObject({ id })
+    await expect(repo.snapshotById(other, id)).resolves.toBeNull()
+    await expect(repo.latestSnapshot(other)).resolves.toBeNull()
+    // The other cooperative can neither answer nor publish this assessment id.
+    await expect(repo.putResponse(other, a.id, response('u9'))).resolves.toBe('not_found')
+    await expect(repo.publish(other, a.id, 2, snapshot())).resolves.toBe('not_found')
+  })
+
   it('snapshot FK refuses another cooperative\'s assessment id (composite FK)', async () => {
     const [htx, other] = [await newHtx(), await newHtx()]
     const a = await repo.startCollecting(htx, 'u1')
