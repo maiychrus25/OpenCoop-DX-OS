@@ -50,6 +50,19 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 22. Thẻ KPI của Action Hub đọc bảng giám đốc đang có, kèm nguồn gốc dữ liệu; **không đọc sổ chỉ số** (PO mục 11: sổ chỉ số chỉ chạy bóng, không lên Dashboard; test kiến trúc `metric-shadow-isolation` giữ điều đó).
 23. Hai công tắc mới `DXOS_ACTION_HUB` và `DXOS_DX_JOURNEY`, mặc định tắt. DX Journey không bao giờ tự cài plugin và không sinh khuyến nghị bằng LLM.
 
+### 1.5. Phán quyết thêm trong lúc làm (sau 20:00)
+
+24. **Chế độ kỹ thuật của chatbot chỉ gọi mô hình khi có ít nhất một đoạn tài liệu truy xuất được.** Chỉ có ghi chú "tài liệu không đọc được" thì vẫn từ chối. Nếu sai: người dùng không còn được báo trong chat rằng một bản quét không đọc được.
+25. **"Bằng chứng" của WP05-04** (chờ câu hỏi 3): giao lại phải chọn một mã lý do trong danh sách cố định (`absence`, `workload`, `wrong_person`, `role_change`, `left_cooperative`), không nhận chữ tự do; hoàn thành phải có `outcome_vi` 1..300 ký tự (theo CHECK của cột đang có, không phải 500 như bản giao việc). Cả hai chỉ áp dụng khi `DXOS_STAFF_TASK_HANDOVER` bật; không thêm công tắc. **Hệ quả:** bật công tắc đó khi màn hình chưa gửi lý do và kết quả thì nút "Xong" và hộp giao lại hiện tại sẽ bị từ chối 400; lát này chỉ vào nhánh ứng viên cùng lúc với lát màn hình My Work.
+26. **Lát bất thường (WP18-02) chỉ làm hai tín hiệu** (tỉ lệ phiếu cân bị huỷ, tỉ lệ mẻ ngoài khoảng), sau công tắc mới `DXOS_ANOMALY_DRILLDOWN`. Không kết luận "bất thường", không nêu nguyên nhân, không dự báo; so sánh = cùng công thức trên khoảng liền trước dài bằng nhau; dưới mẫu tối thiểu thì không tính tỉ lệ; không chia theo hộ; không có số tiền.
+27. **Mô hình `general`: kiểm băm đạt thì nạp, không đạt thì không phục vụ** (503 kèm lý do), không có chế độ "nạp nhưng gắn nhãn chưa kiểm", **không sau công tắc** vì đây là kiểm toàn vẹn. Hệ quả triển khai: bản cài nhận mã mới mà giữ thư mục `ai-models/` cũ thiếu `general/registry.json` sẽ mất chẩn đoán bằng mô hình chung cho tới khi cập nhật thư mục (tệp có trong kho và trong gói phát hành). Xem câu hỏi 15.
+28. **Xoá ghi chú nhanh là lưu trữ, không xoá cứng** (không mở thêm đường xoá nào trước khi có chặn theo lệnh giữ). Hệ quả: chữ của một ghi chú chưa xoá được; lát xoá/lưu giữ sau này phải tính bảng `platform.user_quick_notes`.
+29. **Bước quét bí mật báo nhầm.** Từ 20:10 mọi lượt CI đỏ ở bước gitleaks. Nguyên nhân đã xác định bằng một lượt chẩn đoán (nhánh tạm `ci/w6-diag-gitleaks-verbose`, lượt 47342645987, đã xoá nhánh): luật `generic-api-key` bắt dòng khai báo trường `key` của một thẻ chỉ số ở `apps/web/src/domain/action-hub/kpi-cards.ts:37`, commit `62a988e0` của nhánh `feat/w6-action-hub-read`. Đó là tên một thẻ KPI, không phải bí mật. Vì bước quét đọc mọi commit của mọi nhánh, một nhánh làm đỏ tất cả. Không thêm gì vào `.gitleaksignore` (lệnh PO). Trường được đổi tên `key` → `id` trong nhánh. Commit cũ vẫn còn trên nhánh: gỡ nó cần viết lại lịch sử nhánh (đẩy đè), việc này **chưa làm** và chờ lời PO (câu hỏi 14). Cho tới lúc đó bước quét bí mật vẫn đỏ ở mọi lượt, các job khác không bị ảnh hưởng.
+30. **Nhật ký lượt bị từ chối (WP13-02):** `POST /api/lots` từ chối `WITHDRAWAL_NOT_PASSED` bằng `DomainError` thường, nên mã được đọc từ tiền tố của thông báo để vẫn ghi sự kiện; câu trả lời giữ nguyên `DOMAIN_ERROR`. Chi tiết sự kiện chỉ nhận id đúng dạng cuid. Không ghi: lượt từ chối khi thực thi đề xuất của tác tử, thao tác trên Telegram, route gọi bằng token dịch vụ không có phiên người dùng.
+31. **Chặn xoá theo lệnh giữ (phán quyết 20) phải nguyên tử:** kiểm lệnh giữ và xoá trong cùng một câu lệnh hoặc cùng một giao dịch có khoá, để một lệnh giữ đặt đúng lúc đó không bị lọt. Khi không đọc được lệnh giữ thì giữ dữ liệu và báo cho người dùng. Tắt `DXOS_DATA_LIFECYCLE` thì đường xoá không hỏi lệnh giữ (câu hỏi 13).
+32. **Câu kết quả của việc (`staff_tasks.outcome_vi`) bị che trong nhật ký kiểm toán** (`audit.redact_row`), migration `20261204081100`, xếp sau và dựng trên migration ghi chú `20261204081000` vì cả hai thay cùng hai hàm kiểm toán. Mọi migration sau này thay hai hàm đó phải bắt đầu từ thân mới nhất.
+33. **Nguồn gốc dữ liệu trên Action Hub:** bản cài demo thì mọi mục là `synthetic`; ngoài ra việc và phiếu chăm sóc mang cột của chính nó (trống là `insufficient_evidence`), đề xuất, cảnh báo và thẻ có giá trị là `real`, thẻ không có giá trị là `insufficient_evidence`.
+
 ## 2. Câu hỏi cần PO quyết (đang dùng lựa chọn chặt hơn)
 
 | # | Câu hỏi | Đang tạm làm |
@@ -66,24 +79,36 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 10 | **WP22-04:** ai được duyệt một yêu cầu xoá và chứng minh danh tính chủ thể thế nào; xử lý bản sao lưu; có đóng dấu chìm lên file xuất không; lịch lưu giữ. | Chỉ làm cơ chế (sổ yêu cầu, chặn theo lệnh giữ, xuất theo phân loại); quản lý duyệt; không dấu chìm; không số ngày. |
 | 11 | **WP08-02 / WP10-02:** ngưỡng "cũ" của thẻ KPI; nội dung hàng đợi của nông hộ; cái gì được tính là bằng chứng trục P và D. | Chưa làm các phần phụ thuộc. |
 | 12 | **WP20-02:** chatbot từ chối khi không có ngữ cảnh là mặc định, không công tắc (phán quyết 17). PO có muốn một công tắc không? | Không công tắc. |
+| 13 | **WP22-04, lệnh giữ khi công tắc tắt:** khi `DXOS_DATA_LIFECYCLE` tắt, đường xoá có vẫn phải hỏi lệnh giữ không? Ghi chú trong `createLegalHoldPort` nói lệnh giữ "không bao giờ mở khi lỗi", còn nguyên tắc chung là tắt công tắc thì không gì đổi. | Tắt công tắc thì không hỏi lệnh giữ (không thêm truy vấn, không thêm kiểu lỗi mới cho đường xoá đang chạy). |
+| 14 | **Bước quét bí mật (phán quyết 29):** PO cho phép viết lại lịch sử của riêng nhánh chưa gộp `feat/w6-action-hub-read` (đẩy đè) để gỡ commit bị báo nhầm, hay cho thêm đúng một dòng vào `.gitleaksignore`? | Chưa làm cả hai; bước quét bí mật đỏ ở mọi lượt CI. |
+| 15 | **WP20-02, mô hình `general`:** chấp nhận kiểm băm không sau công tắc (phán quyết 27), kèm việc bản cài phải có `ai-models/general/registry.json`? | Có, không công tắc. |
 
-## 3. Trạng thái lúc 20:00 ngày 2026-12-04
+## 3. Trạng thái lúc 20:30 ngày 2026-12-04
 
-- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. Chưa PR nào được mở. **Chưa mã nào của Wave 6 được gộp, chưa mã nào được kiểm trên Postgres thật.**
+- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. **Chưa PR lát nào được mở, chưa mã nào của Wave 6 được gộp, chưa lát nào có kết quả CI trên Postgres thật.**
 - Khảo sát: xong cả bốn làn (chỉ đọc).
+- **Bước quét bí mật đỏ ở mọi lượt CI** vì một dòng báo nhầm (phán quyết 29, câu hỏi 14). Các job khác chạy bình thường.
+- Mỗi lát: Sonnet viết, người điều phối đọc diff, Opus duyệt độc lập, sửa theo vòng, duyệt lại phần sửa, rồi mới chạy CI trên đúng commit.
 
-| Làn | Lát | Nhánh | Trạng thái |
-|---|---|---|---|
-| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | đang làm |
-| 3 | Chatbot từ chối khi không có ngữ cảnh, bỏ nguồn bịa | `fix/w6-chatbot-abstain-no-context` | đang làm |
-| 1, 2, 3, 4 | Các lát còn lại | chưa tạo | chưa bắt đầu |
+| Làn | Lát | Nhánh | Đầu nhánh | Duyệt | CI |
+|---|---|---|---|---|---|
+| 3 | Chatbot từ chối khi không có ngữ cảnh | `fix/w6-chatbot-abstain-no-context` | `592af1b2` | đạt sau 1 vòng sửa | lượt 47341086205 đang chạy; bước quét bí mật đỏ (báo nhầm) |
+| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | `2fe7aa8c` | đạt sau 1 vòng sửa | lượt 47343196527 đang chờ |
+| 3 | Ghim băm mô hình `general` | `feat/w6-disease-general-pin` | `ac601cc1` | đạt sau 2 vòng sửa | lượt 47343428946 đang chờ (pytest chưa từng chạy ở máy người viết) |
+| 1 | Sổ ghi chú nhanh | `feat/w6-notes-store` | `6329003b` | đạt sau 1 vòng sửa | lượt 47344013471 đang chờ |
+| 2 | Nhật ký lượt bị từ chối | `feat/w6-rejection-audit` | `f11dc62e` | đạt sau 1 vòng sửa | lượt 47344286180 đang chờ |
+| 3 | Chặn xoá theo lệnh giữ | `feat/w6-hold-guard-delete-paths` | `dc0b0524` | **phải sửa** (kiểm và xoá chưa nguyên tử; bộ test Postgres sai một kỳ vọng) | chưa chạy |
+| 4 | Action Hub (đọc) | `feat/w6-action-hub-read` | `be024e7d` | **phải sửa** (kế toán không thấy yêu cầu tiền đang chờ của mình; nguồn gốc dữ liệu ghi cứng `real`) | chưa chạy |
+| 1 | My Work: liên kết nguồn, lý do giao lại, kết quả | `feat/w6-mywork-evidence` | `d813e354` | **phải sửa** (câu kết quả lọt vào nhật ký kiểm toán; khẳng định "không ai bị bỏ việc" chưa đúng) | chưa chạy |
+| 2 | Khoan sâu hai tín hiệu bất thường | `feat/w6-anomaly-drilldown` | `e4d1a885` | **phải sửa** (nguồn gốc dữ liệu do người gọi tự khai; số "phần đóng góp" có thể bị đọc thành đổ lỗi cho một người) | chưa chạy |
 
-- Chưa bắt đầu: toàn bộ làn 1 và làn 4; ghi nhận lượt bị từ chối, hồi quy U03–U06, bất thường KPI (làn 2); bộ đánh giá chatbot, đơn vị xác định, ghim mô hình `general`, sổ yêu cầu chủ thể dữ liệu, chặn theo lệnh giữ, xuất theo phân loại, bộ test âm P0 (làn 3).
+- Chưa bắt đầu: ghi chú thành việc, bộ nối lịch, hàng đợi chăm sóc, liên kết SOP, test luồng U07 (làn 1); thử lại cân trong phiên, hồi quy U03–U06, test hợp đồng tắt plugin U11, nối hành động cho bất thường (làn 2); bộ đánh giá chatbot, đơn vị xác định, sổ yêu cầu chủ thể dữ liệu và route, xuất theo phân loại, bộ test âm P0 (làn 3); DX Journey, toàn bộ màn hình (làn 4).
+- Chỗ các lát chạm cùng tệp, phải gỡ khi dựng nhánh ứng viên: danh sách công tắc (manifest, tệp env mẫu, compose), dòng export của `scripts/db-integration.sh`, `pack-paths.test.ts`, bảng `telegram/coverage.ts`, hai hàm kiểm toán (phán quyết 32).
 - Cần người thật, không làm được bằng mã: UAT U03–U06, U07, U08, U11, U13; thử nghiệm với người dùng chính của WP06-03; chữ ký Growth Gate của WP10-03; số đo độ trễ và chi phí trên mô hình thật.
 
 ## 4. Lỗ hổng đã biết, chưa xử lý
 
-- Issue #254 còn mở (phán quyết 5).
+- Issue #254 còn mở (phán quyết 5). Lượt chẩn đoán Builder Smoke ở repo UI (47337360262, đã giải phóng thêm đĩa) vẫn hết giờ ở bước "Builder Smoke Test": dung lượng đĩa không phải nguyên nhân (hoặc không phải nguyên nhân duy nhất).
 - `BulletinView.tsx` dùng cùng nhãn nguồn `'Dữ liệu hệ thống'` cho bản tin; ngoài phạm vi WP20-02, chưa sửa.
 - Các đường xoá đang chạy hôm nay (xoá tin nhắn khi huỷ liên kết, dọn 90 ngày, dọn 7 ngày, xoá nhật ký, xoá thửa, xoá ảnh) chưa hỏi lệnh giữ pháp lý cho tới khi lát của phán quyết 20 được gộp và công tắc được bật.
 - Bộ phân loại của mô-đun xuất dùng tên `RESTRICTED`, phân loại tài liệu dùng `SECRET`; chưa thống nhất.
