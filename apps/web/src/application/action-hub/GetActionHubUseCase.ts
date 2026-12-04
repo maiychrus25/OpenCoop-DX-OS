@@ -53,7 +53,7 @@ export interface ActionHubSources {
   careTickets(caller: HubCaller): Promise<{ tickets: HubCareTicket[]; more: boolean }>
   /** The tea director board: the only tea reader of the hub. */
   board(caller: HubCaller, now: Date): Promise<DirectorBoard>
-  /** The adopted strategy plan of a season for the caller's cooperative, or null. Only a manager's read asks for it. */
+  /** The adopted strategy plan of a season for the caller's cooperative, or null. Asked at most once per request: for a manager's items, or for an officer's or accountant's own tasks. */
   adoptedPlan(htxCode: string, season: string): Promise<StrategyPlan | null>
   careEnabled(): boolean
   /** A demo installation: all of its content is synthetic. */

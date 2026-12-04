@@ -333,10 +333,24 @@ describe('GetActionHubUseCase: goal name (goalLabelVi)', () => {
   })
 
   it.each(['officer', 'accountant'] as const)('%s: a failed plan read gives null labels and the same answer otherwise', async (role) => {
-    const failed = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => { throw new Error('db down') }) }), caller(role))
+    jest.mocked(logger.error).mockClear()
+    const throwing = jest.fn(async () => { throw new Error('db down') })
+    const failed = await run(mineWithGoal({ adoptedPlan: throwing }), caller(role))
     const healthy = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => null) }), caller(role))
     expect(failed).toEqual(healthy)
     expect(labels(failed)).toEqual({ a: null, x: null, n: null })
+    expect(throwing).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith('Action hub goal names failed', { error: expect.any(Error) })
+    expect(logger.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('manager: the name on every item, also a keyed task of another user in the accept scope', async () => {
+    const s = sources({
+      tasks: jest.fn(async (_c, scope) => (scope === 'accept' ? [task('o', { goal_key: 'g_a', assignee_ref: 'user:u-2', awaiting_acceptance: true })] : [])),
+      adoptedPlan: jest.fn(async () => plan),
+    })
+    const hub = await run(s, caller('manager'))
+    expect(Object.fromEntries(hub.blocks[1].items.map((i) => [i.id, i.goalLabelVi]))).toEqual({ o: 'Tăng sản lượng' })
   })
 
   it('a failed plan read gives null labels and one log line; the rest equals the healthy answer without labels', async () => {
