@@ -49,12 +49,16 @@ describe('C1: every source names the tables of one pack', () => {
     expect(findSource('northstar.settlement_line_ok_rate')).toContain('member_settlements')
   })
 
-  it('a list source qualifies its first table only: every bare name after it is a table of the same pack (app_tea)', () => {
-    const appTea = new Set(['fresh_leaf_tickets', 'input_advances', 'member_ledger_entries', 'member_settlements'])
-    for (const id of ['payable.open_total_vnd', 'settlement.line_first_pass_rate']) {
-      const bare = findSource(id).replace(/app_tea\./, '').split(',').map((s) => s.trim())
-      expect(bare.every((t) => appTea.has(t))).toBe(true)
+  it('a list source qualifies its first table only: every bare name after it is a table of the same pack, for every source that names more than one', () => {
+    const appTea = new Set(['fresh_leaf_tickets', 'input_advances', 'member_ledger_entries', 'member_settlements', 'settlement_periods'])
+    const lists = METRIC_CATALOG.filter((m) => m.source.includes(','))
+    expect(lists.map((m) => m.id).sort()).toEqual(['payable.open_total_vnd', 'period_closed_on_time_rate', 'settlement.line_first_pass_rate'])
+    for (const m of lists.filter((x) => x.id !== 'period_closed_on_time_rate')) {
+      // The names after the first are bare tables of the pack. period_closed_on_time_rate lists columns of one table, so it is checked apart below.
+      const bare = m.source.replace(/app_tea\./, '').split(',').map((t) => t.trim())
+      expect({ id: m.id, ok: bare.every((t) => appTea.has(t)) }).toEqual({ id: m.id, ok: true })
     }
+    expect(findSource('period_closed_on_time_rate')).toMatch(/^app_tea\.settlement_periods\.closed_at, date_to$/)
   })
 
   function findSource(id: string): string {
@@ -85,21 +89,25 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
   const proposals = G.proposals.filter((p) => p.decided_at && ['approved', 'sent_to_staff_app', 'executed', 'failed', 'rejected'].includes(p.status) && p.channel !== 'autopilot' && new Date(p.decided_at).getTime() >= new Date(G.as_of).getTime() - 28 * DAY_MS)
 
   const calls: string[] = []
+  const asked: string[] = []
   const source: MetricSource = {
     leafBetween: async (_h, from, to) => { calls.push(`leaf:${from.toISOString()}|${to.toISOString()}`); return { net_kg: E['leaf_day_2026-11-20'].net_kg, amount_vnd: big(E['leaf_day_2026-11-20'].amount_vnd), tickets: E['leaf_day_2026-11-20'].tickets } },
     ticketCounts: async () => E.ticket_void_rate_period_P1,
     closedUnpaidVnd: async () => big(E.payable_closed_unpaid_vnd),
-    openPayableInputs: async () => ({ closedUnpaidVnd: big(E.payable_closed_unpaid_vnd), households }),
+    openPayableInputs: async (_h, day) => { asked.push(`openPayable:${day}`); return { closedUnpaidVnd: big(E.payable_closed_unpaid_vnd), households } },
     periodLines: async () => ({ period_id: 'p-1', status: 'CLOSED', date_from: G.period.date_from, date_to: G.period.date_to, total_vnd: big(E.period_total_payable_vnd.all), paid_vnd: big(E.period_total_payable_vnd.paid) }),
     periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: true, lines: G.lines.map(lineFacts) }),
     periodsEnding: async () => [closing],
     periodsClosedSince: async () => [closing],
     agentEnabled: async () => true,
-    humanDecisions: async () => ({ decided: proposals.length, approved: proposals.filter((p) => p.status !== 'rejected').length }),
+    humanDecisions: async (_h, from, to) => { asked.push(`decisions:${from.toISOString()}|${to.toISOString()}`); return { decided: proposals.length, approved: proposals.filter((p) => p.status !== 'rejected').length } },
   }
   const AS_OF = new Date(G.as_of)
   const DAY = { from: '2026-11-20', to: '2026-11-20' }
   const P15 = { from: G.period.date_to, to: G.period.date_to }
+  // Four pins (leaf.net_kg, leaf.amount_vnd, payable.closed_unpaid_vnd, settlement.period_total_vnd) are passed through from the fake source: they pin
+  // only which field the reader takes. The method of those four (the SQL sums) is locked by `db/metrics-postgres.integration.test.ts`, and the kg and
+  // VND spelling through the real source by the Postgres suite of this contract (C3).
   // One case per active entry: who reads, the scope and the window, and the value pinned by hand or by the fixture.
   // Hand arithmetic where the fixture has no single number: period_closed_on_time_rate@1 of P1 (last day 2026-11-15, K = 3): deadline
   // 2026-11-15 00:00+07 + 4 days = 2026-11-18T17:00Z; P1 closed 2026-11-16T03:00Z is before it, so 1 on time of 1 period = 1.0000.
@@ -170,6 +178,23 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
       }
     })
 
+    it('the reader selects by id and version: an active leaf.net_kg@2 with no formula is refused, not computed with the version 1 formula', async () => {
+      let Reader!: typeof MetricReader
+      jest.isolateModules(() => {
+        jest.doMock('@/domain/metrics/catalog', () => {
+          const real = jest.requireActual('@/domain/metrics/catalog') as typeof import('@/domain/metrics/catalog')
+          const v2 = { ...real.METRIC_CATALOG.find((m) => m.id === 'leaf.net_kg')!, version: 2 }
+          const catalog = [...real.METRIC_CATALOG, v2]
+          return { ...real, METRIC_CATALOG: catalog, findMetric: (id: string, version: number) => catalog.find((m) => m.id === id && m.version === version) }
+        })
+        Reader = require('@/application/metrics/MetricReader').MetricReader
+      })
+      jest.dontMock('@/domain/metrics/catalog')
+      calls.length = 0
+      await expect(new Reader(source).read({ htxProfileId: 'syn-htx', role: 'manager' }, 'leaf.net_kg', 2, 'htx', DAY, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_NOT_READABLE' })
+      expect(calls).toEqual([]) // the source was never asked
+    })
+
     it('a deprecated formula is registered but never computed', async () => {
       for (const m of METRIC_CATALOG.filter((x) => x.status === 'deprecated')) {
         await expect(new MetricReader(source).read({ htxProfileId: 'syn-htx', role: 'manager' }, m.id, m.version, 'htx', null, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_NOT_READABLE' })
@@ -212,6 +237,15 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
       // Across a year: 2026-12-31T17:00Z is 2027-01-01 00:00 VN, so the window is New Year's Eve.
       expect(await window(new Date('2026-12-31T17:00:00.000Z'))).toMatchObject({ period: { from: '2026-12-31', to: '2026-12-31' } })
       expect(vnDayOf(new Date('2026-12-02T16:59:59.999Z'))).toBe('2026-12-02')
+    })
+
+    it('the two instants that follow the clock are cut at UTC+7: the approval window is 28 days to as_of, the open payable day is the VN day before as_of', async () => {
+      asked.length = 0
+      const read = (id: string) => new MetricReader(source).read({ htxProfileId: 'syn-htx', role: 'manager' }, id, 1, 'htx', null, AS_OF, 'synthetic')
+      await read('ai.proposal_approval_rate')
+      await read('payable.open_total_vnd')
+      // as_of 2026-11-29T17:00Z is 2026-11-30 00:00 VN: the last millisecond before it is on the VN day 2026-11-29.
+      expect(asked).toEqual(['decisions:2026-11-01T17:00:00.000Z|2026-11-29T17:00:00.000Z', 'openPayable:2026-11-29'])
     })
 
     it('the on-time deadline is the end of the last day plus K days, across a month, a year and a leap February, to the millisecond', () => {
