@@ -133,3 +133,15 @@ def test_the_client_treats_404_as_the_switch_being_off_and_raises_any_other_stat
             assert exc.status_code == status
         else:
             raise AssertionError(f"status {status} was swallowed")
+
+
+def test_extra_result_keys_are_tolerated_and_issues_are_logged(caplog):
+    issue = {"rule_id": "DQ-VAL-06", "metric_id": "leaf.net_kg", "scope": "htx"}
+
+    with caplog.at_level(logging.INFO, logger="dxos_agent"):
+        assert run_metric_snapshots(FakeGateway([{**RESULT, "issues_filed": [issue], "future_key": 1}]), DailySchedule(AT), NOW, "real")["issues_filed"] == [issue]
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert warnings == ["Metric snapshot: 1 data quality issue(s) filed for a manager to resolve"]
+        caplog.clear()
+        run_metric_snapshots(FakeGateway([RESULT]), DailySchedule(AT), NOW, "real")  # an older web: no key, no warning
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
