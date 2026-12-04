@@ -13,7 +13,7 @@ import { AGENT_REGISTRY, mayPropose } from '@/domain/agent/agent-registry'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { Proposal } from '@/domain/agent/proposal'
 import { ASSIGNEE_ROLE_MESSAGE, doneWhenOf, REQUESTER_ONLY_MESSAGE, THIN_EVIDENCE_MESSAGE } from '@/domain/anomaly/verify-task'
-import { DomainError, NotFoundError, ValidationError } from '@/domain/errors'
+import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
 const voidRate = jest.fn()
@@ -37,7 +37,9 @@ const counts = (current: [number, number], baseline: [number, number]) => ({
   drivers: [{ dimension: 'void_reason', value: 'Nhập nhầm', current: { numerator: current[0], denominator: current[1] }, baseline: { numerator: baseline[0], denominator: baseline[1] } }], evidenceIds: ['t1'],
 })
 
+// Today in Vietnam is 2026-12-05: the clock is fixed, so no test depends on the day it runs.
 beforeEach(() => {
+  jest.useFakeTimers({ now: new Date('2026-12-05T05:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
   jest.clearAllMocks()
   delete process.env.DXOS_DEMO_REALM
   voidRate.mockResolvedValue(counts([6, 50], [4, 100]))
@@ -45,6 +47,8 @@ beforeEach(() => {
   usersStrictWithRoles.mockResolvedValue([{ kind: 'user', ref: 'user:acc1', name: 'Kế toán Hoa', role: 'accountant' }])
   createForHypothesis.mockResolvedValue({ outcome: 'created', taskId: 'task-1' })
 })
+
+afterEach(() => jest.useRealTimers())
 
 describe('staff.task.verify: what the kind is', () => {
   it('is low risk, a user-origin manager request, never automatic, private to its requester, web only', () => {
@@ -159,6 +163,21 @@ describe('staff.task.verify: execute is the fence', () => {
     expect(createForHypothesis).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['a window ending today', { to: '2026-12-05' }],
+    ['a window of 93 days', { from: '2026-09-02', to: '2026-12-03' }],
+    ['a window upside down', { from: '2026-12-03', to: '2026-11-20' }],
+  ])('re-checks the window itself: %s writes nothing', async (_name, over) => {
+    await expect(staffTaskVerifyAction.execute({ ...payload, ...over }, me, ctx(asRequester('u1')))).rejects.toThrow(ValidationError)
+    expect(createForHypothesis).not.toHaveBeenCalled()
+    expect(voidRate).not.toHaveBeenCalled()
+  })
+
+  it.each([['yesterday (Vietnam)', '2026-12-04'], ['61 days ahead', '2027-02-04']])('re-checks the due day itself: %s writes nothing', async (_name, due_date) => {
+    await expect(staffTaskVerifyAction.execute({ ...payload, due_date }, me, ctx(asRequester('u1')))).rejects.toThrow(ValidationError)
+    expect(createForHypothesis).not.toHaveBeenCalled()
+  })
+
   it('refuses a cooperative without the tea pack, with no query', async () => {
     await expect(staffTaskVerifyAction.execute(payload, { ...me, enabledPacks: ['other-pack'] }, ctx(asRequester('u1')))).rejects.toThrow(new DomainError(THIN_EVIDENCE_MESSAGE))
     expect(voidRate).not.toHaveBeenCalled()
@@ -204,9 +223,10 @@ describe('staff.task.verify through the real decide use case', () => {
   })
 
   it('an accountant and an officer cannot decide it', async () => {
-    for (const role of ['accountant', 'officer'] as const) {
+    // An accountant never learns the kind exists (404); an officer is told it may not decide it (403).
+    for (const [role, error] of [['accountant', NotFoundError], ['officer', ForbiddenError]] as const) {
       const { repo, outcome } = decide(base, { ...me, role })
-      await expect(outcome).rejects.toThrow()
+      await expect(outcome).rejects.toThrow(error)
       expect(repo.claim).not.toHaveBeenCalled()
     }
     expect(createForHypothesis).not.toHaveBeenCalled()

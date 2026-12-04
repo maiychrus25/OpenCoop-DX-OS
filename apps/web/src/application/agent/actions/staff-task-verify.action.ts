@@ -2,17 +2,18 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { z } from 'zod'
-import { DomainError } from '@/domain/errors'
-import { ANOMALY_SIGNALS, SIGNAL_ROLES } from '@/domain/anomaly/drilldown'
+import { DomainError, ValidationError } from '@/domain/errors'
+import { ANOMALY_SIGNALS, SIGNAL_ROLES, validateWindow } from '@/domain/anomaly/drilldown'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import {
-  ASSIGNEE_ROLE_MESSAGE, doneWhenOf, hypothesisIdOf, REQUESTER_ONLY_MESSAGE, THIN_EVIDENCE_MESSAGE, VERIFY_TASK_KIND, VERIFY_TASK_SOURCE_KIND, verifyTitleOf,
+  ASSIGNEE_ROLE_MESSAGE, doneWhenOf, hypothesisIdOf, isDueDayAllowed, REQUESTER_ONLY_MESSAGE, THIN_EVIDENCE_MESSAGE, VERIFY_TASK_KIND, VERIFY_TASK_SOURCE_KIND, verifyTitleOf,
 } from '@/domain/anomaly/verify-task'
 import { AnomalyDrilldownUseCase } from '@/application/anomaly/AnomalyDrilldownUseCase'
 import { PrismaAnomalySource } from '@/infrastructure/db/anomaly/PrismaAnomalySource'
 import { PostgresVerifyTaskRepository } from '@/infrastructure/db/anomaly/PostgresVerifyTaskRepository'
 import { PrismaStaffSyncRepository } from '@/infrastructure/db/agent/PrismaStaffSyncRepository'
 import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
+import { vnDayOf } from '@/domain/shared/local-day'
 import { isDemoInstallation } from '@/lib/flags/two-person-money'
 import type { ActionDefinition } from '../action-catalog'
 import { isRealDay } from '../campaign/vn-day'
@@ -80,6 +81,10 @@ export const staffTaskVerifyAction: ActionDefinition<StaffTaskVerifyPayload> = {
       throw new DomainError(REQUESTER_ONLY_MESSAGE)
     }
     if (!ctx?.proposalId) throw new Error('staff.task.verify needs the proposal id')
+    // Defence in depth: the route checked both already; nothing else may reach here with a window or a day it would have refused.
+    const today = vnDayOf(new Date())
+    validateWindow(payload.from, payload.to, today)
+    if (!isDueDayAllowed(payload.due_date, today)) throw new ValidationError('INVALID_DUE_DATE')
     const assignee = parseAssigneeRef(payload.assignee_ref)
     if (assignee.kind !== 'user') throw new DomainError(ASSIGNEE_ROLE_MESSAGE)
     // The signal's role rule: the manager may open a task only for a signal the manager may read.
