@@ -143,7 +143,7 @@ export class PrismaHpdiMiniAssessmentRepository implements HpdiMiniAssessmentRep
         ORDER BY s.created_at DESC, s.id LIMIT 1`
       // The snapshot freezes exactly what the assessment stored, never a caller's copy.
       const frozen = closed[0].responses
-      // Two publishes racing on the same latest snapshot: the unique supersedes_id lets one in and refuses the other (P2002, the caller answers 409).
+      // Two publishes racing on the same latest snapshot: the unique supersedes_id lets one in and refuses the other (a unique violation, mapped to ConflictError ASSESSMENT_SUPERSEDED).
       const rows = await tx.$queryRawUnsafe<RawSnapshot[]>(
         `INSERT INTO core.assessment_snapshots (htx_profile_id, assessment_id, mode, mini_method_id, formula_method_id, p_tenths, d_tenths, i_tenths, h_tenths, level,
            answers, responses, respondent_count, input_hash, data_status, assessed_at, published_by, supersedes_id)
