@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/Button'
 import { SegmentedFilter } from '@/components/ui/SegmentedFilter'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
+import type { HandoverReasonCode } from '@/domain/agent/ports/StaffTaskRepository'
 import { ReassignDialog } from './ReassignDialog'
 import { TaskTextDialog } from './TaskTextDialog'
-import { formatDueDate, isOverdue, sourceLabel, STATUS_LABEL } from './task-format'
+import { formatDueDate, isOverdue, SOURCE_LINK_LABEL, sourceLabel, STATUS_LABEL } from './task-format'
 import styles from './staff-tasks.module.css'
 import type { StaffTaskItem, TaskStatus } from './types'
 
@@ -22,7 +23,7 @@ const PILL_CLASS: Record<TaskStatus, string> = { open: styles.pillOpen, in_progr
 type Scope = 'mine' | 'all'
 type View = 'active' | 'done' | 'accept'
 type RowAction = 'start' | 'done' | 'accept'
-type TextAction = 'submit' | 'reject'
+type TextAction = 'submit' | 'reject' | 'done'
 interface Failure { message: string; stale: boolean }
 interface Dialog { kind: TextAction; task: StaffTaskItem }
 
@@ -36,8 +37,15 @@ async function errorMessage(response: Response): Promise<string> {
   return json?.error?.message || ACTION_FAILED
 }
 
-/** The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative and at the tasks awaiting acceptance). */
-export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer' | 'accountant'; viewerId: string }) {
+/**
+ * The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative and at the tasks awaiting acceptance).
+ * `handoverEnabled` is DXOS_STAFF_TASK_HANDOVER read by the server page: on, "Xong" asks for the result and "Giao lại" for a reason.
+ */
+export function StaffTaskPanel({ role, viewerId, handoverEnabled = false }: {
+  role: 'manager' | 'officer' | 'accountant'
+  viewerId: string
+  handoverEnabled?: boolean
+}) {
   const [scope, setScope] = useState<Scope>('mine')
   const [view, setView] = useState<View>('active')
   const [tasks, setTasks] = useState<StaffTaskItem[] | null>(null)
@@ -142,12 +150,13 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
   }
 
   /** Resolves to null when the task moved, or the message the dialog shows. */
-  async function reassign(task: StaffTaskItem, assigneeRef: string): Promise<string | null> {
+  async function reassign(task: StaffTaskItem, assigneeRef: string, reasonCode?: HandoverReasonCode): Promise<string | null> {
     try {
+      const body = handoverEnabled ? { assignee_ref: assigneeRef, reason_code: reasonCode } : { assignee_ref: assigneeRef }
       const response = await fetch(`/api/staff-tasks/${task.id}/reassign`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assignee_ref: assigneeRef }),
+        body: JSON.stringify(body),
       })
       if (!response.ok) return await errorMessage(response)
       setReassigning(null)
@@ -215,7 +224,8 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
                     </span>
                     {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
                     {accepting && <span>Người nộp: {task.assignee_name}</span>}
-                    {task.conversation_href && <Link href={task.conversation_href} className={styles.link}>Mở hội thoại</Link>}
+                    {task.source_ref && <Link href={task.source_ref.href} className={styles.link}>{SOURCE_LINK_LABEL[task.source_ref.kind]}</Link>}
+                    {task.conversation_href && task.conversation_href !== task.source_ref?.href && <Link href={task.conversation_href} className={styles.link}>Mở hội thoại</Link>}
                   </div>
                   {scope === 'all' && !accepting && task.no_acceptor === true && (
                     <p className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
@@ -237,7 +247,9 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(task, 'start')}>Bắt đầu</Button>
                   )}
                   {!accepting && task.status !== 'done' && !task.needs_acceptance && (
-                    <Button size="sm" isLoading={busy} onClick={() => act(task, 'done')}>Xong</Button>
+                    handoverEnabled
+                      ? <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'done', task })}>Xong</Button>
+                      : <Button size="sm" isLoading={busy} onClick={() => act(task, 'done')}>Xong</Button>
                   )}
                   {!accepting && canSubmit && (
                     <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'submit', task })}>Nộp kết quả</Button>
@@ -252,7 +264,25 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
           })}
         </ul>
       )}
-      {reassigning && <ReassignDialog task={reassigning} onClose={() => setReassigning(null)} onSubmit={(ref) => reassign(reassigning, ref)} />}
+      {reassigning && (
+        <ReassignDialog
+          task={reassigning}
+          handoverEnabled={handoverEnabled}
+          onClose={() => setReassigning(null)}
+          onSubmit={(ref, reasonCode) => reassign(reassigning, ref, reasonCode)}
+        />
+      )}
+      {dialog?.kind === 'done' && (
+        <TaskTextDialog
+          task={dialog.task}
+          title="Xong việc"
+          label="Kết quả"
+          submitLabel="Xong việc"
+          counter
+          onClose={() => setDialog(null)}
+          onSubmit={(text) => sendText(dialog.task, 'done', { outcome_vi: text })}
+        />
+      )}
       {dialog?.kind === 'submit' && (
         <TaskTextDialog
           task={dialog.task}
