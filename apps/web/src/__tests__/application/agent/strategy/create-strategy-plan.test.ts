@@ -24,7 +24,7 @@ function body(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function build(opts: { insert?: { id: string } | null; runOwned?: boolean } = {}) {
+function build(opts: { insert?: { id: string } | null; runOwned?: boolean; otherAgentRun?: boolean } = {}) {
   let stored: StrategyPlan | null = null
   const plans = {
     insertDraftIfNone: jest.fn(async (input) => {
@@ -43,10 +43,10 @@ function build(opts: { insert?: { id: string } | null; runOwned?: boolean } = {}
   const proposals = { create: jest.fn(async () => ({ id: 'prop-1' })), createdSince: jest.fn(async () => false) }
   const loaders = { strategy_plans: jest.fn(async () => (stored ? strategyPlanValues(stored) : null)) }
   const figures = jest.fn(async () => lastYear)
-  const runOwned = jest.fn(async () => opts.runOwned ?? true)
+  const runOwned = jest.fn(async (_htx: string, _run: string, agent?: string) => (opts.otherAgentRun ? agent === undefined : opts.runOwned ?? true))
   const goals = jest.fn(async () => [...CORE_GOAL_DEFS, ...TEA_GOAL_DEFS, SHRIMP])
   const uc = new CreateStrategyPlanUseCase({ plans, proposals, loaders, figures, runOwned, goals } as never)
-  return { uc, plans, proposals, figures }
+  return { uc, plans, proposals, figures, runOwned }
 }
 
 describe('CreateStrategyPlanUseCase (contract C6)', () => {
@@ -149,6 +149,14 @@ describe('CreateStrategyPlanUseCase (contract C6)', () => {
     await expect(
       uc.execute('TC', createStrategyPlanSchema.parse(body({ run_id: '00000000-0000-4000-8000-0000000000c1' })))
     ).rejects.toThrow(ValidationError)
+    expect(plans.insertDraftIfNone).not.toHaveBeenCalled()
+  })
+
+  it('refuses a run recorded under another agent', async () => {
+    const { uc, plans, runOwned } = build({ otherAgentRun: true })
+    const runId = '00000000-0000-4000-8000-0000000000c1'
+    await expect(uc.execute('TC', createStrategyPlanSchema.parse(body({ run_id: runId })))).rejects.toThrow('RUN_AGENT_MISMATCH')
+    expect(runOwned).toHaveBeenLastCalledWith('TC', runId, 'strategy')
     expect(plans.insertDraftIfNone).not.toHaveBeenCalled()
   })
 })

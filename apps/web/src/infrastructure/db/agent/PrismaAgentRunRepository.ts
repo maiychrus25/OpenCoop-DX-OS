@@ -81,12 +81,13 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
     return rows[0]?.total ?? 0
   }
 
-  async existsForHtx(htxCode: string, id: string): Promise<boolean> {
+  async existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean> {
     const rows = await prisma.$queryRaw<{ id: string }[]>`
       SELECT id::text AS id
       FROM platform.agent_runs
       WHERE id = ${id}::uuid
         AND htx_code = ${htxCode}
+        AND (${agent ?? null}::text IS NULL OR agent = ${agent ?? null})
       LIMIT 1
     `
     return rows.length > 0

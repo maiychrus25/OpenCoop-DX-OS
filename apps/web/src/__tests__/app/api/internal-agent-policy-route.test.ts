@@ -20,7 +20,7 @@ jest.mock('@/infrastructure/db/agent/PrismaProposalRepository', () => ({
   PrismaProposalRepository: jest.fn().mockImplementation(() => ({ create, createdSince: jest.fn(async () => false) })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAutopilotRepository', () => ({ PrismaAutopilotRepository: jest.fn() }))
-jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({ PrismaAgentRunRepository: jest.fn() }))
+jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({ PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ existsForHtx: async () => true })) }))
 jest.mock('@/application/telegram/telegram-services', () => ({ notifyProposalCreated: jest.fn(async () => undefined) }))
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn(async () => ({ sub: 'sa', azp: 'dxos-agent-st', htxCode: 'ST', roles: ['agent'] })) }))
 
@@ -43,7 +43,7 @@ const shrimp: AgentAppRecord = {
 const body = (amount_kg: number) => {
   const payload = { amount_kg }
   const row = { table: 'app:shrimp-farm', id: 'A1', sha256: sha256Hex(canonicalJson(payload)) }
-  return { agent: 'app:shrimp-farm', kind: 'app.shrimp-farm.record_feeding', payload, reason_vi: 'Cho ăn', evidence: { rows: [row], sha256: evidenceDigest([row]) } }
+  return { run_id: '00000000-0000-4000-8000-0000000000d1', agent: 'app:shrimp-farm', kind: 'app.shrimp-farm.record_feeding', payload, reason_vi: 'Cho ăn', evidence: { rows: [row], sha256: evidenceDigest([row]) } }
 }
 const post = (b: unknown) => postProposal(new Request('http://web/api/internal/agent/proposals', { method: 'POST', body: JSON.stringify(b) }), undefined)
 
