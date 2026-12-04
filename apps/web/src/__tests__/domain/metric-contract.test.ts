@@ -192,11 +192,19 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
       expect({ state: r.state, value: r.value, version: r.version, published: r.published }).toEqual({ state: c.state, value: c.value, version: c.version ?? 1, published: false })
     })
 
-    it('MetricReader refuses every id@version+1 and does not guess a formula for it', async () => {
-      for (const m of METRIC_CATALOG) {
-        const next = new MetricReader(source).read({ htxProfileId: 'syn-htx', role: 'manager' }, m.id, m.version + 1, 'htx', DAY, AS_OF, 'synthetic')
+    it('MetricReader refuses one version above the highest version of every id and does not guess a formula for it', async () => {
+      const highest = new Map<string, number>()
+      for (const m of METRIC_CATALOG) highest.set(m.id, Math.max(highest.get(m.id) ?? 0, m.version))
+      // The loop can never run on nothing: one probe per distinct id of the catalog.
+      expect(highest.size).toBe(new Set(METRIC_CATALOG.map((m) => m.id)).size)
+      expect(highest.size).toBeGreaterThan(0)
+      let probed = 0
+      for (const [id, version] of Array.from(highest)) {
+        const next = new MetricReader(source).read({ htxProfileId: 'syn-htx', role: 'manager' }, id, version + 1, 'htx', DAY, AS_OF, 'synthetic')
         await expect(next).rejects.toBeInstanceOf(NotFoundError)
+        probed += 1
       }
+      expect(probed).toBe(highest.size)
     })
 
     it('the reader selects by id and version: an active leaf.net_kg@2 with no formula is refused, not computed with the version 1 formula', async () => {
