@@ -7,8 +7,9 @@ import { logger } from '@/lib/logger'
 
 const KEY = 'para/TC/Areas/Journal/2026/a.jpg'
 const storage = { uploadDocument: jest.fn(), downloadDocument: jest.fn(), deleteDocument: jest.fn() }
-const heldCodes = jest.fn()
-const store = () => new TelegramPhotoStore(storage as never, heldCodes)
+// The guard stands in for ifNotHeld: it runs the action unless the cooperative is held.
+const guard = jest.fn()
+const store = () => new TelegramPhotoStore(storage as never, guard)
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -25,7 +26,7 @@ describe('TelegramPhotoStore.delete and the legal hold', () => {
     await store().delete(KEY)
     await store().delete('not-a-para-key')
     expect(storage.deleteDocument).toHaveBeenCalledTimes(2)
-    expect(heldCodes).not.toHaveBeenCalled()
+    expect(guard).not.toHaveBeenCalled()
   })
 
   describe('switch on', () => {
@@ -34,14 +35,14 @@ describe('TelegramPhotoStore.delete and the legal hold', () => {
     })
 
     it('no hold on the cooperative of the key: deletes', async () => {
-      heldCodes.mockResolvedValue(new Set())
+      guard.mockImplementation(async (_code: string, action: () => Promise<void>) => (await action(), true))
       await store().delete(KEY)
-      expect(heldCodes).toHaveBeenCalledWith(undefined, ['TC'])
+      expect(guard).toHaveBeenCalledWith('TC', expect.any(Function))
       expect(storage.deleteDocument).toHaveBeenCalledWith(KEY)
     })
 
     it('a hold on that cooperative: the object stays and the log says why', async () => {
-      heldCodes.mockResolvedValue(new Set(['TC']))
+      guard.mockResolvedValue(false)
       await expect(store().delete(KEY)).resolves.toBeUndefined()
       expect(storage.deleteDocument).not.toHaveBeenCalled()
       expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('legal hold'), expect.anything())
@@ -50,12 +51,18 @@ describe('TelegramPhotoStore.delete and the legal hold', () => {
     it('a key with no cooperative in it: not deleted (fail closed), logged', async () => {
       await store().delete('loose/a.jpg')
       expect(storage.deleteDocument).not.toHaveBeenCalled()
-      expect(heldCodes).not.toHaveBeenCalled()
+      expect(guard).not.toHaveBeenCalled()
       expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('cooperative'), expect.anything())
     })
 
+    it('the object store failing is still the caller\'s error, as without the switch', async () => {
+      guard.mockImplementation(async (_code: string, action: () => Promise<void>) => (await action(), true))
+      storage.deleteDocument.mockRejectedValue(new Error('s3 down'))
+      await expect(store().delete(KEY)).rejects.toThrow('s3 down')
+    })
+
     it('the hold lookup fails: not deleted (fail closed), logged', async () => {
-      heldCodes.mockRejectedValue(new Error('db down'))
+      guard.mockRejectedValue(new Error('db down'))
       await expect(store().delete(KEY)).resolves.toBeUndefined()
       expect(storage.deleteDocument).not.toHaveBeenCalled()
       expect(logger.error).toHaveBeenCalled()

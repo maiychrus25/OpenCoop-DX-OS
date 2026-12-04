@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { ParcelPort } from '@/domain/farm/ports/ParcelPort'
-import { assertDeleteAllowed, type DeleteHold } from '@/application/governance/delete-hold-guard'
+import type { DeleteHold } from '@/domain/governance/legal-hold'
 import { NotFoundError, DomainError } from '@/domain/errors'
 
 export class DeleteParcelUseCase {
@@ -16,9 +16,9 @@ export class DeleteParcelUseCase {
     if (activeLinks > 0) {
       throw new DomainError('Thửa đất đang liên kết với lô hàng đã xuất hoặc đang hoạt động, không thể xóa.')
     }
-    await assertDeleteAllowed(this.hold, existing.household_id)
     try {
-      return await this.parcelPort.delete(id)
+      // The hold is checked by the repository in the delete's own transaction.
+      return await (this.hold ? this.parcelPort.delete(id, this.hold) : this.parcelPort.delete(id))
     } catch (e: unknown) {
       // Fallback: handle race where lot created between count and delete (P2003 FK)
       const msg = e instanceof Error ? e.message : String(e)

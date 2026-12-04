@@ -70,15 +70,20 @@ export class PrismaLegalHoldRepository implements LegalHoldPort {
     if ((input.scopeType === 'htx') !== (input.scopeId === '*')) {
       throw new ValidationError("Phong tỏa toàn HTX phải là ('htx', '*') và chỉ phạm vi đó được dùng '*'.", 'LEGAL_HOLD_SCOPE_INVALID')
     }
-    const row = await this.prisma.legalHold.create({
-      data: {
-        htx_profile_id: input.htxId,
-        scope_type: input.scopeType,
-        scope_id: input.scopeId,
-        reason,
-        placed_by: input.placedBy,
-        metadata: (input.metadata ?? {}) as Prisma.InputJsonObject,
-      },
+    // The cooperative row is locked before the insert: a delete that asked the hold holds it `FOR SHARE` until it commits, so a hold placed
+    // at the same moment waits for it, and a delete that starts while the hold is uncommitted waits for the hold (held-cooperatives.ts).
+    const row = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM core.htx_profiles WHERE id = ${input.htxId} FOR NO KEY UPDATE`
+      return tx.legalHold.create({
+        data: {
+          htx_profile_id: input.htxId,
+          scope_type: input.scopeType,
+          scope_id: input.scopeId,
+          reason,
+          placed_by: input.placedBy,
+          metadata: (input.metadata ?? {}) as Prisma.InputJsonObject,
+        },
+      })
     })
     return toRecord(row)
   }
