@@ -165,6 +165,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'PUT /api/assessments/hpdi-mini/[id]/response',
     'POST /api/assessments/hpdi-mini/[id]/submit',
     'GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv',
+    // The diagnostic drill-down of two pilot signals (WP18-02): behind DXOS_ANOMALY_DRILLDOWN, for a later screen, not a chat action.
+    'GET /api/anomaly/drilldown',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
