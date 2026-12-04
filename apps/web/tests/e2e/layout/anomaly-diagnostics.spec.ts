@@ -64,8 +64,14 @@ for (const viewport of VIEWPORTS) {
           if (request.url().includes('/api/anomaly/drilldown')) requests.push(request.url())
         })
         await page.getByLabel('Đến ngày').focus()
-        await page.keyboard.press('Tab')
+        // A native date input has several inner stops (day, month, year) before focus leaves it, so count the Tab presses.
         const view = page.getByRole('button', { name: 'Xem' })
+        let reached = false
+        for (let i = 0; i < 6 && !reached; i++) {
+          await page.keyboard.press('Tab')
+          reached = await view.evaluate((el) => el === document.activeElement)
+        }
+        expect(reached, 'the Xem button is reached within 6 Tab presses after the date field').toBe(true)
         await expect(view).toBeFocused()
         await page.keyboard.press('Enter')
         await expect(page.getByRole('heading', { name: 'Tỷ lệ hủy phiếu cân', level: 2 })).toBeVisible()
