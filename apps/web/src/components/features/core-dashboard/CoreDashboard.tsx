@@ -164,6 +164,9 @@ export function CoreDashboard({
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
   const playbook = ROLE_PLAYBOOK[role]
 
+  // A non-manager's frame has no Vitality panel; when the source could not be read the frame's cell says so and the pulse bar does not repeat it.
+  const unreadableInFrame = role !== 'manager' && actionHubOn && hpdiMini !== undefined && !!vitalityData && isVitalityUnavailable(vitalityData)
+
   return (
     <div className={styles.page}>
       <header className={styles.banner}>
@@ -195,14 +198,14 @@ export function CoreDashboard({
       </section>
 
       {hpdiMini !== undefined && (actionHubOn
-        ? <HpdiVitalityFrame state={hpdiMini} vitality={role === 'manager' ? vitalityData : undefined} dtiStudioHref={dtiStudioHref} />
+        ? <HpdiVitalityFrame state={hpdiMini} vitality={role === 'manager' ? vitalityData : undefined} dtiStudioHref={dtiStudioHref} emptyText={unreadableInFrame ? 'Không đọc được dữ liệu sức sống tổ chức' : undefined} />
         : <HpdiMiniCard state={hpdiMini} />)}
 
       {role === 'manager' && vitalityData && !(actionHubOn && hpdiMini !== undefined) && (
         <VitalityStrategyPanel initialData={vitalityData} />
       )}
 
-      {role !== 'manager' && vitalityData && isVitalityUnavailable(vitalityData) && (
+      {role !== 'manager' && vitalityData && isVitalityUnavailable(vitalityData) && !unreadableInFrame && (
         <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
           <div className={styles.pulseInfo}>
             <strong>Sức sống tổ chức: Không đọc được dữ liệu</strong>
