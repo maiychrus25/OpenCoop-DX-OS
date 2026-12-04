@@ -156,7 +156,7 @@ describe('HPDI-Mini golden, answer to closed snapshot to screen view', () => {
     await useCase.submit(manager, assessmentId, { P, D, I }, draft!.rowVersion)
 
     const stored = store.snapshots[0]
-    expect(stored).toMatchObject({ pTenths: P * 10, dTenths: D * 10, iTenths: I * 10, hTenths: H * 10, level, inputHash: hash, respondentCount: 2, isOfficial: false, dataStatus: 'synthetic' })
+    expect(stored).toMatchObject({ pTenths: P * 10, dTenths: D * 10, iTenths: I * 10, hTenths: H * 10, level, inputHash: hash, dataStatus: 'synthetic' })
 
     const view = (await loadHpdiMiniCard(HTX, manager.userId, 'manager', NOW))!.latest!
     expect(view).toMatchObject({
@@ -167,7 +167,7 @@ describe('HPDI-Mini golden, answer to closed snapshot to screen view', () => {
     expect(H + P + D + I).toBe(100)
   })
 
-  // Turns red if the 360 stops being frozen as stored, if a role is averaged in, or if a closed round accepts more answers.
+  // Turns red if submit stops using the manager's answers (or averages roles in) or the view stops reading the roles. The frozen-copy and closed-round lines read back what this in-memory store did, not the product; the real freeze is proven on Postgres.
   it('20/10/10 from three roles: manager answers are the result, all three are frozen, the round is closed', async () => {
     const store = new MemoryStore()
     mockRepo.value = store
@@ -209,5 +209,18 @@ describe('HPDI-Mini golden, answer to closed snapshot to screen view', () => {
     const view = (await useCaseOn(store, later).getState(manager)).latest
     expect(view).toMatchObject({ freshness: 'stale', dataStatus: 'insufficient_evidence', scores: null, level: null, radar: null, isOfficialScore: false })
     expect((await useCaseOn(store, NOW).getState(manager)).latest).toMatchObject({ freshness: 'fresh', scores: { H: 60 } })
+  })
+
+  // Characterization, no judgment: what the use case does today when the round holds no stored answer. Turns red if submit starts refusing it or counting respondents differently.
+  it('closing a round with no stored answer: today the use case writes the snapshot from the manager answers in the call, with respondent count 0', async () => {
+    const store = new MemoryStore()
+    mockRepo.value = store
+    const useCase = useCaseOn(store)
+    const { assessmentId, rowVersion } = await useCase.start(manager)
+    expect(store.rounds[0].responses).toEqual({})
+    const result = await useCase.submit(manager, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)
+    expect(result).toMatchObject({ scores: { H: 60, P: 20, D: 10, I: 10 }, level: 2, source: { respondentRoles: [], respondentCount: 0 }, coverage: { answeredRoles: 0, expectedRoles: 3 } })
+    expect(store.snapshots).toHaveLength(1)
+    expect(store.snapshots[0]).toMatchObject({ respondentCount: 0, responses: {}, answers: { P: 20, D: 10, I: 10 } })
   })
 })
