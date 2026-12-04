@@ -166,7 +166,7 @@ export class PrismaImprovementRepository implements ImprovementRepository {
             WHERE id = ${written.proposal_id}::uuid AND htx_code = ${htxCode} AND status = 'executed'
             RETURNING id::text AS id
           `
-          // The manager's verdict stays the primary record: a link to a missing, foreign or unexecuted proposal changes no row and warns, with ids only.
+          // The posted effect stays the primary record: a link to a missing, foreign or unexecuted proposal changes no row and warns, with ids only.
           if (changed.length === 0) logger.warn('Improvement outcome not written: its linked proposal is missing or not executed for this cooperative', { htx_code: htxCode, improvement_id: id, proposal_id: written.proposal_id })
         }
       }
