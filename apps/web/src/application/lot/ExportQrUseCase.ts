@@ -3,7 +3,7 @@
 
 import { LotPort } from '@/domain/lot/ports/LotPort'
 import { LotTraceRepository } from '@/domain/repositories/lot-trace-repository'
-import { NotFoundError, DomainError, UnprocessableError } from '@/domain/errors'
+import { NotFoundError, DomainError, ConflictError, UnprocessableError } from '@/domain/errors'
 import { CertificatePort } from '@/domain/certificate/ports/CertificatePort'
 import { isLabsEnabled } from '@/lib/labs'
 import * as QRCode from 'qrcode'
@@ -27,7 +27,7 @@ export class ExportQrUseCase {
   async execute(lotId: string, certificateKeys?: string[], baseUrl?: string, options?: { htxProfileId: string; certificateIds?: string[] }) {
     const lot = await this.lotPort.findById(lotId)
     if (!lot) throw new NotFoundError('Lot not found')
-    if (lot.status === 'QR_EXPORTED') throw new DomainError('Lot already exported')
+    if (lot.status === 'QR_EXPORTED') throw new ConflictError('LOT_ALREADY_EXPORTED', 'Lot already exported')
     // Guard: only READY lots can be exported (prevent DRAFT export, EC-S01)
     if (lot.status !== 'READY') throw new DomainError('Chỉ lô hàng ở trạng thái READY mới được xuất QR')
 
