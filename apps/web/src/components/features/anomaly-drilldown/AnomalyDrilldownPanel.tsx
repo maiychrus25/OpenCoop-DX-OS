@@ -7,7 +7,7 @@ import React, { useRef, useState } from 'react'
 import type { AnomalySignal, DayWindow, Hypothesis } from '@/domain/anomaly/drilldown'
 import { vnDayOf } from '@/domain/shared/local-day'
 import { redirectToLogin } from '@/lib/api/redirect-to-login'
-import { DrilldownResult } from './DrilldownResult'
+import { DrilldownResult, type ViewerRole } from './DrilldownResult'
 import { defaultWindow, SIGNAL_LABEL, windowProblem } from './drilldown-format'
 import styles from './anomaly-drilldown.module.css'
 
@@ -16,6 +16,7 @@ const BAD_REQUEST = 'Khoảng ngày hoặc tín hiệu chưa đúng. Vui lòng c
 const FORBIDDEN = 'Vai của bạn không xem được tín hiệu này.'
 const NOT_OPEN = 'Tính năng này chưa mở.'
 const BEFORE_FIRST = 'Chọn tín hiệu và khoảng ngày, rồi bấm Xem để xem số của khoảng đó.'
+const PROBLEM_ID = 'anomaly-window-problem'
 
 interface Query extends DayWindow { signal: AnomalySignal }
 type NotApplicable = { state: 'not_applicable'; kpi_id: AnomalySignal }
@@ -57,41 +58,33 @@ async function requestDrilldown(query: Query): Promise<Result> {
   }
 }
 
-/** The signal choice, the window and the answer. `signals` comes from the page: the signals this role may read. */
-export function AnomalyDrilldownPanel({ signals }: { signals: readonly AnomalySignal[] }) {
+/** The signal choice, the window and the answer. `signals` and `role` come from the page: the signals this role may read. */
+export function AnomalyDrilldownPanel({ signals, role }: { signals: readonly AnomalySignal[]; role: ViewerRole }) {
   const [signal, setSignal] = useState<AnomalySignal>(signals[0])
   const [range, setRange] = useState<DayWindow>(() => defaultWindow(vnDayOf(new Date())))
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
   const [sent, setSent] = useState<Query | null>(null)
-  // A press while a request is open is ignored; a ref, so two presses in one tick cannot both pass.
+  // A submit while a request is open is ignored. A ref, not state: two submits in one tick both see the ref before React re-renders.
   const inFlight = useRef(false)
-  const latest = useRef(0)
 
   const problem = windowProblem(range.from, range.to, vnDayOf(new Date()))
 
   async function send(query: Query) {
     if (inFlight.current || windowProblem(query.from, query.to, vnDayOf(new Date())) !== null) return
     inFlight.current = true
-    const mine = ++latest.current
     setSent(query)
     setResult(null)
     setLoading(true)
     try {
-      const next = await requestDrilldown(query)
-      // Only the newest request may show its answer.
-      if (latest.current === mine) setResult(next)
+      setResult(await requestDrilldown(query))
     } finally {
       inFlight.current = false
-      if (latest.current === mine) setLoading(false)
+      setLoading(false)
     }
   }
 
-  const submit = () => {
-    void send({ signal, ...range })
-  }
-
-  const status = loading ? 'Đang tải phân tích...' : ''
+  const invalid = problem !== null ? 'true' : undefined
 
   return (
     <div className={styles.panel}>
@@ -99,7 +92,7 @@ export function AnomalyDrilldownPanel({ signals }: { signals: readonly AnomalySi
         className={styles.controls}
         onSubmit={(event) => {
           event.preventDefault()
-          submit()
+          void send({ signal, ...range })
         }}
       >
         {signals.length > 1 && (
@@ -113,21 +106,23 @@ export function AnomalyDrilldownPanel({ signals }: { signals: readonly AnomalySi
         <div className={styles.field}>
           <label htmlFor="anomaly-from">Từ ngày</label>
           <input
-            id="anomaly-from" type="date" className={styles.input} value={range.from} aria-describedby="anomaly-window-problem"
+            id="anomaly-from" type="date" className={styles.input} value={range.from} aria-invalid={invalid} aria-describedby={PROBLEM_ID}
             onChange={(event) => setRange((value) => ({ ...value, from: event.target.value }))}
           />
         </div>
         <div className={styles.field}>
           <label htmlFor="anomaly-to">Đến ngày</label>
           <input
-            id="anomaly-to" type="date" className={styles.input} value={range.to} aria-describedby="anomaly-window-problem"
+            id="anomaly-to" type="date" className={styles.input} value={range.to} aria-invalid={invalid} aria-describedby={PROBLEM_ID}
             onChange={(event) => setRange((value) => ({ ...value, to: event.target.value }))}
           />
         </div>
         <button type="submit" className={styles.primaryButton} disabled={loading || problem !== null}>Xem</button>
       </form>
-      {problem && <p id="anomaly-window-problem" className={styles.problem}>{problem}</p>}
-      <p role="status" className={styles.status}>{status}</p>
+      {/* Always in the tree, empty when the window is fine, so the sentence is announced when it appears. */}
+      <p id={PROBLEM_ID} role="alert" className={styles.problem}>{problem ?? ''}</p>
+      {/* Always in the tree: a status region that is hidden when empty is not announced. */}
+      <p role="status" className={styles.status}>{loading ? 'Đang tải phân tích...' : ''}</p>
 
       {result?.kind === 'failed' && (
         <div role="alert" className={styles.failure}>
@@ -140,7 +135,7 @@ export function AnomalyDrilldownPanel({ signals }: { signals: readonly AnomalySi
       {result?.kind === 'not_applicable' && (
         <p className={styles.note}>Hợp tác xã này chưa có dữ liệu chè cho {SIGNAL_LABEL[result.signal].toLowerCase()}.</p>
       )}
-      {result?.kind === 'data' && <DrilldownResult data={result.data} />}
+      {result?.kind === 'data' && <DrilldownResult data={result.data} role={role} />}
       {!sent && <p className={styles.note}>{BEFORE_FIRST}</p>}
     </div>
   )

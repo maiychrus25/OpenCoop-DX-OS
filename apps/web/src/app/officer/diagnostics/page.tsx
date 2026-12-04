@@ -20,7 +20,7 @@ export default async function OfficerDiagnosticsPage() {
   return (
     <div>
       <PageHeader icon={<Activity size={28} />} title="Phân tích chẩn đoán" description="Các số chỉ mô tả những gì đã ghi nhận; chúng không cho biết vì sao." />
-      <AnomalyDrilldownPanel signals={signalsFor('officer')} />
+      <AnomalyDrilldownPanel signals={signalsFor('officer')} role="officer" />
     </div>
   )
 }
