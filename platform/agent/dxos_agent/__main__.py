@@ -20,7 +20,7 @@ from .agents.assistant import run_assistant_once
 from .agents.customer_care import run_care_once
 from .agents.digest import DigestSchedule, run_digest
 from .agents.metric_snapshots import run_metric_snapshots
-from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once
+from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once, run_workflow_run_retry
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
     fetch_pending_entries,
@@ -49,6 +49,7 @@ HARVEST_READY_AT = time(5, 30)  # Vietnam time; early, so A9 at 06:00 reads its 
 DISEASE_WATCH_AT = time(5, 40)  # Vietnam time
 CROSS_CHECK_AT = time(5, 45)  # Vietnam time, after A3 and before A8 and A9
 CARE_IDLE_SCAN_INTERVAL = timedelta(minutes=15)
+WORKFLOW_RUN_RETRY_INTERVAL = timedelta(minutes=5)
 SESSION_RETENTION_AT = time(3, 30)  # Vietnam time, a quiet hour
 METRIC_SNAPSHOTS_AT = time(0, 20)  # Vietnam time, shortly after midnight: the day just ended is closed (WP16-03 shadow registry)
 # What the figures of the cooperative are (real, synthetic or insufficient_evidence); no default, so none is guessed. Without it the snapshot is not asked for.
@@ -138,6 +139,7 @@ class _CooperativeRuntime:
     session_retention: DailySchedule = field(default_factory=lambda: DailySchedule(SESSION_RETENTION_AT))
     metric_snapshots: DailySchedule = field(default_factory=lambda: DailySchedule(METRIC_SNAPSHOTS_AT))
     care_idle_scan: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(CARE_IDLE_SCAN_INTERVAL))
+    workflow_run_retry: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(WORKFLOW_RUN_RETRY_INTERVAL))
     summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
     strategy_retry: DailySchedule = field(default_factory=lambda: DailySchedule(STRATEGY_AT))  # after a goal-less skip: asked again from the next day's strategy time
@@ -585,6 +587,12 @@ def run_once(
                 "care idle scan",
                 creds.htx_code,
                 lambda: run_care_idle_scan(runtime.gateway, runtime.care_idle_scan, now),
+            )
+        if hasattr(runtime.gateway, "retry_workflow_runs"):
+            _guarded(
+                "workflow run retry",
+                creds.htx_code,
+                lambda: run_workflow_run_retry(runtime.gateway, runtime.workflow_run_retry, now),
             )
         # Cheap when the mode is off; the web re-checks every condition, so a failed tick only delays the run.
         _guarded("autopilot tick", creds.htx_code, runtime.gateway.post_autopilot_tick)

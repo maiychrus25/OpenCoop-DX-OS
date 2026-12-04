@@ -204,6 +204,50 @@ def test_care_idle_scan_runs_every_15_minutes_and_a_failed_scan_is_retried():
     assert gw.calls == 2
 
 
+def test_workflow_run_retry_schedule():
+    from dxos_agent.agents.session_summarizer import run_workflow_run_retry
+    from dxos_agent.client import GatewayHTTPError
+    from dxos_agent.schedule import IntervalSchedule
+
+    class Gateway:
+        def __init__(self, answer=None, error=None):
+            self.calls, self.answer, self.error = 0, answer, error
+
+        def retry_workflow_runs(self, limit=20):
+            self.calls += 1
+            if self.error:
+                raise self.error
+            return self.answer
+
+    schedule = IntervalSchedule(timedelta(minutes=5))
+    gw = Gateway({"picked": 3, "results": []})
+    assert run_workflow_run_retry(gw, schedule, NOW) == 3
+    assert run_workflow_run_retry(gw, schedule, NOW + timedelta(minutes=4)) == 0  # not due
+    assert run_workflow_run_retry(gw, schedule, NOW + timedelta(minutes=5)) == 3  # every 300 s
+    assert gw.calls == 2
+    off = Gateway(None)  # the client reads a 404 as None: the switch is off, and that is quiet
+    assert run_workflow_run_retry(off, IntervalSchedule(timedelta(minutes=5)), NOW) == 0
+    failing = Gateway(error=GatewayHTTPError("down", 500))
+    s2 = IntervalSchedule(timedelta(minutes=5))
+    try:
+        run_workflow_run_retry(failing, s2, NOW)
+    except GatewayHTTPError:
+        pass
+    assert s2.last_run_at is None  # a failure is retried at the next cycle
+
+
+def test_retry_workflow_runs_reads_404_as_off():
+    from dxos_agent.client import CoreGatewayClient, GatewayHTTPError
+
+    client = CoreGatewayClient.__new__(CoreGatewayClient)
+    def off(*a, **k):
+        raise GatewayHTTPError("nf", 404)
+    client._request_json = off
+    assert client.retry_workflow_runs() is None
+    client._request_json = lambda *a, **k: {"data": {"picked": 1, "results": []}}
+    assert client.retry_workflow_runs() == {"picked": 1, "results": []}
+
+
 PARTS = {"chu_de": "Hỏi giá chè Shan", "yeu_cau": "Muốn mua 2 hộp 100g", "trang_thai": "Đã báo giá, khách đang cân nhắc", "viec_can_lam": "Gọi lại khách chiều nay"}
 
 
