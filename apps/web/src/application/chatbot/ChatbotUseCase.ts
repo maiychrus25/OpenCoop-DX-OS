@@ -21,6 +21,9 @@ export interface ChatbotResponse {
   model: string
 }
 
+const ABSTAIN_MARKET = 'Tôi không có dữ liệu cập nhật cho câu hỏi này.'
+const ABSTAIN_TECHNICAL = 'Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này.'
+
 // AI Invariant: system prompt MUST include 4 rules
 const SYSTEM_PROMPT = `Bạn là chuyên gia phân tích thị trường nông sản của Hợp tác xã.
 
@@ -140,6 +143,7 @@ export class ChatbotUseCase {
     // Fetch RAG context
     let ragContextStr = ''
     let passageSources: string[] = []
+    let retrievalFailed = false
     try {
       if (chatType === 'market') {
         const timeWindow = new Date()
@@ -177,6 +181,14 @@ export class ChatbotUseCase {
       }
     } catch (e) {
       logger.error("Failed to fetch RAG context", { error: e })
+      retrievalFailed = true
+    }
+    // A broken retrieval is not "no data": say the data could not be read and never ask the model.
+    if (retrievalFailed) return this.unavailableStream('Chưa đọc được dữ liệu, vui lòng thử lại sau.')
+    // Nothing to ground on (market: no context block; technical: no passage, notes about unreadable files do not count):
+    // the model would answer from its own memory, so abstain without calling it.
+    if (chatType === 'market' ? ragContextStr === '' : passageSources.length === 0) {
+      return this.abstainStream(chatType === 'market' ? ABSTAIN_MARKET : ABSTAIN_TECHNICAL, chatType, userId, sessionId)
     }
 
     try {
@@ -229,7 +241,7 @@ export class ChatbotUseCase {
             // Send metadata at end
             controller.enqueue(encoder.encode(JSON.stringify({
               done: true,
-              sources: sources.length > 0 ? sources : ['Dữ liệu hệ thống'],
+              sources,
               model: modelName,
             }) + '\n'))
 
@@ -387,6 +399,22 @@ export class ChatbotUseCase {
     if (depth >= MAX_FOLDER_DEPTH) return files
     const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify, rag)))
     return [...files, ...nested.flat()]
+  }
+
+  /** The fixed reply in the wire shape of a normal answer, stored as one, with no source. */
+  private abstainStream(reply: string, chatType: ChatMode, userId?: string, sessionId?: string): ReadableStream {
+    if (userId && sessionId && this.chatHistory) {
+      this.chatHistory.persistMessage(sessionId, userId, 'assistant', reply, chatType, [])
+        .catch((err: unknown) => logger.error('Failed to persist chat reply', { error: err }))
+    }
+    const encoder = new TextEncoder()
+    const lines = [{ text: reply }, { done: true, sources: [], model: this.model }]
+    return new ReadableStream({
+      start(controller) {
+        for (const line of lines) controller.enqueue(encoder.encode(JSON.stringify(line) + '\n'))
+        controller.close()
+      },
+    })
   }
 
   private unavailableStream(message = 'Dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau hoặc xem bản tin thị trường.'): ReadableStream {

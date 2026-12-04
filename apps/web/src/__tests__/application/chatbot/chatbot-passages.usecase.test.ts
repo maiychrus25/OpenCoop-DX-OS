@@ -186,7 +186,7 @@ describe('technical chatbot passages', () => {
   })
 
   it('says a scanned PDF cannot be read and puts no text from it in the prompt', async () => {
-    const storage = bucket({ [`${R}scan.pdf`]: { size: 5000 } })
+    const storage = bucket({ [`${R}scan.pdf`]: { size: 5000 }, [`${R}guide.md`]: { text: 'Cách ly thuốc 7 ngày.' } })
     const prompt = await ask(storage, 'cach ly thuoc', async () => null)
     expect(prompt).toContain('[Tài liệu: scan.pdf] không đọc được')
     expect(prompt).not.toContain('\u0000')
@@ -199,9 +199,20 @@ describe('technical chatbot passages', () => {
     expect(readPdf).toHaveBeenCalledWith(`${R}new.pdf`, false)
   })
 
-  it('adds no document block when nothing matches the question', async () => {
+  it('when nothing matches the question no document block is sent: the assistant abstains and the model is not called', async () => {
     const storage = bucket({ [`${R}a.md`]: { text: 'Bón phân hữu cơ.' } })
-    expect(await ask(storage, 'zzz qqq')).not.toContain('TÀI LIỆU KỸ THUẬT NỘI BỘ')
+    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC', undefined, undefined, async () => new Map())
+    const out = await new Response(await useCase.execute('zzz qqq', [], undefined, undefined, 'technical')).text()
+    expect(create).not.toHaveBeenCalled()
+    expect(out).toContain('Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này.')
+  })
+
+  it('with only an unreadable document and no passage the assistant abstains and the model is not called', async () => {
+    const storage = bucket({ [`${R}scan.pdf`]: { size: 5000 } })
+    const useCase = new ChatbotUseCase(storage as never, undefined, undefined, async () => 'tok-1', 'TC', async () => null, undefined, async () => new Map())
+    const out = await new Response(await useCase.execute('cach ly thuoc', [], undefined, undefined, 'technical')).text()
+    expect(create).not.toHaveBeenCalled()
+    expect(out).toContain('Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này.')
   })
 
   it('excludes prior assistant history messages when sending technical chat to an external LLM', async () => {

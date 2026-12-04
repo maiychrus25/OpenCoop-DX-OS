@@ -25,7 +25,7 @@ test.describe('Story 8.6: Shared chat workspace', () => {
     ] } } }))
     await page.route('**/api/chatbot?*', route => route.fulfill({ json: { data: { history } } }))
     await page.route('**/api/chatbot', route => route.fulfill({ contentType: 'text/event-stream', body:
-      JSON.stringify({ text: answer }) + '\n' + JSON.stringify({ done: true, sources: ['USDA', 'Dữ liệu hệ thống'] }) + '\n' }))
+      JSON.stringify({ text: answer }) + '\n' + JSON.stringify({ done: true, sources: ['USDA'] }) + '\n' }))
   })
 
   test('title, empty composer and real history', async ({ page }) => {
