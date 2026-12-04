@@ -68,6 +68,12 @@ export class PrismaDataQualityIssueRepository implements DataQualityIssueReposit
     return { items, next_cursor: rows.length > limit ? items[items.length - 1].id : null }
   }
 
+  async get(htxProfileId: string, id: string): Promise<DataQualityIssue | null> {
+    const rows = await prisma.$queryRaw<DataQualityIssue[]>`
+      SELECT ${COLUMNS} FROM core.dq_quarantine_items i WHERE i.id = ${id} AND i.htx_profile_id = ${htxProfileId}`
+    return rows[0] ?? null
+  }
+
   acknowledge(htxProfileId: string, id: string, actorId: string): Promise<DataQualityIssue | null> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actorId}`}, true)`
@@ -85,7 +91,12 @@ export class PrismaDataQualityIssueRepository implements DataQualityIssueReposit
         UPDATE core.dq_quarantine_items SET status = ${outcome}, exclude_from_kpi = false, resolved_at = now(), resolved_by_id = ${actorId},
           resolution_note = ${note}, resolution_ref = ${ref}
         WHERE id = ${id} AND htx_profile_id = ${htxProfileId} AND status IN ('OPEN', 'ACKNOWLEDGED') ${RETURNING}`
-      return rows[0] ?? null
+      const row = rows[0]
+      if (!row) return null
+      // Same transaction as the update: the event and the closing stand or fall together. The rule id, the actor and the reference only; the note stays in the row.
+      const event = JSON.stringify({ rule_id: row.rule_id, actor: `user:${actorId}`, ref })
+      await tx.$executeRaw`SELECT audit.record_event('web', ${outcome === 'RESOLVED' ? 'dq.issue.resolved' : 'dq.issue.dismissed'}, ${id}, ${event}::jsonb)`
+      return row
     })
   }
 }

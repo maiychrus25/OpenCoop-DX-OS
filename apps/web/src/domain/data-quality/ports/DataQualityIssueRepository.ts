@@ -60,6 +60,8 @@ export interface DataQualityIssueRepository {
   openWithPrefix(htxProfileId: string, sourceTable: string, prefix: string): Promise<OpenIssueAt[]>
   /** Newest first; `roles` limits the owner roles the caller may see; `status` null means every status. */
   list(htxProfileId: string, roles: readonly DqOwnerRole[], status: DqStatus | null, limit: number, cursor: string | null): Promise<DataQualityPage>
+  /** The item when it is the cooperative's, in any status; null otherwise (another cooperative's id and a missing id are the same answer). */
+  get(htxProfileId: string, id: string): Promise<DataQualityIssue | null>
   /** OPEN to ACKNOWLEDGED. Null when the item is not the cooperative's or is not OPEN. */
   acknowledge(htxProfileId: string, id: string, actorId: string): Promise<DataQualityIssue | null>
   /** OPEN or ACKNOWLEDGED to RESOLVED or DISMISSED; the note has at least 10 characters (the table checks it too). Null when not found or already closed. */

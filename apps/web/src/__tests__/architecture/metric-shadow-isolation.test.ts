@@ -40,7 +40,9 @@ const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith
 // The only files outside the registry that may import it: the two manager-only routes and the agent's daily route, all behind the shadow flag. Nothing else, ever.
 const MANAGER_ROUTES = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
 const AGENT_ROUTE = 'app/api/internal/agent/metrics/snapshots/route.ts'
-const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE]
+// The data quality queue routes (WP17-02): they import the flag module only, check it first, and let each role in as the queue rules say.
+const DQ_ROUTES = ['app/api/data-quality/issues/route.ts', 'app/api/data-quality/issues/[id]/acknowledge/route.ts', 'app/api/data-quality/issues/[id]/resolve/route.ts']
+const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE, ...DQ_ROUTES]
 // WP17-03 read doors (any of the three human roles for people, the agent token for the agent): the flag first, then the session or the token.
 const READ_ROUTE = 'app/api/metrics/figures/route.ts'
 const AGENT_READ_ROUTE = 'app/api/internal/agent/metrics/figures/route.ts'
@@ -108,6 +110,16 @@ describe('the metric registry stays beside the Dashboard and A10', () => {
     for (const text of [people, agent]) {
       expect(text).toContain('new ReadMetricFigureUseCase(')
       expect(text).not.toMatch(/params\.get\('(htx|htxCode|htx_code|htx_profile_id)'\)/)
+    }
+  })
+
+  it('has the data quality routes check the flag before the session, and take the cooperative from the session alone', () => {
+    for (const route of DQ_ROUTES) {
+      const text = fs.readFileSync(path.join(SRC, route), 'utf8')
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeLessThan(text.indexOf('requireTenant()'))
+      expect(text).toContain('tenant.htxProfileId')
+      expect(text).not.toMatch(/searchParams\.get\(['"](htx|htx_code|htx_profile_id)|body\.(htx|htxCode|htx_code|htx_profile_id)/)
     }
   })
 

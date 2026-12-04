@@ -210,7 +210,7 @@ Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, ve
 ### `dq_quarantine_items`
 **Schema:** `core` (migration `20261204072000_dq_quarantine_and_immutable_snapshots`; model `DqQuarantineItem`)
 
-Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là một vấn đề dữ liệu đang mở của một HTX. Chưa có đường ghi trong ứng dụng ở bước này (bộ ghi và hàng đợi đến ở các lát sau); kho dữ liệu là `PrismaDataQualityIssueRepository` (SQL thô, mọi câu lệnh nêu `htx_profile_id`).
+Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là một vấn đề dữ liệu đang mở của một HTX. Bộ ghi số liệu mở mục, và ba route `/api/data-quality/issues` liệt kê, xác nhận và đóng mục (đóng ghi thêm sự kiện kiểm toán `dq.issue.resolved` hoặc `dq.issue.dismissed` cùng giao dịch); kho dữ liệu là `PrismaDataQualityIssueRepository` (SQL thô, mọi câu lệnh nêu `htx_profile_id`).
 
 | Column | Type | Notes |
 | --- | --- | --- |
