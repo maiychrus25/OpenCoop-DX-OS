@@ -3,7 +3,16 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { AppActionCatalog, type AgentAppRecord } from '@/application/agent/app-actions/AppActionCatalog'
-import { windowFor, autoEligibility } from '@/application/agent/autopilot/eligibility'
+import { windowFor, autoEligibility, shadowEligibility } from '@/application/agent/autopilot/eligibility'
+import { evaluateProposalPolicy, isBatchEligible, POLICY_VERSION } from '@/application/agent/policy'
+
+// The decision use case reads the process-wide catalogue; this test points it at the records below.
+let mockApps: AgentAppRecord[] = []
+jest.mock('@/application/agent/app-actions/default-app-actions', () => ({
+  appActionCatalog: new (jest.requireActual('@/application/agent/app-actions/AppActionCatalog').AppActionCatalog)({ listAgentApps: async () => mockApps, expireOrphaned: async () => 0 }, jest.fn(), 0),
+  appActorCheck: jest.fn(),
+}))
+import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 
 const teaShop: AgentAppRecord = {
   appId: 'tea-shop',
@@ -34,7 +43,7 @@ const teaShop: AgentAppRecord = {
         name: 'note.add',
         title_vi: 'Ghi chú',
         risk: 'low',
-        approver_roles: ['manager', 'officer'],
+        approver_roles: ['manager', 'officer'], money: false,
         path: '/agent/actions/note-add',
         payload: { type: 'object', properties: { text: { type: 'string', maxLength: 10 } } },
       },
@@ -142,7 +151,7 @@ describe('AppActionCatalog', () => {
     const food: AgentAppRecord = {
       ...teaShop,
       appId: 'shrimp',
-      agent: { actions: [{ name: 'spray.log', title_vi: 'Phun', risk: 'medium', approver_roles: ['manager'], food_safety: true, path: '/s', payload: { type: 'object', properties: {} } }] },
+      agent: { actions: [{ name: 'spray.log', title_vi: 'Phun', risk: 'medium', approver_roles: ['manager'], money: false, food_safety: true, path: '/s', payload: { type: 'object', properties: {} } }] },
     }
     const { catalog } = setup([food])
     await catalog.ensure()
@@ -297,7 +306,7 @@ describe('AppActionCatalog', () => {
             name: 'record_feeding',
             title_vi: 'Ghi cho ăn',
             risk: 'medium',
-            approver_roles: ['manager', 'officer'],
+            approver_roles: ['manager', 'officer'], money: false,
             path: '/agent/actions/record-feeding',
             payload: { type: 'object', additionalProperties: false, properties: { amount_kg: { type: 'number' }, note: { type: 'string' } } },
             editable: ['amount_kg'],
@@ -335,5 +344,79 @@ describe('AppActionCatalog', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', requestedBy }))
     await def.execute({ text: 'x' }, approver)
     expect(run).toHaveBeenLastCalledWith(expect.not.objectContaining({ requestedBy: expect.anything() }))
+  })
+
+  // WP19-03 N7: a plugin that does not say whether an action moves money is not trusted to be "no".
+  it('an action without money is skipped', async () => {
+    const { money: _omit, ...withoutMoney } = teaShop.agent.actions[1]
+    const record: AgentAppRecord = { ...teaShop, agent: { actions: [withoutMoney as unknown as AgentAppRecord['agent']['actions'][number], teaShop.agent.actions[0]] } }
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { catalog } = setup([record])
+    await catalog.ensure()
+    expect(catalog.find('app.tea-shop.note.add', 'TC')).toBeUndefined()
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('skipped tea-shop action note.add'), 'money must be declared')
+    log.mockRestore()
+    // The twin: the same action with money declared false is listed.
+    const twin = setup([teaShop])
+    await twin.catalog.ensure()
+    expect(twin.catalog.find('app.tea-shop.note.add', 'TC')).toBeDefined()
+  })
+
+  describe('money or food_safety true gives autonomy never, require_human, not batch eligible, shadow_auto false, autopilot decide policy_blocked', () => {
+    const note = teaShop.agent.actions[1]
+    const flags = { money: { ...note, name: 'pay', money: true }, food_safety: { ...note, name: 'spray', food_safety: true }, plain: { ...note, name: 'plain' } }
+    const verdicts = async (def: NonNullable<ReturnType<AppActionCatalog['find']>>) =>
+      (await evaluateProposalPolicy(
+        { stage: 'create', definition: def, payload: {}, origin: 'agent', risk: 'low', requesterRole: null, requestedBy: null, deciderId: null, actor: { userId: 'u', role: 'manager', htxCode: 'TC' } },
+        { check: async () => ({ ok: true, reasonVi: '' }) }
+      )).verdicts
+    /** The real decision use case on the autopilot channel, against a stored current-version proposal of the app action. */
+    const autopilotDecision = async (record: AgentAppRecord, kind: string) => {
+      mockApps = [{ ...record, htxCodes: ['TC'] }]
+      const stored = {
+        id: '00000000-0000-4000-8000-000000000001', htxCode: 'TC', runId: null, agent: `app:${record.appId}`, kind, payload: { text: 'x' },
+        reasonVi: 'x', evidence: { rows: [], sha256: '' }, confidence: null, risk: 'low', status: 'proposed', origin: 'agent', requestedBy: null,
+        dedupeKey: 'k', createdAt: new Date('2026-12-01T00:00:00Z'), expiresAt: new Date('2099-12-31T00:00:00Z'), decidedBy: null, decidedByName: null,
+        decidedAt: null, decisionChannel: null, decisionNote: null, editedPayload: null, executedAt: null, result: null,
+        policy: { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION },
+      }
+      const claim = jest.fn(async () => ({ ...stored, status: 'approved' }))
+      const repo = { findById: jest.fn(async () => stored), claim, markRejected: jest.fn(), markStale: jest.fn(), markExpired: jest.fn(), markExecuted: jest.fn(async () => true), markBookkeepingPending: jest.fn(), markFailed: jest.fn() }
+      const execute = jest.fn(async () => ({ done: true }))
+      const outcome = await new DecideProposalUseCase(repo as never, undefined, execute).execute({
+        proposalId: stored.id, tenant: { userId: 'm1', role: 'manager', htxCode: 'TC', htxProfileId: 'h' }, userName: 'Trưởng', decision: 'approve', channel: 'autopilot',
+      })
+      return { ...outcome, repo: { claim: claim.mock.calls.length }, executed: execute.mock.calls.length }
+    }
+    const proposal = (policy: Awaited<ReturnType<typeof verdicts>>) => ({
+      origin: 'agent' as const,
+      payload: {},
+      evidence: { rows: [], sha256: '' },
+      policy: { verdicts: policy, evaluated_at: '2026-12-01T00:00:00Z', digest: 'd' },
+    })
+
+    it.each([['money', 'money'], ['food_safety', 'food_safety']] as const)('%s holds every automatic path shut', async (key, rule) => {
+      const { catalog } = setup([{ ...teaShop, appId: 'x', agent: { actions: [flags[key]] } }])
+      await catalog.ensure()
+      const def = catalog.find(`app.x.${flags[key].name}`, 'TC')!
+      const v = await verdicts(def)
+      expect(def.autonomy).toBe('never')
+      expect(v.filter((x) => x.outcome === 'require_human').map((x) => x.rule)).toEqual([rule])
+      expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(false)
+      expect(shadowEligibility(proposal(v), def)).toBe(false)
+      expect(await autopilotDecision({ ...teaShop, appId: 'x', agent: { actions: [flags[key]] } }, `app.x.${flags[key].name}`)).toMatchObject({ outcome: 'policy_blocked', repo: { claim: 0 }, executed: 0 })
+    })
+
+    it('twin: the same action without the flags is automatic, needs no person and is batch eligible', async () => {
+      const { catalog } = setup([{ ...teaShop, appId: 'x', agent: { actions: [flags.plain] } }])
+      await catalog.ensure()
+      const def = catalog.find('app.x.plain', 'TC')!
+      const v = await verdicts(def)
+      expect(def.autonomy).toBe('auto')
+      expect(v.filter((x) => x.outcome === 'require_human')).toEqual([])
+      expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(true)
+      expect(shadowEligibility(proposal(v), def)).toBe(true)
+      expect(await autopilotDecision({ ...teaShop, appId: 'x', agent: { actions: [flags.plain] } }, 'app.x.plain')).toMatchObject({ outcome: 'executed', repo: { claim: 1 }, executed: 1 })
+    })
   })
 })

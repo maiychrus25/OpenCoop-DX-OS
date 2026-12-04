@@ -28,7 +28,7 @@ const shrimp: AgentAppRecord = {
   agent: {
     actions: [
       {
-        name: 'record_feeding', title_vi: 'Ghi cho ăn', risk: 'low', approver_roles: ['manager', 'officer'],
+        name: 'record_feeding', title_vi: 'Ghi cho ăn', risk: 'low', approver_roles: ['manager', 'officer'], money: false,
         origins: ['user'], starters: ['farmer'], photo: 'optional', path: '/agent/actions/record-feeding',
         payload: { type: 'object', required: ['pond_code'], additionalProperties: false, properties: { pond_code: { type: 'string', maxLength: 20 } } },
       },

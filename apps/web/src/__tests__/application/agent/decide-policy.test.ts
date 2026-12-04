@@ -33,7 +33,7 @@ const shrimp: AgentAppRecord = {
         name: 'record_feeding',
         title_vi: 'Ghi cho ăn',
         risk: 'medium',
-        approver_roles: ['manager', 'officer'],
+        approver_roles: ['manager', 'officer'], money: false,
         path: '/agent/actions/record-feeding',
         editable: ['amount_kg'],
         guardrails: { bounds: { amount_kg: { max: 200, reason_vi: 'Lượng cho ăn tối đa 200 kg một lần.' } }, checks: ['pond_active'] },

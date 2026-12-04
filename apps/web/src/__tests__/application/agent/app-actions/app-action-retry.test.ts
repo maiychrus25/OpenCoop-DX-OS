@@ -32,7 +32,7 @@ const shrimp: AgentAppRecord = {
         name: 'notify_low_oxygen',
         title_vi: 'Báo oxy thấp',
         risk: 'low',
-        approver_roles: ['manager'],
+        approver_roles: ['manager'], money: false,
         path: '/agent/actions/notify-low-oxygen',
         payload: { type: 'object', properties: { pond: { type: 'string', maxLength: 20 } } },
       },
