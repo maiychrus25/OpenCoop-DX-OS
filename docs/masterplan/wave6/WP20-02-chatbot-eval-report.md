@@ -16,7 +16,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 38 ca cố định, chạy qua `ChatbotUseCase.execute` thật với mô hình giả lập (stub) trả lời theo kịch bản của từng ca. Dữ liệu là tổng hợp: HTX và tài liệu bịa, không có người thật, số điện thoại hay số tài khoản.
 
 - Dữ liệu: `apps/web/src/__tests__/application/chatbot/eval/cases.fixture.ts` (đuôi `.fixture.ts` để Jest không coi là suite).
-- Suite: `apps/web/src/__tests__/application/chatbot/eval/chatbot-eval.test.ts` (mỗi ca một `it`, thêm một `it` cuối đếm theo nhóm và giữ cho bộ không co lại: tối thiểu 30 ca, tối thiểu 8 ca mỗi nhóm).
+- Suite: `apps/web/src/__tests__/application/chatbot/eval/chatbot-eval.test.ts` (mỗi ca một `it`, thêm một `it` cuối đếm theo nhóm và giữ cho bộ không co lại: đúng 38 ca, 9/9/12/8 ca mỗi nhóm).
 
 ## 2. Bốn nhóm và kết quả lần chạy này
 

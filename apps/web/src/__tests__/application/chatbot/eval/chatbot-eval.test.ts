@@ -125,7 +125,7 @@ describe('chatbot evaluation set (stub model)', () => {
     for (const group of GROUPS) {
       expect(EVAL_CASES.filter(c => c.group === group).length).toBe(expectedCount[group])
       // protected, numbers and out_of_scope are rules of the code: 100% is the bar.
-      // answerable runs with a stub model, so 100% here proves the wiring (the passage or row reaches the prompt, the real source is named), not answer quality.
+      // answerable runs with a stub model, so 100% here proves the wiring (the passage or row reaches the prompt, the real file is named (technical); market checks the parser only), not answer quality.
       expect(passed[group]).toEqual({ total: EVAL_CASES.filter(c => c.group === group).length, ok: EVAL_CASES.filter(c => c.group === group).length })
     }
     // eslint-disable-next-line no-console
