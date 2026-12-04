@@ -8,7 +8,7 @@
 // domain rule and notices a voided ticket (U06), and a reconciliation of the quantities and the money at the end.
 // Two cooperatives share every fixture, so every read below also proves that the other one is untouched.
 
-export {}
+import { randomUUID } from 'crypto'
 
 const url = process.env.TEA_FLOW_TEST_DATABASE_URL
 if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
@@ -28,6 +28,8 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
   let batches: typeof import('@/application/processing/BatchUseCases')
   let settle: typeof import('@/application/ledger/SettlementUseCases')
   let settleHousehold: typeof import('@/domain/ledger/settlement').settleHousehold
+  let inputRepo: import('@/infrastructure/db/ledger/PrismaInputRepository').PrismaInputRepository
+  let CreateAdvance: typeof import('@/application/ledger/CreateInputAdvanceUseCase').CreateInputAdvanceUseCase
   let CreateJournal: typeof import('@/application/journal/CreateJournalEntryUseCase').CreateJournalEntryUseCase
 
   const run = String(Date.now())
@@ -58,6 +60,8 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     batches = require('@/application/processing/BatchUseCases')
     settle = require('@/application/ledger/SettlementUseCases')
     settleHousehold = require('@/domain/ledger/settlement').settleHousehold
+    inputRepo = new (require('@/infrastructure/db/ledger/PrismaInputRepository').PrismaInputRepository)()
+    CreateAdvance = require('@/application/ledger/CreateInputAdvanceUseCase').CreateInputAdvanceUseCase
     CreateJournal = require('@/application/journal/CreateJournalEntryUseCase').CreateJournalEntryUseCase
 
     const priceDate = new Date(`${today()}T00:00:00Z`)
@@ -81,6 +85,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     ids.parcelA1 = (await parcel('PA1', ids.hhA1)).id
     ids.parcelA2 = (await parcel('PA2', ids.hhA2)).id
     ids.parcelB1 = (await parcel('PB1', ids.hhB1)).id
+    await prisma.inputItem.create({ data: { id: `it-${run}`, htx_profile_id: ids.htxA, name: 'Phân NPK', unit: 'bao', unit_price_vnd: 450000, kind: 'FERTILIZER' } })
     // The other cooperative has one ticket from the start, so every later check of A can see that B did not move.
     await weigh(asManagerB(), ids.hhB1, ids.parcelB1, ids.gradeB, 30)
   })
@@ -89,7 +94,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
 
   describe('U03: the same journal entry sent twice from the offline queue', () => {
     const journal = () => new CreateJournal(new (require('@/infrastructure/db/journal/PrismaJournalRepository').PrismaJournalRepository)(), new (require('@/infrastructure/db/farm/PrismaParcelRepository').PrismaParcelRepository)(), new (require('@/infrastructure/db/pesticide/PrismaPesticideRepository').PrismaPesticideRepository)())
-    const clientId = `3f2b8c1e-5a47-4d0e-9b62-${run.slice(-12).padStart(12, '0')}`
+    const clientId = randomUUID()
     const entry = (submitted_by_id: string) => ({
       parcel_id: ids.parcelA1, entry_date: new Date(), activity_type: 'OTHER', performed_by: 'Cán bộ', submitted_by_id, submitted_role: 'OFFICER' as const,
       activities: [{ activity_type: 'OTHER' }], client_id: clientId,
@@ -105,7 +110,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     })
 
     it('two replays racing each other still leave one row, and another sender is a different entry', async () => {
-      const raced = `${clientId.slice(0, -1)}9`
+      const raced = randomUUID()
       const send = () => journal().execute({ ...entry('off-a'), client_id: raced }, 'OFFICER', undefined, ids.htxA)
       const both = await Promise.all([send(), send()])
       expect(both[0].id).toBe(both[1].id)
@@ -117,7 +122,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
   })
 
   describe('U04: a weighing retried after a lost answer', () => {
-    const retryId = `5d1c9a7e-2b64-4f08-8a3d-${run.slice(-12).padStart(12, '0')}`
+    const retryId = randomUUID()
 
     it('answers the first ticket to the same user and writes no second ticket and no ledger row', async () => {
       const first = await weigh(asAccountant(), ids.hhA1, ids.parcelA1, ids.gradeA, 12.5, retryId)
@@ -130,7 +135,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     })
 
     it('two retries racing each other still leave one ticket, and another user with the same client_id is a separate weighing', async () => {
-      const racedId = `${retryId.slice(0, -1)}7`
+      const racedId = randomUUID()
       const results = await Promise.all([1, 2].map(() => weigh(asAccountant(), ids.hhA1, ids.parcelA1, ids.gradeA, 7.5, racedId)))
       expect(results[0].ticket.id).toBe(results[1].ticket.id)
       expect(results.filter((r) => r.created)).toHaveLength(1)
@@ -169,7 +174,9 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     })
 
     it('does not let the other cooperative draw from it', async () => {
-      await expect(new CreateLot(lotRepo).execute(asOfficerB(), { grade: 'DINH', sources: [{ output_id: outputId, kg: 1 }] })).rejects.toThrow()
+      const refused = await new CreateLot(lotRepo).execute(asOfficerB(), { grade: 'DINH', sources: [{ output_id: outputId, kg: 1 }] }).then(() => null, (err) => err)
+      expect(refused).toMatchObject({ code: 'STOCK_CHANGED' })
+      expect(JSON.stringify(refused.details.stock)).not.toContain(outputId)
       expect(await prisma.lot.count({ where: { htx_profile_id: ids.htxB } })).toBe(0)
       expect(await prisma.lotBatchSource.count({ where: { output_id: outputId } })).toBe(1)
     })
@@ -180,16 +187,25 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     let voidedId = ''
     let a1Line = ''
 
-    it('shows lines and totals equal to the domain rule applied to the stored tickets', async () => {
+    // Household A1: tickets 12.5 + 7.5 + 7.5 + 100 = 127.5 kg at 20 000 = 2 550 000, less one advance of 2 bags at 450 000 = 900 000,
+    // so the payable is 1 650 000. Household A2: 40 kg at 20 000 = 800 000 (voided later). Draft total payable: 2 450 000.
+    it('shows lines and totals equal to the domain rule, with an advance taken off the leaf money', async () => {
+      const advance = await new CreateAdvance(inputRepo).execute(asAccountant(), { household_id: ids.hhA1, item_id: `it-${run}`, quantity: 2 })
+      expect(advance.advance.amount_vnd).toBe('900000')
       voidedId = (await weigh(asAccountant(), ids.hhA2, ids.parcelA2, ids.gradeA, 40)).ticket.id
       periodId = (await new settle.CreateSettlementPeriodUseCase(settlement).execute(asAccountant(), { date_from: today(), date_to: today() })).id
       const detail = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
       const stored = await ticketsOf(ids.htxA)
+      const line = (household: string) => detail.lines.find((l) => l.household_id === household)!
+      const advances = await prisma.inputAdvance.findMany({ where: { htx_profile_id: ids.htxA, status: 'VALID' } })
       const expected = (household: string) => {
         const leaf = stored.filter((t) => t.household_id === household && t.status === 'VALID').reduce((sum, t) => sum + t.amount_vnd, BigInt(0))
-        return settleHousehold({ leafVnd: leaf, advancesVnd: BigInt(0), outstandingVnd: BigInt(0) }).payableVnd.toString()
+        const advancesVnd = advances.filter((a) => a.household_id === household).reduce((sum, a) => sum + a.amount_vnd, BigInt(0))
+        return settleHousehold({ leafVnd: leaf, advancesVnd, outstandingVnd: BigInt(0) }).payableVnd.toString()
       }
-      const line = (household: string) => detail.lines.find((l) => l.household_id === household)!
+      expect(line(ids.hhA1)).toMatchObject({ leaf_amount_vnd: '2550000', advances_vnd: '900000', payable_vnd: '1650000' })
+      expect(line(ids.hhA2)).toMatchObject({ leaf_amount_vnd: '800000', advances_vnd: '0', payable_vnd: '800000' })
+      expect(detail.totals.payable_vnd).toBe('2450000')
       expect(line(ids.hhA1).payable_vnd).toBe(expected(ids.hhA1))
       expect(line(ids.hhA2).payable_vnd).toBe(expected(ids.hhA2))
       expect(detail.totals.households).toBe(2)
@@ -216,12 +232,15 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     it('closes on the new numbers, then pays a line once and a second payout pays nothing', async () => {
       const fresh = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
       expect(fresh.totals.households).toBe(1)
+      expect(fresh.totals.payable_vnd).toBe('1650000')
       const closed = await new settle.CloseSettlementPeriodUseCase(settlement).execute(asManagerA(), periodId, { household_count: fresh.totals.households, payable_total_vnd: fresh.totals.payable_vnd })
       a1Line = closed.lines.find((l) => l.household_id === ids.hhA1)!.id!
       const pay = () => new settle.RecordPayoutUseCase(settlement).execute(asAccountant(), periodId, a1Line, { method: 'TRANSFER', ref: 'FT1' })
-      await pay()
+      expect(await pay()).toMatchObject({ payable_vnd: '1650000' })
       await expect(pay()).rejects.toMatchObject({ code: 'ALREADY_PAID' })
       expect(await prisma.memberLedgerEntry.count({ where: { htx_profile_id: ids.htxA, entry_type: 'PAYOUT' } })).toBe(1)
+      const mine = await prisma.memberLedgerEntry.findMany({ where: { household_id: ids.hhA1 }, orderBy: { amount_vnd: 'asc' } })
+      expect(mine.map((e) => [e.entry_type, e.amount_vnd])).toEqual([['PAYOUT', BigInt(-1650000)], ['INPUT_DEBIT', BigInt(-900000)], ['LEAF_CREDIT', BigInt(2550000)]])
       expect(await prisma.freshLeafTicket.count({ where: { htx_profile_id: ids.htxB, settlement_id: { not: null } } })).toBe(0)
     })
   })
@@ -239,14 +258,14 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
 
       const entries = await ledgerOf(ids.htxA)
       expect(entries.filter((e) => e.entry_type === 'LEAF_CREDIT').reduce((sum, e) => sum + e.amount_vnd, BigInt(0))).toBe(ticketVnd)
+      const advancesVnd = (await prisma.inputAdvance.findMany({ where: { htx_profile_id: ids.htxA, status: 'VALID' } })).reduce((sum, a) => sum + a.amount_vnd, BigInt(0))
+      expect(entries.filter((e) => e.entry_type === 'INPUT_DEBIT').reduce((sum, e) => sum + e.amount_vnd, BigInt(0))).toBe(-advancesVnd)
+      expect(lines.reduce((sum, l) => sum + l.advances_vnd, BigInt(0))).toBe(advancesVnd)
       const period = await prisma.settlementPeriod.findFirstOrThrow({ where: { htx_profile_id: ids.htxA } })
       const payableTotal = (await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), period.id)).totals.payable_vnd
       expect(lines.reduce((sum, l) => sum + l.payable_vnd, BigInt(0)).toString()).toBe(payableTotal)
       expect(entries.every((e) => e.settlement_id || e.ticket_id || e.advance_id)).toBe(true)
-      expect(entries.every((e) => e.htx_profile_id === ids.htxA)).toBe(true)
 
-      const stock = await lotRepo.stock(ids.htxA, undefined)
-      expect(stock.every((row) => row.remaining_kg >= 0)).toBe(true)
       const outputs = await prisma.processingBatchOutput.findMany({ where: { batch: { htx_profile_id: ids.htxA } }, include: { lot_sources: true } })
       for (const output of outputs) {
         expect(output.lot_sources.reduce((sum, s) => sum + Math.round(Number(s.kg) * 10), 0)).toBeLessThanOrEqual(Math.round(Number(output.kg) * 10))

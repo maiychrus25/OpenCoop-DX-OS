@@ -30,8 +30,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | Cách ly chưa qua bị từ chối: 409, 0 phiếu, 0 dòng sổ cái, đúng 1 sự kiện audit chỉ chứa mã và id | `db/rejection-audit` (công tắc tắt và bật) | đã có | không |
 | Nông dân và cán bộ bị 403 khi cân; kế toán và quản lý được | `api/weighing-routes.test.ts` | đã có | không |
 | Gửi lại sau khi mất phản hồi: cùng phiếu, route | `api/weighing-routes.test.ts` "a client_id replay" (chỉ giả lập `findByClientId`) | một phần | `api/tea-flow-regression-routes.test.ts` (201 rồi 200 cùng id; người dùng khác là phiếu khác) |
-| Gửi lại: đúng một phiếu và không có hiệu ứng sổ cái trên Postgres thật, kể cả hai lần gửi đua nhau | `create-ticket.test.ts` "two replays racing" (đồ giả) | một phần | `db/tea-flow-regression`: ba ca "a weighing retried..." |
-| Phiếu của HTX khác không đọc, không ghi được | `create-ticket.test.ts` (đồ giả) | một phần | `db/tea-flow-regression`: "refuses a parcel of the other cooperative..." |
+| Gửi lại: đúng một phiếu và không có hiệu ứng sổ cái trên Postgres thật, kể cả hai lần gửi đua nhau | `create-ticket.test.ts` "two replays racing" (đồ giả) | một phần | `db/tea-flow-regression`: ba ca "U04" (cùng người gửi lại; hai lần gửi đua nhau; nương HTX khác bị từ chối, số phiếu không đổi) |
+| Cân lên nương của HTX khác bị từ chối (chỉ kiểm phía ghi; đọc chưa có test) | `create-ticket.test.ts` (đồ giả) | một phần | `db/tea-flow-regression`: "refuses a parcel of the other cooperative..." (số phiếu của cả hai HTX không đổi) |
 
 ### U05 — Mẻ, lô, QR, tồn kho
 
@@ -62,6 +62,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ### Đối soát cuối bộ (mới)
 
 `db/tea-flow-regression`, mô tả "reconciliation": tổng kg thực của phiếu còn hiệu lực bằng tổng kg các dòng quyết toán; tiền phiếu bằng tiền dòng và bằng tổng `LEAF_CREDIT` của sổ cái; tổng các dòng `payable` bằng tổng chi trả của kỳ; mọi dòng sổ cái nêu hàng nguồn; không có tồn âm; kg lấy vào lô không vượt kg của đầu ra; HTX còn lại không có dòng sổ cái nào.
+
+Số dòng theo mức (đã có / một phần / thiếu): U03 3/1/1, U04 3/3/0, U05 6/1/0, U06 4/4/1. Mọi dòng "một phần" và "thiếu" đều có test mới.
 
 ## 2. Vai trò đã chạy theo từng kịch bản
 

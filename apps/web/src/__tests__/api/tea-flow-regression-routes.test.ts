@@ -69,8 +69,13 @@ describe('a weighing sent twice by the same user after a lost answer', () => {
 
 describe('POST /api/ledger/adjustments', () => {
   it.each(['officer', 'farmer', 'accountant'])('a %s gets 403 and nothing is booked', async (role) => {
+    // With the two-person switch on, the role rules change; this case is about the default (off) behaviour.
+    const saved = process.env.DXOS_TWO_PERSON_MONEY
+    delete process.env.DXOS_TWO_PERSON_MONEY
     signIn(role)
     const res = await adjustments.POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ household_id: 'hh-1', amount_vnd: '-100000', reason: 'Sửa nhầm số' }) }), {})
     expect(res.status).toBe(403)
+    expect(fakeSettlement.ledger).toHaveLength(0)
+    if (saved !== undefined) process.env.DXOS_TWO_PERSON_MONEY = saved
   })
 })
