@@ -1,5 +1,5 @@
-// Copyright (c) 2026 OpenTea Developers
-// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 // RUN BY HAND. CI does NOT run this spec (no CI job lists it). Run it on a machine with the dev stack and its database, with the switch on:
 //   DXOS_STAFF_TASK_HANDOVER=1 npx playwright test tests/e2e/layout/staff-task-handover.spec.ts --project=chromium
@@ -68,6 +68,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await page.goto('/manager/tasks')
       await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
       await expectNoOverflow(page)
+      // The source link is a touch target: at least 44 px tall.
+      const sourceLink = page.getByRole('link', { name: 'Mở quyết toán' })
+      expect((await sourceLink.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
 
       const trigger = page.getByRole('button', { name: 'Giao lại' }).first()
       await trigger.focus()

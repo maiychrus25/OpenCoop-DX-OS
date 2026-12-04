@@ -88,6 +88,7 @@ describe('switch on: the result and the reason are asked', () => {
     const typed = '  Đã gọi, khách hẹn thứ bảy  '
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: typed } })
     expect(within(dialog).getByText(`${typed.length}/300 ký tự`)).toBeInTheDocument()
+    expect(within(dialog).getByRole('textbox')).toHaveAccessibleDescription(`${typed.length}/300 ký tự`)
     fetchMock.mockResolvedValueOnce(respond(200, { task: task({ status: 'done' }) }))
     fireEvent.click(submit)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -128,6 +129,7 @@ describe('switch on: the result and the reason are asked', () => {
     expect(confirm).toBeDisabled()
     fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'user:u2' } })
     expect(confirm).toBeDisabled()
+    for (const radio of within(dialog).getAllByRole('radio')) expect(radio).toBeRequired()
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Vắng mặt, không làm được' }))
     expect(confirm).toBeEnabled()
     fireEvent.click(confirm)
@@ -176,6 +178,22 @@ describe('source link', () => {
     expect(links).toHaveLength(1)
     expect(links[0]).toHaveTextContent('Mở hội thoại')
     expect(links[0]).toHaveAttribute('href', '/officer/conversations/s1')
+  })
+
+  test('a conversation source never adds the conversation_href link, even when the hrefs differ', async () => {
+    fetchJsonMock.mockResolvedValue({ tasks: [task({ source_ref: { kind: 'conversation', href: '/officer/conversations/s1' }, conversation_href: '/officer/conversations/s9' })] })
+    render(<StaffTaskPanel role="officer" viewerId="u1" />)
+    await screen.findByText('Gọi lại khách hỏi giá')
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/officer/conversations/s1')
+  })
+
+  test('an unknown source kind gets the fallback name, so no link is unnamed', async () => {
+    fetchJsonMock.mockResolvedValue({ tasks: [task({ source_ref: { kind: 'something_new', href: '/officer/x' } })] })
+    render(<StaffTaskPanel role="officer" viewerId="u1" />)
+    await screen.findByText('Gọi lại khách hỏi giá')
+    expect(screen.getByRole('link', { name: 'Mở nguồn' })).toHaveAttribute('href', '/officer/x')
   })
 
   test('a settlement source and a different conversation show both links', async () => {
