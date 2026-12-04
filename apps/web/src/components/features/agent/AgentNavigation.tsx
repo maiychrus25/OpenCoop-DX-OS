@@ -2,15 +2,17 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import Link from 'next/link'
-import { Bot, ClipboardCheck, ListTree, MessagesSquare, Settings, Shapes, Workflow } from 'lucide-react'
+import { Activity, Bot, ClipboardCheck, ClipboardList, ListTree, MessagesSquare, Settings, Shapes, Workflow } from 'lucide-react'
 import styles from './AgentNavigation.module.css'
 
 interface AgentNavigationProps {
   role: 'manager' | 'officer'
-  active: 'inbox' | 'settings' | 'events' | 'workflows' | 'workshop' | 'conversations'
+  active: 'inbox' | 'settings' | 'events' | 'workflows' | 'workshop' | 'conversations' | 'workflow-runs' | 'care-queue'
+  showWorkflowRuns?: boolean
+  showCareQueue?: boolean
 }
 
-export function AgentNavigation({ role, active }: AgentNavigationProps) {
+export function AgentNavigation({ role, active, showWorkflowRuns = false, showCareQueue = false }: AgentNavigationProps) {
   return (
     <nav className={styles.nav} aria-label="Công cụ AI">
       <Link href={`/${role}/ai`} aria-current={active === 'inbox' ? 'page' : undefined}>
@@ -38,6 +40,16 @@ export function AgentNavigation({ role, active }: AgentNavigationProps) {
       {role === 'manager' && (
         <Link href="/manager/ai/apps" aria-current={active === 'workshop' ? 'page' : undefined}>
           <Shapes size={17} aria-hidden="true" /> Xưởng mini-app
+        </Link>
+      )}
+      {role === 'manager' && showWorkflowRuns && (
+        <Link href="/manager/ai/workflow-runs" aria-current={active === 'workflow-runs' ? 'page' : undefined}>
+          <Activity size={17} aria-hidden="true" /> Nhật ký thực thi
+        </Link>
+      )}
+      {showCareQueue && (
+        <Link href={`/${role}/care-queue`} aria-current={active === 'care-queue' ? 'page' : undefined}>
+          <ClipboardList size={17} aria-hidden="true" /> Phiếu chăm sóc
         </Link>
       )}
     </nav>

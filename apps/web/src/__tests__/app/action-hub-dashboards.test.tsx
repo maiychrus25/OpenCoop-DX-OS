@@ -40,6 +40,9 @@ jest.mock('@/lib/board/hpdi-data', () => ({ loadHpdiMaturity: jest.fn().mockReso
 jest.mock('@/lib/board/hpdi-mini-data', () => ({ loadHpdiMiniCard: jest.fn() }))
 jest.mock('@/app/officer/dashboard/overview-query', () => ({ loadOverview: jest.fn() }))
 jest.mock('@/lib/apps/dashboard-loader', () => ({ loadDashboardCards: jest.fn() }))
+jest.mock('@/infrastructure/db/vitality/vitality-services', () => ({
+  loadOrganizationVitality: jest.fn().mockResolvedValue({ unavailable: true, reason: 'source_error' }),
+}))
 jest.mock('@/components/features/action-hub/ActionHubPanel', () => ({ ActionHubPanel: ({ kpiRow }: { kpiRow?: boolean }) => <p data-testid="action-hub-panel" data-kpi-row={String(kpiRow ?? false)}>hub</p> }))
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({
   NoticesAndWeather: ({ role }: { role?: string }) => <p>notices and weather for {role ?? 'manager'}</p>,
@@ -105,24 +108,26 @@ describe('manager dashboard, tea cooperative', () => {
     seedProfile(TEA)
   })
 
-  test('switch off: no hub, and the HPDI-Mini card is mounted as before, with no Vitality slot', async () => {
+  test('switch off: no hub, and the HPDI-Mini card is mounted as before, beside Workspace Vitality panel', async () => {
     setFlags({ hub: false, hpdi: true })
     render(await ManagerDashboard())
     expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Chào buổi (sáng|chiều|tối), Lan$/)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bảng điều hành HTX')
+    expect(screen.getByRole('heading', { level: 2, name: /^Chào buổi (sáng|chiều|tối), Lan$/ })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Giá chè thế giới/ })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
+    expect(screen.getByTestId('vitality-strategy-unavailable')).toBeInTheDocument()
   })
 
-  test('switch on: the hub comes before the board and the HPDI-Mini card sits beside the Vitality slot', async () => {
+  test('switch on: the hub comes before the board and the HPDI-Mini card sits beside the Workspace Vitality panel', async () => {
     setFlags({ hub: true, hpdi: true })
     render(await ManagerDashboard())
     const hub = screen.getByTestId(HUB)
     const mini = screen.getByRole('region', { name: MINI_TITLE })
-    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(hub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: /^Chào buổi (sáng|chiều|tối), Lan$/ }).compareDocumentPosition(hub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(hub.compareDocumentPosition(mini) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toHaveTextContent('Chưa có ở bản này.')
+    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
+    expect(screen.getByTestId('vitality-strategy-unavailable')).toBeInTheDocument()
   })
 })
 

@@ -48,8 +48,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ### Điểm chạm 4 — Chất lượng Dữ liệu & Truy xuất Nguồn gốc (`/manager/data-quality` & `/manager/data-quality/issues`) *(45 giây)*
 - Mở màn hình **Chất lượng số liệu** & **Hàng đợi xử lý sự cố (`DQ Quarantine`)**: chứng minh mọi số liệu ra quyết định đều có huy hiệu chất lượng, nguồn gốc (`real` | `synthetic`), và khóa bất biến không cho sửa đè kỳ cũ.
 
-### Điểm chạm 5 — AI Agent 5 RÕ, Trần Ngân sách & ROI Thật (`/manager/ai/workflow-runs`) *(45 giây)*
-- Trình bày 3 điểm khác biệt của tầng AI DX-OS:
+### Điểm chạm 5 — AI Command Center, Agent 5 RÕ, Trần Ngân sách & ROI Thật (`/manager/ai` & `/manager/ai/workflow-runs`) *(45 giây)*
+- Mở cửa sổ **Xưởng AI (`AiCommandCenterOverview`)** trên OS Desktop để trình bày 4 khối điều hành trực tiếp (`Hàng chờ HITL`, `Tự hành & Phanh khẩn cấp`, `Ngân sách FinOps theo tháng`, `Truy vết thực thi`) và bảng **14 Agent Chuẩn 5 RÕ**, sau đó chuyển qua `/manager/ai/workflow-runs`:
   1. AI Agent bị khóa chặt trong sổ **allowlist**, chạy thử nghiệm âm `N1–N14` chống vượt rào.
   2. Kiểm trần ngân sách **trước từng request trả tiền** (cảnh báo `80%` / `100%` / đột biến).
   3. Tách riêng **tỷ lệ bấm duyệt** khỏi **hiệu quả cải tiến thật sau 2–4 tuần (`ai.cost_per_outcome`)**.

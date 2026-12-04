@@ -71,10 +71,10 @@ describe('GenerateVitalityStrategyUseCase', () => {
         createdSince: async () => false,
       },
       runs: {
-        start: async () => ({ id: '33333333-3333-4333-8333-333333333333' }),
+        start: async () => ({ id: '33333333-3333-4333-8333-333333333333', correlationId: '44444444-4444-4444-8444-444444444444' }),
         finish: async (_htx, _id, input) => {
           finishedStatus = input.status
-          return true
+          return 'finished' as const
         },
       },
       advisor: {

@@ -3,7 +3,7 @@
 
 import { createElement } from 'react'
 import {
-  Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
+  Activity, AlertTriangle, Award, Banknote, BarChart3, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardCheck, Compass, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
   List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
   Sprout, Stethoscope, Store, User, Users, Wallet, Workflow, type LucideIcon,
 } from 'lucide-react'
@@ -11,7 +11,7 @@ import type { NavItem } from '@/components/layout/Sidebar/Sidebar'
 import type { MenuEntry } from './role-menus'
 
 const ICONS: Record<string, LucideIcon> = {
-  Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
+  Activity, AlertTriangle, Award, Banknote, BarChart3, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardCheck, Compass, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
   List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, Package, PackageCheck, Receipt, Scale, ShieldCheck, ShoppingCart, Sparkles,
   Sprout, Stethoscope, Store, User, Users, Wallet, Workflow,
 }

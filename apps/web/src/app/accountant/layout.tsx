@@ -8,6 +8,7 @@ import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
@@ -27,7 +28,7 @@ export default async function AccountantLayout({ children }: { children: React.R
 
   // The weighing, price, supplies and settlement screens join this menu in sub-projects 3 and 4.
   const navItems = [
-    ...toNavItems(menuFor('accountant', packs)),
+    ...toNavItems([...menuFor('accountant', packs), ...flagMenuEntriesFor('accountant')]),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'accountant', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 

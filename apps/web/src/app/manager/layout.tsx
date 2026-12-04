@@ -13,6 +13,8 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/Pri
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
+import { isShowcaseModeEnabled } from '@/lib/flags/showcase-mode'
 import { openTaskBadge } from '@/lib/navigation/open-task-badge'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
@@ -39,15 +41,20 @@ export default async function ManagerLayout({ children }: { children: React.Reac
     : undefined
 
   const navItems = [
-    ...toNavItems(menuFor('manager', packs), { '/manager/ai': openProposals, '/manager/tasks': openTasks.count }),
+    ...toNavItems([...menuFor('manager', packs), ...flagMenuEntriesFor('manager')], { '/manager/ai': openProposals, '/manager/tasks': openTasks.count }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'manager', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
+
+  const hpdiPill = isShowcaseModeEnabled()
+    ? { label: 'DTI · HPDI · Vitality', href: '/manager/dashboard/dti-hpdi' }
+    : undefined
 
   return (
     <AppShell 
       role="manager"
       demo={isWorkspaceDemoEnabled()}
       entitySearch={isWorkspaceEntitySearchEnabled()}
+      hpdiPill={hpdiPill}
       dashboardTitle="Bảng điều hành HTX"
       roles={session.user.roles}
       userId={session.user.id}

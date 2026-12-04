@@ -135,9 +135,9 @@ describe('GenerateVitalityStrategyUseCase: a withheld score is not hashed or sto
       runs: {
         start: async (input) => {
           inputHash = (input as unknown as { inputHash: string }).inputHash
-          return { id: '33333333-3333-4333-8333-333333333333' }
+          return { id: '33333333-3333-4333-8333-333333333333', correlationId: '44444444-4444-4444-8444-444444444444' }
         },
-        finish: async () => true,
+        finish: async () => 'finished' as const,
       },
       advisor: {
         synthesize: async (_o, _s, snapshot) => ({
@@ -194,7 +194,7 @@ describe('GenerateVitalityStrategyUseCase: the stored proposal (WP04 review roun
         },
         createdSince: async () => false,
       },
-      runs: { start: async () => ({ id: '33333333-3333-4333-8333-333333333333' }), finish: async () => true },
+      runs: { start: async () => ({ id: '33333333-3333-4333-8333-333333333333', correlationId: '44444444-4444-4444-8444-444444444444' }), finish: async () => 'finished' as const },
       advisor: {
         synthesize: async () => ({
           diagnosisVi: modelDiagnosis, goals: [], priorities: ['p'], initiatives: [], warnings: [],

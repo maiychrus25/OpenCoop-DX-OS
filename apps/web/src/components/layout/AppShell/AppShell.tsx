@@ -46,6 +46,7 @@ export interface AppShellProps {
   /** Workspace Spotlight search for members, parcels and lots (DXOS_WORKSPACE_ENTITY_SEARCH), decided on the server. */
   entitySearch?: boolean
   dashboardTitle?: string
+  hpdiPill?: { label: string; href: string }
   htxName?: string
   htxLocation?: string
   /** Shown in the account menu. */
@@ -65,6 +66,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   demo = false,
   entitySearch = false,
   dashboardTitle,
+  hpdiPill,
   htxName,
   htxLocation,
   phone
@@ -115,6 +117,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         <WorkspaceShell
           role={role}
           dashboardTitle={dashboardTitle}
+          hpdiPill={hpdiPill}
           roles={roles}
           userName={userName}
           userId={userId}
