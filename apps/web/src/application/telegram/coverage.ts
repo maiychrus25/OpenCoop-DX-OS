@@ -247,6 +247,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/workspace/notes',
     'PATCH /api/workspace/notes/[id]',
     'DELETE /api/workspace/notes/[id]',
+    // The note becomes the owner's own task (WP06-02), through the proposal machinery; a web action of the person, never an assistant tool.
+    'POST /api/workspace/notes/[id]/to-task',
   ],
   none: [
     // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.

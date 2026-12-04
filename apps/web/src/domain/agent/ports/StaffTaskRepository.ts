@@ -44,6 +44,8 @@ export interface StaffTask {
   goalKey: string | null
   /** Whether the content is real, synthetic or without enough evidence; null = not stated (never assumed real). */
   dataStatus: DataProvenance | null
+  /** must / should / could / wont; null on a task that does not state one (every task before WP06-02). Optional so older fixtures compile. */
+  priority?: string | null
   /** The `staff.task.create` proposal that made the task (only the source link reads it); absent in older fixtures. */
   proposalId?: string | null
   /** The conversation of the task's care ticket, read only with care tickets on; a ticket task has no `sourceSessionId`. */
