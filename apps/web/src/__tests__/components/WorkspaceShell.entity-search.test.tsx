@@ -290,7 +290,7 @@ describe('Spotlight searches members, parcels and lots', () => {
       expect(document.querySelector('[data-workspace-app]')).toBeNull()
     })
 
-    it('a sub-page window held in the shell stays open when the layout re-renders', async () => {
+    it('the window filter drops a sub-page window when its catalogue route leaves the menu on re-render', async () => {
       fetchMock.mockReturnValue(answer([HOUSEHOLD]))
       const navItems = navFor('officer')
       const view = renderShell('officer', { navItems })
@@ -298,12 +298,23 @@ describe('Spotlight searches members, parcels and lots', () => {
       fireEvent.change(screen.getByRole('combobox', SWITCH_ON_NAME), { target: { value: 'Mẫu' } })
       fireEvent.click(await screen.findByRole('option', { name: /Hộ Mẫu Một/ }))
       expect(document.querySelector('iframe[src="/officer/households/hh-sample-1"]')).not.toBeNull()
+
+      // Control: the same catalogue keeps the window.
       view.rerender(
         <WorkspaceShell role="officer" userName="Ca Tìm Kiếm" navItems={navItems} htxName={HTX} entitySearch>
           <p>Trang</p>
         </WorkspaceShell>,
       )
       expect(document.querySelector('iframe[src="/officer/households/hh-sample-1"]')).not.toBeNull()
+
+      // The catalogue changes (the households route is gone): the windows memo recomputes and drops the window.
+      view.rerender(
+        <WorkspaceShell role="officer" userName="Ca Tìm Kiếm" navItems={navItems.filter((item) => item.href !== '/officer/households')}
+          htxName={HTX} entitySearch>
+          <p>Trang</p>
+        </WorkspaceShell>,
+      )
+      expect(document.querySelector('iframe[src="/officer/households/hh-sample-1"]')).toBeNull()
     })
   })
 })
