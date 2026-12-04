@@ -14,9 +14,12 @@ import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
 import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
 import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emergency-self-approval'
+import { demoSelfApproval, type DemoSelfApproval } from './policy/demo-self-approval'
 
 /** Starts the decision note of a request its own requester approved under the emergency rule. */
 export const EMERGENCY_NOTE_PREFIX = 'Tự duyệt khẩn cấp: '
+/** Starts the decision note of a request its own requester approved under the demo exception. */
+export const DEMO_NOTE_PREFIX = 'Tự duyệt (bản demo): '
 const STEP_UP_TELEGRAM_VI = 'Duyệt tiền cần đăng nhập lại gần đây. Vui lòng duyệt trên web.'
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
@@ -259,8 +262,9 @@ export class DecideProposalUseCase {
       { check: this.check }
     )
     const blocks = policy.verdicts.filter((v) => v.outcome === 'block')
-    // The one way past a self-approval block: the emergency rule of a money request (PO item 7), judged here and audited in the claim.
+    // The only ways past a self-approval block, both for a money request (PO item 7): the emergency rule or the demo exception, judged here and audited in the claim.
     let emergency: EmergencySelfApproval | null = null
+    let demo: DemoSelfApproval | null = null
     if (blocks.length > 0) {
       if (!blocks.every((v) => v.rule === 'self_approval')) {
         return { outcome: 'policy_blocked', reasons: blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })) }
@@ -272,7 +276,17 @@ export class DecideProposalUseCase {
         requestedBy: proposal.requestedBy,
         note: input.note,
       })
-      if (!emergency) return { outcome: 'self_approval' }
+      // Only when the emergency rule said no: the demo exception is its own rule and never changes the emergency one.
+      if (!emergency) {
+        demo = await demoSelfApproval({
+          definition,
+          payload: parsedPayload.data as Record<string, unknown>,
+          approver: input.tenant,
+          requestedBy: proposal.requestedBy,
+          note: input.note,
+        })
+      }
+      if (!emergency && !demo) return { outcome: 'self_approval' }
     }
     if (policy.staleReasonVi) {
       const reasonVi = policy.staleReasonVi
@@ -292,8 +306,8 @@ export class DecideProposalUseCase {
       userName: input.userName,
       role: input.tenant.role,
       channel: input.channel,
-      // The reason marks the row: a request decided by its own requester is an emergency self-approval.
-      note: emergency ? `${EMERGENCY_NOTE_PREFIX}${emergency.reason}` : input.note?.trim() || null,
+      // The reason marks the row: a request decided by its own requester is an emergency or a demo self-approval.
+      note: emergency ? `${EMERGENCY_NOTE_PREFIX}${emergency.reason}` : demo ? `${DEMO_NOTE_PREFIX}${demo.reason}` : input.note?.trim() || null,
       editedPayload: editedForDb,
       autopilot,
       policy: policyAudit,
@@ -304,6 +318,14 @@ export class DecideProposalUseCase {
           amountVnd: emergency.amountVnd.toString(),
           limitVnd: emergency.limitVnd.toString(),
           reason: emergency.reason,
+        },
+      }),
+      ...(demo && {
+        demo: {
+          requesterId: input.tenant.userId,
+          subjectIds: definition.subjects(parsedPayload.data),
+          amountVnd: demo.amountVnd.toString(),
+          reason: demo.reason,
         },
       }),
     })
@@ -318,6 +340,8 @@ export class DecideProposalUseCase {
       subjectIds: definition.subjects(parsedPayload.data),
       autopilot,
       policy: policyAudit,
+      // The money is written below, after this decision: its executed or failed event marks the ids it lists as demo.
+      ...(demo && { demo: true }),
     }
     let result: Record<string, unknown>
     try {

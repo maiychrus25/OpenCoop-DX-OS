@@ -760,3 +760,11 @@ def test_release_default_image_prefix_matches_the_published_name():
             seen += 1
             assert image.startswith("${OPENTEA_IMAGE_PREFIX:-" + expected + "}-"), name
     assert seen == 16
+
+
+def test_demo_marker_reaches_the_web_server_only_through_the_demo_overlay():
+    # The web server trusts DXOS_DEMO_REALM=1 as "this is a demo" (self-approval of money): a value in .env.local (env_file) must not reach it.
+    demo = load_compose(ROOT / "docker" / "docker-compose.demo.yml")
+    assert load_compose(COMPOSE)["web"]["environment"]["DXOS_DEMO_REALM"] == ""
+    assert demo["web"]["environment"]["DXOS_DEMO_REALM"] == "1"
+    assert "DXOS_DEMO_REALM" not in load_compose(RELEASE).get("web", {}).get("environment", {})

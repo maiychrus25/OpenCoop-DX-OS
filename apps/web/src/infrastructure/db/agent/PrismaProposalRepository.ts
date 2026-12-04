@@ -20,6 +20,7 @@ import type {
 } from '@/domain/agent/proposal'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { moneyExceptionSwitches } from '@/lib/flags/two-person-money'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 
 type ProposalRow = {
@@ -98,6 +99,11 @@ function mapProposal(r: ProposalRow): Proposal {
 
 function enabledBy(meta?: Pick<ExecutionAuditMeta, 'autopilot'>): { enabled_by?: string } {
   return meta?.autopilot ? { enabled_by: meta.autopilot.enabledBy } : {}
+}
+
+/** A demo self-approval marks the events of its execution too: the money rows the executed event lists were written on a demo installation. */
+function demoMark(meta?: Pick<ExecutionAuditMeta, 'demo'>): { demo?: true; data_status?: 'synthetic' } {
+  return meta?.demo ? { demo: true, data_status: 'synthetic' } : {}
 }
 
 function truncateText(value: string, maxLen = 500): string {
@@ -197,17 +203,20 @@ export class PrismaProposalRepository implements ProposalRepository {
   private async failInterrupted(htxCode: string): Promise<void> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:web', true)`
-      const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[] }[]>`
+      const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[]; demo: boolean }[]>`
         UPDATE platform.agent_proposals
         SET status = 'failed', executed_at = now(), result = ${JSON.stringify({ error: 'interrupted' })}::jsonb
         WHERE htx_code = ${htxCode}
           AND status = 'approved'
           AND executed_at IS NULL
           AND decided_at < now() - interval '10 minutes'
-        RETURNING id::text AS id, agent, kind, subject_ids
+        RETURNING id::text AS id, agent, kind, subject_ids,
+                  -- record_event stores no table, so table_name IS NULL lets the (table_name, row_id, id) index serve the lookup
+                  -- a demo self-approval marks the failure of its own execution too (the money row may have been written before the crash)
+                  EXISTS (SELECT 1 FROM audit.events e WHERE e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval') AS demo
       `
       for (const row of rows) {
-        const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, error: 'interrupted' }
+        const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, error: 'interrupted', ...demoMark(row) }
         await tx.$executeRaw`
           SELECT audit.record_event('web', 'agent.proposal.failed', ${row.id}, ${JSON.stringify(details)}::jsonb)
         `
@@ -331,9 +340,29 @@ export class PrismaProposalRepository implements ProposalRepository {
           limit_vnd: decision.emergency.limitVnd,
           reason: truncateText(decision.emergency.reason),
           channel: decision.channel,
+          switches: moneyExceptionSwitches(),
         }
         await tx.$executeRaw`
           SELECT audit.record_event('web', 'money.emergency_self_approval', ${id}, ${JSON.stringify(emergencyDetails)}::jsonb)
+        `
+      }
+      if (decision.demo) {
+        // A demo installation: the event says so, and that the money it moves is synthetic, never real.
+        const demoDetails = {
+          actor,
+          requester_id: decision.demo.requesterId,
+          approver_id: decision.userId,
+          kind: row.kind,
+          subject_ids: decision.demo.subjectIds,
+          amount_vnd: decision.demo.amountVnd,
+          reason: truncateText(decision.demo.reason),
+          channel: decision.channel,
+          demo: true,
+          data_status: 'synthetic',
+          switches: moneyExceptionSwitches(),
+        }
+        await tx.$executeRaw`
+          SELECT audit.record_event('web', 'money.demo_self_approval', ${id}, ${JSON.stringify(demoDetails)}::jsonb)
         `
       }
       await emitEvent(tx, {
@@ -447,7 +476,7 @@ export class PrismaProposalRepository implements ProposalRepository {
         SET status = ${status}::text, executed_at = CASE WHEN ${waiting}::boolean THEN NULL ELSE now() END, result = ${resultJson}::jsonb
         WHERE id = ${id}::uuid AND status = 'approved'
       `
-      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}) }
+      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${event}, ${id}, ${JSON.stringify(details)}::jsonb)
       `
@@ -465,7 +494,7 @@ export class PrismaProposalRepository implements ProposalRepository {
         SET status = 'failed', executed_at = now(), result = ${resultJson}::jsonb
         WHERE id = ${id}::uuid AND status = 'approved'
       `
-      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, ...enabledBy(meta) }
+      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, ...enabledBy(meta), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.failed', ${id}, ${JSON.stringify(details)}::jsonb)
       `

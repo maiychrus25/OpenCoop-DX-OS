@@ -138,10 +138,34 @@ describe('PrismaProposalRepository', () => {
     const emergency = mockPrisma.__tx.$executeRaw.mock.calls.find((c) => sqlOf(c as unknown[]).includes('money.emergency_self_approval')) as unknown[]
     expect(JSON.parse(emergency[2] as string)).toEqual({
       actor: 'user:m1', requester_id: 'm1', approver_id: 'm1', kind: 'ticket.void', subject_ids: ['t1'], amount_vnd: '200000', limit_vnd: '500000', reason: 'mất điện, cần chi gấp', channel: 'web',
+      // the switches as the process has them now: names and non-secret values (none are set in this test)
+      switches: { two_person_money: false, emergency_self_approval: false, emergency_max_vnd: null, demo_realm: false, demo_self_approval: false },
     })
     jest.clearAllMocks()
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([row])
     await new PrismaProposalRepository().claim('TC', 'prop-1', { userId: 'm2', userName: 'B', role: 'manager', channel: 'web', note: null, editedPayload: null })
+    expect(mockPrisma.__tx.$executeRaw.mock.calls.some((c) => sqlOf(c as unknown[]).includes('money.emergency_self_approval'))).toBe(false)
+  })
+
+  test('claim with a demo record audits money.demo_self_approval as demo and synthetic, with the switches; no emergency event', async () => {
+    const row = { id: 'prop-1', htx_code: 'TC', agent: 'assistant', kind: 'ticket.void', payload: {}, evidence: { rows: [], sha256: 'abc' }, risk: 'high', status: 'approved', origin: 'user', created_at: new Date(), expires_at: new Date() }
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([row])
+    const keys = ['DXOS_TWO_PERSON_MONEY', 'DXOS_DEMO_REALM', 'DXOS_DEMO_SELF_APPROVAL']
+    for (const k of keys) process.env[k] = '1'
+    try {
+      await new PrismaProposalRepository().claim('TC', 'prop-1', {
+        userId: 'm1', userName: 'Trưởng', role: 'manager', channel: 'web', note: 'Tự duyệt (bản demo): thử luồng chi tiền', editedPayload: null,
+        demo: { requesterId: 'm1', subjectIds: ['t1'], amountVnd: '200000', reason: 'thử luồng chi tiền' },
+      })
+    } finally {
+      for (const k of keys) delete process.env[k]
+    }
+    const demo = mockPrisma.__tx.$executeRaw.mock.calls.find((c) => sqlOf(c as unknown[]).includes('money.demo_self_approval')) as unknown[]
+    expect(JSON.parse(demo[2] as string)).toEqual({
+      actor: 'user:m1', requester_id: 'm1', approver_id: 'm1', kind: 'ticket.void', subject_ids: ['t1'], amount_vnd: '200000', reason: 'thử luồng chi tiền', channel: 'web',
+      demo: true, data_status: 'synthetic',
+      switches: { two_person_money: true, emergency_self_approval: false, emergency_max_vnd: null, demo_realm: true, demo_self_approval: true },
+    })
     expect(mockPrisma.__tx.$executeRaw.mock.calls.some((c) => sqlOf(c as unknown[]).includes('money.emergency_self_approval'))).toBe(false)
   })
 
@@ -206,6 +230,36 @@ describe('PrismaProposalRepository', () => {
     // Third statement is the audit call: values are the event, the proposal id and the JSON details.
     const details = JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls[2] as unknown[])[3] as string)
     expect(details).toMatchObject({ actor: 'user:u1', agent: 'journal-review', kind: 'journal.approve', subject_ids: ['e1'] })
+  })
+
+  test.each([['markExecuted'], ['markFailed']] as const)('%s of a demo self-approval says demo and synthetic; an ordinary one says nothing of the kind', async (method) => {
+    const repo = new PrismaProposalRepository()
+    const call = (meta: object) => (method === 'markExecuted' ? repo.markExecuted('prop-1', { done: true }, meta) : repo.markFailed('prop-1', 'lỗi', meta))
+    const detailsOf = () => JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls.at(-1) as unknown[]).at(-1) as string) // the audit call is the last statement
+    await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'], demo: true })
+    expect(detailsOf()).toMatchObject({ demo: true, data_status: 'synthetic', kind: 'ledger.adjust' })
+    jest.clearAllMocks()
+    await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'] })
+    expect(detailsOf()).not.toHaveProperty('demo')
+    expect(detailsOf()).not.toHaveProperty('data_status')
+  })
+
+  test('an interrupted proposal of a demo self-approval is failed with the demo marker; an ordinary one without', async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([])
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([
+      { id: 'p-demo', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h1'], demo: true },
+      { id: 'p-plain', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h2'], demo: false },
+    ])
+    await new PrismaProposalRepository().list('TC', { statuses: ['failed'] } as never)
+    const sql = (mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[])[0] as string[]
+    expect(sql.join('?')).toContain("e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval'") // looked up in the same statement as the update
+    const events = mockPrisma.__tx.$executeRaw.mock.calls
+      .filter((c) => sqlOf(c as unknown[]).includes('agent.proposal.failed'))
+      .map((c) => ({ id: (c as unknown[])[1], details: JSON.parse((c as unknown[])[2] as string) }))
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ id: 'p-demo', details: { error: 'interrupted', demo: true, data_status: 'synthetic' } })
+    expect(events[1].details).not.toHaveProperty('demo')
+    expect(events[1].details).not.toHaveProperty('data_status')
   })
 
   test('markExecuted moves a task waiting for the staff app to sent_to_staff_app, not executed', async () => {
