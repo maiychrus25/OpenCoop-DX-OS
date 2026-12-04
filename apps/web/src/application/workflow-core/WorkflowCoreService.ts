@@ -5,7 +5,7 @@ import type { AppNotification, AppNotifier, AppNotifyBudget, AppNotifyContext } 
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { ForbiddenError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
-import { EVENT_OPS, FEEDBACK_ASKED_OP, type RunOutcome, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { EVENT_OPS, FEEDBACK_ASKED_OP, type RunMeta, type RunOutcome, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
 import { isPlainText } from '@/application/care/guard'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
@@ -53,8 +53,9 @@ export class WorkflowCoreService {
 
   async run(op: WorkflowCoreOp, ctx: Ctx, input: WorkflowCoreInput): Promise<WorkflowCoreResult> {
     const now = (this.deps.now ?? (() => new Date()))()
-    // shortcut: replayDay only changes the run key, the data window is still "now"; BE-2 must make the window follow the day before any caller sets it
     const day = input.replayDay ?? vietnamDay(now)
+    // A replay of an earlier Vietnam day: the key AND the data window follow that day, so figures of today are never sent under yesterday's key.
+    const replayedDay = input.replayDay !== undefined && input.replayDay !== vietnamDay(now) ? input.replayDay : null
     // An event op acts on what the outbox says happened, never on the body: the n8n webhook has no secret, so the body may be forged.
     const event = EVENT_OPS.includes(op) ? await this.verifiedEvent(op, ctx, input) : null
     const sessionId = event === null ? null : sessionOf(event)
@@ -64,14 +65,17 @@ export class WorkflowCoreService {
       event !== null
         ? { op, htxCode: ctx.htxCode, subject: `event:${input.eventId}`, day: EVENT_DAY }
         : { op, htxCode: ctx.htxCode, subject: op === 'care.daily_digest' ? 'digest' : 'demand', day: op === 'care.demand_signals' ? mondayOf(day) : day }
-    if (event !== null && sessionId === null) return skipped(ctx, 'no_session')
+    const meta = { eventId: event === null ? null : (input.eventId ?? null), appId: ctx.appId }
+    if (event !== null && sessionId === null) return this.skipBeforeClaim(input, key, meta, ctx, 'no_session')
     // The sessions stay open after the switch is turned off, but the cooperative asked for no care: nothing is sent for them.
-    if (event !== null && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return skipped(ctx, 'care_off')
-    const claim = await this.deps.store.claim(key, { eventId: event === null ? null : (input.eventId ?? null), appId: ctx.appId })
+    if (event !== null && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return this.skipBeforeClaim(input, key, meta, ctx, 'care_off')
+    // A fresh schedule fans out only over cooperatives with care on; a replay of a scheduled run (the sweeper) must make the same check, because care may have been turned off since.
+    if (event === null && input.replayDay !== undefined && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return this.skipBeforeClaim(input, key, meta, ctx, 'care_off')
+    const claim = await this.deps.store.claim(key, meta)
     if (claim === null) return { htxCode: ctx.htxCode, status: 'duplicate' }
     const { attempt } = claim
     try {
-      const outcome = await this.perform(op, ctx, sessionId, now, key, event)
+      const outcome = await this.perform(op, ctx, sessionId, now, key, event, replayedDay)
       if ('skip' in outcome) {
         // A skip is not "done": the row stays free to take, so a redelivery may run again, as it could when the row was deleted.
         await this.end(key, attempt, { status: 'skipped', reason: outcome.skip })
@@ -108,6 +112,15 @@ export class WorkflowCoreService {
     }
   }
 
+  /** A fresh delivery that skips leaves no row. A replay of a row that exists (the sweeper) must end it, or the sweeper would pick it again forever. */
+  private async skipBeforeClaim(input: WorkflowCoreInput, key: WorkflowRunKey, meta: RunMeta, ctx: Ctx, reason: string): Promise<WorkflowCoreResult> {
+    if (input.replayDay !== undefined) {
+      const claim = await this.deps.store.claim(key, meta)
+      if (claim !== null) await this.end(key, claim.attempt, { status: 'skipped', reason })
+    }
+    return skipped(ctx, reason)
+  }
+
   private async end(key: WorkflowRunKey, attempt: number, outcome: RunOutcome): Promise<void> {
     if (!(await this.deps.store.finish(key, attempt, outcome))) {
       logger.warn('workflow-core: a fenced finish, the run belongs to another attempt now', { op: key.op, htxCode: key.htxCode, attempt, status: outcome.status })
@@ -123,9 +136,11 @@ export class WorkflowCoreService {
     return event
   }
 
-  private async perform(op: WorkflowCoreOp, ctx: Ctx, sessionId: string | null, now: Date, key: WorkflowRunKey, event: { payload: Record<string, unknown> } | null): Promise<Outcome> {
+  private async perform(op: WorkflowCoreOp, ctx: Ctx, sessionId: string | null, now: Date, key: WorkflowRunKey, event: { payload: Record<string, unknown> } | null, replayedDay: string | null): Promise<Outcome> {
     const { store } = this.deps
     if (op === 'care.daily_digest') {
+      // `waiting` is the live count of sessions that wait now: it cannot be read for a past day, so a replayed digest ends instead of sending today's number.
+      if (replayedDay !== null) return { skip: 'replay_window_unavailable' }
       const digest = await store.dayDigest(ctx.htxCode, new Date(now.getTime() - DAY_MS))
       if (digest.sessions === 0 && digest.waiting === 0) return { skip: 'nothing_to_report' }
       // The lines are the model's summaries of customer text: they pass the allowlist of a reply, and one that fails is dropped.
@@ -134,7 +149,9 @@ export class WorkflowCoreService {
       return notify(['manager'], 'Tóm tắt chăm sóc khách hôm nay', [head, ...lines].join('\n'))
     }
     if (op === 'care.demand_signals') {
-      const demand = await store.demandSignals(ctx.htxCode, new Date(now.getTime() - 7 * DAY_MS))
+      // The 7 days that end with the replayed Vietnam day (and never after now); an unreplayed run keeps "the 7 days up to now".
+      const until = replayedDay === null ? now : new Date(Math.min(now.getTime(), endOfVietnamDay(replayedDay).getTime()))
+      const demand = await store.demandSignals(ctx.htxCode, new Date(until.getTime() - 7 * DAY_MS), until)
       if (demand.products.length === 0 && demand.intents.length === 0) return { skip: 'nothing_to_report' }
       const list = (items: { name: string; count: number }[]) => items.map((i) => `${i.name} (${i.count})`).join(', ')
       const parts = [demand.products.length ? `Sản phẩm được hỏi nhiều: ${list(demand.products)}.` : '', demand.intents.length ? `Nhu cầu hay gặp: ${list(demand.intents.map((i) => ({ ...i, name: INTENT_LABELS[i.name] ?? 'khác' })))}.` : '']
@@ -224,6 +241,11 @@ function sessionOf(event: { payload: Record<string, unknown>; subject: string | 
 /** The calendar day in Vietnam (UTC+7) as YYYY-MM-DD. */
 export function vietnamDay(now: Date): string {
   return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+/** The instant a Vietnam calendar day ends (the next 00:00 in UTC+7). */
+function endOfVietnamDay(day: string): Date {
+  return new Date(new Date(`${day}T00:00:00Z`).getTime() + DAY_MS - VIETNAM_OFFSET_MS)
 }
 
 function mondayOf(day: string): string {

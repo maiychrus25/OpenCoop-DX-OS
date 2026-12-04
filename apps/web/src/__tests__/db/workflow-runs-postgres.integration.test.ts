@@ -125,7 +125,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
     const k = keyOf()
     // The statement of the build before the ledger: only the key columns.
     await prisma.$executeRaw`INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day) VALUES (${k.op}, ${k.htxCode}, ${k.subject}, ${k.day}::date)`
-    expect(await row(k)).toMatchObject({ status: 'done', attempts: 1, effects_done: 0 })
+    expect(await row(k)).toMatchObject({ status: 'done', attempts: 1, failures: 0, effects_done: 0 })
     expect(await store.claim(k, meta)).toBeNull()
     const marker = { op: consts.FEEDBACK_ASKED_OP, htxCode: k.htxCode, subject: `sess-${run}`, day: '2000-01-01' }
     expect(await store.claimMarker(marker)).toBe(true)
@@ -151,6 +151,55 @@ maybe('the workflow run ledger on a real Postgres', () => {
     expect(await store.fail(k, 12, 'Error')).toBe('dead_letter')
     expect(await row(k)).toMatchObject({ status: 'dead_letter', attempts: 12, failures: 12, next_attempt_at: null })
     expect(await store.claim(k, meta)).toBeNull()
+  })
+
+  it('dueRuns returns failed and limited runs past next_attempt_at and running runs past the lease, and no dead letter or feedback marker', async () => {
+    const make = async (status: string, extra = '') => {
+      const k = keyOf()
+      await store.claim(k, meta)
+      await prisma.$executeRawUnsafe(`UPDATE platform.workflow_core_runs SET status = '${status}' ${extra} WHERE htx_code = '${k.htxCode}' AND subject = '${k.subject}'`)
+      return k.subject
+    }
+    const past = ", next_attempt_at = now() - interval '1 minute', lease_until = NULL"
+    const future = ", next_attempt_at = now() + interval '1 hour', lease_until = NULL"
+    const failedDue = await make('failed', past)
+    const limitedDue = await make('limited', past)
+    const runningStale = await make('running', ", lease_until = now() - interval '1 second'")
+    const failedLater = await make('failed', future)
+    const runningLive = await make('running')
+    const dead = await make('dead_letter', past)
+    const dismissed = await make('dismissed', past)
+    const done = await make('done', past)
+    const k = keyOf()
+    const marker = { op: consts.FEEDBACK_ASKED_OP, htxCode: k.htxCode, subject: `sess-due-${run}`, day: '2000-01-01' }
+    await store.claimMarker(marker)
+    await prisma.$executeRawUnsafe(`UPDATE platform.workflow_core_runs SET status = 'failed', next_attempt_at = now() - interval '1 minute' WHERE htx_code = '${k.htxCode}' AND subject = '${marker.subject}'`)
+    // Another cooperative's due run is never listed.
+    const other = { ...keyOf(), htxCode: `WX${run.slice(-8)}` }
+    await store.claim(other, meta)
+    await prisma.$executeRawUnsafe(`UPDATE platform.workflow_core_runs SET status = 'failed', next_attempt_at = now() - interval '1 minute' WHERE htx_code = '${other.htxCode}'`)
+
+    const due = await store.dueRuns(k.htxCode, 50)
+    expect(due.map((d) => d.subject).sort()).toEqual([failedDue, limitedDue, runningStale].sort())
+    expect(due.every((d) => d.htxCode === k.htxCode && d.appId === 'wf-ledger-app' && d.eventId === 7 && d.day === '2000-01-01')).toBe(true)
+    expect([failedLater, runningLive, dead, dismissed, done, marker.subject].some((x) => due.some((d) => d.subject === x))).toBe(false)
+    expect(await store.dueRuns(k.htxCode, 2)).toHaveLength(2)
+    expect(await store.dueRuns(k.htxCode, 1000)).toHaveLength(3) // only three are due
+    await prisma.$executeRawUnsafe(`DELETE FROM platform.workflow_core_runs WHERE htx_code = '${other.htxCode}'`)
+  })
+
+  it('dueRuns never returns more than 50, whatever limit is asked', async () => {
+    const htx = `WC${run.slice(-8)}`
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day, status, next_attempt_at)
+       SELECT 'care.nudge_staff', '${htx}', 'event:cap-' || g, '2000-01-01', 'failed', now() - interval '1 minute' FROM generate_series(1, 51) g`,
+    )
+    try {
+      expect(await store.dueRuns(htx, 1000)).toHaveLength(50)
+      expect(await store.dueRuns(htx, 0)).toHaveLength(1) // a limit below 1 is read as 1
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.workflow_core_runs WHERE htx_code = '${htx}'`)
+    }
   })
 
   it('the CHECKs refuse an unknown status, attempts below 1 and an error code over 120 characters', async () => {

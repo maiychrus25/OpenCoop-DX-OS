@@ -58,7 +58,7 @@ class FakeStore implements WorkflowCoreStore {
       return { attempt: 1, effectsDone: 0 }
     }
     if (['skipped', 'limited', 'failed'].includes(found.status) || (found.status === 'running' && !found.leaseActive)) {
-      Object.assign(found, { status: 'running', attempts: found.attempts + 1, leaseActive: true })
+      Object.assign(found, { status: 'running', attempts: found.attempts + 1, leaseActive: true, reason: undefined, errorCode: undefined })
       return { attempt: found.attempts, effectsDone: found.effectsDone }
     }
     return null
@@ -89,6 +89,9 @@ class FakeStore implements WorkflowCoreStore {
     if (this.rows.has(this.k(key))) return false
     this.rows.set(this.k(key), { status: 'done', attempts: 1, failures: 0, effectsDone: 0, leaseActive: false })
     return true
+  }
+  async dueRuns() {
+    return []
   }
   async release(key: WorkflowRunKey) {
     this.rows.delete(this.k(key))
@@ -518,11 +521,64 @@ describe('the run ledger (a crash or a partial send is not a lost or repeated no
     expect(await t.service.run('care.feedback_request', ctx, { eventId: 5, subject: 'order-2' })).toMatchObject({ status: 'skipped', reason: 'already_asked' })
     expect(t.telegram.enqueue).toHaveBeenCalledTimes(1)
   })
-  it('replays a scheduled run under the day it was given (BE-2); an event op ignores it', async () => {
+  it('a scheduled replay for a cooperative that turned care off ends as skipped care_off and sends nothing', async () => {
+    const t = setup()
+    t.store.demand = { products: [{ name: 'a', count: 1 }], intents: [] }
+    t.store.careOff = true
+    expect(await t.service.run('care.demand_signals', ctx, { replayDay: '2026-11-23' })).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    expect(t.sent).toHaveLength(0)
+    expect(t.store.row({ op: 'care.demand_signals', htxCode: 'TC', subject: 'demand', day: '2026-11-23' })).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    // A fresh run (the route's own fan-out decides who runs) is not affected by this check.
+    expect((await t.service.run('care.demand_signals', ctx, {})).status).toBe('done')
+  })
+  it('a replayed digest ends as replay_window_unavailable: the number of waiting sessions cannot be read for a past day', async () => {
+    const t = setup()
+    t.store.digest = { sessions: 5, waiting: 2, lines: [] }
+    const spy = jest.spyOn(t.store, 'dayDigest')
+    expect(await t.service.run('care.daily_digest', ctx, { replayDay: '2026-11-30' })).toMatchObject({ status: 'skipped', reason: 'replay_window_unavailable' })
+    expect(spy).not.toHaveBeenCalled()
+    expect(t.sent).toHaveLength(0)
+    expect(t.store.row({ op: 'care.daily_digest', htxCode: 'TC', subject: 'digest', day: '2026-11-30' })).toMatchObject({ status: 'skipped', reason: 'replay_window_unavailable' })
+  })
+  it('a digest "replayed" on its own day is an ordinary run', async () => {
     const t = setup()
     t.store.digest = { sessions: 1, waiting: 0, lines: [] }
-    await t.service.run('care.daily_digest', ctx, { replayDay: '2026-11-30' })
-    expect(t.store.row({ op: 'care.daily_digest', htxCode: 'TC', subject: 'digest', day: '2026-11-30' })?.status).toBe('done')
+    expect((await t.service.run('care.daily_digest', ctx, { replayDay: DAY })).status).toBe('done')
+  })
+  it('a replayed weekly demand run reads the 7 days that end with its own Vietnam day, not the 7 days up to now', async () => {
+    const t = setup()
+    t.store.demand = { products: [{ name: 'a', count: 1 }], intents: [] }
+    const spy = jest.spyOn(t.store, 'demandSignals')
+    await t.service.run('care.demand_signals', ctx, { replayDay: '2026-11-23' }) // Monday; NOW is Wednesday 2026-12-02
+    const [, since, until] = spy.mock.calls[0] as unknown as [string, Date, Date]
+    expect(until.toISOString()).toBe('2026-11-23T17:00:00.000Z') // the end of Monday 23 in UTC+7
+    expect(since.toISOString()).toBe('2026-11-16T17:00:00.000Z')
+    expect(t.store.row({ op: 'care.demand_signals', htxCode: 'TC', subject: 'demand', day: '2026-11-23' })?.status).toBe('done')
+  })
+  it('an unreplayed weekly run keeps the 7 days up to now', async () => {
+    const t = setup()
+    t.store.demand = { products: [{ name: 'a', count: 1 }], intents: [] }
+    const spy = jest.spyOn(t.store, 'demandSignals')
+    await t.service.run('care.demand_signals', ctx, {})
+    const [, since, until] = spy.mock.calls[0] as unknown as [string, Date, Date]
+    expect(until).toEqual(NOW)
+    expect(since).toEqual(new Date(NOW.getTime() - 7 * 24 * 3600 * 1000))
+  })
+  it('a replay that skips before the claim still ends its row (so the sweeper does not pick it for ever); a fresh delivery leaves none', async () => {
+    const replayed = setup()
+    replayed.store.careOff = true
+    expect(await replayed.service.run('care.nudge_staff', ctx, { eventId: 1, replayDay: '2000-01-01' })).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    expect(replayed.store.row(key)).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    const fresh = setup()
+    fresh.store.careOff = true
+    await fresh.service.run('care.nudge_staff', ctx, { eventId: 1 })
+    expect(fresh.store.row(key)).toBeUndefined()
+  })
+  it('replays a scheduled run under the day it was given (BE-2); an event op ignores it', async () => {
+    const t = setup()
+    t.store.demand = { products: [{ name: 'a', count: 1 }], intents: [] }
+    await t.service.run('care.demand_signals', ctx, { replayDay: '2026-11-25' }) // a Wednesday: the weekly key is its Monday
+    expect(t.store.row({ op: 'care.demand_signals', htxCode: 'TC', subject: 'demand', day: '2026-11-23' })?.status).toBe('done')
     await t.service.run('care.nudge_staff', ctx, { eventId: 1, replayDay: '2026-11-30' })
     expect(t.store.row(key)?.status).toBe('done')
   })
