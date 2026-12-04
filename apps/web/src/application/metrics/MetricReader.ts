@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
-import { findMetric, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
-import { openPayable, ratioOf } from '@/domain/metrics/formulas'
+import { findMetric, ON_TIME_CLOSE_DAYS, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
+import { closedOnTime, closeToPaid, firstPass, openPayable, ratioOf } from '@/domain/metrics/formulas'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
@@ -97,7 +97,7 @@ export class MetricReader {
 
   /** [from, to) as instants, for the metrics that sum a window; null for the others. */
   private windowOf(metricId: string, period: MetricPeriod | null): { from: Date; to: Date } | null {
-    if (!metricId.startsWith('leaf.') && metricId !== 'ticket.void_rate') return null
+    if (!metricId.startsWith('leaf.') && metricId !== 'ticket.void_rate' && metricId !== 'period_closed_on_time_rate') return null
     if (!period || !isRealDay(period.from) || !isRealDay(period.to) || period.from > period.to) {
       throw new ValidationError('Chỉ số này cần một khoảng ngày hợp lệ (từ ngày không sau đến ngày).', 'METRIC_PERIOD_REQUIRED')
     }
@@ -106,6 +106,14 @@ export class MetricReader {
 
   private requireScope(scope: string, want: string) {
     if (scope !== want) throw new ValidationError(`Chỉ số này chỉ đọc theo phạm vi "${want}".`, 'METRIC_SCOPE_UNSUPPORTED')
+  }
+
+  /** The facts of the closed period in `period:<code>`; a period of another cooperative or one nobody made is not found. */
+  private async closedPeriodFacts(htxProfileId: string, scope: string) {
+    if (!scope.startsWith('period:') || scope.length === 'period:'.length) throw new ValidationError('Chỉ số này đọc theo phạm vi "period:<mã kỳ>".', 'METRIC_SCOPE_UNSUPPORTED')
+    const facts = await this.source.periodFacts(htxProfileId, scope.slice('period:'.length))
+    if (!facts) throw new NotFoundError('Kỳ quyết toán không tồn tại.')
+    return { closed: facts.status === 'CLOSED' ? facts.closed_at : null, lines: facts.lines, nextPeriodClosed: facts.next_period_closed }
   }
 
   // Selected by id@version: a future version 2 never computes with the version 1 formula (it falls to the default and refuses).
@@ -133,9 +141,9 @@ export class MetricReader {
       }
       case 'payable.open_total_vnd@1': {
         this.requireScope(scope, 'htx')
-        // shortcut: the cut is the end of the Vietnam day of asOf, as `collectSlips` does. Whoever stores snapshots later must cut
-        // at `weighed_at < as_of`: the design's snapshot time (00:00 of the next day) with an end-of-day cut counts the next day's tickets.
-        const { closedUnpaidVnd: closed, households } = await s.openPayableInputs(htxProfileId, vnDayOf(ask.asOf))
+        // The cut is `weighed_at < asOf`: `collectSlips` cuts at the end of a Vietnam day, so the day asked for is the one of the last
+        // millisecond before asOf (a snapshot at 00:00 VN of the next day counts that day and not the next). For a read of "now" it is today.
+        const { closedUnpaidVnd: closed, households } = await s.openPayableInputs(htxProfileId, vnDayOf(new Date(ask.asOf.getTime() - 1)))
         const { totalVnd, parts } = openPayable(closed, households)
         return ok(totalVnd.toString(), { households: households.length }, Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.toString()])))
       }
@@ -146,11 +154,43 @@ export class MetricReader {
         if (lines.status !== 'CLOSED') return missing('the period is not closed')
         return ok(lines.total_vnd.toString(), {}, { paid: lines.paid_vnd.toString(), unpaid: (lines.total_vnd - lines.paid_vnd).toString() })
       }
+      case 'settlement.close_to_paid_hours@1': {
+        const facts = await this.closedPeriodFacts(htxProfileId, scope)
+        if (!facts.closed) return missing('the period is not closed')
+        const wait = closeToPaid(facts.closed, facts.lines)
+        if (wait.state === 'missing') return { ...missing('no line is paid yet'), quality: { reason: 'no line is paid yet', censored: wait.censored } }
+        return ok(wait.median, { paid_lines: wait.n, censored: wait.censored }, { p90: wait.p90 })
+      }
+      case 'settlement.line_first_pass_rate@1': {
+        const facts = await this.closedPeriodFacts(htxProfileId, scope)
+        if (!facts.closed) return missing('the period is not closed')
+        const pass = firstPass(facts.lines)
+        if (pass.ratio.state === 'missing') return missing('no line with leaf in the period')
+        return { state: 'ok', value: pass.ratio.value, numerator: String(pass.passed), denominator: String(pass.lines), detail: { failed_by: pass.failed_by, zero_payable_lines: pass.zero_payable_lines }, quality: { rows: pass.lines, unpaid_lines: facts.lines.filter((l) => l.payable_vnd > BigInt(0) && !l.paid_at).length, adjustments_open: !facts.nextPeriodClosed } }
+      }
+      case 'period_closed_on_time_rate@1': {
+        this.requireScope(scope, 'htx')
+        const periods = await s.periodsEnding(htxProfileId, ask.period!.from, ask.period!.to)
+        const closing = closedOnTime(periods, ask.asOf, ON_TIME_CLOSE_DAYS)
+        if (closing.ratio.state === 'missing') return missing('no period ended in the window, or none is due yet')
+        const total = closing.on_time + closing.late_closed + closing.open_overdue
+        return { state: 'ok', value: closing.ratio.value, numerator: String(closing.on_time), denominator: String(total), detail: { late_closed: closing.late_closed, open_overdue: closing.open_overdue, days: ON_TIME_CLOSE_DAYS }, quality: { rows: periods.length } }
+      }
+      case 'ai.proposal_approval_rate@1': {
+        this.requireScope(scope, 'htx')
+        // Not applicable, rather than missing, for a cooperative with no agent switched on (WP16-02 section 4).
+        if (!(await s.agentEnabled(htxProfileId))) return { state: 'na', value: null, numerator: null, denominator: null, detail: null, quality: { reason: 'no agent enabled' } }
+        // The registry's own window [asOf - 28 days, asOf), from `asOf`; A10 and HPDI keep theirs (PO decision, item 11).
+        const { decided, approved } = await s.humanDecisions(htxProfileId, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
+        const rate = ratioOf(approved, decided)
+        if (rate.state === 'missing') return missing('no decision by a person in the window')
+        return { state: 'ok', value: rate.value, numerator: String(approved), denominator: String(decided), detail: null, quality: { rows: decided } }
+      }
       case 'northstar.settlement_line_ok_rate@1':
         // The count of households by the external ledger (D_ext) does not exist: never a rate of the system alone.
         return { state: 'na', value: null, numerator: null, denominator: null, detail: null, quality: { reason: 'D_ext missing' } }
       default:
-        // shortcut: the reader of these three comes with the observation writers of WP16-03; until then it refuses, never guesses.
+        // A version this class has no formula for refuses, never guesses.
         throw new ValidationError('Chỉ số này chưa có bộ đọc.', 'METRIC_NOT_READABLE')
     }
   }

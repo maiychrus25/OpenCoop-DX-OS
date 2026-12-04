@@ -430,6 +430,16 @@ class CoreGatewayClient:
         res = self._request_json("POST", "/api/internal/agent/sessions/retention", {})
         return int((res.get("data") or {}).get("deleted", 0))
 
+    def post_metric_snapshots(self, data_status: str) -> dict[str, Any] | None:
+        """Ask the web to store the daily snapshot of the shadow metric registry for this cooperative; None when the switch is off (404)."""
+        try:
+            res = self._request_json("POST", "/api/internal/agent/metrics/snapshots", {"data_status": data_status})
+        except GatewayHTTPError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        return dict(res.get("data") or {})
+
     def scan_idle_care_sessions(self) -> int:
         """Ask the web to emit `chat.session.idle` for this cooperative's customer sessions that wait 4 hours or more; returns how many."""
         res = self._request_json("POST", "/api/internal/agent/sessions/idle-scan", {})

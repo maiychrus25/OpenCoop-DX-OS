@@ -55,7 +55,7 @@ const CORE_PAGES = [
 ]
 const CORE_API = [
   'agent', 'app-store', 'auth', 'banks', 'bulletin', 'chatbot', 'debug', 'dev-login', 'documents', 'geocode', 'health', 'htx', 'internal',
-  'iot', 'mcp', 'members', 'notifications', 'platform', 'profile', 'public', 'ready', 'register', 'search', 'session',
+  'iot', 'mcp', 'members', 'metrics', 'notifications', 'platform', 'profile', 'public', 'ready', 'register', 'search', 'session',
   'staff-tasks', 'step-owners', 'telegram', 'tts', 'weather', 'ngsi-ld',
 ]
 

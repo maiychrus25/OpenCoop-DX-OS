@@ -19,6 +19,7 @@ from .agents import app_builder, app_suggestions, app_workers, bulletin, cross_c
 from .agents.assistant import run_assistant_once
 from .agents.customer_care import run_care_once
 from .agents.digest import DigestSchedule, run_digest
+from .agents.metric_snapshots import run_metric_snapshots
 from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
@@ -49,6 +50,9 @@ DISEASE_WATCH_AT = time(5, 40)  # Vietnam time
 CROSS_CHECK_AT = time(5, 45)  # Vietnam time, after A3 and before A8 and A9
 CARE_IDLE_SCAN_INTERVAL = timedelta(minutes=15)
 SESSION_RETENTION_AT = time(3, 30)  # Vietnam time, a quiet hour
+METRIC_SNAPSHOTS_AT = time(0, 20)  # Vietnam time, shortly after midnight: the day just ended is closed (WP16-03 shadow registry)
+# What the figures of the cooperative are (real, synthetic or insufficient_evidence); no default, so none is guessed. Without it the snapshot is not asked for.
+METRIC_DATA_STATUS = os.environ.get("DXOS_AGENT_METRIC_DATA_STATUS", "").strip()
 STAFF_TASKS_AT = time(5, 50)  # Vietnam time, after A4 and A3 and before A9, which reads the tasks
 CAMPAIGN_AT = time(6, 0)  # Vietnam time, after A2, A4 and A3 (contract C5)
 BULLETIN_AT = time(5, 0)  # Vietnam time
@@ -132,6 +136,7 @@ class _CooperativeRuntime:
     app_builder_backoff: app_builder.RequestBackoff = field(default_factory=app_builder.RequestBackoff)
     # Session id -> (failures, retry after): a session whose summary fails is paused, the others go on.
     session_retention: DailySchedule = field(default_factory=lambda: DailySchedule(SESSION_RETENTION_AT))
+    metric_snapshots: DailySchedule = field(default_factory=lambda: DailySchedule(METRIC_SNAPSHOTS_AT))
     care_idle_scan: IntervalSchedule = field(default_factory=lambda: IntervalSchedule(CARE_IDLE_SCAN_INTERVAL))
     summary_backoff: dict[str, tuple[int, datetime]] = field(default_factory=dict)
     strategy: SeasonSchedule = field(default_factory=lambda: SeasonSchedule(STRATEGY_AT))
@@ -568,6 +573,12 @@ def run_once(
                 "session retention",
                 creds.htx_code,
                 lambda: run_session_retention(runtime.gateway, runtime.session_retention, now),
+            )
+        if hasattr(runtime.gateway, "post_metric_snapshots"):
+            _guarded(
+                "metric snapshots",
+                creds.htx_code,
+                lambda: run_metric_snapshots(runtime.gateway, runtime.metric_snapshots, now, METRIC_DATA_STATUS),
             )
         if hasattr(runtime.gateway, "scan_idle_care_sessions"):
             _guarded(

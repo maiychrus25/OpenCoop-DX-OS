@@ -65,6 +65,11 @@ maybe('metric registry on a real Postgres', () => {
     reader = new MetricReader(new PrismaMetricSource())
     board = new DirectorBoardUseCase(new PrismaBoardSource())
 
+    // The figures below were worked out with the session TimeZone at UTC (the stack's image has no other setting). A pool cannot be switched per
+    // connection from here, so the dependency is stated and checked rather than silent: another zone fails here, not as a wrong figure later.
+    const zone = await prisma.$queryRawUnsafe<{ TimeZone: string }[]>('SHOW TimeZone')
+    expect(['UTC', 'Etc/UTC']).toContain(zone[0].TimeZone)
+
     const htxA = await prisma.htxProfile.create({ data: { name: 'HTX metrics A', address: 'x', crop_types: [], htx_code: `MA${run.slice(-5)}` } })
     const htxB = await prisma.htxProfile.create({ data: { name: 'HTX metrics B', address: 'x', crop_types: [], htx_code: `MB${run.slice(-5)}` } })
     A.htx = htxA.id
@@ -82,8 +87,8 @@ maybe('metric registry on a real Postgres', () => {
     B.hh = hb.id
 
     // Price 10.000 per kg, no deduction: amount = net kg x 10.000.
-    const ticket = (htx: string, hh: { id: string; parcel: string }, gradeId: string, n: string, weighed: string, net: string, amount: number, status: 'VALID' | 'VOIDED' = 'VALID') =>
-      prisma.freshLeafTicket.create({ data: { htx_profile_id: htx, ticket_no: `${n}-${run}`, household_id: hh.id, parcel_id: hh.parcel, grade_id: gradeId, weighed_at: at(weighed), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(amount), status, created_by_id: 'u1' } })
+    const ticket = (htx: string, hh: { id: string; parcel: string }, gradeId: string, n: string, weighed: string, net: string, amount: number, status: 'VALID' | 'VOIDED' = 'VALID', settlementId: string | null = null) =>
+      prisma.freshLeafTicket.create({ data: { htx_profile_id: htx, ticket_no: `${n}-${run}`, household_id: hh.id, parcel_id: hh.parcel, grade_id: gradeId, weighed_at: at(weighed), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(amount), status, created_by_id: 'u1', settlement_id: settlementId } })
     await ticket(A.htx, h.h1, grade.id, 'm1', '2026-11-28T02:00:00Z', '30.0', 300000)
     await ticket(A.htx, h.h2, grade.id, 'm2', '2026-11-28T03:00:00Z', '20.0', 200000)
     await ticket(A.htx, h.h3, grade.id, 'm3', '2026-11-28T04:00:00Z', '2.0', 20000)
@@ -109,6 +114,11 @@ maybe('metric registry on a real Postgres', () => {
     await prisma.settlementPeriod.create({ data: { htx_profile_id: A.htx, code: A.draft, date_from: at('2026-11-21T00:00:00Z'), date_to: at('2026-11-22T00:00:00Z'), status: 'DRAFT', created_by_id: 'u1' } })
     const line = (periodId: string, hh: string, payable: number, paid: boolean) => ({ period_id: periodId, household_id: hh, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(payable), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(payable), debt_out_vnd: BigInt(0), paid_at: paid ? at('2026-11-21T00:00:00Z') : null })
     await prisma.memberSettlement.createMany({ data: [line(closed.id, h.h4.id, 400000, false), line(closed.id, h.h5.id, 300000, true)] })
+    // Two VALID tickets inside the period's days, already settled into the line of h5 (so they are not open and no figure of the board moves):
+    // the first at 00:00 Vietnam time of the first day, so the boundary of the dual run is on a real row.
+    const lineH5 = await prisma.memberSettlement.findFirstOrThrow({ where: { period_id: closed.id, household_id: h.h5.id }, select: { id: true } })
+    await ticket(A.htx, h.h5, grade.id, 'p1', '2026-10-31T17:00:00Z', '3.0', 30000, 'VALID', lineH5.id)
+    await ticket(A.htx, h.h5, grade.id, 'p2', '2026-11-05T03:00:00Z', '4.0', 40000, 'VALID', lineH5.id)
     const closedB = await prisma.settlementPeriod.create({ data: { htx_profile_id: B.htx, code: B.period, date_from: at('2026-11-01T00:00:00Z'), date_to: at('2026-11-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-11-20T00:00:00Z') } })
     await prisma.memberSettlement.createMany({ data: [line(closedB.id, hb.id, 123000, true)] })
   })
@@ -116,12 +126,24 @@ maybe('metric registry on a real Postgres', () => {
   afterAll(async () => { await prisma.$disconnect() })
 
   describe('the tables', () => {
-    it('seeds the twelve definitions the code catalog names, ten active and two deprecated', async () => {
+    it('seeds the thirteen definitions the code catalog names, eleven active and two deprecated (period_closed_on_time_rate came in a later migration)', async () => {
       // Sorted here, not by the database: the collation of the server decides how dots and underscores order.
       const byId = (x: { metric_id: string }, y: { metric_id: string }) => (x.metric_id < y.metric_id ? -1 : 1)
-      const rows = (await prisma.$queryRawUnsafe<{ metric_id: string; version: number; status: string; unit: string }[]>('SELECT metric_id, version, status, unit FROM core.metric_definitions')).sort(byId)
-      expect(rows).toEqual(catalog.METRIC_CATALOG.map((m) => ({ metric_id: m.id, version: m.version, status: m.status, unit: m.unit })).sort(byId))
+      const rows = (await prisma.$queryRawUnsafe<{ metric_id: string; version: number; status: string; unit: string; window_kind: string; owner_role: string }[]>('SELECT metric_id, version, status, unit, window_kind, owner_role FROM core.metric_definitions')).sort(byId)
+      expect(rows).toEqual(catalog.METRIC_CATALOG.map((m) => ({ metric_id: m.id, version: m.version, status: m.status, unit: m.unit, window_kind: m.window, owner_role: m.owner })).sort(byId))
       expect(rows.filter((r) => r.status === 'deprecated').map((r) => r.metric_id)).toEqual(['ai.proposal_reject_rate_legacy', 'payable.board_sum_legacy'])
+    })
+
+    // The six mandatory fields of every definition, with the new one's K = 3 recorded in its source (PO decision 2026-12-04, items 8 and 9).
+    it('gives period_closed_on_time_rate all the definition fields, with K = 3, and locks its version like any other (QA-PF-41)', async () => {
+      const rows = await prisma.$queryRawUnsafe<{ unit: string; window_kind: string; source: { days: number }; owner_role: string; version: number; status: string }[]>(
+        "SELECT unit, window_kind, source, owner_role, version, status FROM core.metric_definitions WHERE metric_id = 'period_closed_on_time_rate'")
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ unit: 'ratio', window_kind: 'window', owner_role: 'ba', version: 1, status: 'active' })
+      expect(rows[0].source.days).toBe(3)
+      expect(await attempt("UPDATE core.metric_definitions SET source = '{\"days\":5}'::jsonb WHERE metric_id = 'period_closed_on_time_rate'")).toMatch(/metric_definitions/)
+      expect(await attempt("UPDATE core.metric_definitions SET version = 2 WHERE metric_id = 'period_closed_on_time_rate'")).toMatch(/metric_definitions/)
+      expect(await attempt("DELETE FROM core.metric_definitions WHERE metric_id = 'period_closed_on_time_rate'")).toMatch(/append-only/)
     })
 
     it.each([
@@ -333,6 +355,288 @@ maybe('metric registry on a real Postgres', () => {
 
     it('reads the north star as na', async () => {
       expect(await read(caller(A.htx), 'northstar.settlement_line_ok_rate', 'htx', null)).toMatchObject({ state: 'na', value: null })
+    })
+  })
+
+  describe('the observation writer, the readers of WP16-03 and the dual run on real tables', () => {
+    // The period of the fixture ends 2026-11-10 and closed on 2026-11-20 (a late closing for K = 3); the window is exactly its days.
+    const PERIOD_DAYS = { from: '2026-11-01', to: '2026-11-10' }
+    const publishedFor = (htx: string) => prisma.$queryRawUnsafe<{ metric_id: string; scope_key: string; state: string; value: string | null; data_status: string; htx_profile_id: string; numerator: string | null }[]>(
+      'SELECT metric_id, scope_key, state, value::text AS value, numerator::text AS numerator, data_status, htx_profile_id FROM core.metric_observations WHERE htx_profile_id = $1 AND period_to <= $2 ORDER BY metric_id, scope_key', htx, at('2026-11-20T00:00:01Z'))
+    const writer = (now: Date = NOW) => {
+      const { RecordMetricObservationsUseCase } = require('@/application/metrics/RecordMetricObservationsUseCase')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const source = new PrismaMetricSource()
+      return new RecordMetricObservationsUseCase(reader, source, new PrismaMetricObservationRepository(), () => now)
+    }
+    const withFlag = async <T,>(work: () => Promise<T>) => {
+      const before = process.env.DXOS_METRIC_SHADOW
+      process.env.DXOS_METRIC_SHADOW = '1'
+      try { return await work() } finally { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before }
+    }
+
+    beforeAll(async () => {
+      const code = (await prisma.htxProfile.findUnique({ where: { id: A.htx }, select: { htx_code: true } }))!.htx_code
+      // A has an agent switched on, so its approval rate applies; B and C have none, and theirs is na.
+      await prisma.$executeRawUnsafe(`INSERT INTO platform.agent_settings (htx_code, agent, enabled) VALUES ($1, 'metrics-test', true) ON CONFLICT DO NOTHING`, code)
+      // Four decisions of a person in the 28 days before 2026-11-10 (3 approved, 1 rejected), and four that must not count.
+      const proposal = (key: string, status: string, channel: string | null, decidedAt: string | null) => prisma.$executeRawUnsafe(
+        `INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at, decided_by, decision_channel, decided_at)
+         VALUES ($1, 'metrics-test', 'notification.internal', '{}', 'x', '{}', 'low', $2, $3, now() + interval '30 days', 'u1', $4, $5::timestamptz)`, code, status, `${run}-${key}`, channel, decidedAt)
+      await proposal('a1', 'executed', 'web', '2026-11-02T03:00:00Z')
+      await proposal('a2', 'executed', 'web', '2026-10-20T03:00:00Z')
+      await proposal('a3', 'failed', 'web', '2026-11-09T03:00:00Z')
+      await proposal('r1', 'rejected', 'web', '2026-11-05T03:00:00Z')
+      await proposal('auto', 'executed', 'autopilot', '2026-11-05T04:00:00Z')
+      await proposal('late', 'rejected', 'web', '2026-12-01T03:00:00Z')
+      await proposal('old', 'executed', 'web', '2026-10-01T03:00:00Z')
+      await prisma.$executeRawUnsafe(`INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at) VALUES ($1, 'metrics-test', 'notification.internal', '{}', 'x', '{}', 'low', 'expired', $2, now())`, code, `${run}-exp`)
+      // Another cooperative's decision of the same kind, which must never reach A's rate: filed under B, a real cooperative of this run.
+      const codeB = (await prisma.htxProfile.findUnique({ where: { id: B.htx }, select: { htx_code: true } }))!.htx_code
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, dedupe_key, expires_at, decided_by, decision_channel, decided_at)
+         VALUES ($1, 'metrics-test', 'notification.internal', '{}', 'x', '{}', 'low', 'rejected', $2, now() + interval '30 days', 'u1', 'web', $3::timestamptz)`, codeB, `${run}-other`, '2026-11-04T03:00:00Z')
+    })
+
+    it('reads the three missing readers on the closed period: 24 hours and one censored line, one of two lines first pass, the late closing', async () => {
+      const accountant = caller(A.htx, 'accountant')
+      expect(await read(accountant, 'settlement.close_to_paid_hours', `period:${A.period}`, null)).toMatchObject({ state: 'ok', value: '24.0', quality: { paid_lines: 1, censored: 1 } })
+      // h4 has leaf and money and is not paid (d); h5 is paid; no voided ticket of h4 or h5 and no adjustment of theirs.
+      expect(await read(accountant, 'settlement.line_first_pass_rate', `period:${A.period}`, null)).toMatchObject({ state: 'ok', value: '0.5000', numerator: '1', denominator: '2', detail: { failed_by: { b: 0, c: 0, d: 1 } } })
+      expect(await read(accountant, 'period_closed_on_time_rate', 'htx', PERIOD_DAYS)).toMatchObject({ state: 'ok', value: '0.0000', numerator: '0', denominator: '1', detail: { late_closed: 1, days: 3 } })
+      // The draft period (ends 2026-11-22) is not closed: missing, not 0.
+      expect(await read(accountant, 'settlement.close_to_paid_hours', `period:${A.draft}`, null)).toMatchObject({ state: 'missing', value: null })
+      await expect(read(accountant, 'settlement.line_first_pass_rate', `period:${B.period}`, null)).rejects.toBeInstanceOf(errors.NotFoundError)
+    })
+
+    it('counts a voided ticket of the household in the period days against first pass, and an adjustment after the closing', async () => {
+      // Four households of their own, with no open slip, so no other figure of this fixture moves.
+      const code = `FP-QT-${run}`
+      const grade = await prisma.leafGrade.findFirst({ where: { htx_profile_id: A.htx } })
+      const fresh = await Promise.all([6, 7, 8, 9].map(async (digit) => {
+        const household = await prisma.household.create({ data: { name: `Hộ FP${digit}`, phone: `0${digit}${run.slice(-8)}`, htx_profile_id: A.htx } })
+        const parcel = await prisma.parcel.create({ data: { parcel_code: `P-FP${digit}-${run}`, household_id: household.id, crop_type: 'Chè', area_ha: 1, status: 'TENDING' } })
+        return { id: household.id, parcel: parcel.id }
+      }))
+      const [voided, adjustedAfter, adjustedBefore, clean] = fresh
+      const period = await prisma.settlementPeriod.create({ data: { htx_profile_id: A.htx, code, date_from: at('2026-10-01T00:00:00Z'), date_to: at('2026-10-05T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-10-06T00:00:00Z') } })
+      await prisma.memberSettlement.createMany({ data: fresh.map((h) => ({ period_id: period.id, household_id: h.id, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(10000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(10000), debt_out_vnd: BigInt(0), paid_at: at('2026-10-07T00:00:00Z') })) })
+      // (b) a VOIDED ticket of the household weighed inside the period days; one weighed before the days does not count.
+      const voidedTicket = (h: { id: string; parcel: string }, n: string, weighed: string) => prisma.freshLeafTicket.create({ data: { htx_profile_id: A.htx, ticket_no: `fp${n}-${run}`, household_id: h.id, parcel_id: h.parcel, grade_id: grade!.id, weighed_at: at(weighed), gross_kg: '5.0', deduction_pct: '0', net_kg: '5.0', price_vnd_per_kg: 10000, amount_vnd: BigInt(50000), status: 'VOIDED', created_by_id: 'u1' } })
+      await voidedTicket(voided, 'a', '2026-10-03T02:00:00Z')
+      await voidedTicket(adjustedBefore, 'b', '2026-09-20T02:00:00Z')
+      // (c) an ADJUSTMENT after the closing (2026-10-06) counts; one before does not.
+      const adjustment = (household_id: string, created: string) => prisma.memberLedgerEntry.create({ data: { htx_profile_id: A.htx, household_id, entry_type: 'ADJUSTMENT', amount_vnd: BigInt(1), created_by_id: 'u1', created_at: at(created) } })
+      await adjustment(adjustedAfter.id, '2026-10-10T00:00:00Z')
+      await adjustment(adjustedBefore.id, '2026-10-05T00:00:00Z')
+      expect(clean.id).toBeTruthy()
+      const pass = await read(caller(A.htx, 'accountant'), 'settlement.line_first_pass_rate', `period:${code}`, null)
+      expect(pass).toMatchObject({ state: 'ok', value: '0.5000', numerator: '2', denominator: '4', detail: { failed_by: { b: 1, c: 1, d: 0 } } })
+    })
+
+    it('reads the approval rate of the cooperative only: 3 of 4 decisions of a person, with autopilot, expired, old, later and another cooperative out', async () => {
+      const asOf = at('2026-11-10T16:59:59.999Z')
+      expect(await reader.read(caller(A.htx), 'ai.proposal_approval_rate', 1, 'htx', null, asOf, 'synthetic')).toMatchObject({ state: 'ok', value: '0.7500', numerator: '3', denominator: '4' })
+      // B has no agent switched on: the rate does not apply (na, no value), whatever decisions are filed under it; and its rejection never reached A's 3 of 4.
+      expect(await reader.read(caller(B.htx), 'ai.proposal_approval_rate', 1, 'htx', null, asOf, 'synthetic')).toMatchObject({ state: 'na', value: null })
+      await expect(reader.read(caller(A.htx, 'accountant'), 'ai.proposal_approval_rate', 1, 'htx', null, asOf, 'synthetic')).rejects.toBeInstanceOf(errors.ForbiddenError)
+    })
+
+    it('appends one row per figure, a second run adds nothing, and the rows are the ones the readers give (QA-PF-41 beside the definitions)', async () => {
+      const first = await withFlag<import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult>(() => writer().execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u1'))
+      // The window is 2026-11-01 to 2026-11-10: its snapshot is stamped 2026-11-11 00:00 VN (= 2026-11-10T17:00Z), and the clock is 18 days later.
+      expect(first).toMatchObject({ inserted: 9, existing: 0, superseded: [], changed: [], as_of: '2026-11-10T17:00:00.000Z' })
+      // Two instants read from the current state are not stored 18 days after their day.
+      expect(first.not_stored.map((n) => `${n.metric_id}:${n.reason}`).sort()).toEqual(['payable.closed_unpaid_vnd:too_late', 'payable.open_total_vnd:too_late'])
+      const rows = await publishedFor(A.htx)
+      const by = (id: string, scope = 'htx') => rows.find((r) => r.metric_id === id && r.scope_key === scope)!
+      expect(by('settlement.period_total_vnd', `period:${A.period}`)).toMatchObject({ state: 'ok', value: '700000', data_status: 'synthetic' })
+      expect(by('settlement.close_to_paid_hours', `period:${A.period}`)).toMatchObject({ state: 'ok', value: '24.0' })
+      expect(by('settlement.line_first_pass_rate', `period:${A.period}`)).toMatchObject({ value: '0.5000', numerator: '1' })
+      // Read as of its deadline (2026-11-14 00:00 VN), the period closed on 2026-11-20 was still a draft: late, and so 0 of 1.
+      expect(by('period_closed_on_time_rate')).toMatchObject({ value: '0.0000', numerator: '0', denominator: '1' })
+      expect(by('leaf.net_kg')).toMatchObject({ state: 'ok', value: '7.0' })
+      expect(by('leaf.amount_vnd')).toMatchObject({ state: 'ok', value: '70000' })
+      expect(by('payable.closed_unpaid_vnd')).toBeUndefined()
+      expect(by('payable.open_total_vnd')).toBeUndefined()
+      // The two settled tickets are VALID: none voided of two weighed.
+      expect(by('ticket.void_rate')).toMatchObject({ state: 'ok', value: '0.0000', numerator: '0', denominator: '2', data_status: 'synthetic' })
+      expect(by('ai.proposal_approval_rate')).toMatchObject({ state: 'ok', value: '0.7500' })
+      // The north star is stored as na, with no value.
+      expect(by('northstar.settlement_line_ok_rate', `period:${A.period}`)).toMatchObject({ state: 'na', value: null })
+      expect(rows.every((r) => r.htx_profile_id === A.htx)).toBe(true)
+
+      const again = await withFlag(() => writer().execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u2'))
+      expect(again).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect((await publishedFor(A.htx)).length).toBe(rows.length)
+    })
+
+    it('does not store the on-time rate before its last deadline (not_due), and stores an instant read within a day of its as_of', async () => {
+      // The deadline of a period ending 2026-11-10 is 2026-11-14 00:00 VN (= 2026-11-13T17:00Z); one millisecond earlier is too early.
+      const early = await withFlag<import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult>(() => writer(new Date('2026-11-13T16:59:59.999Z')).execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u1'))
+      expect(early.not_stored).toContainEqual({ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' })
+      expect(early.inserted).toBe(0)
+    })
+
+    it('supersedes a settlement figure when a line is paid later, and refuses to overwrite a figure that changed under the same key', async () => {
+      const { PrismaMetricObservationRepository, metricLockKey } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      // A third cooperative of its own, so that no unpaid line or ticket of it moves a figure of the others.
+      const htxC = await prisma.htxProfile.create({ data: { name: 'HTX metrics C', address: 'x', crop_types: [], htx_code: `MC${run.slice(-5)}` } })
+      const gradeC = await prisma.leafGrade.create({ data: { htx_profile_id: htxC.id, name: 'Búp 1', sort_order: 1 } })
+      const phone = `01${String((Number(run.slice(-8)) + 1) % 100000000).padStart(8, '0')}`
+      const hh = await prisma.household.create({ data: { name: 'Hộ MC', phone, htx_profile_id: htxC.id } })
+      const parcel = await prisma.parcel.create({ data: { parcel_code: `P-MC-${run}`, household_id: hh.id, crop_type: 'Chè', area_ha: 1, status: 'TENDING' } })
+      const code = `SU-QT-${run}`
+      const period = await prisma.settlementPeriod.create({ data: { htx_profile_id: htxC.id, code, date_from: at('2026-11-01T00:00:00Z'), date_to: at('2026-11-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-11-11T03:00:00Z') } })
+      const settled = await prisma.memberSettlement.create({ data: { period_id: period.id, household_id: hh.id, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(100000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(100000), debt_out_vnd: BigInt(0), paid_at: null } })
+      const stored = async (id: string) => prisma.$queryRawUnsafe<{ id: string; supersedes_id: string | null; as_of: Date; state: string; value: string | null }[]>(
+        'SELECT id, supersedes_id, as_of, state, value::text AS value FROM core.metric_observations WHERE htx_profile_id = $1 AND metric_id = $2 ORDER BY as_of', htxC.id, id)
+      type Result = import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult
+      const go = (now: Date) => withFlag<Result>(() => writer(now).execute(caller(htxC.id), PERIOD_DAYS, 'synthetic', 'manager:c1'))
+
+      // 1. The day after the window: the two instants are read within a day of their as_of, and are stored; the rate is not due yet.
+      const first = await go(new Date('2026-11-11T05:00:00Z'))
+      expect(first).toMatchObject({ inserted: 10, existing: 0, superseded: [], changed: [] })
+      expect(first.not_stored).toEqual([{ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' }])
+      expect((await stored('payable.closed_unpaid_vnd'))[0]).toMatchObject({ state: 'ok', value: '100000' })
+      expect((await stored('ai.proposal_approval_rate'))[0]).toMatchObject({ state: 'na', value: null })
+      expect((await stored('settlement.close_to_paid_hours'))[0]).toMatchObject({ state: 'missing', value: null })
+
+      // 2. Later: the instants are too late and untouched, the rate is due and stored, the rest is as it was.
+      const second = await go(NOW)
+      expect(second).toMatchObject({ inserted: 1, existing: 8, superseded: [], changed: [] })
+      expect(second.not_stored.map((n) => `${n.metric_id}:${n.reason}`).sort()).toEqual(['payable.closed_unpaid_vnd:too_late', 'payable.open_total_vnd:too_late'])
+      expect((await stored('period_closed_on_time_rate'))[0]).toMatchObject({ state: 'ok', value: '1.0000' })
+
+      // 3. The line is paid a day after the closing: three settlement figures change and are superseded, none is overwritten. Two runs start
+      // together (two connections of the pool) with different clocks, so the unique key cannot hide a fork: the advisory lock lets one supersede
+      // and the other find the new row. Whatever the interleaving, each of the 9 figures of each run ends as existing, superseded or changed: 18 outcomes.
+      await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
+      const LATER = new Date(NOW.getTime() + 60_000)
+      const [runA, runB] = await Promise.all([go(NOW), go(LATER)])
+      expect(runA.inserted + runB.inserted).toBe(0)
+      expect([...runA.changed, ...runB.changed]).toEqual([])
+      const superseded = [...runA.superseded, ...runB.superseded]
+      expect(superseded.map((x) => x.metric_id).sort()).toEqual(['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
+      // The locks are per figure, so the runs may split them: the invariant is that the existing counts add to 18 - 3 superseded = 15.
+      expect(runA.existing + runB.existing).toBe(15)
+      for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd']) {
+        const current = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
+          'SELECT count(*) AS n FROM core.metric_observations o WHERE o.htx_profile_id = $1 AND o.metric_id = $2 AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)', htxC.id, id)
+        expect(Number(current[0].n)).toBe(1)
+        expect(await stored(id)).toHaveLength(2)
+      }
+      const paid = await stored('settlement.close_to_paid_hours')
+      expect(paid).toHaveLength(2)
+      expect(paid[0]).toMatchObject({ state: 'missing', value: null })
+      expect(paid[1]).toMatchObject({ state: 'ok', value: '24.0', supersedes_id: paid[0].id })
+      expect([NOW.toISOString(), LATER.toISOString()]).toContain(paid[1].as_of.toISOString()) // the start time of the run that wrote it
+      // The screen of a period reads only the newest row of each figure.
+      const forPeriod = await new PrismaMetricObservationRepository().forPeriod(htxC.id, code, at('2026-10-31T17:00:00Z'), at('2026-11-10T17:00:00Z'))
+      expect(forPeriod.filter((o: { metric_id: string }) => o.metric_id === 'settlement.close_to_paid_hours')).toMatchObject([{ id: paid[1].id, value: '24.0' }])
+      // A run that started before the newest row (clock NOW - 1 h) and read another figure writes nothing on top of it: the line is paid at another
+      // time for a moment, so its reading differs (72 h), and the lock finds a newer row (as_of NOW or NOW + 1 min).
+      await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-14T03:00:00Z') } })
+      const stale = await go(new Date(NOW.getTime() - 3_600_000))
+      await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
+      expect(stale).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
+
+      // The lock itself, deterministically: another transaction holds the lock of the period total; a writer must wait for it, then complete.
+      const key = metricLockKey(htxC.id, 'settlement.period_total_vnd', 1, `period:${code}`)
+      let settledEarly = false
+      let pending!: Promise<Result>
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
+        pending = go(NOW)
+        pending.then(() => { settledEarly = true }, () => { settledEarly = true })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        expect(settledEarly).toBe(false) // still waiting for the lock about 300 ms later
+      }, { timeout: 8_000 })
+      // The lock is released with the transaction: the writer completes, with the same sources and so nothing new.
+      expect(await pending).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(settledEarly).toBe(true)
+      // Same sources again: nothing is added.
+      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
+
+      // 4. A ticket of the window appears after its figures were stored: the same key now reads other figures. Nothing is written; it is listed.
+      await prisma.freshLeafTicket.create({ data: { htx_profile_id: htxC.id, ticket_no: `mc1-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: gradeC.id, weighed_at: at('2026-11-05T03:00:00Z'), gross_kg: '5.0', deduction_pct: '0', net_kg: '5.0', price_vnd_per_kg: 10000, amount_vnd: BigInt(50000), status: 'VALID', created_by_id: 'u1', settlement_id: settled.id } })
+      const fourth = await go(NOW)
+      expect(fourth.inserted).toBe(0)
+      expect(fourth.superseded).toEqual([])
+      expect(fourth.changed.map((x) => x.metric_id).sort()).toEqual(['leaf.amount_vnd', 'leaf.net_kg', 'ticket.void_rate'])
+      for (const x of fourth.changed) expect(x.stored_hash).not.toBe(x.new_hash)
+      expect(await stored('leaf.net_kg')).toMatchObject([{ state: 'ok', value: '0.0' }])
+    })
+
+    it('keeps two cooperatives apart (QA-PF-35): each writes and finds only its own rows, and a period of the other is not found', async () => {
+      const before = (await publishedFor(A.htx)).length
+      const forB = await withFlag(() => writer().execute(caller(B.htx), PERIOD_DAYS, 'synthetic', 'manager:b1'))
+      expect(forB).toMatchObject({ existing: 0 })
+      expect((await publishedFor(A.htx)).length).toBe(before)
+      const rowsB = await publishedFor(B.htx)
+      expect(rowsB.every((r) => r.htx_profile_id === B.htx)).toBe(true)
+      expect(rowsB.find((r) => r.metric_id === 'settlement.period_total_vnd')).toMatchObject({ scope_key: `period:${B.period}`, value: '123000' })
+      expect(rowsB.some((r) => r.scope_key === `period:${A.period}`)).toBe(false)
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const repository = new PrismaMetricObservationRepository()
+      const from = at('2026-10-31T17:00:00Z')
+      const to = at('2026-11-10T17:00:00Z')
+      expect((await repository.forPeriod(B.htx, A.period, from, to)).filter((o: { scope_key: string }) => o.scope_key.startsWith('period:'))).toEqual([])
+      expect((await repository.forPeriod(A.htx, A.period, from, to)).map((o: { metric_id: string }) => o.metric_id)).toEqual(expect.arrayContaining(['settlement.period_total_vnd', 'leaf.net_kg']))
+    })
+
+    it('refuses to write while the flag is off, as everything else', async () => {
+      const before = await countObservations()
+      expect(await writer().execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u1')).toBeNull()
+      expect(await countObservations()).toBe(before)
+    })
+
+    it('puts the stored observations beside the settlement and report screens in the dual run, and the screens are unchanged by it', async () => {
+      const { ReconcileMetricsUseCase } = require('@/application/metrics/ReconcileMetricsUseCase')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const { GetSettlementUseCase } = require('@/application/ledger/SettlementUseCases')
+      const { PrismaSettlementRepository } = require('@/infrastructure/db/ledger/PrismaSettlementRepository')
+      const { SeasonReportUseCase } = require('@/application/report/SeasonReportUseCase')
+      const { PrismaReportSource } = require('@/infrastructure/db/report/PrismaReportSource')
+      const { PrismaHpdiSource } = require('@/infrastructure/db/hpdi/PrismaHpdiSource')
+      const htxCodeA = (await prisma.htxProfile.findUnique({ where: { id: A.htx }, select: { htx_code: true } }))!.htx_code
+      const tenant = { userId: 'u1', role: 'manager', htxCode: 'x', htxProfileId: A.htx }
+      const screens = {
+        settlementTotalVnd: async (id: string) => (await new GetSettlementUseCase(new PrismaSettlementRepository()).execute(tenant, id)).totals.payable_vnd,
+        purchasesTotal: async (from: string, to: string) => {
+          const total = (await new SeasonReportUseCase(new PrismaReportSource()).read(A.htx, from, to)).purchases.total
+          return { net_kg: total.net_kg.toFixed(1), amount_vnd: total.amount_vnd }
+        },
+        hpdiApproval: async () => {
+          const raw = await new PrismaHpdiSource().load(A.htx, htxCodeA, NOW)
+          return { approved: raw.proposalsApproved30d, decided: raw.proposalsDecided30d }
+        },
+      }
+      const boardBefore = await board.read(A.htx, NOW, 'manager')
+      const useCase = new ReconcileMetricsUseCase(reader, new PrismaMetricSource(), board, () => NOW, { repository: new PrismaMetricObservationRepository(), screens })
+      const report = await withFlag<import('@/application/metrics/ReconcileMetricsUseCase').ReconciliationReport>(() => useCase.execute(caller(A.htx), A.period, 'synthetic'))
+      const by = Object.fromEntries(report.stored.map((r) => [r.metric_id, r]))
+      // The screen sums the stored lines to 700.000 and the registry stored the same (two aggregations of the same rows, and the report says so).
+      expect(by['settlement.period_total_vnd']).toMatchObject({ comparison: 'independent', old_value: '700000', new_value: '700000', difference: '0', state: 'ok' })
+      expect(by['settlement.period_total_vnd'].note).toMatch(/cùng các dòng đã lưu/)
+      // Two VALID tickets in the days, the first at 00:00 Vietnam time of the first day: 3.0 + 4.0 kg and 30.000 + 40.000 on both sides, as exact text.
+      expect(by['leaf.net_kg']).toMatchObject({ comparison: 'independent', old_value: '7.0', new_value: '7.0', difference: '0.0' })
+      expect(by['leaf.amount_vnd']).toMatchObject({ comparison: 'independent', old_value: '70000', new_value: '70000', difference: '0' })
+      for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'ticket.void_rate', 'period_closed_on_time_rate']) expect(by[id]).toMatchObject({ comparison: 'no_old_figure', old_value: null, difference: null })
+      expect(by['settlement.close_to_paid_hours']).toMatchObject({ new_value: '24.0', data_status: 'synthetic', quality: expect.objectContaining({ provisional: true }) })
+      expect(by['settlement.close_to_paid_hours'].as_of).toBe('2026-11-20T00:00:00.000Z')
+      expect(by['settlement.close_to_paid_hours'].read_at).toEqual(expect.any(String))
+      // The approval rate: v1 reads 3 of 4 decisions of a person in 28 days to the end of the period; HPDI reads 30 days to now (2026-11-28),
+      // where it counts 2 of 4 (the 2026-12-01 rejection has no upper bound there). Two definitions: a difference, not an error.
+      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'different_window', old_value: '0.5000', new_value: '0.7500', difference: '-0.2500', state: 'ok' })
+      expect(by['ai.proposal_approval_rate'].note).toMatch(/30 ngày.*28 ngày/)
+      // The report of another cooperative's period is not found, and the Dashboard still gives what it gave before.
+      await expect(withFlag(() => useCase.execute(caller(B.htx), A.period, 'synthetic'))).rejects.toBeInstanceOf(errors.NotFoundError)
+      expect(await board.read(A.htx, NOW, 'manager')).toEqual(boardBefore)
     })
   })
 

@@ -30,6 +30,9 @@ const ALL: readonly MetricRole[] = ['manager', 'accountant', 'officer']
 const MONEY: readonly MetricRole[] = ['manager', 'accountant']
 const MANAGER: readonly MetricRole[] = ['manager']
 
+/** A period is closed on time when it is closed within this many days after its last day. */
+export const ON_TIME_CLOSE_DAYS = 3
+
 export const METRIC_CATALOG: readonly MetricCatalogEntry[] = [
   { id: 'leaf.net_kg', version: 1, status: 'active', unit: 'kg', window: 'window', source: 'app_tea.fresh_leaf_tickets.net_kg', owner: 'purchasing_key_user', roles: ALL },
   { id: 'leaf.amount_vnd', version: 1, status: 'active', unit: 'VND', window: 'window', source: 'app_tea.fresh_leaf_tickets.amount_vnd', owner: 'accountant', roles: MONEY },
@@ -39,6 +42,8 @@ export const METRIC_CATALOG: readonly MetricCatalogEntry[] = [
   { id: 'settlement.period_total_vnd', version: 1, status: 'active', unit: 'VND', window: 'period', source: 'app_tea.member_settlements.payable_vnd', owner: 'accountant', roles: MONEY },
   { id: 'settlement.close_to_paid_hours', version: 1, status: 'active', unit: 'hours', window: 'period', source: 'app_tea.member_settlements.paid_at', owner: 'ba', roles: MONEY },
   { id: 'settlement.line_first_pass_rate', version: 1, status: 'active', unit: 'ratio', window: 'period', source: 'app_tea.member_settlements, fresh_leaf_tickets, member_ledger_entries', owner: 'qa_data', roles: MONEY },
+  // PO decision 2026-12-04, item 8: K = 3 days. A baseline first: no goal list and no agent may name it (an architecture test pins that).
+  { id: 'period_closed_on_time_rate', version: 1, status: 'active', unit: 'ratio', window: 'window', source: 'app_tea.settlement_periods.closed_at, date_to', owner: 'ba', roles: MONEY },
   { id: 'northstar.settlement_line_ok_rate', version: 1, status: 'active', unit: 'ratio', window: 'period', source: 'member_settlements and the external ledger count D_ext', owner: 'po_ba', roles: MANAGER },
   { id: 'ai.proposal_approval_rate', version: 1, status: 'active', unit: 'ratio', window: 'rolling_28d', source: 'platform.agent_proposals', owner: 'ai_lead', roles: MANAGER },
   { id: 'payable.board_sum_legacy', version: 1, status: 'deprecated', unit: 'VND', window: 'instant', source: 'DirectorBoardUseCase payable block', owner: 'accountant', roles: MONEY },

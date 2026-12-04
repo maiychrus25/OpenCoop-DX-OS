@@ -334,6 +334,11 @@ def environment_of(svc):
     return env
 
 
+def test_the_agent_container_receives_the_metric_snapshot_data_status():
+    # The daily snapshot job reads it from the agent's own environment; without this line a compose stack can never run the job.
+    assert environment_of(load_compose(COMPOSE)["dxos-agent"])["DXOS_AGENT_METRIC_DATA_STATUS"] == "${DXOS_AGENT_METRIC_DATA_STATUS:-}"
+
+
 def test_provider_keys_reach_only_the_agent_container():
     services = load_compose(COMPOSE)
     agent_env = environment_of(services["dxos-agent"])

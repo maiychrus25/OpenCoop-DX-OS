@@ -3,12 +3,15 @@
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
+import type { MetricSource, PeriodClosing, PeriodFacts } from '@/domain/metrics/ports/MetricSource'
+import { humanRequestKinds } from '@/application/agent/action-catalog'
+import { vnDayStart } from '@/application/agent/campaign/vn-day'
 import { PrismaBoardSource } from '@/infrastructure/db/board/PrismaBoardSource'
 import { collectSlips } from '@/infrastructure/db/ledger/PrismaSettlementRepository'
 import { dayString } from '@/infrastructure/db/ledger/views'
 
 const ZERO = BigInt(0)
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export const SNAPSHOT_OPTIONS = { isolationLevel: 'RepeatableRead', timeout: 30_000 } as const
 
@@ -60,7 +63,80 @@ export class PrismaMetricSource implements MetricSource {
       if (!period) return null
       const all = await tx.memberSettlement.aggregate({ where: { period_id: period.id }, _sum: { payable_vnd: true } })
       const paid = await tx.memberSettlement.aggregate({ where: { period_id: period.id, paid_at: { not: null } }, _sum: { payable_vnd: true } })
-      return { status: period.status, date_from: dayString(period.date_from), date_to: dayString(period.date_to), total_vnd: all._sum.payable_vnd ?? ZERO, paid_vnd: paid._sum.payable_vnd ?? ZERO }
+      return { period_id: period.id, status: period.status, date_from: dayString(period.date_from), date_to: dayString(period.date_to), total_vnd: all._sum.payable_vnd ?? ZERO, paid_vnd: paid._sum.payable_vnd ?? ZERO }
     })
+  }
+
+  periodFacts(htxProfileId: string, code: string): Promise<PeriodFacts | null> {
+    return snapshot(async (tx) => {
+      const period = await tx.settlementPeriod.findFirst({ where: { htx_profile_id: htxProfileId, code }, select: { id: true, status: true, date_from: true, date_to: true, closed_at: true } })
+      if (!period) return null
+      const lines = await tx.memberSettlement.findMany({ where: { period_id: period.id }, select: { id: true, household_id: true, leaf_net_kg: true, payable_vnd: true, paid_at: true } })
+      if (period.status !== 'CLOSED' || !period.closed_at) {
+        return { status: period.status, closed_at: period.closed_at, next_period_closed: false, lines: lines.map((l) => ({ leaf_net_kg: l.leaf_net_kg.toString(), payable_vnd: l.payable_vnd, paid_at: l.paid_at, voided_in_window: false, adjusted_after_close: false })) }
+      }
+      const households = lines.map((l) => l.household_id)
+      const dateFrom = dayString(period.date_from)
+      const windowStart = vnDayStart(dateFrom)
+      const windowEnd = new Date(vnDayStart(dayString(period.date_to)).getTime() + DAY_MS)
+      // (b) the window starts at the earlier of the first day and the household's first ticket of this period, as WP24-01 says.
+      const own = await tx.freshLeafTicket.groupBy({ by: ['household_id'], where: { settlement_id: { in: lines.map((l) => l.id) } }, _min: { weighed_at: true } })
+      const earliest = new Map(own.map((o) => [o.household_id, o._min.weighed_at]))
+      const lowerOf = (household: string) => { const first = earliest.get(household); return first && first < windowStart ? first : windowStart }
+      const voided = await tx.freshLeafTicket.findMany({ where: { htx_profile_id: htxProfileId, status: 'VOIDED', household_id: { in: households }, weighed_at: { lt: windowEnd } }, select: { household_id: true, weighed_at: true } })
+      const voidedIn = new Set(voided.filter((t) => t.weighed_at >= lowerOf(t.household_id)).map((t) => t.household_id))
+      // (c) after this closing and before the next period's closing; no upper bound while there is no next one.
+      const next = await tx.settlementPeriod.findFirst({ where: { htx_profile_id: htxProfileId, status: 'CLOSED', closed_at: { gt: period.closed_at } }, orderBy: { closed_at: 'asc' }, select: { closed_at: true } })
+      const adjusted = await tx.memberLedgerEntry.findMany({
+        where: { htx_profile_id: htxProfileId, entry_type: 'ADJUSTMENT', household_id: { in: households }, created_at: { gt: period.closed_at, ...(next?.closed_at ? { lt: next.closed_at } : {}) } },
+        select: { household_id: true },
+      })
+      const adjustedIn = new Set(adjusted.map((e) => e.household_id))
+      return {
+        status: period.status,
+        closed_at: period.closed_at,
+        next_period_closed: next !== null,
+        lines: lines.map((l) => ({ leaf_net_kg: l.leaf_net_kg.toString(), payable_vnd: l.payable_vnd, paid_at: l.paid_at, voided_in_window: voidedIn.has(l.household_id), adjusted_after_close: adjustedIn.has(l.household_id) })),
+      }
+    })
+  }
+
+  async periodsEnding(htxProfileId: string, from: string, to: string): Promise<PeriodClosing[]> {
+    const rows = await prisma.settlementPeriod.findMany({
+      where: { htx_profile_id: htxProfileId, date_to: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } },
+      orderBy: { date_to: 'asc' },
+      select: { code: true, date_to: true, status: true, closed_at: true },
+    })
+    return rows.map((r) => ({ code: r.code, date_to: dayString(r.date_to), status: r.status, closed_at: r.closed_at }))
+  }
+
+  async periodsClosedSince(htxProfileId: string, since: Date): Promise<PeriodClosing[]> {
+    const rows = await prisma.settlementPeriod.findMany({
+      where: { htx_profile_id: htxProfileId, status: 'CLOSED', closed_at: { gte: since } },
+      orderBy: { closed_at: 'asc' },
+      select: { code: true, date_to: true, status: true, closed_at: true },
+    })
+    return rows.map((r) => ({ code: r.code, date_to: dayString(r.date_to), status: r.status, closed_at: r.closed_at }))
+  }
+
+  async agentEnabled(htxProfileId: string): Promise<boolean> {
+    const htx = await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } })
+    if (!htx) return false
+    const rows = await prisma.$queryRaw<{ enabled: boolean }[]>`SELECT EXISTS (SELECT 1 FROM platform.agent_settings WHERE htx_code = ${htx.htx_code} AND enabled) AS enabled`
+    return rows[0]?.enabled === true
+  }
+
+  async humanDecisions(htxProfileId: string, from: Date, to: Date) {
+    const htx = await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } })
+    if (!htx) return { decided: 0, approved: 0 }
+    // The set of the HPDI "I" axis (a person decided, autopilot out, the human-request kinds out), with this metric's own window.
+    const rows = await prisma.$queryRaw<{ decided: number; approved: number }[]>`
+      SELECT count(*)::int AS decided, count(*) FILTER (WHERE status <> 'rejected')::int AS approved
+      FROM platform.agent_proposals
+      WHERE htx_code = ${htx.htx_code} AND decided_at >= ${from} AND decided_at < ${to}
+        AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
+        AND decision_channel IS DISTINCT FROM 'autopilot'
+        AND kind <> ALL(${humanRequestKinds()}::text[])`
+    return rows[0] ?? { decided: 0, approved: 0 }
   }
 }

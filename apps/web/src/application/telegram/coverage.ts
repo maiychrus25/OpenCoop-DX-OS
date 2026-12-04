@@ -148,6 +148,9 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'DELETE /api/pesticides/[id]/label',
     // Makes an account with a password: typed in the app, never sent in a Telegram message (owner's decision, 2026-11-27).
     'POST /api/members/invite',
+    // The metric registry's shadow routes (WP16-03): manager-only, behind DXOS_METRIC_SHADOW, a person's tool, not a chat action.
+    'GET /api/metrics/reconciliation',
+    'POST /api/metrics/snapshots',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
