@@ -47,10 +47,12 @@ afterEach(() => {
 })
 
 describe('the switch (DXOS_WORKFLOW_RUNS)', () => {
-  test.each([['unset', undefined], ['empty', ''], ['0', '0'], ['false', 'false']])('%s: the switch off answers 404 before auth reads, on every route', async (_n, value) => {
-    if (value === undefined) delete process.env.DXOS_WORKFLOW_RUNS
-    else process.env.DXOS_WORKFLOW_RUNS = value
-    for (const call of Object.values(routes)) expect((await call()).status).toBe(404)
+  test('the switch off answers 404 before auth reads', async () => {
+    for (const value of [undefined, '', '0', 'false']) {
+      if (value === undefined) delete process.env.DXOS_WORKFLOW_RUNS
+      else process.env.DXOS_WORKFLOW_RUNS = value
+      for (const call of Object.values(routes)) expect((await call()).status).toBe(404)
+    }
     expect(requireTenant).not.toHaveBeenCalled()
     expect(untouched()).toBe(true)
   })
@@ -61,7 +63,12 @@ describe('the switch (DXOS_WORKFLOW_RUNS)', () => {
 })
 
 describe('who may call', () => {
-  test.each(['officer', 'accountant', 'farmer'])('%s gets 403 on every route and nothing is read', async (role) => {
+  test('officer gets 403', async () => {
+    as('officer')
+    for (const call of Object.values(routes)) expect((await call()).status).toBe(403)
+    expect(untouched()).toBe(true)
+  })
+  test.each(['accountant', 'farmer'])('%s gets 403 on every route too, and nothing is read', async (role) => {
     as(role)
     for (const call of Object.values(routes)) expect((await call()).status).toBe(403)
     expect(untouched()).toBe(true)
@@ -110,7 +117,7 @@ describe('GET /api/workflow-runs/trace', () => {
     expect((await traceRoute(get('/trace?correlationId=whatever'), {})).status).toBe(400)
     expect((await traceRoute(get('/trace'), {})).status).toBe(400)
   })
-  test('trace never returns last_error: the store never selects it and the answer carries no error text', async () => {
+  test('trace never returns last_error', async () => {
     const source = readFileSync(join(process.cwd(), 'src/infrastructure/db/workflow-core/PostgresWorkflowRunStore.ts'), 'utf-8')
     expect(source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')).not.toMatch(/last_error/)
     store.trace.mockResolvedValueOnce({
@@ -134,7 +141,7 @@ describe('GET /api/workflow-runs/workflows and /metrics', () => {
     })
     expect(isEnabledFor).toHaveBeenCalledWith('tea-shop', 'TC')
   })
-  test('metrics with no runs is insufficient_evidence, not zeros presented as real', async () => {
+  test('metrics with no runs is insufficient_evidence', async () => {
     const { data } = await (await routes.metrics()).json()
     expect(data).toMatchObject({ dataStatus: 'insufficient_evidence', retryEnabled: false, oldestDueAgeSeconds: null })
     expect(data.counts.dead_letter).toBe(0)
@@ -154,7 +161,7 @@ describe('POST /api/workflow-runs/[id]/triage', () => {
     expect(await res.json()).toEqual({ data: { id: ID, status: 'dismissed' } })
     expect(store.triage).toHaveBeenCalledWith('TC', ID, 'm1', 'dismiss', 'not_needed')
   })
-  test('a run of another cooperative and an id that does not exist are 404 with the same answer', async () => {
+  test('a run of another cooperative is 404', async () => {
     store.triage.mockResolvedValue({ outcome: 'not_found' })
     const other = await routes.triage()
     const missing = await triageRoute(post({ action: 'dismiss', reason_code: 'not_needed' }), ctx('22222222-2222-4222-8222-222222222222'))
@@ -164,7 +171,7 @@ describe('POST /api/workflow-runs/[id]/triage', () => {
     expect(bodies[0]).toEqual(bodies[1])
     expect(bodies[0]).toEqual(bodies[2])
   })
-  test('retry of a done run is 409 RUN_NOT_TRIAGEABLE', async () => {
+  test('retry of a done run is 409', async () => {
     process.env.DXOS_WORKFLOW_RETRY = '1'
     store.triage.mockResolvedValue({ outcome: 'not_triageable' })
     const res = await triageRoute(post({ action: 'retry', reason_code: 'fixed_upstream' }), ctx())

@@ -3,12 +3,16 @@
 
 import { ConflictError, NotFoundError, ValidationError } from '@/domain/errors'
 import { WORKFLOW_CORE_OPS } from '@/domain/workflow-core/ops'
-import { parseCorrelationId, RUN_STATUSES, type RunStatus, type RunView, type TriageAction, type TriageReasonCode } from '@/domain/workflow-core/run-view'
+import { isRealDay, parseCorrelationId, RUN_STATUSES, type RunStatus, type RunView, type TriageAction, type TriageReasonCode } from '@/domain/workflow-core/run-view'
 import type { RunCursorKey, TraceResult, TriageResult } from '@/infrastructure/db/workflow-core/PostgresWorkflowRunStore'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CREATED_AT_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
+/** Postgres's text of a timestamptz, with a date and a time that exist (the pattern alone would let 2026-02-30 or 25:61 reach the cast and come back as a database error). */
+const CREATED_AT_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?([+-])(\d{2})(?::(\d{2}))?$/
+function isRealCreatedAt(value: string): boolean {
+  const m = CREATED_AT_RE.exec(value)
+  return m !== null && isRealDay(m[1]) && Number(m[2]) < 24 && Number(m[3]) < 60 && Number(m[4]) < 60 && Number(m[6]) <= 15 && Number(m[7] ?? 0) < 60
+}
 
 export interface WorkflowRunStorePort {
   list(htxCode: string, filter: { status?: RunStatus; op?: string; after?: RunCursorKey }): Promise<{ items: RunView[]; next: RunCursorKey | null }>
@@ -30,7 +34,7 @@ export function decodeCursor(value: string): RunCursorKey {
     const parsed: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
     if (Array.isArray(parsed) && parsed.length === 4 && parsed.every((p) => typeof p === 'string' && p.length <= 200)) {
       const [createdAt, op, subject, day] = parsed as string[]
-      if (CREATED_AT_RE.test(createdAt) && DAY_RE.test(day)) return { createdAt, op, subject, day }
+      if (isRealCreatedAt(createdAt) && isRealDay(day)) return { createdAt, op, subject, day }
     }
   } catch {
     // falls through to the one error below

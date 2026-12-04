@@ -3,12 +3,10 @@
 
 import { Prisma } from '@prisma/client'
 import { FEEDBACK_ASKED_OP } from '@/domain/workflow-core/ops'
-import { correlationIdOf, RUN_STATUSES, type RunStatus, type RunView, type TriageAction, type TriageReasonCode } from '@/domain/workflow-core/run-view'
+import { correlationIdOf, RUN_STATUSES, type ParsedCorrelation, type RunStatus, type RunView, type TriageAction, type TriageReasonCode } from '@/domain/workflow-core/run-view'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 export const RUN_PAGE_SIZE = 50
-/** The window of the metrics counts. */
-export const METRICS_WINDOW_HOURS = 24
 
 /** The position after the last run of a page. `createdAt` is the database's own text (microseconds), never a JS Date, which would round to milliseconds. */
 export type RunCursorKey = { createdAt: string; op: string; subject: string; day: string }
@@ -42,7 +40,7 @@ function toView(r: RunRow): RunView {
   return {
     id: r.id,
     op: r.op,
-    correlationId: correlationIdOf({ eventId, op: r.op, day: r.day }),
+    correlationId: correlationIdOf({ eventId, op: r.op, day: r.day, subject: r.subject }),
     eventId,
     day: r.day,
     status: r.status,
@@ -82,7 +80,7 @@ export class PostgresWorkflowRunStore {
       ? Prisma.sql`AND (created_at, op, subject, day) < (${filter.after.createdAt}::timestamptz, ${filter.after.op}, ${filter.after.subject}, ${filter.after.day}::date)`
       : Prisma.empty
     const rows = await prisma.$queryRaw<RunRow[]>(Prisma.sql`
-      SELECT ${RUN_COLUMNS}, subject
+      SELECT ${RUN_COLUMNS}
       FROM platform.workflow_core_runs
       WHERE htx_code = ${htxCode} AND op <> ${FEEDBACK_ASKED_OP} ${status} ${op} ${after}
       ORDER BY created_at DESC, op DESC, subject DESC, day DESC
@@ -94,11 +92,17 @@ export class PostgresWorkflowRunStore {
   }
 
   /** The runs of one correlation, with the outbox event and its deliveries for an outbox correlation. Null when the correlation is not this cooperative's. */
-  async trace(htxCode: string, correlation: { kind: 'outbox'; eventId: number } | { kind: 'schedule'; op: string; day: string }): Promise<TraceResult | null> {
+  async trace(htxCode: string, correlation: ParsedCorrelation): Promise<TraceResult | null> {
+    if (correlation.kind === 'row') {
+      const rows = await prisma.$queryRaw<RunRow[]>`
+        SELECT ${RUN_COLUMNS} FROM platform.workflow_core_runs
+        WHERE htx_code = ${htxCode} AND op = ${correlation.op} AND op <> ${FEEDBACK_ASKED_OP} AND day = ${correlation.day}::date AND subject = ${correlation.subject}`
+      return rows.length === 0 ? null : { trigger: null, deliveries: [], runs: rows.map(toView) }
+    }
     if (correlation.kind === 'schedule') {
       const rows = await prisma.$queryRaw<RunRow[]>`
         SELECT ${RUN_COLUMNS} FROM platform.workflow_core_runs
-        WHERE htx_code = ${htxCode} AND op = ${correlation.op} AND op <> ${FEEDBACK_ASKED_OP} AND day = ${correlation.day}::date AND event_id IS NULL
+        WHERE htx_code = ${htxCode} AND op = ${correlation.op} AND op <> ${FEEDBACK_ASKED_OP} AND day = ${correlation.day}::date AND event_id IS NULL AND subject = ANY(ARRAY['digest', 'demand'])
         ORDER BY created_at DESC LIMIT ${RUN_PAGE_SIZE}`
       return rows.length === 0 ? null : { trigger: null, deliveries: [], runs: rows.map(toView) }
     }
@@ -113,7 +117,8 @@ export class PostgresWorkflowRunStore {
       ORDER BY s.name`
     const runs = await prisma.$queryRaw<RunRow[]>`
       SELECT ${RUN_COLUMNS} FROM platform.workflow_core_runs
-      WHERE htx_code = ${htxCode} AND event_id = ${correlation.eventId}::bigint AND op <> ${FEEDBACK_ASKED_OP}
+      WHERE htx_code = ${htxCode} AND op <> ${FEEDBACK_ASKED_OP}
+        AND (event_id = ${correlation.eventId}::bigint OR (event_id IS NULL AND subject = ${`event:${correlation.eventId}`}))
       ORDER BY created_at DESC LIMIT ${RUN_PAGE_SIZE}`
     return {
       trigger: { eventId: correlation.eventId, topic: events[0].topic, occurredAt: events[0].occurred_at.toISOString() },
@@ -137,7 +142,7 @@ export class PostgresWorkflowRunStore {
   async metrics(htxCode: string): Promise<{ counts: Record<RunStatus, number>; oldestDueAgeSeconds: number | null }> {
     const rows = await prisma.$queryRaw<{ status: RunStatus; n: number }[]>`
       SELECT status, count(*)::int AS n FROM platform.workflow_core_runs
-      WHERE htx_code = ${htxCode} AND op <> ${FEEDBACK_ASKED_OP} AND updated_at >= now() - make_interval(hours => ${METRICS_WINDOW_HOURS})
+      WHERE htx_code = ${htxCode} AND op <> ${FEEDBACK_ASKED_OP} AND updated_at >= now() - interval '24 hours'
       GROUP BY status`
     const counts = Object.fromEntries(RUN_STATUSES.map((s) => [s, 0])) as Record<RunStatus, number>
     for (const r of rows) counts[r.status] = r.n
