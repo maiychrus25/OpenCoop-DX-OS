@@ -5,6 +5,8 @@ import type { HpdiMiniAssessmentRepository } from '@/domain/hpdi/ports/HpdiMiniA
 import { HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, HPDI_MINI_WARNING_VI } from '@/domain/hpdi/hpdi-mini'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { UnprocessableError } from '@/domain/errors'
+import { seasonOfDay } from '@/domain/agent/strategy'
+import { vnDayOf } from '@/domain/shared/local-day'
 import {
   checkMeasure,
   checkQuickWinFacts,
@@ -60,8 +62,8 @@ export type JourneyTask = { id: string; titleVi: string; assigneeName: string; s
 
 /** Reads of other tables, always for one cooperative. */
 export interface JourneyReaders {
-  /** The goals of the adopted plan; null when the cooperative has no adopted plan. */
-  adoptedGoals(htxCode: string): Promise<{ key: string; labelVi: string }[] | null>
+  /** The goals of the plan adopted for `season` (the current one); null when there is none. */
+  adoptedGoals(htxCode: string, season: string): Promise<{ key: string; labelVi: string }[] | null>
   task(htxCode: string, id: string): Promise<JourneyTask | null>
 }
 
@@ -102,7 +104,11 @@ export type JourneyOverview = {
   records: JourneyRecordView[]
   current: {
     owner: string | null
+    ownerName: string | null
     backup: string | null
+    backupName: string | null
+    sponsor: string | null
+    sponsorName: string | null
     goal: { key: string; labelVi: string | null } | null
     metric: { nameVi: string; unit: string; windowDays: number; sourceVi: string; baselineValue: number | null; baselineStatus: DataProvenance } | null
     nextAction: { taskId: string; titleVi: string | null; status: string | null; closedReason: string | null } | null
@@ -123,7 +129,11 @@ export class DxJourneyService {
     this.now = deps.now ?? (() => new Date())
   }
 
-  async record(viewer: JourneyViewer, input: JourneyInput): Promise<JourneyRecord> {
+  async record(viewer: JourneyViewer, input: JourneyInput): Promise<JourneyRecordView> {
+    return view(await this.append(viewer, input))
+  }
+
+  private async append(viewer: JourneyViewer, input: JourneyInput): Promise<JourneyRecord> {
     const cycle = await this.deps.store.currentCycle(viewer.htxCode)
     this.assert(checkStageOrder(input.stage, cycle[cycle.length - 1]?.stage ?? null))
     const base = { htxCode: viewer.htxCode, recordedBy: viewer.userId, ...positionFor(input.stage, cycle) }
@@ -146,7 +156,7 @@ export class DxJourneyService {
         })
       }
       case 'quick_win': {
-        const goals = await this.deps.readers.adoptedGoals(viewer.htxCode)
+        const goals = await this.deps.readers.adoptedGoals(viewer.htxCode, this.season())
         const task = await this.deps.readers.task(viewer.htxCode, input.nextActionTaskId)
         this.assert(
           checkQuickWinFacts({
@@ -180,8 +190,12 @@ export class DxJourneyService {
     const pain = lastOf(cycle, 'pain')
     const quickWin = lastOf(cycle, 'quick_win')
     const review = lastOf(cycle, 'review')
-    const goals = quickWin || stage === 'pain' ? await this.deps.readers.adoptedGoals(htxCode) : null
+    const goals = quickWin || stage === 'pain' ? await this.deps.readers.adoptedGoals(htxCode, this.season()) : null
     const task = quickWin ? await this.deps.readers.task(htxCode, quickWin.nextActionTaskId) : null
+
+    // A name is a courtesy: a person who is no longer active, or a directory that cannot be asked, gives null and never fails the read.
+    const names = await this.activeNames(htxCode)
+    const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? null) : null)
 
     const blockers: string[] = []
     if (stage === null || stage === 'review') {
@@ -200,7 +214,11 @@ export class DxJourneyService {
       records: cycle.map(view),
       current: {
         owner: quickWin?.ownerUserId ?? null,
+        ownerName: nameOf(quickWin?.ownerUserId),
         backup: quickWin?.backupUserId ?? null,
+        backupName: nameOf(quickWin?.backupUserId),
+        sponsor: pain?.sponsorUserId ?? null,
+        sponsorName: nameOf(pain?.sponsorUserId),
         goal: quickWin ? { key: quickWin.goalKey, labelVi: goals?.find((g) => g.key === quickWin.goalKey)?.labelVi ?? null } : null,
         metric: pain ? metricOf(pain) : null,
         nextAction: quickWin ? { taskId: quickWin.nextActionTaskId, titleVi: task?.titleVi ?? null, status: task?.status ?? null, closedReason: task?.closedReason ?? null } : null,
@@ -216,6 +234,19 @@ export class DxJourneyService {
     const evidence = await this.deps.evidence.evidenceOf(htxCode)
     const baselineStatus = lastOf(cycle, 'pain')?.dataStatus ?? 'insufficient_evidence'
     return { ...evaluateGrowthGate({ baselineStatus, afterStatus, evidenceP: evidence.P, evidenceD: evidence.D }), baselineStatus, afterStatus, evidence }
+  }
+
+  private async activeNames(htxCode: string): Promise<Map<string, string>> {
+    try {
+      const users = await this.deps.directory.usersStrictWithRoles(htxCode, ['manager', 'officer', 'accountant'])
+      return new Map(users.map((u) => [parseAssigneeRef(u.ref).ref, u.name]))
+    } catch {
+      return new Map()
+    }
+  }
+
+  private season(): string {
+    return seasonOfDay(vnDayOf(this.now()))
   }
 
   private async activeUserIds(htxCode: string): Promise<string[]> {

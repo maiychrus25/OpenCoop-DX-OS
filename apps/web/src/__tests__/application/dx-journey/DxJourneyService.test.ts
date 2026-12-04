@@ -39,17 +39,19 @@ const setup = (over: { snapshotAt?: Date | null; goals?: { key: string; labelVi:
   const state = {
     snapshotAt: over.snapshotAt === undefined ? new Date('2026-11-20T00:00:00Z') : over.snapshotAt,
     goals: over.goals === undefined ? [{ key: GOAL, labelVi: 'Nhật ký đúng hạn' }] : over.goals,
+    directoryDown: false,
+    seasons: [] as string[],
     task: over.task === undefined ? { status: 'open' as const, closedReason: null, goalKey: GOAL } : over.task,
   }
   const readers: JourneyReaders = {
-    adoptedGoals: async () => state.goals,
+    adoptedGoals: async (_htx, season) => { state.seasons.push(season); return state.goals },
     task: async (_htx, id) => (state.task && id === TASK ? { id, titleVi: 'Chốt sổ nhật ký', assigneeName: 'An', ...state.task } : null),
   }
   const svc = new DxJourneyService({
     store,
     readers,
     snapshots: { latestSnapshot: async () => (state.snapshotAt ? ({ id: 's1', assessedAt: state.snapshotAt, dataStatus: 'real', miniMethodId: 'hpdi-mini@1.0.0', formulaMethodId: 'hpdi-formula@1.0.0' } as never) : null) },
-    directory: { usersStrictWithRoles: async () => [{ ref: 'user:u1' }, { ref: 'user:u2' }, { ref: 'user:u3' }] as never },
+    directory: { usersStrictWithRoles: async () => (state.directoryDown ? Promise.reject(new Error('down')) : ([{ ref: 'user:u1', name: 'An' }, { ref: 'user:u2', name: 'Bình' }, { ref: 'user:u3', name: 'Chi' }] as never)) },
     evidence: new MissingJourneyEvidenceSource(),
     now: () => NOW,
   })
@@ -73,6 +75,11 @@ async function walkTo(svc: DxJourneyService, stage: 'assessment' | 'pain' | 'qui
 const code = (p: Promise<unknown>) => p.then(() => null, (e: UnprocessableError) => e.code)
 
 describe('record: the whole walk', () => {
+  it('answers a new assessment with the HPDI-Mini label, the warning and no official score', async () => {
+    const { svc } = setup()
+    expect(await svc.record(viewer, { stage: 'assessment' })).toMatchObject({ assessmentLabelVi: 'Mức HPDI-Mini (tự đánh giá)', warningVi: 'Tự đánh giá nhanh — không phải DTI/HPDI thực chứng', isOfficialScore: false })
+  })
+
   it('walks assessment, pain, quick win and a hold review, one cycle, seq 1..4', async () => {
     const { svc, state } = setup()
     const a = await svc.record(viewer, { stage: 'assessment' })
@@ -191,6 +198,23 @@ describe('review (rules 4 and 5)', () => {
 })
 
 describe('overview', () => {
+  it('gives the names of the owner, backup and sponsor, and null when a person is not active or the directory is down', async () => {
+    const { svc, state } = setup()
+    await svc.record(viewer, { stage: 'assessment' })
+    await svc.record(viewer, pain({ sponsorUserId: 'u2' }))
+    await svc.record(viewer, quickWin({ backupUserId: 'u3' }))
+    expect((await svc.overview(viewer)).current).toMatchObject({ owner: 'u1', ownerName: 'An', backup: 'u3', backupName: 'Chi', sponsor: 'u2', sponsorName: 'Bình' })
+    state.directoryDown = true
+    expect((await svc.overview(viewer)).current).toMatchObject({ owner: 'u1', ownerName: null, sponsor: 'u2', sponsorName: null })
+  })
+
+  it('asks for the plan of the current season (Vietnam day of now)', async () => {
+    const { svc, state } = setup()
+    await walkTo(svc, 'quick_win')
+    expect(state.seasons.every((s) => s === '2026-Q4')).toBe(true)
+    expect(state.seasons.length).toBeGreaterThan(0)
+  })
+
   it('is empty for a cooperative that never started, and says an assessment is needed when there is no snapshot', async () => {
     const { svc } = setup({ snapshotAt: null })
     const o = await svc.overview(viewer)

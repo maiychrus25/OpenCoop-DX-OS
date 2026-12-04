@@ -124,6 +124,16 @@ describe('POST /api/dx-journey/records', () => {
     expect(await res.json()).toMatchObject({ error: { code: 'ASSESSMENT_REQUIRED', message: 'Chưa có bản tự đánh giá HPDI-Mini còn mới.' } })
   })
 
+  it.each([
+    'ASSESSMENT_REQUIRED', 'JOURNEY_STAGE_NOT_ALLOWED', 'MEASURE_INCONSISTENT', 'SPONSOR_NOT_ELIGIBLE', 'OWNER_NOT_ELIGIBLE', 'BACKUP_NOT_ELIGIBLE',
+    'BACKUP_IS_OWNER', 'GOAL_NOT_ADOPTED', 'NEXT_ACTION_INVALID', 'NEXT_ACTION_NOT_DONE', 'GROWTH_GATE_CLOSED',
+  ])('answers 422 %s with its own code and sentence', async (refusal) => {
+    svc.record.mockRejectedValue(new UnprocessableError(refusal, `Câu giải thích ${refusal}`))
+    const res = await record(post(BODIES.assessment), none)
+    expect(res.status).toBe(422)
+    expect(await res.json()).toMatchObject({ error: { code: refusal, message: `Câu giải thích ${refusal}` } })
+  })
+
   it('answers 409 with a plain sentence when two people post at the same moment', async () => {
     svc.record.mockRejectedValue(new ConflictError('JOURNEY_CONFLICT', 'Có người vừa ghi một bước khác.'))
     const res = await record(post(BODIES.assessment), none)
