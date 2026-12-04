@@ -36,7 +36,7 @@ Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.
 
    ```
    fastapi==0.162.2   uvicorn[standard]==0.54.0   python-multipart==0.0.33   jinja2==3.1.6
-   psycopg[binary]==3.3.6   pytest==9.1.1   httpx2==2.16.0
+   psycopg[binary]==3.3.6   pytest==9.1.1   httpx2==2.16.0   opentelemetry-api==1.45.3
    ```
 
    Dockerfile chỉ được dùng `FROM python:3.12.15-slim-bookworm`, `ENV`, `COPY`, `WORKDIR`, `USER`, `EXPOSE`, `CMD` và `RUN pip install --no-cache-dir -r <requirements>`.
