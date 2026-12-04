@@ -22,11 +22,15 @@ function isActive(pathname: string | null, href: string): boolean {
 
 export const BottomNav: React.FC<BottomNavProps> = ({ navItems }) => {
   const pathname = usePathname()
+  // Only the most specific item is active, as in the sidebar: /manager/ai/workflow-runs does not also mark Đề xuất AI.
+  const activeHref = navItems
+    .filter((item) => !item.hidden && isActive(pathname, item.href))
+    .reduce<string | null>((best, item) => (best === null || item.href.length > best.length ? item.href : best), null)
 
   return (
     <nav className={styles.bottomNav} data-testid="bottom-nav">
       {navItems.filter((item) => !item.hidden).slice(0, 4).map((item) => {
-        const active = isActive(pathname, item.href)
+        const active = item.href === activeHref
         return (
           <Link
             key={item.href}

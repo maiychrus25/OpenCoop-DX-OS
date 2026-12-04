@@ -152,10 +152,16 @@ describe('menu rows with a switch', () => {
   const SWITCHED: [Role, string, string, string][] = [
     ['manager', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
     ['manager', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['manager', 'care-queue', 'DXOS_CARE_TICKETS', 'Phiếu chăm sóc'],
+    ['manager', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
+    ['manager', 'ai/workflow-runs', 'DXOS_WORKFLOW_RUNS', 'Lượt chạy workflow'],
     ['officer', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
     ['officer', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['officer', 'care-queue', 'DXOS_CARE_TICKETS', 'Phiếu chăm sóc'],
+    ['officer', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
     ['accountant', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
     ['accountant', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['accountant', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
   ]
 
   test.each(SWITCHED)('%s/%s appears only with %s on, is a core page and keeps its label', (role, path, switchName, label) => {
