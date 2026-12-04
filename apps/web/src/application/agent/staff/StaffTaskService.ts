@@ -5,6 +5,7 @@ import type { HandoverReasonCode, StaffTask, StaffTaskRepository, StaffTaskStatu
 import { assignableRolesFor, PILOT_STEPS, pilotSourceKind, type PilotRole } from '@/domain/agent/pilot-raci'
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError, ValidationError } from '@/domain/errors'
+import { NOTE_TASK_SOURCE_KIND } from '@/domain/notes/note-to-task'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { StaffAssigneeDirectory } from './StaffAssigneeDirectory'
 import type { Acceptors, AcceptorResolver } from './AcceptorResolver'
@@ -46,6 +47,8 @@ export interface StaffTaskView {
   awaiting_acceptance: boolean
   /** Whether the content is real, synthetic or without enough evidence; null when the task does not say. */
   data_status: DataProvenance | null
+  /** must / should / could / wont; null on a task that does not state one. */
+  priority: string | null
   /**
    * For a manager reading a task that awaits acceptance: true when nobody can accept it now (the accountable person is the one who
    * submitted it, or nobody is active); such a task stays waiting. Null for every other task and reader.
@@ -351,6 +354,7 @@ export class StaffTaskService {
       submitted_at: t.submittedAt?.toISOString() ?? null,
       awaiting_acceptance: isAwaiting(t),
       data_status: t.dataStatus,
+      priority: t.priority ?? null,
       no_acceptor: isAwaiting(t) && judged ? judged.noAcceptor : null,
       acceptance_degraded: isAwaiting(t) && judged ? judged.degraded : null,
     }
@@ -370,6 +374,8 @@ function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
  * `staff.task.create` from the accountant (404), so the accountant gets neither.
  */
 function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['source_ref'] {
+  // A task made from a quick note: no notes page exists yet, and the proposal that made it is the owner's own bookkeeping, so there is no link.
+  if (t.sourceKind === NOTE_TASK_SOURCE_KIND) return null
   const encoded = t.subjectId ? encodeURIComponent(t.subjectId) : null
   if (role !== 'officer') {
     if (t.subjectKind === 'settlement_period' && encoded) return { kind: 'settlement', href: `/${role}/settlements/${encoded}` }

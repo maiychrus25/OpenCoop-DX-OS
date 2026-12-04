@@ -45,6 +45,7 @@ type TaskRow = {
   outcome_vi: string | null
   goal_key: string | null
   data_status: DataProvenance | null
+  priority: string | null
   proposal_id: string | null
   ticket_session_id?: string | null
 }
@@ -60,14 +61,14 @@ function columns(): Prisma.Sql {
   return Prisma.raw(`
   id::text AS id, title_vi, note_vi, to_char(due_date, 'YYYY-MM-DD') AS due_date, assignee_kind, assignee_ref, assignee_name,
   status, source_kind, source_session_id::text AS source_session_id, created_at, done_at,
-  step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key, data_status, proposal_id::text AS proposal_id${ticket}`)
+  step_code, subject_kind, subject_id, needs_acceptance, submitted_at, outcome_vi, goal_key, data_status, priority, proposal_id::text AS proposal_id${ticket}`)
 }
 
 const toTask = (r: TaskRow): StaffTask => ({
   id: r.id, titleVi: r.title_vi, noteVi: r.note_vi, dueDate: r.due_date, assigneeKind: r.assignee_kind, assigneeRef: r.assignee_ref,
   assigneeName: r.assignee_name, status: r.status, sourceKind: r.source_kind, sourceSessionId: r.source_session_id, createdAt: r.created_at,
   doneAt: r.done_at, stepCode: r.step_code, subjectKind: r.subject_kind, subjectId: r.subject_id, needsAcceptance: r.needs_acceptance,
-  submittedAt: r.submitted_at, outcomeVi: r.outcome_vi, goalKey: r.goal_key, dataStatus: r.data_status,
+  submittedAt: r.submitted_at, outcomeVi: r.outcome_vi, goalKey: r.goal_key, dataStatus: r.data_status, priority: r.priority,
   proposalId: r.proposal_id, ticketSessionId: r.ticket_session_id ?? null,
 })
 
