@@ -10,6 +10,7 @@ import { SegmentedFilter } from '@/components/ui/SegmentedFilter'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { HandoverReasonCode } from '@/domain/agent/ports/StaffTaskRepository'
+import { sopIdForPilotSource } from '@/domain/playbook/pilot-sop-map'
 import { OrphanTasksSection } from './OrphanTasksSection'
 import { ReassignDialog } from './ReassignDialog'
 import { TaskTextDialog } from './TaskTextDialog'
@@ -41,11 +42,13 @@ async function errorMessage(response: Response): Promise<string> {
 /**
  * The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative and at the tasks awaiting acceptance).
  * `handoverEnabled` is DXOS_STAFF_TASK_HANDOVER read by the server page: on, "Xong" asks for the result and "Giao lại" for a reason.
+ * `sopLinkEnabled` is DXOS_SOP_LINK read by the server page: on, a pilot step task links to its sample SOP ("Xem quy trình mẫu").
  */
-export function StaffTaskPanel({ role, viewerId, handoverEnabled = false }: {
+export function StaffTaskPanel({ role, viewerId, handoverEnabled = false, sopLinkEnabled = false }: {
   role: 'manager' | 'officer' | 'accountant'
   viewerId: string
   handoverEnabled?: boolean
+  sopLinkEnabled?: boolean
 }) {
   const [scope, setScope] = useState<Scope>('mine')
   const [view, setView] = useState<View>('active')
@@ -212,6 +215,7 @@ export function StaffTaskPanel({ role, viewerId, handoverEnabled = false }: {
               const own = task.assignee_ref === `user:${viewerId}`
               const waiting = task.awaiting_acceptance === true
               const accepting = view === 'accept'
+              const sopId = sopLinkEnabled ? sopIdForPilotSource(task.source_kind) : null
               const canSubmit = task.needs_acceptance === true && own && task.status === 'in_progress' && !waiting
               return (
                 <li key={task.id} className={styles.row}>
@@ -227,6 +231,9 @@ export function StaffTaskPanel({ role, viewerId, handoverEnabled = false }: {
                       {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
                       {accepting && <span>Người nộp: {task.assignee_name}</span>}
                       {task.source_ref && <Link href={task.source_ref.href} className={`${styles.link} ${styles.metaLink}`}>{sourceLinkLabel(task.source_ref.kind)}</Link>}
+                      {sopId && (
+                        <Link href={`/${role}/tasks/sop/${sopId}`} className={`${styles.link} ${styles.metaLink}`}>Xem quy trình mẫu</Link>
+                      )}
                       {task.conversation_href && task.source_ref?.kind !== 'conversation' && task.conversation_href !== task.source_ref?.href && (
                         <Link href={task.conversation_href} className={`${styles.link} ${styles.metaLink}`}>Mở hội thoại</Link>
                       )}
