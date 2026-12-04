@@ -17,5 +17,28 @@ export interface MetricSource {
    */
   openPayableInputs(htxProfileId: string, throughDay: string): Promise<{ closedUnpaidVnd: bigint; households: SettleInput[] }>
   /** The period `code` of this HTX with its days (`YYYY-MM-DD`) and the sum of its lines; null when the HTX has no such period. */
-  periodLines(htxProfileId: string, code: string): Promise<{ status: 'DRAFT' | 'CLOSED'; date_from: string; date_to: string; total_vnd: bigint; paid_vnd: bigint } | null>
+  periodLines(htxProfileId: string, code: string): Promise<{ period_id: string; status: 'DRAFT' | 'CLOSED'; date_from: string; date_to: string; total_vnd: bigint; paid_vnd: bigint } | null>
+  /**
+   * What the two closing metrics need, read in one snapshot: the period and, per line, whether (b) a VOIDED ticket of the household was
+   * weighed in the period's days (from the earlier of the first day and the line's first ticket) and (c) an ADJUSTMENT was written
+   * after the closing and before the next period's closing (no bound when there is none), as WP24-01 defines them.
+   */
+  periodFacts(htxProfileId: string, code: string): Promise<PeriodFacts | null>
+  /** The periods of this HTX whose last day is in [from, to] (`YYYY-MM-DD`), oldest first. */
+  periodsEnding(htxProfileId: string, from: string, to: string): Promise<PeriodClosing[]>
+  /** Proposals a person decided in [from, to], and how many of them were not rejected; autopilot and the human-request kinds are not counted. */
+  humanDecisions(htxProfileId: string, from: Date, to: Date): Promise<{ decided: number; approved: number }>
+}
+
+export interface PeriodClosing {
+  code: string
+  date_to: string
+  status: 'DRAFT' | 'CLOSED'
+  closed_at: Date | null
+}
+
+export interface PeriodFacts {
+  status: 'DRAFT' | 'CLOSED'
+  closed_at: Date | null
+  lines: { leaf_net_kg: string; payable_vnd: bigint; paid_at: Date | null; voided_in_window: boolean; adjusted_after_close: boolean }[]
 }

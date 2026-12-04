@@ -45,7 +45,10 @@ describe('ReconcileMetricsUseCase', () => {
     ticketCounts: async () => ({ voided: 0, total: 0 }),
     closedUnpaidVnd: async () => B(400000),
     openPayableInputs: async () => ({ closedUnpaidVnd: B(400000), households: [{ leafVnd: B(670000), advancesVnd: B(100000), outstandingVnd: B(30000) }] }),
-    periodLines: jest.fn(async (_h: string, code: string) => (code === 'P1' ? { status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null)),
+    periodFacts: async () => null,
+    periodsEnding: async () => [],
+    humanDecisions: async () => ({ decided: 0, approved: 0 }),
+    periodLines: jest.fn(async (_h: string, code: string) => (code === 'P1' ? { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null)),
   }
   const dashboard = {
     leaf: { net_kg: 62, amount_vnd: '620000', tickets: 4, yesterday_net_kg: 5 },

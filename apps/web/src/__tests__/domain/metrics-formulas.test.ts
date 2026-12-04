@@ -5,8 +5,8 @@
 
 import { computeTicket } from '@/domain/weighing/ticket-math'
 import { settleHousehold, type SettleInput } from '@/domain/ledger/settlement'
-import { METRIC_CATALOG, findMetric } from '@/domain/metrics/catalog'
-import { openPayable, ratioOf } from '@/domain/metrics/formulas'
+import { METRIC_CATALOG, ON_TIME_CLOSE_DAYS, findMetric } from '@/domain/metrics/catalog'
+import { closedOnTime, closeToPaid, firstPass, openPayable, ratioOf } from '@/domain/metrics/formulas'
 import { GOLDEN as G } from './metrics-golden.fixture'
 
 const big = (n: number) => BigInt(n)
@@ -97,10 +97,91 @@ describe('golden fixture: payable', () => {
   })
 })
 
+describe('golden fixture: settlement timing, first pass and approval', () => {
+  const closedAt = new Date(G.period.closed_at)
+  const lineFacts = (line: (typeof G.lines)[number]) => {
+    const window = vnDayWindow(G.period.date_from, G.period.date_to)
+    const kg = G.tickets.filter((t) => t.line === line.id).reduce((s, t) => s + priced[t.id].netKg, 0)
+    return {
+      leaf_net_kg: kg.toFixed(1),
+      payable_vnd: big(line.stored_payable_vnd),
+      paid_at: line.paid_at ? new Date(line.paid_at) : null,
+      voided_in_window: G.tickets.some((t) => t.hh === line.hh && t.status === 'VOIDED' && inWindow(t.at, window)),
+      adjusted_after_close: G.ledger.some((e) => e.hh === line.hh && e.type === 'ADJUSTMENT' && new Date((e as { created_at?: string }).created_at ?? 0) > closedAt),
+    }
+  }
+
+  it('settlement.close_to_paid_hours: two paid lines of 6 and 24 hours give median 15.0 and p90 22.2, one unpaid line is censored, a line with nothing to pay is not', () => {
+    const lines = G.lines.map((l) => ({ payable_vnd: big(l.stored_payable_vnd), paid_at: l.paid_at ? new Date(l.paid_at) : null }))
+    expect(closeToPaid(closedAt, lines)).toEqual({ state: 'ok', median: E.close_to_paid_hours.median.toFixed(1), p90: E.close_to_paid_hours.p90.toFixed(1), n: E.close_to_paid_hours.n, censored: E.close_to_paid_hours.censored })
+  })
+
+  it('closeToPaid is missing, never 0, with no paid line; and interpolates an odd count exactly', () => {
+    expect(closeToPaid(closedAt, [{ payable_vnd: big(5), paid_at: null }])).toEqual({ state: 'missing', censored: 1 })
+    expect(closeToPaid(closedAt, [])).toEqual({ state: 'missing', censored: 0 })
+    const at = (hours: number) => ({ payable_vnd: big(1), paid_at: new Date(closedAt.getTime() + hours * 3_600_000) })
+    // 1, 2, 10 hours: the median is the middle one; p90 sits 80% of the way from 2 to 10 = 8.4.
+    expect(closeToPaid(closedAt, [at(10), at(1), at(2)])).toMatchObject({ median: '2.0', p90: '8.4', n: 3 })
+    // 0.25 hours rounds half up at one decimal: 0.3.
+    expect(closeToPaid(closedAt, [at(0.25)])).toMatchObject({ median: '0.3', p90: '0.3' })
+  })
+
+  it('settlement.line_first_pass_rate: one of four lines passes, and L1 fails on d, L3 on b, L4 on c', () => {
+    const failedBy = Object.fromEntries(G.lines.map((l) => {
+      const r = firstPass([lineFacts(l)])
+      return [l.id, r.passed === 1 ? 'pass' : (Object.entries(r.failed_by).find(([, n]) => n === 1) as [string, number])[0]]
+    }))
+    expect(failedBy).toEqual({ L1: 'd', L2: 'pass', L3: 'b', L4: 'c' })
+    const all = firstPass(G.lines.map(lineFacts))
+    expect([all.passed, all.lines]).toEqual([E.line_first_pass.passed, E.line_first_pass.lines])
+    expect(all.ratio).toEqual({ state: 'ok', value: '0.2500' })
+    expect(all.failed_by).toEqual({ b: 1, c: 1, d: 1 })
+    // L3 has nothing to pay and is not paid: it failed on b, and a line that passes b and c with nothing to pay passes d by definition.
+    expect(firstPass([{ ...lineFacts(G.lines[2]), voided_in_window: false }])).toMatchObject({ passed: 1, zero_payable_lines: 1 })
+  })
+
+  it('firstPass leaves out the lines without leaf, and is missing when none is left', () => {
+    expect(firstPass([{ leaf_net_kg: '0.0', payable_vnd: big(0), paid_at: null, voided_in_window: false, adjusted_after_close: false }]).ratio).toEqual({ state: 'missing' })
+    expect(firstPass([]).ratio).toEqual({ state: 'missing' })
+  })
+
+  it('ai.proposal_approval_rate over the cooperative: 4 of the 6 decisions of a person in 28 days, autopilot, pending, expired and old ones out', () => {
+    const since = new Date(G.as_of).getTime() - 28 * DAY_MS
+    const decided = G.proposals.filter((p) => p.decided_at && ['approved', 'sent_to_staff_app', 'executed', 'failed', 'rejected'].includes(p.status) && p.channel !== 'autopilot' && new Date(p.decided_at).getTime() >= since)
+    const approved = decided.filter((p) => p.status !== 'rejected').length
+    expect([approved, decided.length]).toEqual([E.ai_approval.v1['journal/daily']!.approved, E.ai_approval.v1['journal/daily']!.decided])
+    expect(ratioOf(approved, decided.length)).toEqual({ state: 'ok', value: '0.6667' })
+    expect(ratioOf(0, 0)).toEqual({ state: 'missing' })
+  })
+
+  it('period_closed_on_time_rate (K = 3): the deadline is the end of the last day plus three days, to the millisecond', () => {
+    // P1 ends 2026-11-15; the deadline is 2026-11-18 17:00 UTC (= 2026-11-19 00:00 VN).
+    const deadline = new Date('2026-11-18T17:00:00Z')
+    const closed = (at: Date) => ({ date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: at })
+    expect(ON_TIME_CLOSE_DAYS).toBe(3)
+    expect(closedOnTime([closed(closedAt)], new Date(G.as_of), 3)).toMatchObject({ on_time: 1, late_closed: 0, open_overdue: 0, ratio: { value: '1.0000' } })
+    expect(closedOnTime([closed(deadline)], new Date(G.as_of), 3).on_time).toBe(1)
+    expect(closedOnTime([closed(new Date(deadline.getTime() + 1))], new Date(G.as_of), 3)).toMatchObject({ on_time: 0, late_closed: 1, ratio: { value: '0.0000' } })
+  })
+
+  it('counts an open period as late only after its deadline, and is missing with nothing due', () => {
+    const draft = { date_to: '2026-11-15', status: 'DRAFT' as const, closed_at: null }
+    const deadline = new Date('2026-11-18T17:00:00Z').getTime()
+    expect(closedOnTime([draft], new Date(deadline), 3)).toEqual({ ratio: { state: 'missing' }, on_time: 0, late_closed: 0, open_overdue: 0 })
+    expect(closedOnTime([draft], new Date(deadline + 1), 3)).toMatchObject({ open_overdue: 1, ratio: { value: '0.0000' } })
+    // 2 on time, 1 closed late, 1 open and overdue: 2 of 4.
+    const on = { date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: closedAt }
+    const late = { date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: new Date('2026-11-25T00:00:00Z') }
+    expect(closedOnTime([on, on, late, draft], new Date('2026-12-01T00:00:00Z'), 3)).toMatchObject({ on_time: 2, late_closed: 1, open_overdue: 1, ratio: { value: '0.5000' } })
+    expect(closedOnTime([], new Date(), 3).ratio).toEqual({ state: 'missing' })
+  })
+})
+
 describe('metric catalog', () => {
-  it('holds the ten version-1 definitions and the two deprecated legacy ones, once each', () => {
-    expect(METRIC_CATALOG).toHaveLength(12)
-    expect(new Set(METRIC_CATALOG.map((m) => `${m.id}@${m.version}`)).size).toBe(12)
+  it('holds the eleven version-1 definitions (ten of WP16-02 and period_closed_on_time_rate) and the two deprecated legacy ones, once each', () => {
+    expect(METRIC_CATALOG).toHaveLength(13)
+    expect(new Set(METRIC_CATALOG.map((m) => `${m.id}@${m.version}`)).size).toBe(13)
+    expect(findMetric('period_closed_on_time_rate', 1)).toMatchObject({ unit: 'ratio', window: 'window', status: 'active', roles: ['manager', 'accountant'] })
     expect(METRIC_CATALOG.filter((m) => m.status === 'deprecated').map((m) => m.id).sort()).toEqual(['ai.proposal_reject_rate_legacy', 'payable.board_sum_legacy'])
   })
 

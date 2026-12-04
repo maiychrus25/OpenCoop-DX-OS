@@ -3,7 +3,7 @@
 
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { MetricRole } from '@/domain/metrics/catalog'
-import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
+import type { MetricSource, PeriodClosing, PeriodFacts } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
 
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }))
@@ -27,7 +27,10 @@ function fakeSource(over: Partial<MetricSource> = {}): MetricSource & { calls: s
         { leafVnd: big(20000), advancesVnd: big(70000), outstandingVnd: big(0) },
       ],
     }),
-    periodLines: note('periodLines', { status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: big(1800000), paid_vnd: big(800000) }),
+    periodLines: note('periodLines', { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: big(1800000), paid_vnd: big(800000) }),
+    periodFacts: note('periodFacts', { status: 'CLOSED' as const, closed_at: new Date('2026-11-16T03:00:00Z'), lines: [] as PeriodFacts['lines'] }),
+    periodsEnding: note('periodsEnding', [] as PeriodClosing[]),
+    humanDecisions: note('humanDecisions', { decided: 6, approved: 4 }),
     ...over,
   }
 }
@@ -70,7 +73,67 @@ describe('MetricReader', () => {
     await expect(reader.read(as('manager'), 'leaf.net_kg', 2, 'htx', DAY, AS_OF, 'synthetic')).rejects.toBeInstanceOf(NotFoundError)
     await expect(reader.read(as('manager'), 'nope', 1, 'htx', DAY, AS_OF, 'synthetic')).rejects.toBeInstanceOf(NotFoundError)
     await expect(reader.read(as('manager'), 'payable.board_sum_legacy', 1, 'htx', null, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_NOT_READABLE' })
-    await expect(reader.read(as('manager'), 'ai.proposal_approval_rate', 1, 'htx', null, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_NOT_READABLE' })
+    await expect(reader.read(as('manager'), 'ai.proposal_reject_rate_legacy', 1, 'htx', null, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_NOT_READABLE' })
+  })
+
+  describe('the four readers of WP16-03', () => {
+    const closedAt = new Date('2026-11-16T03:00:00Z')
+    const line = (over: Partial<PeriodFacts['lines'][number]> = {}) => ({ leaf_net_kg: '10.0', payable_vnd: big(500000), paid_at: new Date('2026-11-17T03:00:00Z'), voided_in_window: false, adjusted_after_close: false, ...over })
+    const read = (source: MetricSource, role: MetricRole, id: string, scope: string, period: { from: string; to: string } | null = null) => new MetricReader(source).read(as(role), id, 1, scope, period, AS_OF, 'synthetic')
+
+    it('settlement.close_to_paid_hours gives the median in hours with the p90, the paid count and the censored lines', async () => {
+      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line(), line({ paid_at: new Date('2026-11-16T09:00:00Z') }), line({ paid_at: null })] }) })
+      expect(await read(source, 'accountant', 'settlement.close_to_paid_hours', 'period:P1')).toMatchObject({ state: 'ok', value: '15.0', detail: { p90: '22.2' }, quality: { paid_lines: 2, censored: 1 }, data_status: 'synthetic' })
+    })
+
+    it('settlement.close_to_paid_hours and line_first_pass_rate are missing for a draft period and for one with nothing paid or no leaf', async () => {
+      const draft = fakeSource({ periodFacts: async () => ({ status: 'DRAFT', closed_at: null, lines: [line()] }) })
+      for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate']) {
+        expect(await read(draft, 'manager', id, 'period:P2')).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence' })
+      }
+      const unpaid = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line({ paid_at: null })] }) })
+      expect(await read(unpaid, 'manager', 'settlement.close_to_paid_hours', 'period:P1')).toMatchObject({ state: 'missing', value: null, quality: { censored: 1 } })
+      const noLeaf = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line({ leaf_net_kg: '0.0' })] }) })
+      expect(await read(noLeaf, 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ state: 'missing', value: null })
+    })
+
+    it('settlement.line_first_pass_rate gives passed over lines with the failed conditions', async () => {
+      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line(), line({ voided_in_window: true }), line({ adjusted_after_close: true }), line({ paid_at: null })] }) })
+      expect(await read(source, 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ state: 'ok', value: '0.2500', numerator: '1', denominator: '4', detail: { failed_by: { b: 1, c: 1, d: 1 }, zero_payable_lines: 0 } })
+    })
+
+    it('both settlement readers need a period scope, find a missing period as not found, and refuse the officer before any read', async () => {
+      const source = fakeSource()
+      for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate']) {
+        await expect(read(source, 'manager', id, 'htx')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+        await expect(read(source, 'officer', id, 'period:P1')).rejects.toBeInstanceOf(ForbiddenError)
+        await expect(read(fakeSource({ periodFacts: async () => null }), 'manager', id, 'period:OTHER')).rejects.toBeInstanceOf(NotFoundError)
+      }
+      expect(source.calls.filter((c) => c.startsWith('periodFacts'))).toEqual([])
+    })
+
+    it('ai.proposal_approval_rate is approved over decided by a person in the 28 days before as_of, for the manager only', async () => {
+      const source = fakeSource()
+      expect(await read(source, 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'ok', value: '0.6667', numerator: '4', denominator: '6' })
+      // 28 days back from 2026-11-29T17:00Z and not a day more.
+      expect(source.calls.find((c) => c.startsWith('humanDecisions'))).toBe('humanDecisions:["htx-1","2026-11-01T17:00:00.000Z","2026-11-29T17:00:00.000Z"]')
+      expect(await read(fakeSource({ humanDecisions: async () => ({ decided: 0, approved: 0 }) }), 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence' })
+      expect(await read(fakeSource({ humanDecisions: async () => ({ decided: 3, approved: 0 }) }), 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'ok', value: '0.0000' })
+      await expect(read(source, 'manager', 'ai.proposal_approval_rate', 'agent:journal/label:daily')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+    })
+
+    it('period_closed_on_time_rate counts the periods ending in the window, and needs a real window and the htx scope', async () => {
+      const periods: PeriodClosing[] = [
+        { code: 'P1', date_to: '2026-11-15', status: 'CLOSED', closed_at: closedAt },
+        { code: 'P2', date_to: '2026-11-15', status: 'CLOSED', closed_at: new Date('2026-11-25T00:00:00Z') },
+      ]
+      const source = fakeSource({ periodsEnding: async () => periods })
+      expect(await read(source, 'accountant', 'period_closed_on_time_rate', 'htx', { from: '2026-11-01', to: '2026-11-30' })).toMatchObject({ state: 'ok', value: '0.5000', numerator: '1', denominator: '2', detail: { late_closed: 1, open_overdue: 0, days: 3 } })
+      await expect(read(source, 'manager', 'period_closed_on_time_rate', 'htx', null)).rejects.toMatchObject({ code: 'METRIC_PERIOD_REQUIRED' })
+      await expect(read(source, 'manager', 'period_closed_on_time_rate', 'period:P1', DAY)).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+      await expect(read(source, 'officer', 'period_closed_on_time_rate', 'htx', DAY)).rejects.toBeInstanceOf(ForbiddenError)
+      expect(await read(fakeSource(), 'manager', 'period_closed_on_time_rate', 'htx', DAY)).toMatchObject({ state: 'missing', value: null })
+    })
   })
 
   it('needs a real window for a windowed metric, and only the htx scope', async () => {
@@ -107,7 +170,7 @@ describe('MetricReader', () => {
 
   it('finds a period of another cooperative as not found, and a draft period as missing', async () => {
     await expect(new MetricReader(fakeSource({ periodLines: async () => null })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:OTHER', null, AS_OF, 'synthetic')).rejects.toBeInstanceOf(NotFoundError)
-    const draft = await new MetricReader(fakeSource({ periodLines: async () => ({ status: 'DRAFT', date_from: '2026-11-21', date_to: '2026-11-22', total_vnd: big(0), paid_vnd: big(0) }) })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:P2', null, AS_OF, 'synthetic')
+    const draft = await new MetricReader(fakeSource({ periodLines: async () => ({ period_id: 'p-2', status: 'DRAFT', date_from: '2026-11-21', date_to: '2026-11-22', total_vnd: big(0), paid_vnd: big(0) }) })).read(as('manager'), 'settlement.period_total_vnd', 1, 'period:P2', null, AS_OF, 'synthetic')
     expect(draft).toMatchObject({ state: 'missing', value: null })
     await expect(new MetricReader(fakeSource()).read(as('manager'), 'settlement.period_total_vnd', 1, 'htx', null, AS_OF, 'synthetic')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
   })
