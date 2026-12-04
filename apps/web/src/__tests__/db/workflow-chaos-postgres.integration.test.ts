@@ -10,9 +10,9 @@
 //
 // DELIVERY IS AT-LEAST-ONCE PER NOTIFICATION STEP; IDEMPOTENT AT STEP GRANULARITY. No fixture claims exactly-once: the ledger decides who
 // may send and from which step on, not whether a send really arrived. C5, C8 and C15 name the limit they document. A step that was sent but
-// not yet recorded is sent once more for each crash between its send and its record. A weekly run scheduled on a day other than Monday is
-// replayed over the week that ended on its Monday, so the week in which it failed is not reported by the replay (known limit; the shipped
-// plugin runs on Monday, and no fixture pins the other behaviour).
+// not yet recorded is sent once more for each crash between its send and its record.
+// KNOWN LIMIT, proved by no fixture (none pins it): a weekly run scheduled on a day other than Monday is replayed over the week that ended
+// on its Monday, so the week in which it failed is not reported by the replay. The shipped plugin runs on Monday.
 //
 // Real here: PostgresWorkflowCoreStore, CoreAppNotifier (in-app rows, the Telegram queue and the budget), PrismaTelegramRepository,
 // ChatSessionService on PostgresChatSessionRepository, the retry sweeper and the five /api/workflow-runs route handlers.
@@ -334,12 +334,19 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
   })
 
   it('a failed Monday weekly run replayed after midnight keeps its week key and reports its own week', async () => {
+    // Dates (UTC / Vietnam time = UTC+7). Key Monday 30 Nov: the run fires Mon 30 Nov 00:00Z = 07:00 and reports the 7 days that end with that
+    // Vietnam day, the window [Mon 23 Nov 17:00Z = Tue 24 Nov 00:00, Mon 30 Nov 17:00Z = Tue 1 Dec 00:00).
+    //   Fri 27 Nov 05:00Z (12:00)  Sen   inside the window      -> reported under key 30 Nov
+    //   Tue  1 Dec 05:00Z (12:00)  Lài   after the window       -> never under key 30 Nov
+    //   Thu  3 Dec 05:00Z (12:00)  Quế   after the window       -> never under key 30 Nov
+    // The replay runs Wed 2 Dec 01:00Z = 08:00, well after the window, so "the 7 days up to now" (Wed 25 Nov 01:00Z .. Wed 2 Dec 01:00Z)
+    // would include Lài and turn this red. Key Monday 7 Dec fires Mon 7 Dec 00:00Z = 07:00 and reports [Mon 30 Nov 00:00Z, Mon 7 Dec 00:00Z):
+    // Lài and Quế, not Sen.
     const w = await world()
     const sessionId = await session(w, { lastMessageAt: '2026-12-03T05:00:00Z' })
-    // The run keyed Monday 30 November reports 23-30 November (Friday 27 November is inside it). Thursday 3 December comes after that key
-    // and belongs to the week reported by the key of Monday 7 December.
     await demandMessage(w, sessionId, 2, 'Chè Mẫu Sen', '2026-11-27T05:00:00Z')
-    await demandMessage(w, sessionId, 4, 'Chè Mẫu Quế', '2026-12-03T05:00:00Z')
+    await demandMessage(w, sessionId, 4, 'Chè Mẫu Lài', '2026-12-01T05:00:00Z')
+    await demandMessage(w, sessionId, 6, 'Chè Mẫu Quế', '2026-12-03T05:00:00Z')
     const OLD_KEY = '2026-11-30'
     const NEW_KEY = '2026-12-07'
     expect(await side(w)).toEqual(NONE)
@@ -347,18 +354,20 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
     await expect(build('2026-11-30T00:00:00Z', { sendFails: true }).run(DEMAND, w.ctx, {})).rejects.toMatchObject({ code: 'CHAOS' })
     expect(await row(scheduleKey(w, DEMAND, OLD_KEY))).toMatchObject({ status: 'failed', attempts: 1, failures: 1 })
     await makeDue(scheduleKey(w, DEMAND, OLD_KEY))
-    // Tuesday 00:01 Vietnam time: the replay keeps the Monday key and reads the 7 days that end with that Vietnam day.
-    expect(await sweeper('2026-11-30T17:01:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DEMAND, day: OLD_KEY, status: 'done' }] })
+    // Wednesday 08:00 Vietnam time: the replay keeps the Monday key and reads the window that ends with that Vietnam day.
+    expect(await sweeper('2026-12-02T01:00:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DEMAND, day: OLD_KEY, status: 'done' }] })
     expect(await side(w)).toEqual({ inApp: [0, 1], telegram: [0, 1], budget: 1 })
     const afterReplay = await bodies(w.manager.id)
     expect(afterReplay[0]).toContain('Chè Mẫu Sen')
-    expect(afterReplay[0]).not.toContain('Chè Mẫu Quế') // no figure of the later week under the old key
+    expect(afterReplay[0]).not.toContain('Chè Mẫu Lài') // nothing dated after the key's day under the old key
+    expect(afterReplay[0]).not.toContain('Chè Mẫu Quế')
     expect(await row(scheduleKey(w, DEMAND, OLD_KEY))).toMatchObject({ status: 'done', attempts: 2, failures: 1, effects_done: 1 })
     expect(await runCount(w.code, DEMAND, NEW_KEY)).toBe(0)
-    // Monday 7 December 07:00: the next week's own run, under its own key, with the figures of 30 November to 7 December only.
+    // Monday 7 December 07:00: the next week's own run, under its own key.
     expect(await build('2026-12-07T00:00:00Z').run(DEMAND, w.ctx, {})).toMatchObject({ status: 'done' })
     expect(await side(w)).toEqual({ inApp: [0, 2], telegram: [0, 2], budget: 2 }) // one budget row per week key
     const bothWeeks = await bodies(w.manager.id)
+    expect(bothWeeks[1]).toContain('Chè Mẫu Lài') // the figure the replay left out is reported by the next key
     expect(bothWeeks[1]).toContain('Chè Mẫu Quế')
     expect(bothWeeks[1]).not.toContain('Chè Mẫu Sen')
     expect(await row(scheduleKey(w, DEMAND, NEW_KEY))).toMatchObject({ status: 'done', attempts: 1, failures: 0, effects_done: 1 })
