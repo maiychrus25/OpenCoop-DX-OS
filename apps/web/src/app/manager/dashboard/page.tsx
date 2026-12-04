@@ -71,7 +71,7 @@ function DashboardHeader({ htxName, showSections = true }: { htxName: string; sh
   return (
     <>
       <header className={styles.workspaceHeading}>
-        <h1>Bảng điều hành HTX</h1>
+        <div className={styles.workspaceTitle}>Bảng điều hành HTX</div>
         {htxName && <p>{htxName}</p>}
       </header>
       {showSections && (
@@ -177,7 +177,7 @@ export default async function ManagerDashboard() {
         {hasProfile && (
           <header className={styles.workspaceGreeting}>
             <div>
-              <h2>{getGreeting(today)}, {session.user.name || 'Trưởng HTX'}</h2>
+              <h1>{getGreeting(today)}, {session.user.name || 'Trưởng HTX'}</h1>
               <p className={styles.workspaceDate}>
                 <CalendarDays size={16} aria-hidden="true" />
                 {[formatDate(today), seasonLabel].filter(Boolean).join(' · ')}
@@ -250,7 +250,7 @@ export default async function ManagerDashboard() {
           <p role="alert" className={boardStyles.failed}>Chưa tải được bảng điều hành. Vui lòng tải lại trang.</p>
         ) : (
           <>
-            <h2 className={styles.heading}>Tổng quan — Trưởng HTX</h2>
+            <h1 className={styles.heading}>Tổng quan — Trưởng HTX</h1>
             <p className={styles.welcomeText}>Chào mừng bạn đến với bảng điều khiển dành cho Trưởng Hợp tác xã.</p>
             <section className={styles.ctaCard} aria-labelledby="onboarding-cta-title">
               <h2 id="onboarding-cta-title" className={styles.ctaTitle}>Chưa thiết lập Hợp tác xã</h2>
