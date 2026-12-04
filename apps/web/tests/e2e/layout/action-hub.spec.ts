@@ -3,6 +3,7 @@
 
 import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 
@@ -44,6 +45,7 @@ for (const size of sizes) {
       await context.route('**/api/action-hub', (route) => route.fulfill({ json: { data: hub } }))
       const page = await context.newPage()
       await page.goto('/manager/dashboard')
+      await setFullInterfaceScale(page)
 
       await expect(page.getByRole('heading', { name: 'Việc cần làm trước' })).toBeVisible()
       await expect(page.getByRole('alert').filter({ hasText: 'Chưa tải được mục này.' })).toBeVisible()

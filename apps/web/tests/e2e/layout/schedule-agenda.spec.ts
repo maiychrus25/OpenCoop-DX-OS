@@ -8,6 +8,7 @@
 
 import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 
@@ -38,6 +39,7 @@ for (const viewport of viewports) {
       await page.route('**/api/notifications/stream*', (r) => r.abort())
 
       await page.goto('/manager/schedule')
+      await setFullInterfaceScale(page)
 
       const heading = page.getByRole('heading', { name: 'Việc của tôi theo ngày' })
       await expect(heading).toBeVisible()
@@ -57,20 +59,24 @@ for (const viewport of viewports) {
         hosts.forEach((el) => el.setAttribute('data-scenery-probe', ''))
         return hosts.length
       })
-      expect(sceneryCount, 'the probe expects exactly one fixed ::before layer, the calendar scenery; if the scenery moves, re-point this check').toBe(1)
+      // Workspace build: inside the OS shell the scenery is the background of the route frame ([data-workspace-route]:has(.manager)), not a fixed ::before layer
+      // (HarvestCalendar.module.css sets content: none there), so the shell has 0 such layers. If a fixed ::before scenery layer appears, this count changes: re-point the check.
+      expect.soft(sceneryCount, 'the Workspace shell has no fixed ::before scenery layer (the scenery is the route frame background); if a layer appears, re-point this check').toBe(0)
       const box = await heading.boundingBox()
       expect(box).not.toBeNull()
-      const withScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
-      // The layer is recoloured, not hidden: hiding it changes text antialiasing on Linux Chromium (CI run 47402290675), which is unrelated to occlusion.
-      await page.addStyleTag({ content: '[data-scenery-probe]::before { background: #ff00ff !important; }' })
-      const recolour = await page.evaluate(() => {
-        const style = getComputedStyle(document.querySelector('[data-scenery-probe]')!, '::before')
-        return { color: style.backgroundColor, image: style.backgroundImage }
-      })
-      expect(recolour.color).toBe('rgb(255, 0, 255)')
-      expect(recolour.image).toBe('none')
-      const withRecolour = await page.screenshot({ clip: box!, animations: 'disabled' })
-      expect(Buffer.compare(withScenery, withRecolour)).toBe(0)
+      if (sceneryCount !== 0) {
+        const withScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
+        // The layer is recoloured, not hidden: hiding it changes text antialiasing on Linux Chromium (CI run 47402290675), which is unrelated to occlusion.
+        await page.addStyleTag({ content: '[data-scenery-probe]::before { background: #ff00ff !important; }' })
+        const recolour = await page.evaluate(() => {
+          const style = getComputedStyle(document.querySelector('[data-scenery-probe]')!, '::before')
+          return { color: style.backgroundColor, image: style.backgroundImage }
+        })
+        expect(recolour.color).toBe('rgb(255, 0, 255)')
+        expect(recolour.image).toBe('none')
+        const withRecolour = await page.screenshot({ clip: box!, animations: 'disabled' })
+        expect(Buffer.compare(withScenery, withRecolour)).toBe(0)
+      }
     })
   }
 }

@@ -13,6 +13,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 
 const note = (overrides: Record<string, unknown> = {}) => ({
   id: 'n1',
@@ -58,6 +59,7 @@ for (const viewport of viewports) {
       await mockNotesApi(page)
 
       await page.goto('/manager/notes')
+      await setFullInterfaceScale(page)
       await expect(page.getByRole('heading', { name: 'Ghi chú nhanh' })).toBeVisible()
       await expect(page.getByText('Hỏi giá phân bón của đại lý ở Bảo Lộc')).toBeVisible()
       await shootLayout(page, 'quick-notes', 'list')
