@@ -7,7 +7,7 @@
 .back:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
 .section { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); min-width: 0; }
 .heading { margin: 0; font-size: 1.125rem; font-weight: 700; color: var(--color-ink-heading); }
-.steps { display: grid; gap: 8px; margin: 0; padding-left: 1.25rem; color: var(--foreground); }
+.steps { display: grid; gap: 8px; margin: 0; padding-left: 1.25rem; list-style: decimal; color: var(--foreground); }
 .faq { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
 .faq:first-of-type { padding-top: 0; border-top: 0; }
 .question { margin: 0; font-size: 1rem; font-weight: 600; color: var(--color-ink-heading); }
