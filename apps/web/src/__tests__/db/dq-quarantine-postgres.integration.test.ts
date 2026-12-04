@@ -196,6 +196,55 @@ maybe('data quality quarantine on a real Postgres', () => {
     expect(page2.items.map((i) => i.id)).not.toContain(page1.items[1].id)
   })
 
+  it('gets an item of the cooperative only, in any status', async () => {
+    const { id } = await repo.file(issue(A.htx))
+    expect(await repo.get(A.htx, id)).toMatchObject({ id, status: 'OPEN', htx_profile_id: A.htx })
+    expect(await repo.get(B.htx, id)).toBeNull()
+    expect(await repo.get(A.htx, `missing-${run}`)).toBeNull()
+    await repo.resolve(A.htx, id, 'u-get', 'RESOLVED', 'closed for the get test', null)
+    expect(await repo.get(A.htx, id)).toMatchObject({ status: 'RESOLVED', resolved_by_id: 'u-get' })
+  })
+
+  it('resolve writes both the row audit and the dq.issue.* event, with actor user:<id>, and the note stays out of the event', async () => {
+    const note = `a private note of staff ${run}`
+    const done = await repo.file(issue(A.htx))
+    const shut = await repo.file(issue(A.htx, { rule_id: 'DQ-FRESH-06', severity: 'P1_WARN' }))
+    await repo.resolve(A.htx, done.id, 'u-ev', 'RESOLVED', note, 'INC-7')
+    await repo.resolve(A.htx, shut.id, 'u-ev', 'DISMISSED', note, null)
+    const events = (id: string, op: string) => prisma.$queryRaw<{ actor: string; new_data: Record<string, unknown>; text: string }[]>`
+      SELECT actor, new_data, new_data::text AS text FROM audit.events WHERE op = ${op} AND row_id = ${id}`
+    const resolved = await events(done.id, 'dq.issue.resolved')
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0]).toMatchObject({ actor: 'user:u-ev', new_data: { rule_id: 'DQ-VAL-06', actor: 'user:u-ev', ref: 'INC-7' } })
+    expect(resolved[0].text).not.toContain(note)
+    const dismissed = await events(shut.id, 'dq.issue.dismissed')
+    expect(dismissed).toHaveLength(1)
+    expect(dismissed[0].new_data).toMatchObject({ rule_id: 'DQ-FRESH-06', ref: null })
+    const rows = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit.events WHERE table_name = 'dq_quarantine_items' AND row_id = ${done.id} AND op = 'UPDATE' AND actor = 'user:u-ev'`
+    expect(Number(rows[0].n)).toBe(1)
+    // A failed resolve (already closed) writes no event.
+    expect(await repo.resolve(A.htx, done.id, 'u-ev', 'RESOLVED', note, null)).toBeNull()
+    expect(await events(done.id, 'dq.issue.resolved')).toHaveLength(1)
+  })
+
+  it('a concurrent second resolve gets 409, not a second write', async () => {
+    const { ResolveDataQualityIssueUseCase } = require('@/application/data-quality/DataQualityIssueUseCases')
+    const { id } = await repo.file(issue(A.htx))
+    const actor = { htxProfileId: A.htx, userId: 'u-race', role: 'manager' }
+    const useCase = new ResolveDataQualityIssueUseCase(repo)
+    const results = await Promise.allSettled([
+      useCase.execute(actor, id, { outcome: 'RESOLVED', note: 'first of two at once', ref: null }),
+      useCase.execute(actor, id, { outcome: 'DISMISSED', note: 'second of two at once', ref: null }),
+    ])
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult
+    expect(failed.reason).toMatchObject({ code: 'DQ_ISSUE_CLOSED' })
+    const events = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM audit.events WHERE op IN ('dq.issue.resolved', 'dq.issue.dismissed') AND row_id = ${id}`
+    expect(Number(events[0].n)).toBe(1)
+    const stored = await prisma.$queryRaw<{ resolution_note: string }[]>`SELECT resolution_note FROM core.dq_quarantine_items WHERE id = ${id}`
+    expect(stored[0].resolution_note).toMatch(/of two at once/)
+  })
+
   describe('rollback', () => {
     it('the migration header says exactly the rollback SQL the test runs', () => {
       const header = fs.readFileSync(MIGRATION, 'utf8').split('\nBEGIN;\n')[0]
