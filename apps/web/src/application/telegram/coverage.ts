@@ -151,6 +151,10 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // The metric registry's shadow routes (WP16-03): manager-only, behind DXOS_METRIC_SHADOW, a person's tool, not a chat action.
     'GET /api/metrics/reconciliation',
     'POST /api/metrics/snapshots',
+    // The data quality queue (WP17-02): staff close items with a typed note, behind DXOS_METRIC_SHADOW; a screen task, not a chat action.
+    'GET /api/data-quality/issues',
+    'POST /api/data-quality/issues/[id]/acknowledge',
+    'POST /api/data-quality/issues/[id]/resolve',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
