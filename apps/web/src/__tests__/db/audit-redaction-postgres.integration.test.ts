@@ -210,7 +210,7 @@ maybe('audit trail redacts text typed by staff', () => {
     ['a care_tickets row keeps its proof out of the audit event', 'care_tickets', 'resolution_proof_vi'],
     ['a dq_quarantine_items row keeps its note out of the audit event', 'dq_quarantine_items', 'resolution_note'],
   ])('%s', async (_name, table, column) => {
-    const id = `${table}-1`
+    const id = `${schema}-${table}-1`
     await prisma.$executeRawUnsafe(`INSERT INTO ${schema}.${table} (id, ${column}, title) VALUES ($1, $2, 'first title')`, id, `${marker} insert`)
     await prisma.$executeRawUnsafe(`UPDATE ${schema}.${table} SET ${column} = $2, title = 'second title' WHERE id = $1`, id, `${marker} update`)
     await prisma.$executeRawUnsafe(`DELETE FROM ${schema}.${table} WHERE id = $1`, id)
@@ -229,7 +229,7 @@ maybe('audit trail redacts text typed by staff', () => {
 
   it('a NULL note stays NULL', async () => {
     for (const [table, column] of [['care_tickets', 'resolution_proof_vi'], ['dq_quarantine_items', 'resolution_note']]) {
-      const id = `${table}-null`
+      const id = `${schema}-${table}-null`
       await prisma.$executeRawUnsafe(`INSERT INTO ${schema}.${table} (id, title) VALUES ($1, 'no text')`, id)
       await prisma.$executeRawUnsafe(`UPDATE ${schema}.${table} SET title = 'still no text' WHERE id = $1`, id)
       const rows = await events(table, id)

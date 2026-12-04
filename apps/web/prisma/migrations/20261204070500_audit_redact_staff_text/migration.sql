@@ -18,7 +18,7 @@
 --     END LOOP;
 --     RETURN row_data;
 --   END $$;
---   
+--
 --   CREATE OR REPLACE FUNCTION audit.capture_row() RETURNS trigger
 --   LANGUAGE plpgsql AS $$
 --   DECLARE
@@ -59,6 +59,8 @@
 --   END $$;
 --   DELETE FROM public._prisma_migrations WHERE migration_name = '20261204070500_audit_redact_staff_text';
 --   COMMIT;
+-- Also revert platform/postgres/init/03-audit-triggers.sql to the previous bodies: platform-init runs on every start and would install the
+-- new bodies again.
 BEGIN;
 
 DO $mig$
