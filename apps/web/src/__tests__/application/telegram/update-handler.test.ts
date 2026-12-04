@@ -168,7 +168,7 @@ function build(options: {
   }
   const decide = jest.fn(async () => options.outcome ?? { outcome: 'executed', result: { approved_count: 1 } })
   const notifier = { syncDecision: jest.fn(async () => undefined) }
-  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async () => ({ deleted: 0, keptForHold: 0 })) }
+  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async (): Promise<{ deleted: number; keptForHold: number; holdCheckFailed?: boolean }> => ({ deleted: 0, keptForHold: 0 })) }
   const handler = new TelegramUpdateHandler({
     repo: repo as unknown as TelegramRepository,
     proposals: {
