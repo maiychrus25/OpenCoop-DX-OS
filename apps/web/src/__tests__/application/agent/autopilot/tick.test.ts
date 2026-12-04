@@ -562,7 +562,7 @@ describe('the tick through the real DecideProposalUseCase', () => {
       expect.any(String),
       expect.objectContaining({ userId: 'mgr-1', channel: 'autopilot', role: 'manager', autopilot })
     )
-    expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ autopilot }))
+    expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.anything(), expect.objectContaining({ autopilot }))
   })
 
   test('an action the use case refuses is marked failed and not executed (test 23)', async () => {
@@ -574,8 +574,10 @@ describe('the tick through the real DecideProposalUseCase', () => {
     expect(result).toMatchObject({ ran: 0, failed: 1 })
     expect(repo.markFailed).toHaveBeenCalledWith(
       expect.any(String),
+      expect.any(String),
       'Không gửi được thông báo',
-      expect.objectContaining({ autopilot: { actor: 'autopilot:harvest-ready', enabledBy: 'mgr-1' } })
+      expect.objectContaining({ autopilot: { actor: 'autopilot:harvest-ready', enabledBy: 'mgr-1' } }),
+      'execution_domain_error'
     )
     expect(repo.markExecuted).not.toHaveBeenCalled()
   })

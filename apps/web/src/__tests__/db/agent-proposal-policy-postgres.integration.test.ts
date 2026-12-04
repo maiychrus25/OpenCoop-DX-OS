@@ -69,7 +69,7 @@ maybe('the policy columns of platform.agent_proposals on a real Postgres', () =>
     const id = (await repo.create(record(10)))!.id
     const policy = { rules: ['bounds', 'plugin_checks'] as ('bounds' | 'plugin_checks')[], digest: 'f'.repeat(64) }
     await repo.claim(HTX, id, { userId: 'm1', userName: 'Trưởng', role: 'manager', channel: 'web', note: null, editedPayload: null, policy })
-    await repo.markExecuted(id, { ok: true }, { actorId: 'm1', policy })
+    await repo.markExecuted(HTX, id, { ok: true }, { actorId: 'm1', policy })
     const rows = await prisma.$queryRaw<{ op: string; new_data: { policy?: unknown } }[]>`
       SELECT op, new_data FROM audit.events WHERE row_id = ${id} AND op IN ('agent.proposal.approved', 'agent.proposal.executed') ORDER BY id`
     expect(rows.map((r) => r.op)).toEqual(['agent.proposal.approved', 'agent.proposal.executed'])
@@ -79,7 +79,7 @@ maybe('the policy columns of platform.agent_proposals on a real Postgres', () =>
   it('one source message is one draft even after the first was decided; another source is another draft (Review Focus 4)', async () => {
     const first = (await repo.create(record(11, { sourceRef: 'telegram:42:900', dedupeKey: 'user:telegram:42:900' })))!.id
     await repo.claim(HTX, first, { userId: 'm1', userName: 'Trưởng', role: 'manager', channel: 'web', note: null, editedPayload: null })
-    await repo.markExecuted(first, { ok: true }, { actorId: 'm1' })
+    await repo.markExecuted(HTX, first, { ok: true }, { actorId: 'm1' })
     expect((await repo.findById(HTX, first))?.status).toBe('executed')
     expect(await repo.create(record(12, { sourceRef: 'telegram:42:900', dedupeKey: 'user:telegram:42:900' }))).toBeNull()
     expect(await repo.create(record(13, { sourceRef: 'telegram:42:901', dedupeKey: 'user:telegram:42:901' }))).not.toBeNull()
