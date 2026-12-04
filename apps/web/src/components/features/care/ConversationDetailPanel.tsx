@@ -302,7 +302,7 @@ export function ConversationDetailPanel({ id, basePath, role, viewerId }: Props)
           <span className={`${styles.pill} ${PILL_CLASS[session.status]}`}>{STATUS_LABEL[session.status]}</span>
           {session.assigned_to_me && <span className={styles.mine}>Bạn đang tiếp nhận</span>}
         </div>
-        {ticket && <p className={`${styles.note} ${styles.actionError}`}>{ticketLine(ticket)}</p>}
+        {ticket && <p className={`${styles.note} ${styles.ticketLine}`}>{ticketLine(ticket)}</p>}
         {(canTakeOver || canReassign || canRelease || canClose || canCloseReopened) && (
           <div className={styles.actions}>
             {canTakeOver && (

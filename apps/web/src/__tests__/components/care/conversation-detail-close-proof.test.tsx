@@ -272,7 +272,14 @@ describe('ConversationDetailPanel: refusals of the close with a proof', () => {
 describe('ConversationDetailPanel: the ticket line and the dialog copy', () => {
   test('an open ticket says it is open', async () => {
     await renderLive()
-    expect(screen.getByText('Phiếu chăm sóc: đang mở')).toBeInTheDocument()
+    expect(screen.getByText('Phiếu chăm sóc: đang mở')).toHaveClass('ticketLine')
+  })
+
+  test('the ticket line has an 18px horizontal inset, as its neighbours do (the CSS module is read as text)', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../../../components/features/care/care.module.css'), 'utf8')
+    const rule = css.match(/\.ticketLine\s*\{([^}]*)\}/)
+    expect(rule).not.toBeNull()
+    expect(rule?.[1]).toMatch(/padding:\s*0\s+18px\b/)
   })
 
   test('a paused open ticket says so, and a reopened one says how many times', async () => {
