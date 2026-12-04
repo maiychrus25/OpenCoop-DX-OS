@@ -152,6 +152,7 @@ export class RecordMetricObservationsUseCase {
       if (job.notBefore && now.getTime() < job.notBefore.getTime()) { skip(job, 'not_due'); continue }
       if (job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > INSTANT_MAX_LAG_MS) { skip(job, 'too_late'); continue }
       // A supersedable figure is stamped with the clock just before its own read, not the run's start: a slow run that reads a fresher source is not dropped.
+      // Taken before the read, so it is an upper bound on what the run could have seen: two runs can still invert inside that gap until the next run.
       const readAt = job.supersedable ? this.now() : now
       let reading
       try {

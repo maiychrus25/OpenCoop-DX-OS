@@ -585,7 +585,10 @@ maybe('metric registry on a real Postgres', () => {
       }, { timeout: 15_000, maxWait: 5_000 })
       expect(busyRun).toMatchObject({ inserted: 0, existing: 8, superseded: [] })
       expect(busyRun.changed).toEqual([])
-      expect(busyRun.not_stored).toEqual([{ metric_id: 'settlement.period_total_vnd', scope: `period:${code}`, reason: 'busy' }])
+      // Complete, not a filter: a run at NOW also leaves the two instants out as too_late (scope htx, as in step 2), beside the busy figure.
+      expect(busyRun.not_stored.map((n) => `${n.metric_id}:${n.scope}:${n.reason}`).sort()).toEqual([
+        'payable.closed_unpaid_vnd:htx:too_late', 'payable.open_total_vnd:htx:too_late', `settlement.period_total_vnd:period:${code}:busy`,
+      ])
       expect(await stored('settlement.period_total_vnd')).toHaveLength(totalRows)
       // Released: the next run is back to the full count.
       expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
