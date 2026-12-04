@@ -4,8 +4,9 @@
 import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 
-// Run by hand against a running stack; CI does not run this file (it runs specs by explicit path, and this one is not on that list).
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand it needs a running stack:
 // What must be running: the web app on port 3100 (or E2E_BASE_URL) started with DXOS_ACTION_HUB=1 (the hub is off by default),
 // and Postgres behind the manager dashboard, which renders the board on the server before the hub can show.
 // The /api/action-hub answer is mocked in this spec, so the hub's own data is fixed; the board is not.
@@ -37,7 +38,7 @@ const themes = ['light', 'dark'] as const
 
 for (const size of sizes) {
   for (const theme of themes) {
-    test(`the action hub fits at ${size.width} in ${theme} mode and the first top item takes the keyboard`, async ({ browser }, testInfo) => {
+    test(`the action hub fits at ${size.width} in ${theme} mode and the first top item takes the keyboard`, async ({ browser }) => {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, colorScheme: theme })
       await mockSessionCookie(context, 'manager')
       await context.route('**/api/action-hub', (route) => route.fulfill({ json: { data: hub } }))
@@ -46,6 +47,7 @@ for (const size of sizes) {
 
       await expect(page.getByRole('heading', { name: 'Việc cần làm trước' })).toBeVisible()
       await expect(page.getByRole('alert').filter({ hasText: 'Chưa tải được mục này.' })).toBeVisible()
+      await shootLayout(page, 'action-hub', 'board')
       await expectNoOverflow(page)
 
       const firstTop = page.getByRole('list', { name: 'Danh sách việc ưu tiên' }).getByRole('link').first()
@@ -61,7 +63,6 @@ for (const size of sizes) {
       }
       expect(reached).toBe(true)
 
-      await page.screenshot({ path: testInfo.outputPath(`action-hub-${size.name}-${theme}.png`), fullPage: true })
       await context.close()
     })
   }
