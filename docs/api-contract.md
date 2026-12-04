@@ -688,7 +688,7 @@ Health check.
   "reasons": { "general": null, "tea": null }
 }
 ```
-`model_loaded` is the general model, as before; `models` lists each model. A model is `false` (and `/predict` for it answers 503) when its `ai-models/<name>/registry.json` is missing or unreadable, its model file is missing, or the file sha256 differs from the registry: an unverified model is never loaded, for `general` as for `tea`. Tea is also `false` (and `model=tea` answers 503) when its files are missing, `tea_class_names_vi.json` lacks a class id, or `ai-models/tea/registry.json` is missing or its sha256 differs from the model file. `versions.<name>` is the registry `version` when that model is loaded, else `null`; `reasons.<name>` is an English reason (for example `"sha256 mismatch"`) when it is not, else `null`. One model being refused does not stop the other.
+`model_loaded` is the general model, as before; `models` lists each model. A model is `false` (and `/predict` for it answers 503) when its `ai-models/<name>/registry.json` is missing or unreadable, its model file is missing, or the file sha256 differs from the registry: an unverified model is never loaded, for `general` as for `tea`. Tea is also `false` when `tea_class_names_vi.json` lacks a class id. `versions.<name>` is the registry `version` when that model is loaded, else `null`; `reasons.<name>` is an English reason (for example `"sha256 mismatch"`) when it is not, else `null`. One model being refused does not stop the other.
 
 ### `POST /predict`
 Classify crop disease from image.
@@ -711,7 +711,7 @@ file: UploadFile (JPEG/PNG)
   ],
   "model": "general",
   "uncertain": false,
-  "model_version": null
+  "model_version": "general-2026.11.0"
 }
 ```
 
