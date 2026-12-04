@@ -81,8 +81,13 @@ export class GetActionHubUseCase {
     // One board load serves the alerts and the cards; never started in neutral mode or for a role the board does not show.
     const board = hasBoard ? this.sources.board(caller, now).then((b): DirectorBoard | null => b, (error): DirectorBoard | null => { logger.error('Action hub board failed', { error }); return null }) : null
     const asOf = now.toISOString()
+    const own = new Set<string>() // ids of the tasks in `tasks_mine` that are assigned to the caller themselves
     const blocks = await Promise.all([
-      this.block('tasks_mine', true, async () => ({ items: (await this.sources.tasks(caller, 'mine')).map((t) => this.taskItem(caller, t, now, 'mine')) })),
+      this.block('tasks_mine', true, async () => {
+        const mine = await this.sources.tasks(caller, 'mine')
+        for (const t of mine) if (t.assignee_ref === `user:${caller.userId}`) own.add(t.id)
+        return { items: mine.map((t) => this.taskItem(caller, t, now, 'mine')) }
+      }),
       this.block('tasks_to_accept', caller.role === 'manager', async () => ({ items: (await this.sources.tasks(caller, 'accept')).map((t) => this.taskItem(caller, t, now, 'accept')) })),
       this.block('proposals_to_decide', true, async () => ({ items: this.proposalItems(caller, await this.sources.proposals(caller)) })),
       this.block('care_at_risk', this.sources.careEnabled() && caller.role !== 'accountant', async () => {
@@ -92,13 +97,17 @@ export class GetActionHubUseCase {
       this.boardBlock(board, hasBoard),
     ])
     const loaded = board ? await board : null
-    const named = await this.withGoalNames(caller, blocks, now)
+    const named = await this.withGoalNames(caller, blocks, now, own)
     return { role: caller.role, asOf, neutral, blocks: named, top: pickTop(named), kpis: neutral ? [] : buildKpiCards(caller.role, loaded, asOf, this.sources.demo()) }
   }
 
-  /** Goal names are plan content: only a manager gets them, from at most one plan read; a failed read leaves every name null and changes nothing else. */
-  private async withGoalNames(caller: HubCaller, blocks: HubBlock[], now: Date): Promise<HubBlock[]> {
-    if (caller.role !== 'manager' || !blocks.some((b) => b.items.some((i) => i.goalKey))) return blocks
+  /**
+   * Goal names are plan content: a manager gets them on every item; an officer or accountant only on a task assigned to themselves
+   * (Product Owner, 2026-12-05, question 28). At most one plan read, skipped when no eligible item has a key; a failed read leaves every name null and changes nothing else.
+   */
+  private async withGoalNames(caller: HubCaller, blocks: HubBlock[], now: Date, own: Set<string>): Promise<HubBlock[]> {
+    const eligible = (b: HubBlock, i: HubItem): boolean => caller.role === 'manager' || (b.key === 'tasks_mine' && i.kind === 'task' && own.has(i.id))
+    if (!blocks.some((b) => b.items.some((i) => i.goalKey && eligible(b, i)))) return blocks
     let labels: Map<string, string>
     try {
       const plan = await this.sources.adoptedPlan(caller.htxCode, seasonOfDay(vnDayOf(now)))
@@ -107,7 +116,7 @@ export class GetActionHubUseCase {
       logger.error('Action hub goal names failed', { error })
       return blocks
     }
-    return blocks.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, goalLabelVi: (i.goalKey && labels.get(i.goalKey)) || null })) }))
+    return blocks.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, goalLabelVi: (i.goalKey && eligible(b, i) && labels.get(i.goalKey)) || null })) }))
   }
 
   private async block(key: BlockKey, applies: boolean, load: () => Promise<{ items: HubItem[]; more?: boolean }>): Promise<HubBlock> {
