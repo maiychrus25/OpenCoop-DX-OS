@@ -6,6 +6,8 @@ import { buildKpiCards, type KpiCard } from '@/domain/action-hub/kpi-cards'
 import type { DirectorBoard } from '@/domain/board/views'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { seasonOfDay, type StrategyPlan } from '@/domain/agent/strategy'
+import { vnDayOf } from '@/application/agent/campaign/vn-day'
 import { logger } from '@/lib/logger'
 import type { StaffTaskView } from '@/application/agent/staff/StaffTaskService'
 import { conversationPath } from '@/application/care/conversation-link'
@@ -51,6 +53,8 @@ export interface ActionHubSources {
   careTickets(caller: HubCaller): Promise<{ tickets: HubCareTicket[]; more: boolean }>
   /** The tea director board: the only tea reader of the hub. */
   board(caller: HubCaller, now: Date): Promise<DirectorBoard>
+  /** The adopted strategy plan of a season for the caller's cooperative, or null. Only a manager's read asks for it. */
+  adoptedPlan(htxCode: string, season: string): Promise<StrategyPlan | null>
   careEnabled(): boolean
   /** A demo installation: all of its content is synthetic. */
   demo(): boolean
@@ -88,7 +92,22 @@ export class GetActionHubUseCase {
       this.boardBlock(board, hasBoard),
     ])
     const loaded = board ? await board : null
-    return { role: caller.role, asOf, neutral, blocks, top: pickTop(blocks), kpis: neutral ? [] : buildKpiCards(caller.role, loaded, asOf, this.sources.demo()) }
+    const named = await this.withGoalNames(caller, blocks, now)
+    return { role: caller.role, asOf, neutral, blocks: named, top: pickTop(named), kpis: neutral ? [] : buildKpiCards(caller.role, loaded, asOf, this.sources.demo()) }
+  }
+
+  /** Goal names are plan content: only a manager gets them, from at most one plan read; a failed read leaves every name null and changes nothing else. */
+  private async withGoalNames(caller: HubCaller, blocks: HubBlock[], now: Date): Promise<HubBlock[]> {
+    if (caller.role !== 'manager' || !blocks.some((b) => b.items.some((i) => i.goalKey))) return blocks
+    let labels: Map<string, string>
+    try {
+      const plan = await this.sources.adoptedPlan(caller.htxCode, seasonOfDay(vnDayOf(now)))
+      labels = new Map((plan?.goals ?? []).map((g) => [g.key as string, g.label_vi]))
+    } catch (error) {
+      logger.error('Action hub goal names failed', { error })
+      return blocks
+    }
+    return blocks.map((b) => ({ ...b, items: b.items.map((i) => ({ ...i, goalLabelVi: (i.goalKey && labels.get(i.goalKey)) || null })) }))
   }
 
   private async block(key: BlockKey, applies: boolean, load: () => Promise<{ items: HubItem[]; more?: boolean }>): Promise<HubBlock> {
@@ -110,7 +129,7 @@ export class GetActionHubUseCase {
     // The use case of the board already makes a failed alert block null; here that is an error, not "no alerts".
     if (!loaded || loaded.alerts === null) return { key: 'board_alerts', state: 'error', items: [], partial: false }
     const items: HubItem[] = loaded.alerts.map((a) => ({
-      id: `alert:${a.kind}`, kind: 'board_alert', titleVi: a.message, dueDate: null, overdue: false, ownerVi: null, goalKey: null,
+      id: `alert:${a.kind}`, kind: 'board_alert', titleVi: a.message, dueDate: null, overdue: false, ownerVi: null, goalKey: null, goalLabelVi: null,
       href: a.href, action: 'open_record', dataStatus: this.sources.demo() ? 'synthetic' : 'real', createdAt: null,
     }))
     return { key: 'board_alerts', state: items.length > 0 ? 'ok' : 'empty', items: orderBlockItems('board_alerts', items).slice(0, BLOCK_ITEM_LIMIT), partial: items.length > BLOCK_ITEM_LIMIT }
@@ -119,7 +138,7 @@ export class GetActionHubUseCase {
   private taskItem(caller: HubCaller, t: StaffTaskView, now: Date, scope: 'mine' | 'accept'): HubItem {
     const action = scope === 'accept' ? 'accept_task' : t.awaiting_acceptance ? 'wait_for_acceptance' : t.status === 'open' ? 'start_task' : t.needs_acceptance ? 'submit_task' : 'complete_task'
     return {
-      id: t.id, kind: 'task', titleVi: t.title_vi, dueDate: t.due_date, overdue: isOverdue(t.due_date, now), ownerVi: t.assignee_name || null, goalKey: t.goal_key,
+      id: t.id, kind: 'task', titleVi: t.title_vi, dueDate: t.due_date, overdue: isOverdue(t.due_date, now), ownerVi: t.assignee_name || null, goalKey: t.goal_key, goalLabelVi: null,
       href: t.subject_href ?? t.conversation_href ?? `/${caller.role}/tasks`, action, dataStatus: this.sources.demo() ? 'synthetic' : (t.data_status ?? 'insufficient_evidence'), createdAt: t.created_at,
     }
   }
@@ -130,7 +149,7 @@ export class GetActionHubUseCase {
       .filter((p) => !(caller.role === 'officer' && p.money))
       .filter((p) => p.canDecide || (caller.role === 'accountant' && p.money && p.ownRequest))
       .map((p) => ({
-        id: p.id, kind: 'proposal' as const, titleVi: p.titleVi, dueDate: null, overdue: false, ownerVi: null, goalKey: null,
+        id: p.id, kind: 'proposal' as const, titleVi: p.titleVi, dueDate: null, overdue: false, ownerVi: null, goalKey: null, goalLabelVi: null,
         href: `/${caller.role}/ai`, action: p.canDecide ? ('decide_proposal' as const) : ('wait_for_approval' as const), dataStatus: this.sources.demo() ? ('synthetic' as const) : ('real' as const), createdAt: p.createdAt.toISOString(),
       }))
   }
@@ -141,7 +160,7 @@ export class GetActionHubUseCase {
       .filter((t) => caller.role === 'manager' || t.ownerUserId === caller.userId)
       .map((t) => ({
         id: t.id, kind: 'care_ticket' as const, titleVi: t.level === 'breached' ? 'Phiếu chăm sóc khách đã quá hạn xử lý' : 'Phiếu chăm sóc khách sắp quá hạn xử lý',
-        dueDate: null, overdue: t.level === 'breached', ownerVi: null, goalKey: null, href: conversationPath(caller.role as 'manager' | 'officer', t.sessionId),
+        dueDate: null, overdue: t.level === 'breached', ownerVi: null, goalKey: null, goalLabelVi: null, href: conversationPath(caller.role as 'manager' | 'officer', t.sessionId),
         action: 'open_conversation' as const, dataStatus: this.sources.demo() ? ('synthetic' as const) : (t.dataStatus ?? ('insufficient_evidence' as const)), createdAt: t.openedAt.toISOString(),
       }))
   }

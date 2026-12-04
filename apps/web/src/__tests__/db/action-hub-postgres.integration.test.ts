@@ -63,6 +63,7 @@ maybe('the Action Hub on a real Postgres', () => {
     const like = `${PREFIX}%`
     await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code LIKE ${like}`
     await prisma.$executeRaw`DELETE FROM platform.staff_tasks WHERE htx_code LIKE ${like}`
+    await prisma.$executeRaw`DELETE FROM platform.strategy_plans WHERE htx_code LIKE ${like}`
     await prisma.$executeRaw`DELETE FROM platform.care_tickets WHERE htx_code LIKE ${like}`
     await prisma.$executeRaw`DELETE FROM platform.chat_sessions WHERE htx_code LIKE ${like}`
     await prisma.$disconnect()
@@ -112,6 +113,27 @@ maybe('the Action Hub on a real Postgres', () => {
     expect(await items(caller(a, 'mgr-1', 'manager'))).toEqual([[created.id, 'decide_proposal']])
     expect(await items(caller(a, 'off-1', 'officer'))).toEqual([])
     expect(await items(caller(`${PREFIX}B4`, 'acc-1', 'accountant'))).toEqual([])
+  })
+
+  it('goalLabelVi: two cooperatives with the same goal key and different labels; a manager gets their own label only, an officer none', async () => {
+    const a = `${PREFIX}A5`
+    const b = `${PREFIX}B5`
+    const { PostgresStaffTaskRepository } = require('@/infrastructure/db/agent/PostgresStaffTaskRepository')
+    const { PrismaStrategyPlanRepository } = require('@/infrastructure/db/agent/PrismaStrategyPlanRepository')
+    const { seasonOfDay } = require('@/domain/agent/strategy')
+    const { vnDayOf } = require('@/application/agent/campaign/vn-day')
+    const season = seasonOfDay(vnDayOf(NOW))
+    const plans = new PrismaStrategyPlanRepository()
+    for (const [htx, label] of [[a, 'Nhãn của A'], [b, 'Nhãn của B']]) {
+      const goals = [{ key: 'g_a', label_vi: label, unit_vi: 'kg', baseline: 1, target: 2, direction: 'up' }]
+      const draft = await plans.insertDraftIfNone({ htxCode: htx, season, goals, priorities: [], initiatives: [], warnings: [], runId: null })
+      expect(await plans.adopt(htx, draft!.id, 'mgr-1', NOW)).toBe('adopted')
+      expect(await new PostgresStaffTaskRepository().createFromApproval({ ...newTask(htx, 'user-1', 'Việc có mục tiêu'), goalKey: 'g_a' })).toBe('created')
+    }
+    const label = async (c: HubCaller) => (await hub.execute(c, NOW)).blocks.find((x) => x.key === 'tasks_mine')!.items.map((i) => i.goalLabelVi)
+    expect(await label(caller(a, 'user-1', 'manager'))).toEqual(['Nhãn của A'])
+    expect(await label(caller(b, 'user-1', 'manager'))).toEqual(['Nhãn của B'])
+    expect(await label(caller(a, 'user-1', 'officer'))).toEqual([null])
   })
 
   it('writes nothing: the rows are the same after the read', async () => {

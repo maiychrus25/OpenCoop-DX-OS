@@ -7,7 +7,7 @@ import { buildKpiCards } from '@/domain/action-hub/kpi-cards'
 import type { DirectorBoard } from '@/domain/board/views'
 
 const item = (id: string, over: Partial<HubItem> = {}): HubItem => ({
-  id, kind: 'task', titleVi: id, dueDate: null, overdue: false, ownerVi: null, goalKey: null, href: '/x', action: 'open_record', dataStatus: 'real', createdAt: null, ...over,
+  id, kind: 'task', titleVi: id, dueDate: null, overdue: false, ownerVi: null, goalKey: null, goalLabelVi: null, href: '/x', action: 'open_record', dataStatus: 'real', createdAt: null, ...over,
 })
 const block = (key: BlockKey, ...items: HubItem[]): HubBlock => ({ key, state: items.length ? 'ok' : 'empty', items, partial: false })
 const ids = (items: HubItem[]) => items.map((i) => i.id)
