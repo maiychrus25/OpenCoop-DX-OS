@@ -10,7 +10,7 @@ import type { TaskPriority } from '@/domain/notes/note-to-task'
 import { vnDayOf } from '@/domain/shared/local-day'
 import styles from './quick-notes.module.css'
 import type { QuickNoteItem } from './NoteCard'
-import { NOTE_TO_TASK_PRIORITIES, PRIORITY_LABEL, TO_TASK_VALIDATION, refusalMessage } from './quick-notes-format'
+import { NOTE_TO_TASK_PRIORITIES, PRIORITY_LABEL, refusalMessage, toTaskBadRequestMessage } from './quick-notes-format'
 
 const TITLE_MAX = 120
 const DONE_WHEN_MAX = 300
@@ -77,7 +77,7 @@ function ToTaskForm({ note, busy, setBusy, onClose, onDone }: FormProps) {
       if (response.ok) return onDone()
       if (response.status === 400) {
         setToday(vnDayOf(new Date()))
-        setError(TO_TASK_VALIDATION)
+        setError(await toTaskBadRequestMessage(response))
       } else {
         setError(await refusalMessage(response))
       }

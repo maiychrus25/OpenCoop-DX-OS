@@ -44,7 +44,8 @@ export function NoteCard({ note, role, onChanged, onConvert }: Props) {
   const converted = note.triageState === 'converted'
   const archived = note.triageState === 'archived'
   const stateOptions: readonly TriageState[] = archived ? [...SETTABLE_STATES, 'archived'] : SETTABLE_STATES
-  const draftLength = Array.from(draftContent).length
+  // The server trims before it counts (domain/notes/quick-note-rules.ts normalizeContent), so the counter does too.
+  const draftLength = Array.from(draftContent.trim()).length
   const draftTooLong = draftLength > CONTENT_MAX
 
   /** One request on this note. A refusal shows its sentence in the card; the list is read again only when the change went through. */
@@ -115,9 +116,10 @@ export function NoteCard({ note, role, onChanged, onConvert }: Props) {
             rows={4}
             value={draftContent}
             aria-invalid={!isContentValid(draftContent)}
+            aria-describedby={`${selectId}-counter`}
             onChange={(event) => setDraftContent(event.target.value)}
           />
-          <span className={draftTooLong ? styles.error : styles.hint}>
+          <span id={`${selectId}-counter`} className={draftTooLong ? styles.error : styles.hint}>
             {draftTooLong ? `Ghi chú tối đa ${CONTENT_MAX} ký tự.` : `${draftLength}/${CONTENT_MAX} ký tự`}
           </span>
           <TagField tags={draftTags} onChange={setDraftTags} />
