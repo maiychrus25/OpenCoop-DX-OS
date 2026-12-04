@@ -132,6 +132,32 @@ describe('ReadMetricFigureUseCase', () => {
       expect(calls.filter((c) => c.startsWith('openWithPrefix')).every((c) => c.startsWith('openWithPrefix:htx-1:'))).toBe(true)
     })
 
+    describe('an explicit period with no stored row', () => {
+      const Qp = { metric_id: 'settlement.period_total_vnd', version: 1, scope: 'period:P1' }
+      const closing = metricRecordId('settlement.period_total_vnd', 1, 'period:P1', TO, TO)
+
+      it('an explicit period with no row and an open source failure is missing and bad, not 404', async () => {
+        const { useCase } = build([], {}, { 'htx-1': [failure(closing)] })
+        const view = await useCase.one(caller(), Qp, 'manager')
+        expect(view).toMatchObject({ state: 'missing', value: null, published: false, scope: 'period:P1' })
+        expect(view.badge).toMatchObject({ quality_status: 'missing', level: 'bad', open_issues: [{ id: 'f-1', rule_id: 'DQ-VAL-06' }] })
+      })
+
+      it('an explicit period with no row and no failure is 404', async () => {
+        await expect(build([], {}, {}).useCase.one(caller(), Qp, 'manager')).rejects.toBeInstanceOf(NotFoundError)
+        // Another rule's item is not a failure of the read.
+        await expect(build([], {}, { 'htx-1': [failure(closing, { rule_id: 'DQ-VAL-07' })] }).useCase.one(caller(), Qp, 'manager')).rejects.toBeInstanceOf(NotFoundError)
+      })
+
+      it("another cooperative's failed period is still 404, same body as an unknown one", async () => {
+        const unknown = await build([], {}, {}).useCase.one(caller(), Qp, 'manager').catch((e: Error) => e)
+        const theirs = await build([], {}, { 'htx-2': [failure(closing, { id: 'theirs' })] }).useCase.one(caller(), Qp, 'manager').catch((e: Error) => e)
+        expect(unknown).toBeInstanceOf(NotFoundError)
+        expect(theirs).toBeInstanceOf(NotFoundError)
+        expect((theirs as Error).message).toBe((unknown as Error).message)
+      })
+    })
+
     it('a list of period metrics looks for failures by the period prefix', async () => {
       const closing = metricRecordId('settlement.period_total_vnd', 1, 'period:P1', TO, TO)
       const { useCase } = build([], {}, { 'htx-1': [failure(closing)] })

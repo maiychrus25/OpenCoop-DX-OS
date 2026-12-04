@@ -59,9 +59,10 @@ export class ReadMetricFigureUseCase {
       return { ...head, scope: scope ?? 'period', value: null, numerator: null, denominator: null, state: 'na', published: false, observation_id: null, period_from: null, period_to: null, as_of: null, read_at: null, badge }
     }
     const row = await this.figures.latest(caller.htxProfileId, entry.id, entry.version, scope, entry.window === 'window' ? 1 : null)
-    // A period nobody published (or one of another cooperative: the same answer) is not found; the cooperative's own scope is `missing`.
-    if (!row && scope !== null && scope.startsWith('period:')) throw new NotFoundError('Kỳ quyết toán chưa có số đã công bố.')
     const open = await this.openIssues(caller.htxProfileId, entry, scope, row)
+    // A period with no row and no open failure of the caller's own cooperative is not found (another cooperative's period gives the same
+    // answer: the lookup is tenant-scoped). One whose write failed is `missing` and bad, since its item is the only trace. An htx scope is `missing`.
+    if (!row && open.length === 0 && scope !== null && scope.startsWith('period:')) throw new NotFoundError('Kỳ quyết toán chưa có số đã công bố.')
     const badge = classifyFigure(row, entry, open, now)
     if (!row) {
       return { ...head, scope: scope ?? 'period', value: null, numerator: null, denominator: null, state: 'missing', published: false, observation_id: null, period_from: null, period_to: null, as_of: null, read_at: null, badge }
