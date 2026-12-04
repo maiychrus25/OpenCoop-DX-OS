@@ -101,6 +101,11 @@ function enabledBy(meta?: Pick<ExecutionAuditMeta, 'autopilot'>): { enabled_by?:
   return meta?.autopilot ? { enabled_by: meta.autopilot.enabledBy } : {}
 }
 
+/** A demo self-approval marks the events of its execution too: the money rows the executed event lists were written on a demo installation. */
+function demoMark(meta?: Pick<ExecutionAuditMeta, 'demo'>): { demo?: true; data_status?: 'synthetic' } {
+  return meta?.demo ? { demo: true, data_status: 'synthetic' } : {}
+}
+
 function truncateText(value: string, maxLen = 500): string {
   return value.length <= maxLen ? value : `${value.slice(0, maxLen - 3)}...`
 }
@@ -468,7 +473,7 @@ export class PrismaProposalRepository implements ProposalRepository {
         SET status = ${status}::text, executed_at = CASE WHEN ${waiting}::boolean THEN NULL ELSE now() END, result = ${resultJson}::jsonb
         WHERE id = ${id}::uuid AND status = 'approved'
       `
-      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}) }
+      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${event}, ${id}, ${JSON.stringify(details)}::jsonb)
       `
@@ -486,7 +491,7 @@ export class PrismaProposalRepository implements ProposalRepository {
         SET status = 'failed', executed_at = now(), result = ${resultJson}::jsonb
         WHERE id = ${id}::uuid AND status = 'approved'
       `
-      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, ...enabledBy(meta) }
+      const details = { actor, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, ...enabledBy(meta), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.failed', ${id}, ${JSON.stringify(details)}::jsonb)
       `

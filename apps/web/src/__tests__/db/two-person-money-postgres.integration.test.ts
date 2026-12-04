@@ -277,9 +277,12 @@ maybe('two people for money on a real Postgres', () => {
     })
   })
   describe('the demo self-approval', () => {
+    const executedEvent = async (id: string) =>
+      (await prisma.$queryRaw<{ new_data: Record<string, unknown> }[]>`SELECT new_data FROM audit.events WHERE row_id = ${id} AND op = 'agent.proposal.executed'`)[0].new_data
+
     const REASON = 'Bản demo, thử luồng chi tiền'
     const enable = () => { process.env.DXOS_DEMO_REALM = '1'; process.env.DXOS_DEMO_SELF_APPROVAL = '1' }
-    afterEach(() => { delete process.env.DXOS_DEMO_REALM; delete process.env.DXOS_DEMO_SELF_APPROVAL })
+    afterEach(() => { delete process.env.DXOS_DEMO_REALM; delete process.env.DXOS_DEMO_SELF_APPROVAL; delete process.env.DXOS_EMERGENCY_SELF_APPROVAL; delete process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND })
 
     it.each(['ticket.void', 'settlement.payout', 'ledger.adjust'] as const)('%s: a manager approves their own request; the row and the audit say demo and synthetic', async (kind) => {
       const s = await subject(kind)
@@ -297,6 +300,24 @@ maybe('two people for money on a real Postgres', () => {
       })
       const emergency = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE row_id = ${id} AND op = 'money.emergency_self_approval'`
       expect(emergency[0].n).toBe(0)
+      // the executed event lists the ids the money write produced, so it carries the marker too
+      expect(await executedEvent(id)).toMatchObject({ demo: true, data_status: 'synthetic', kind })
+    })
+
+    it('an ordinary approval by another manager and an emergency self-approval leave no demo marker on the executed event', async () => {
+      enable()
+      const ordinary = await subject('ticket.void')
+      const ordinaryId = await request(managerM(), 'ticket.void', ordinary.payload)
+      expect((await decide(managerB(), ordinaryId, 'web')).outcome).toBe('executed')
+      expect(await executedEvent(ordinaryId)).not.toHaveProperty('demo')
+      delete process.env.DXOS_DEMO_SELF_APPROVAL
+      process.env.DXOS_EMERGENCY_SELF_APPROVAL = '1'
+      const emergency = await subject('ticket.void')
+      process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = emergency.amount.toString()
+      const emergencyId = await request(managerM(), 'ticket.void', emergency.payload)
+      expect((await decide(managerM(), emergencyId, 'web', 'Mất điện, cần chi gấp trong ngày')).outcome).toBe('executed')
+      expect(await executedEvent(emergencyId)).not.toHaveProperty('demo')
+      expect(await executedEvent(emergencyId)).not.toHaveProperty('data_status')
     })
 
     it('without the demo marker, a short reason, Telegram and an accountant: refused, nothing written, no demo event', async () => {

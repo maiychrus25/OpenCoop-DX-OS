@@ -6,6 +6,7 @@ jest.mock('@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository', () => 
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn() }))
 
 import { ACTION_CATALOG } from '@/application/agent/action-catalog'
+import { demoSelfApproval } from '@/application/agent/policy/demo-self-approval'
 import { DecideProposalUseCase, DEMO_NOTE_PREFIX, EMERGENCY_NOTE_PREFIX } from '@/application/agent/DecideProposalUseCase'
 import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidence'
 import type { DecisionChannel, Proposal } from '@/domain/agent/proposal'
@@ -91,7 +92,7 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it.each([['0'], ['true'], ['yes'], [' ']])('the demo marker is exactly "1": %p is no demo', async (value) => {
+  it.each([['0'], ['true'], ['yes'], [' '], [' 1'], ['1 ']])('the demo marker is exactly "1": %p is no demo', async (value) => {
     enable('DXOS_TWO_PERSON_MONEY', 'DXOS_DEMO_SELF_APPROVAL')
     process.env.DXOS_DEMO_REALM = value
     amount(1)
@@ -137,13 +138,6 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it('it does not widen the emergency rule: with the emergency switch alone an over-limit self-approval stays refused', async () => {
-    enable('DXOS_TWO_PERSON_MONEY', 'DXOS_DEMO_REALM', 'DXOS_EMERGENCY_SELF_APPROVAL')
-    process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000'
-    amount(5000)
-    expect(await setup(kind).decide(tenantOf('A'), 'web', REASON)).toEqual({ outcome: 'self_approval' })
-  })
-
   it('with both exceptions on, a request within the emergency limit is the emergency one, never both', async () => {
     enable(...SWITCHES, 'DXOS_EMERGENCY_SELF_APPROVAL')
     process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000000'
@@ -152,5 +146,71 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
     expect((await decide(tenantOf('A'), 'web', REASON)).outcome).toBe('executed')
     expect(repo.claim).toHaveBeenCalledWith('TC', expect.any(String), expect.objectContaining({ note: `${EMERGENCY_NOTE_PREFIX}${REASON}`, emergency: expect.anything() }))
     expect(repo.claim).toHaveBeenCalledWith('TC', expect.any(String), expect.not.objectContaining({ demo: expect.anything() }))
+  })
+
+  it('the exceptions are exclusive: with the emergency switch on, an amount over its limit is refused, never approved as demo', async () => {
+    enable(...SWITCHES, 'DXOS_EMERGENCY_SELF_APPROVAL')
+    process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000'
+    amount(5000)
+    const { repo, execute, decide } = setup(kind)
+    expect(await decide(tenantOf('A'), 'web', REASON)).toEqual({ outcome: 'self_approval' })
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('the demo exception does not exist while the emergency switch is on, even with no limit set', async () => {
+    enable(...SWITCHES, 'DXOS_EMERGENCY_SELF_APPROVAL')
+    amount(1)
+    expect(await setup(kind).decide(tenantOf('A'), 'web', REASON)).toEqual({ outcome: 'self_approval' })
+  })
+
+  describe('the audit of the execution says demo', () => {
+    it('markExecuted and markFailed carry demo: true for a demo self-approval', async () => {
+      enable(...SWITCHES)
+      amount(500)
+      const ok = setup(kind)
+      await ok.decide(tenantOf('A'), 'web', REASON)
+      expect(ok.repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ demo: true }))
+      const bad = setup(kind)
+      bad.execute.mockRejectedValueOnce(new (jest.requireActual('@/domain/errors').ConflictError)('X', 'không ghi được'))
+      expect((await bad.decide(tenantOf('A'), 'web', REASON)).outcome).toBe('failed')
+      expect(bad.repo.markFailed).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.objectContaining({ demo: true }))
+    })
+
+    it('an ordinary approval by another manager does not carry it, even with the demo switches on', async () => {
+      enable(...SWITCHES)
+      const { repo, decide } = setup(kind)
+      await decide(tenantOf('B'))
+      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
+    })
+
+    it('an emergency self-approval does not carry it', async () => {
+      enable('DXOS_TWO_PERSON_MONEY', 'DXOS_EMERGENCY_SELF_APPROVAL')
+      process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000000'
+      amount(500)
+      const { repo, decide } = setup(kind)
+      expect((await decide(tenantOf('A'), 'web', REASON)).outcome).toBe('executed')
+      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
+    })
+  })
+})
+
+describe('demoSelfApproval, the guards of the rule itself', () => {
+  const definition = { humanRequest: true, money: true, moneyAmountVnd: jest.fn(async () => BigInt(10)) } as never
+  const call = (approver: ReturnType<typeof tenantOf>, requestedBy: string | null) =>
+    demoSelfApproval({ definition, payload: {}, approver, requestedBy, note: REASON })
+  beforeEach(() => { for (const n of SWITCHES) process.env[n] = '1' })
+
+  it('a manager who is the requester gets the amount and the reason', async () => {
+    expect(await call(tenantOf('A'), 'A')).toEqual({ amountVnd: BigInt(10), reason: REASON })
+  })
+  it('an accountant is refused even as the requester, and the amount is never read', async () => {
+    ;(definition as unknown as { moneyAmountVnd: jest.Mock }).moneyAmountVnd.mockClear()
+    expect(await call(tenantOf('A', 'accountant'), 'A')).toBeNull()
+    expect((definition as unknown as { moneyAmountVnd: jest.Mock }).moneyAmountVnd).not.toHaveBeenCalled()
+  })
+  it('a manager who is not the requester, or a request with no requester, is refused', async () => {
+    expect(await call(tenantOf('B'), 'A')).toBeNull()
+    expect(await call(tenantOf('A'), null)).toBeNull()
   })
 })

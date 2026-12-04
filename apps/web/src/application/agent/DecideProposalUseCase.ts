@@ -262,7 +262,7 @@ export class DecideProposalUseCase {
       { check: this.check }
     )
     const blocks = policy.verdicts.filter((v) => v.outcome === 'block')
-    // The one way past a self-approval block: the emergency rule of a money request (PO item 7), judged here and audited in the claim.
+    // The only ways past a self-approval block, both for a money request (PO item 7): the emergency rule or the demo exception, judged here and audited in the claim.
     let emergency: EmergencySelfApproval | null = null
     let demo: DemoSelfApproval | null = null
     if (blocks.length > 0) {
@@ -306,7 +306,7 @@ export class DecideProposalUseCase {
       userName: input.userName,
       role: input.tenant.role,
       channel: input.channel,
-      // The reason marks the row: a request decided by its own requester is an emergency self-approval.
+      // The reason marks the row: a request decided by its own requester is an emergency or a demo self-approval.
       note: emergency ? `${EMERGENCY_NOTE_PREFIX}${emergency.reason}` : demo ? `${DEMO_NOTE_PREFIX}${demo.reason}` : input.note?.trim() || null,
       editedPayload: editedForDb,
       autopilot,
@@ -340,6 +340,8 @@ export class DecideProposalUseCase {
       subjectIds: definition.subjects(parsedPayload.data),
       autopilot,
       policy: policyAudit,
+      // The money is written below, after this decision: its executed or failed event marks the ids it lists as demo.
+      ...(demo && { demo: true }),
     }
     let result: Record<string, unknown>
     try {

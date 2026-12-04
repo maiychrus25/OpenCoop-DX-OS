@@ -77,6 +77,8 @@ export interface ExecutionAuditMeta {
   kind?: string
   subjectIds?: string[]
   policy?: PolicyAudit
+  /** The decision was a demo self-approval: the event also says `demo: true, data_status: 'synthetic'`. */
+  demo?: boolean
 }
 
 export interface ProposalRepository {

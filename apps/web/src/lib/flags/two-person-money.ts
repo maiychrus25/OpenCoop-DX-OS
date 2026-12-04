@@ -34,14 +34,15 @@ export function emergencySelfApprovalMaxVnd(): bigint | null {
  * The demo exception needs this marker, the two-person rule and its own switch; any one missing and the exception does not exist.
  */
 export function isDemoInstallation(): boolean {
-  return (process.env.DXOS_DEMO_REALM ?? '').trim() === '1'
+  return process.env.DXOS_DEMO_REALM === '1'
 }
 
+/** The two exceptions never coexist: while the emergency switch is on the demo exception does not exist, so an emergency limit cannot be passed through it. */
 export function isDemoSelfApprovalEnabled(): boolean {
-  return isTwoPersonMoneyEnabled() && isDemoInstallation() && on('DXOS_DEMO_SELF_APPROVAL')
+  return isTwoPersonMoneyEnabled() && isDemoInstallation() && on('DXOS_DEMO_SELF_APPROVAL') && !on('DXOS_EMERGENCY_SELF_APPROVAL')
 }
 
-/** What the audit of a self-approval says about the switches: names and non-secret values only. The operator who set them is not recorded. */
+/** What the audit of a self-approval says about the switches: their effective state (a missing marker makes `demo_self_approval` false) and the non-secret limit. The operator who set them is not recorded. */
 export function moneyExceptionSwitches(): Record<string, string | boolean | null> {
   const limit = emergencySelfApprovalMaxVnd()
   return {
