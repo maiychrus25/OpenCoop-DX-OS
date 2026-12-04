@@ -564,6 +564,24 @@ maybe('metric registry on a real Postgres', () => {
       // The lock is released with the transaction: the writer completes, with the same sources and so nothing new.
       expect(await pending).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
       expect(settledEarly).toBe(true)
+
+      // The real lock_timeout: a holder keeps the lock of the period total until the writer has settled. The wait is cut by Postgres after 5 s
+      // (SET LOCAL lock_timeout, SQLSTATE 55P03): the repository must turn that into the busy error, not a rejection of the whole run.
+      // Expected, by hand: the run reads 9 figures, all already stored with the same sources. The period total cannot take its lock, so it is
+      // `changed` with reason busy and stored_hash ''; the other 8 are `existing`. Nothing is inserted or superseded.
+      const totalRows = (await stored('settlement.period_total_vnd')).length
+      let busyRun!: Result
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
+        const guard = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the writer had not settled after 9 s')), 9_000))
+        busyRun = await Promise.race([go(NOW), guard])
+      }, { timeout: 15_000, maxWait: 5_000 })
+      expect(busyRun).toMatchObject({ inserted: 0, existing: 8, superseded: [] })
+      expect(busyRun.changed).toEqual([{ metric_id: 'settlement.period_total_vnd', scope_key: `period:${code}`, stored_hash: '', new_hash: expect.stringMatching(/^[0-9a-f]{64}$/), reason: 'busy' }])
+      expect(await stored('settlement.period_total_vnd')).toHaveLength(totalRows)
+      // Released: the next run is back to the full count.
+      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+
       // Same sources again: nothing is added.
       expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
       expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
@@ -576,7 +594,7 @@ maybe('metric registry on a real Postgres', () => {
       expect(fourth.changed.map((x) => x.metric_id).sort()).toEqual(['leaf.amount_vnd', 'leaf.net_kg', 'ticket.void_rate'])
       for (const x of fourth.changed) expect(x.stored_hash).not.toBe(x.new_hash)
       expect(await stored('leaf.net_kg')).toMatchObject([{ state: 'ok', value: '0.0' }])
-    })
+    }, 40_000)
 
     it('keeps two cooperatives apart (QA-PF-35): each writes and finds only its own rows, and a period of the other is not found', async () => {
       const before = (await publishedFor(A.htx)).length
