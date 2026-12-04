@@ -7,10 +7,16 @@
 // Files: one certificate (POST /api/certificates, so a row and a stored object exist) attached to an exported lot, and one uploaded file under Areas/.
 // Labels cannot be removed through the API, so nothing is "restored": every run uses new file names, and the lot fixture is reloaded per run.
 // The audit trail of the label writes is read by the workflow step after this spec (this spec has no database access).
-// NOT shown here: the assistant (chatbot) never reading an unlabelled file (it needs a model), the Telegram documents tool, journal photos
-// (/api/journal signs them with the same helper, but the release stack has no journal fixture) and the database invariants; Jest and the Postgres suites cover those.
+// Routes that sign or list a certificate and are checked both ways here: GET /api/documents/url, GET /api/certificates/[id]/file, GET /api/certificates,
+// GET /api/documents, GET /api/lot/[lot_code]/certificate, GET /api/lots/[id] (officer), GET /q/[lot_code] (public page), GET /api/lineage/bundle (officer, public filter).
+// NOT shown here: "an unlabelled file is CONFIDENTIAL, not handed to the assistant" (the chatbot needs a model; the officer's 200 below proves only "not SECRET"),
+// the Telegram documents tool, journal photos (/api/journal signs them with the same helper; the release stack has no journal fixture) and the database invariants;
+// Jest and the Postgres suites cover those. Known limits: an EventSource reconnect during the cookie-free reads cannot affect this spec (it forges no cookie);
+// an officer left with a temporary password by a crashed earlier run is settled in beforeAll.
+import fs from 'node:fs'
+import path from 'node:path'
 import { test, expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import { COOPS, findUsers, loginAs, releasePassword, settleTemporaryPassword } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, findUsers, loginAs, releasePassword, settleTemporaryPassword } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -18,6 +24,7 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000'
 const LOT = { id: 'rel_dc_lot', code: 'REL-PROBE-DOCS' }
 const OFFICER = { name: 'Can Bo Probe 280', phone: '0900000280' }
 const RUN = Date.now()
+const CERT_NUMBER = `DC-PROBE-${RUN}`
 const CERT_NAME = `dc-probe-${RUN}.pdf`
 const AREA_NAME = `dc-probe-${RUN}.txt`
 const CERT_FOLDER = `para/${COOPS.TC.code}/Certificates/`
@@ -43,21 +50,53 @@ async function listed(page: Page, folder: string, name: string) {
   return docs.filter((d) => d.name === name)
 }
 
+type TraceView = { certificates?: { number: string }[]; certificates_withheld?: number }
+
+/** What an officer's GET /api/lots/[id] and the public-filtered evidence bundle (GET /api/lineage/bundle) say about the lot's certificates. */
+async function officerTrace(): Promise<TraceView> {
+  const res = await officer.request.get(`/api/lots/${LOT.id}`)
+  expect(res.status()).toBe(200)
+  return ((await res.json()) as { data: { trace: TraceView } }).data.trace
+}
+async function bundleTrace(): Promise<TraceView> {
+  const res = await officer.request.get(`/api/lineage/bundle?lot=${LOT.code}`)
+  expect(res.status()).toBe(200)
+  return ((await res.json()) as { trace: TraceView }).trace
+}
+const hasCertificate = (trace: TraceView) => (trace.certificates ?? []).some((c) => c.number === CERT_NUMBER)
+async function publicPageShowsCertificate() {
+  const res = await anonymous.get(`/q/${LOT.code}`)
+  expect(res.status()).toBe(200)
+  return (await res.text()).includes(CERT_NUMBER)
+}
+
 async function label(key: string, classification: string) {
   const res = await manager.request.put('/api/documents/label', { data: { key, classification } })
   expect(res.status(), `label ${classification}`).toBe(200)
   expect(((await res.json()) as { data: { classification: string } }).data.classification).toBe(classification)
 }
 
-test.beforeAll(async ({ browser, playwright }) => {
+test.beforeAll(async ({ browser, playwright }, testInfo) => {
   const base = { baseURL: BASE_URL }
+  // The certificate and lot routes are tea-core paths; idempotent, as in release-stepup.spec.ts.
+  const admin = await (await browser.newContext(base)).newPage()
+  await loginAs(admin, ADMIN_USERNAME, releasePassword(), 'platform_admin')
+  expect((await admin.request.put(`/api/platform/htx/${COOPS.TC.code}/packs`, { data: { packs: ['tea-core'] } })).status()).toBe(200)
+  await admin.context().close()
+
   manager = await (await browser.newContext(base)).newPage()
   await loginAs(manager, COOPS.TC.managerPhone, releasePassword(), 'manager')
-  if ((await findUsers(OFFICER.phone)).length === 0) {
+  // The workflow step after this spec pins the audit actor to this id (a Keycloak id is not a secret); it reads the file from the Playwright output directory.
+  const [managerUser] = await findUsers(COOPS.TC.managerPhone)
+  fs.mkdirSync(testInfo.project.outputDir, { recursive: true })
+  fs.writeFileSync(path.join(testInfo.project.outputDir, 'doc-classification-actor.txt'), managerUser.id)
+  const [existing] = await findUsers(OFFICER.phone)
+  if (!existing) {
     const invite = await manager.request.post('/api/members/invite', { data: { fullName: OFFICER.name, phone: OFFICER.phone, pin: releasePassword(), role: 'officer' } })
     expect(invite.status(), 'invite the officer').toBe(201)
-    await settleTemporaryPassword(OFFICER.phone)
   }
+  // Also for an officer a crashed earlier run left with the temporary password (the update-password action is still required).
+  if (!existing || existing.requiredActions?.includes('UPDATE_PASSWORD')) await settleTemporaryPassword(OFFICER.phone)
   officer = await (await browser.newContext(base)).newPage()
   await loginAs(officer, OFFICER.phone, releasePassword(), 'officer')
   anonymous = await playwright.request.newContext(base)
@@ -71,7 +110,7 @@ test.afterAll(async () => {
 test('a certificate file and a file under Areas are stored, and the certificate is attached to the exported lot', async () => {
   const created = await manager.request.post('/api/certificates', {
     multipart: {
-      kind: 'OTHER', number: `DC-PROBE-${RUN}`, issuer: 'Fake Issuer', issued_on: day(-30), expires_on: day(365),
+      kind: 'OTHER', number: CERT_NUMBER, issuer: 'Fake Issuer', issued_on: day(-30), expires_on: day(365),
       file: { name: CERT_NAME, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 probe 280') },
     },
   })
@@ -96,10 +135,12 @@ test('a certificate file and a file under Areas are stored, and the certificate 
   expect(exported.status(), 'export the lot with the certificate').toBe(200)
 })
 
-test('without a label the manager list says null; an unlabelled certificate file is the documented PUBLIC default', async () => {
+test('without a label the manager list says null; an unlabelled certificate file is the documented PUBLIC default and an unlabelled other file is not SECRET', async () => {
+  expect(await listed(officer, AREA_FOLDER, AREA_NAME), 'the officer sees the unlabelled file').toHaveLength(1)
+  expect(await listed(officer, CERT_FOLDER, CERT_NAME), 'the officer sees the unlabelled certificate file').toHaveLength(1)
   expect((await listed(manager, AREA_FOLDER, AREA_NAME))[0].classification).toBeNull()
   expect((await listed(manager, CERT_FOLDER, CERT_NAME))[0].classification).toBeNull()
-  expect((await urlOf(officer, areaKey)).status()).toBe(200) // CONFIDENTIAL is within what a signed-in member reads
+  expect((await urlOf(officer, areaKey)).status()).toBe(200) // proves "not SECRET" only: CONFIDENTIAL is not shown by any route without a model
   expect((await publicRoute(certKey)).status()).toBe(302) // Certificates/ default, attached to an exported lot
 })
 
@@ -110,6 +151,11 @@ test('an officer cannot label and a signed-out caller cannot sign', async () => 
 
 test('SECRET on the certificate file: the officer and the public are refused on every route that signs it; the manager still reads it', async () => {
   await label(certKey, 'SECRET')
+  const withheld = await officerTrace()
+  expect(hasCertificate(withheld), 'the officer lot view has no entry of the certificate').toBe(false)
+  expect(withheld.certificates_withheld).toBe(1)
+  expect(hasCertificate(await bundleTrace()), 'the evidence bundle has no entry of the certificate').toBe(false)
+  expect(await publicPageShowsCertificate(), 'the public page does not show the certificate').toBe(false)
   const byUrl = await urlOf(officer, certKey)
   expect(byUrl.status()).toBe(403)
   expect(await errorCode(byUrl)).toBe('FORBIDDEN')
@@ -132,6 +178,13 @@ test('SECRET on a file under Areas: the officer is refused and does not see it l
 
 test('PUBLIC on the certificate file: the officer and the public are served', async () => {
   await label(certKey, 'PUBLIC')
+  const listedCerts = ((await (await officer.request.get('/api/certificates')).json()) as { data: { id: string; file_name: string | null }[] }).data
+  expect(listedCerts.find((c) => c.id === certId)?.file_name, 'the officer list shows the name').not.toBeNull()
+  const shown = await officerTrace()
+  expect(hasCertificate(shown), 'the officer lot view has the certificate').toBe(true)
+  expect(shown.certificates_withheld ?? 0).toBe(0)
+  expect(hasCertificate(await bundleTrace()), 'the evidence bundle has the certificate').toBe(true)
+  expect(await publicPageShowsCertificate(), 'the public page shows the certificate').toBe(true)
   expect((await urlOf(officer, certKey)).status()).toBe(200)
   expect((await officer.request.get(`/api/certificates/${certId}/file`, noFollow)).status()).toBe(302)
   expect((await publicRoute(certKey)).status()).toBe(302)
@@ -139,6 +192,9 @@ test('PUBLIC on the certificate file: the officer and the public are served', as
 
 test('INTERNAL on the certificate file: the officer is served, the public is refused; the same label again is accepted', async () => {
   await label(certKey, 'INTERNAL')
+  expect(hasCertificate(await officerTrace()), 'the officer lot view keeps it').toBe(true)
+  expect(hasCertificate(await bundleTrace()), 'the evidence bundle (public filter) drops it').toBe(false)
+  expect(await publicPageShowsCertificate(), 'the public page drops it').toBe(false)
   expect((await urlOf(officer, certKey)).status()).toBe(200)
   expect((await officer.request.get(`/api/certificates/${certId}/file`, noFollow)).status()).toBe(302)
   expect((await publicRoute(certKey)).status()).toBe(403)
