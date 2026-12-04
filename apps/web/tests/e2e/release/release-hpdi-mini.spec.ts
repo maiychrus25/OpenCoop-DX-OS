@@ -101,18 +101,42 @@ test.describe('HPDI-Mini switch on', () => {
           expect(own.contentScroll, `dialog content overflows horizontally, ${state} ${viewport.width} ${scheme}: ${JSON.stringify(own)}`).toBeLessThanOrEqual(own.contentClient)
         }
         if (state === 'review') {
-          // Review table: a role name never breaks inside a word (its line boxes are at most its words), and each column header stays on one line.
-          const cells = await page.getByRole('dialog').locator('thead th, tbody th[scope="row"]').evaluateAll((elements) => elements.map((element) => {
-            const range = document.createRange()
-            range.selectNodeContents(element)
-            const lines = new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size
-            return { text: element.textContent ?? '', lines, words: (element.textContent ?? '').trim().split(/\s+/).length, header: element.closest('thead') !== null }
-          }))
-          expect(cells.length, `review table has its header and role cells, ${viewport.width} ${scheme}`).toBeGreaterThan(0)
-          for (const cell of cells) {
+          // Review table: no word of any cell is split across lines (each word's rects share one top), each column header stays on one line,
+          // and the wrapper of the table does not scroll sideways. Proves those three things and nothing about colour or wording.
+          const table = await page.getByRole('dialog').locator('table').evaluate((element) => {
+            const lineTops = (range: Range) => new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)))
+            const cells = Array.from(element.querySelectorAll('th, td')).map((cell) => {
+              const brokenWords: string[] = []
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+              for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+                const pattern = /\S+/g
+                for (let match = pattern.exec(node.data); match; match = pattern.exec(node.data)) {
+                  const range = document.createRange()
+                  range.setStart(node, match.index)
+                  range.setEnd(node, match.index + match[0].length)
+                  if (lineTops(range).size > 1) brokenWords.push(match[0])
+                }
+              }
+              const whole = document.createRange()
+              whole.selectNodeContents(cell)
+              return {
+                text: cell.textContent ?? '',
+                header: cell.closest('thead') !== null,
+                roleRow: cell.tagName === 'TH' && cell.getAttribute('scope') === 'row' && cell.closest('tbody') !== null,
+                lines: lineTops(whole).size,
+                brokenWords,
+              }
+            })
+            const wrap = element.parentElement as HTMLElement
+            return { cells, wrapScroll: wrap.scrollWidth, wrapClient: wrap.clientWidth }
+          })
+          expect(table.cells.filter(cell => cell.header).length, `the four header cells, review ${viewport.width} ${scheme}`).toBeGreaterThanOrEqual(4)
+          expect(table.cells.filter(cell => cell.roleRow).length, `at least one role row, review ${viewport.width} ${scheme}`).toBeGreaterThanOrEqual(1)
+          for (const cell of table.cells) {
+            expect(cell.brokenWords.length, `cell "${cell.text}" breaks inside a word: ${cell.brokenWords.join(' | ') || 'none'}, review ${viewport.width} ${scheme}`).toBe(0)
             if (cell.header) expect(cell.lines, `header "${cell.text}" stays on one line, review ${viewport.width} ${scheme}`).toBe(1)
-            else expect(cell.lines, `role "${cell.text}" breaks inside a word, review ${viewport.width} ${scheme}`).toBeLessThanOrEqual(cell.words)
           }
+          expect(table.wrapScroll, `review table wrapper scrolls sideways, scrollWidth ${table.wrapScroll}, clientWidth ${table.wrapClient}, ${viewport.width} ${scheme}`).toBeLessThanOrEqual(table.wrapClient)
         }
         await page.screenshot({ path: `${SHOT_DIR}/${state}-${viewport.width}-${scheme}.png`, fullPage: true })
       }

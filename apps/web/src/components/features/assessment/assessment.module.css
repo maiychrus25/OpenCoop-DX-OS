@@ -34,7 +34,7 @@
 .previewLabel { margin: 0; font-size: 13px; font-weight: 700; color: var(--color-ink-secondary); }
 .tableWrap { overflow-x: auto; min-width: 0; }
 .caption { text-align: left; padding-bottom: 8px; font-size: 13px; font-weight: 700; color: var(--color-ink-heading); }
-/* The board block above sets overflow-wrap: anywhere, which the table would inherit and break role names inside syllables. */
+/* board.module.css `.block` sets overflow-wrap: anywhere and the review Modal renders inside that block (no portal); the table would inherit it and break role names inside syllables. */
 .table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--color-ink-primary); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .table th, .table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--color-border-row); }
 .table thead th { background: var(--color-table-head); font-weight: 700; white-space: nowrap; }
