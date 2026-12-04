@@ -480,7 +480,7 @@ maybe('metric registry on a real Postgres', () => {
     })
 
     it('supersedes a settlement figure when a line is paid later, and refuses to overwrite a figure that changed under the same key', async () => {
-      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const { PrismaMetricObservationRepository, metricLockKey } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
       // A third cooperative of its own, so that no unpaid line or ticket of it moves a figure of the others.
       const htxC = await prisma.htxProfile.create({ data: { name: 'HTX metrics C', address: 'x', crop_types: [], htx_code: `MC${run.slice(-5)}` } })
       const gradeC = await prisma.leafGrade.create({ data: { htx_profile_id: htxC.id, name: 'Búp 1', sort_order: 1 } })
@@ -510,14 +510,17 @@ maybe('metric registry on a real Postgres', () => {
       expect((await stored('period_closed_on_time_rate'))[0]).toMatchObject({ state: 'ok', value: '1.0000' })
 
       // 3. The line is paid a day after the closing: three settlement figures change and are superseded, none is overwritten. Two runs start
-      // together (two connections of the pool): the advisory lock lets one supersede and the other find the new row, so the chain does not fork.
+      // together (two connections of the pool) with different clocks, so the unique key cannot hide a fork: the advisory lock lets one supersede
+      // and the other find the new row. Whatever the interleaving, each of the 9 figures of each run ends as existing, superseded or changed: 18 outcomes.
       await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
-      const [runA, runB] = await Promise.all([go(NOW), go(NOW)])
+      const LATER = new Date(NOW.getTime() + 60_000)
+      const [runA, runB] = await Promise.all([go(NOW), go(LATER)])
       expect(runA.inserted + runB.inserted).toBe(0)
       expect([...runA.changed, ...runB.changed]).toEqual([])
       const superseded = [...runA.superseded, ...runB.superseded]
       expect(superseded.map((x) => x.metric_id).sort()).toEqual(['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
-      expect([runA.existing, runB.existing].sort()).toEqual([6, 9])
+      // The locks are per figure, so the runs may split them: the invariant is that the existing counts add to 18 - 3 superseded = 15.
+      expect(runA.existing + runB.existing).toBe(15)
       for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd']) {
         const current = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
           'SELECT count(*) AS n FROM core.metric_observations o WHERE o.htx_profile_id = $1 AND o.metric_id = $2 AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)', htxC.id, id)
@@ -528,10 +531,32 @@ maybe('metric registry on a real Postgres', () => {
       expect(paid).toHaveLength(2)
       expect(paid[0]).toMatchObject({ state: 'missing', value: null })
       expect(paid[1]).toMatchObject({ state: 'ok', value: '24.0', supersedes_id: paid[0].id })
-      expect(paid[1].as_of.toISOString()).toBe(NOW.toISOString())
+      expect([NOW.toISOString(), LATER.toISOString()]).toContain(paid[1].as_of.toISOString()) // the start time of the run that wrote it
       // The screen of a period reads only the newest row of each figure.
       const forPeriod = await new PrismaMetricObservationRepository().forPeriod(htxC.id, code, at('2026-10-31T17:00:00Z'), at('2026-11-10T17:00:00Z'))
       expect(forPeriod.filter((o: { metric_id: string }) => o.metric_id === 'settlement.close_to_paid_hours')).toMatchObject([{ id: paid[1].id, value: '24.0' }])
+      // A run that started before the newest row (clock NOW - 1 h) and read another figure writes nothing on top of it: the line is paid at another
+      // time for a moment, so its reading differs (72 h), and the lock finds a newer row (as_of NOW or NOW + 1 min).
+      await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-14T03:00:00Z') } })
+      const stale = await go(new Date(NOW.getTime() - 3_600_000))
+      await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
+      expect(stale).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
+
+      // The lock itself, deterministically: another transaction holds the lock of the period total; a writer must wait for it, then complete.
+      const key = metricLockKey(htxC.id, 'settlement.period_total_vnd', 1, `period:${code}`)
+      let settledEarly = false
+      let pending!: Promise<Result>
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
+        pending = go(NOW)
+        pending.then(() => { settledEarly = true }, () => { settledEarly = true })
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        expect(settledEarly).toBe(false) // still waiting for the lock about 300 ms later
+      }, { timeout: 8_000 })
+      // The lock is released with the transaction: the writer completes, with the same sources and so nothing new.
+      expect(await pending).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(settledEarly).toBe(true)
       // Same sources again: nothing is added.
       expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
       expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)

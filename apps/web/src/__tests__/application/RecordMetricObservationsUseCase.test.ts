@@ -67,6 +67,7 @@ function memoryRepository() {
         return first.added ? { kind: 'inserted' } : { kind: 'changed', stored_hash: first.stored_hash }
       }
       if (newest.source_hash === row.source_hash) return { kind: 'existing' }
+      if (newest.as_of.getTime() > supersedeAsOf.getTime()) return { kind: 'existing' } // a run that read before a newer row was written
       const next = await repository.append({ ...row, as_of: supersedeAsOf, supersedes_id: newest.id })
       return next.added ? { kind: 'superseded', previous_id: newest.id } : { kind: 'changed', stored_hash: next.stored_hash }
     },
@@ -258,6 +259,41 @@ describe('RecordMetricObservationsUseCase', () => {
     const closed = build(paid(true), FRESH)
     await closed.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(find(closed.rows, 'settlement.line_first_pass_rate')[0].quality).not.toHaveProperty('provisional')
+  })
+
+  it('a run that read before a newer row was written does not put its older figure on top of it', async () => {
+    const { useCase, src, clock, rows } = build({}, FRESH)
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const unpaid = src.periodFacts
+    // The line is paid and a run at 2026-11-19 05:00Z supersedes the first row.
+    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, next_period_closed: true, lines: [line(PAID_AT, 500000), line(new Date('2026-11-18T03:00:00Z'))] })
+    clock.now = new Date('2026-11-19T05:00:00Z')
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const before = JSON.stringify(rows)
+    // Another run that started earlier (2026-11-18) and read the unpaid state gets the lock last: it writes nothing.
+    src.periodFacts = unpaid
+    clock.now = new Date('2026-11-18T05:00:00Z')
+    const stale = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(stale!.superseded).toEqual([])
+    expect(stale!.changed).toEqual([])
+    expect(JSON.stringify(rows)).toBe(before)
+  })
+
+  it('reports a lock wait that timed out (P2028) as a busy incident of that figure, and still writes the others; any other error stops the run', async () => {
+    const { useCase, repository, rows } = build({}, FRESH)
+    const real = repository.appendSuperseding
+    const busy = jest.spyOn(repository, 'appendSuperseding').mockImplementation(async (row, at) => {
+      if (row.metric_id === 'settlement.period_total_vnd') throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+      return real(row, at)
+    })
+    const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(result!.changed).toEqual([{ metric_id: 'settlement.period_total_vnd', scope_key: 'period:P1', stored_hash: '', new_hash: expect.stringMatching(/^[0-9a-f]{64}$/), reason: 'busy' }])
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ metric: 'settlement.period_total_vnd' }))
+    expect(find(rows, 'settlement.period_total_vnd')).toHaveLength(0)
+    expect(find(rows, 'settlement.close_to_paid_hours')).toHaveLength(1)
+    expect(find(rows, 'leaf.net_kg')).toHaveLength(1)
+    busy.mockImplementation(async () => { throw new Error('db down') })
+    await expect(useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).rejects.toThrow('db down')
   })
 
   it('incident: the same key with other figures that no supersession explains is not written, and is listed with both hashes and warned', async () => {

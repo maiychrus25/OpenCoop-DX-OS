@@ -30,8 +30,8 @@ export interface RecordResult {
   existing: number
   /** Rows added because the source changed after the first row (a settlement line paid later): they name the row they replace. */
   superseded: { metric_id: string; scope_key: string; previous_id: string }[]
-  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. */
-  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string }[]
+  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. `reason: busy`: the lock wait of the figure timed out, so it was not written this run. */
+  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string; reason?: 'busy' }[]
   /** Not stored: `error` (the source failed, so a later run can try again), `not_due`, `too_late`, or a refusal of the reader. */
   not_stored: { metric_id: string; scope: string; reason: string }[]
 }
@@ -182,7 +182,16 @@ export class RecordMetricObservationsUseCase {
       }
       if (job.supersedable) {
         // The source may have changed after the first row (a line paid): a new row as of this read names the one it replaces.
-        const outcome = await this.repository.appendSuperseding(row, now)
+        let outcome
+        try {
+          outcome = await this.repository.appendSuperseding(row, now)
+        } catch (error) {
+          // A lock wait that timed out (Prisma P2028) is this figure's incident, not the run's: the others are still written and the next run repairs it.
+          if ((error as { code?: string }).code !== 'P2028') throw error
+          result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: '', new_hash: hash, reason: 'busy' })
+          logger.warn('Metric figure busy: lock wait timed out, not written', { metric: row.metric_id, scope: row.scope_key })
+          continue
+        }
         if (outcome.kind === 'inserted') result.inserted += 1
         else if (outcome.kind === 'existing') result.existing += 1
         else if (outcome.kind === 'superseded') result.superseded.push({ metric_id: row.metric_id, scope_key: row.scope_key, previous_id: outcome.previous_id })

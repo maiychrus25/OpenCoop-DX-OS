@@ -6,6 +6,12 @@ import type { AppendResult, MetricObservationRepository, NewMetricObservation, S
 
 type Client = Pick<typeof prisma, '$queryRaw'>
 
+/** Modest: the lock is held for one SELECT and one INSERT; a wait that outlives it fails with P2028, which the writer reports per figure. */
+const TX_OPTIONS = { timeout: 10_000, maxWait: 5_000 }
+
+/** The text the advisory lock of a figure is taken on: one place, so a test builds the very same key. */
+export const metricLockKey = (htxProfileId: string, metricId: string, version: number, scopeKey: string) => `${htxProfileId}|${metricId}@${version}|${scopeKey}`
+
 const json = (value: unknown) => (value === null ? null : JSON.stringify(value))
 
 /** Inserts and reads `core.metric_observations`. The table refuses UPDATE and DELETE by its own trigger; nothing here tries. */
@@ -21,9 +27,10 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
    */
   appendSuperseding(row: NewMetricObservation, supersedeAsOf: Date): Promise<SupersedeResult> {
     return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${row.htx_profile_id}|${row.metric_id}@${row.version}|${row.scope_key}`}, 0))`
-      const newest = await tx.$queryRaw<{ id: string; source_hash: string }[]>`
-        SELECT o.id, o.source_hash FROM core.metric_observations o
+      // $executeRaw: the function returns void, which $queryRaw cannot deserialize (the house pattern of every other advisory lock).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${metricLockKey(row.htx_profile_id, row.metric_id, row.version, row.scope_key)}, 0))`
+      const newest = await tx.$queryRaw<{ id: string; source_hash: string; as_of: Date }[]>`
+        SELECT o.id, o.source_hash, o.as_of FROM core.metric_observations o
         WHERE o.htx_profile_id = ${row.htx_profile_id} AND o.metric_id = ${row.metric_id} AND o.version = ${row.version} AND o.scope_key = ${row.scope_key}
           AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)
         ORDER BY o.as_of DESC, o.created_at DESC LIMIT 1`
@@ -32,9 +39,11 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
         return first.added ? { kind: 'inserted' as const } : { kind: 'changed' as const, stored_hash: first.stored_hash }
       }
       if (newest[0].source_hash === row.source_hash) return { kind: 'existing' as const }
+      // This run read before a run that already wrote a newer row: its figure is the older one and must not go on top.
+      if (newest[0].as_of.getTime() > supersedeAsOf.getTime()) return { kind: 'existing' as const }
       const next = await insert(tx, { ...row, as_of: supersedeAsOf, supersedes_id: newest[0].id })
       return next.added ? { kind: 'superseded' as const, previous_id: newest[0].id } : { kind: 'changed' as const, stored_hash: next.stored_hash }
-    })
+    }, TX_OPTIONS)
   }
 
   forPeriod(htxProfileId: string, code: string, from: Date, to: Date) {
