@@ -168,6 +168,17 @@
   background: var(--color-surface-sunken);
 }
 
+.draftNotice {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--rounded-md);
+  background: var(--color-info-subtle);
+  color: var(--color-ink-primary);
+  font-size: var(--font-size-label);
+  overflow-wrap: anywhere;
+}
+
 .hint,
 .instructions {
   color: var(--color-ink-secondary);

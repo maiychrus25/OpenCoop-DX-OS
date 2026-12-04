@@ -230,6 +230,9 @@ export function WorkflowEditor({ storageKey }: { storageKey: string }) {
 
   return (
     <div className={styles.editor}>
+      <p className={styles.draftNotice}>
+        Bản nháp: chỉ lưu trên trình duyệt này, không chạy trên hệ thống. Muốn chạy thật phải đóng gói vào mini-app và cài lại.
+      </p>
       <Panel title="Bản nháp mini-app" className={styles.panel}>
         <div className={styles.meta}>
           <label className={styles.field}>
