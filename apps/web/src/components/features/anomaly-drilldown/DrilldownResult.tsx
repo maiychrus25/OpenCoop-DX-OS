@@ -7,8 +7,9 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { MAX_EVIDENCE_IDS, MIN_SAMPLE, type DrilldownEvidence, type Hypothesis } from '@/domain/anomaly/drilldown'
 import {
-  comparisonSentence, countSentence, dayText, DATA_STATUS_LABEL, DIMENSION_CAPTION, evidenceNoun, noun, OWNER_ROLE_LABEL, percentText, SIGNAL_LABEL,
+  comparisonSentence, countSentence, dayText, DATA_STATUS_LABEL, DIMENSION_CAPTION, evidenceNoun, noun, percentText, SIGNAL_LABEL,
 } from './drilldown-format'
+import { VerifyActionBlock, type HypothesisWithAction } from './VerifyActionBlock'
 import styles from './anomaly-drilldown.module.css'
 
 export type ViewerRole = 'manager' | 'accountant' | 'officer'
@@ -93,7 +94,7 @@ function EvidenceDisclosure({ evidence, index, numerator, signal, role }: {
 }
 
 /** One answer of the drill-down: the observed figure, its comparison, the breakdown, what to read with care, the evidence and the verification description. */
-export function DrilldownResult({ data, role }: { data: Hypothesis; role: ViewerRole }) {
+export function DrilldownResult({ data, role }: { data: HypothesisWithAction; role: ViewerRole }) {
   const signal = data.kpi_id
   const unit = noun(signal)
   const { observed } = data
@@ -162,15 +163,7 @@ export function DrilldownResult({ data, role }: { data: Hypothesis; role: Viewer
         </section>
       )}
 
-      {data.verification_action && (
-        <section className={styles.block} aria-labelledby="anomaly-verify-title">
-          <h3 id="anomaly-verify-title" className={styles.blockTitle}>Gợi ý việc kiểm chứng</h3>
-          <p className={styles.text}>{data.verification_action.title_vi}</p>
-          <p className={styles.note}>
-            Vai phụ trách gợi ý: {OWNER_ROLE_LABEL[data.verification_action.owner_role]}. Đây chỉ là mô tả: màn hình này không tạo việc và không giao cho ai.
-          </p>
-        </section>
-      )}
+      <VerifyActionBlock key={data.hypothesis_id} data={data} role={role} />
     </section>
   )
 }
