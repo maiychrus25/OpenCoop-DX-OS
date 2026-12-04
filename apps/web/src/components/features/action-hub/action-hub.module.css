@@ -62,6 +62,10 @@
 .kpiLabel { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--color-ink-heading); overflow-wrap: anywhere; }
 .noValue { margin: 0; font-size: 18px; font-weight: 700; color: var(--color-ink-secondary); }
 
+.section .action { text-decoration: none; }
+/* The office pages set `.page a { text-decoration: none }` (specificity 0,1,1); this beats it. */
+.section .link { text-decoration: underline; }
+
 .action:focus-visible,
 .link:focus-visible,
 .retry:focus-visible {

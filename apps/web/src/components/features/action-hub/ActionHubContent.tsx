@@ -15,7 +15,7 @@ import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { formatVnDateTime } from '@/components/features/data-quality/format'
 import { formatDueDate } from '@/components/features/staff-tasks/task-format'
 import boardStyles from '@/components/features/board/board.module.css'
-import { ACTION_LABEL, BLOCK_TITLE, KIND_LABEL, WAIT_ACTIONS, fullPageHref } from './action-hub-copy'
+import { ACTION_LABEL, BLOCK_TITLE, KIND_LABEL, TOP_LABEL, WAIT_ACTIONS, fullPageHref } from './action-hub-copy'
 import styles from './action-hub.module.css'
 
 /** `synthetic` and `insufficient_evidence` are named in text with an icon; `real` says nothing extra. */
@@ -35,10 +35,11 @@ function formatKpiValue(value: number | string): string {
 
 function HubRow({ item }: { item: HubItem }) {
   const label = ACTION_LABEL[item.action]
+  const titleId = useId()
   return (
     <li className={styles.item}>
       <div className={styles.itemText}>
-        <p className={styles.itemTitle}>{item.titleVi}</p>
+        <p id={titleId} className={styles.itemTitle}>{item.titleVi}</p>
         <p className={styles.meta}>
           {item.dueDate && <span>{`Hạn: ${formatDueDate(item.dueDate)}`}</span>}
           {item.overdue && <span className={styles.overdue}><AlertTriangle size={14} aria-hidden="true" />Quá hạn</span>}
@@ -48,7 +49,7 @@ function HubRow({ item }: { item: HubItem }) {
       </div>
       {WAIT_ACTIONS.has(item.action)
         ? <span className={styles.waiting}>{label}</span>
-        : <Link href={item.href} className={styles.action}>{label}</Link>}
+        : <Link href={item.href} className={styles.action} aria-describedby={titleId}>{label}</Link>}
     </li>
   )
 }
@@ -94,20 +95,18 @@ function KpiCardView({ card }: { card: KpiCard }) {
   )
 }
 
-/** The three parts of the hub in order: the top three, the blocks, then the KPI cards (none in zero-app mode). */
+/** The three parts of the hub in order: the top three, the KPI cards (none in zero-app mode), then the blocks. */
 export function ActionHubContent({ hub, onRetry }: { hub: ActionHub; onRetry: () => void }) {
   const blocks = hub.blocks.filter((block) => block.state !== 'not_applicable')
   return (
     <div className={styles.content}>
       {hub.top.length === 0
         ? <p className={boardStyles.muted}>Hiện chưa có việc nào cần làm trước.</p>
-        : <ol className={styles.rows} aria-label="Ba việc cần làm trước">{hub.top.map((item) => <HubRow key={item.id} item={item} />)}</ol>}
+        : <ol className={styles.rows} aria-label={TOP_LABEL}>{hub.top.map((item) => <HubRow key={item.id} item={item} />)}</ol>}
+      {!hub.neutral && hub.kpis.length > 0 && <KpiSection cards={hub.kpis} />}
       <div className={boardStyles.grid}>
         {blocks.map((block) => <BlockSection key={block.key} block={block} role={hub.role} onRetry={onRetry} />)}
       </div>
-      {!hub.neutral && hub.kpis.length > 0 && (
-        <KpiSection cards={hub.kpis} />
-      )}
     </div>
   )
 }
