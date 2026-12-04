@@ -237,14 +237,10 @@ jobs:
           # A kcadm call that does not finish would hold the job until its 45-minute limit (issue #254): every call gets two minutes.
           # No call pipes from the runner into the exec any more (a host pipe lost bytes, issue #254). The three -e flags hand the admin login
           # and the new password to the container by name (a value is never an argument); only the call that reads one needs it. No retry.
-          kcadm() {
-            local rc=0
-            # shellcheck disable=SC2086  # $COMPOSE is a command with flags, split on purpose
-            timeout -k 10 120 $COMPOSE exec -T -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD -e KC_NEW_PASSWORD keycloak "$@" || rc=$?
-            # 124: TERM ended it; 137: the exec client ignored TERM and -k sent KILL.
-            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::kcadm did not finish in 120 s (issue #254)"; fi
-            return "$rc"
-          }
+          # shellcheck disable=SC1091
+          source platform/tests/kc-guard.sh
+          # The guard ends a call after 120 s with a hang report and exit 124 (issue #254); the wrapper only names the -e variables.
+          kcadm() { kc_guard -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD -e KC_NEW_PASSWORD "$@"; }
           # Login as in platform/tests/release-acceptance.sh: the printf runs inside the container, nothing is piped in from the runner.
           # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD must expand inside the container
           kcadm sh -c 'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' </dev/null
