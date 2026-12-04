@@ -58,22 +58,38 @@ BEGIN
     CREATE INDEX IF NOT EXISTS care_tickets_csat_pending ON platform.care_tickets (htx_code, feedback_asked_at)
       WHERE feedback_asked_at IS NOT NULL AND csat_score IS NULL;
 
-    -- A set score never changes. A closed ticket keeps its whole history: only feedback_asked_at, the score (once), csat_recorded_at and updated_at
-    -- may change on it, and the proof only to the erasure placeholder (when the customer is erased). It goes back to open only from `resolved`,
-    -- counted once, with a reason code. The cooperative and the session of a ticket never change.
+    -- A ticket's id and creation time never change. A set score never changes, nor does the time it was recorded. A closed ticket keeps its whole
+    -- history: only feedback_asked_at, the score (once), csat_recorded_at (with it) and updated_at may change on it, and the proof only to the erasure
+    -- placeholder (when the customer is erased). A reopen (closed to open, from `resolved` only) is counted once, needs a reason code, and may change
+    -- only what a reopen is: the opening time, and the answer, pause and close columns back to empty; the owner, source, previous ticket, data status
+    -- and everything about the score stay as they were. The cooperative and the session of a ticket never change.
     CREATE OR REPLACE FUNCTION platform.care_tickets_guard() RETURNS trigger
     LANGUAGE plpgsql AS $fn$
     BEGIN
+      IF NEW.id <> OLD.id OR NEW.created_at <> OLD.created_at THEN
+        RAISE EXCEPTION 'care ticket % cannot change id or creation time', OLD.id USING ERRCODE = 'DX409';
+      END IF;
       IF NEW.htx_code <> OLD.htx_code OR NEW.session_id <> OLD.session_id THEN
         RAISE EXCEPTION 'care ticket % cannot change cooperative or session', OLD.id USING ERRCODE = 'DX409';
       END IF;
-      IF OLD.csat_score IS NOT NULL AND NEW.csat_score IS DISTINCT FROM OLD.csat_score THEN
+      IF OLD.csat_score IS NOT NULL AND (NEW.csat_score IS DISTINCT FROM OLD.csat_score OR NEW.csat_recorded_at IS DISTINCT FROM OLD.csat_recorded_at) THEN
         RAISE EXCEPTION 'care ticket % already has a score', OLD.id USING ERRCODE = 'DX409';
       END IF;
       IF OLD.status = 'closed' THEN
         IF NEW.status = 'open' THEN
           IF OLD.close_kind IS DISTINCT FROM 'resolved' OR NEW.reopen_count <> OLD.reopen_count + 1 OR NEW.reopen_reason_code IS NULL THEN
             RAISE EXCEPTION 'care ticket % can only be reopened from resolved, once, with a reason', OLD.id USING ERRCODE = 'DX409';
+          END IF;
+          IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id OR NEW.source_channel IS DISTINCT FROM OLD.source_channel
+             OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.previous_ticket_id IS DISTINCT FROM OLD.previous_ticket_id
+             OR NEW.data_status IS DISTINCT FROM OLD.data_status OR NEW.feedback_asked_at IS DISTINCT FROM OLD.feedback_asked_at
+             OR NEW.csat_score IS DISTINCT FROM OLD.csat_score OR NEW.csat_recorded_at IS DISTINCT FROM OLD.csat_recorded_at
+             OR (NEW.first_response_at IS NOT NULL AND NEW.first_response_at IS DISTINCT FROM OLD.first_response_at)
+             OR (NEW.paused_at IS NOT NULL AND NEW.paused_at IS DISTINCT FROM OLD.paused_at)
+             OR (NEW.paused_business_minutes <> 0 AND NEW.paused_business_minutes <> OLD.paused_business_minutes)
+             OR (NEW.closed_by IS NOT NULL AND NEW.closed_by IS DISTINCT FROM OLD.closed_by)
+             OR (NEW.resolution_proof_vi IS NOT NULL AND NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi) THEN
+            RAISE EXCEPTION 'care ticket % reopen may change only what a reopen is', OLD.id USING ERRCODE = 'DX409';
           END IF;
         ELSIF NEW.close_kind IS DISTINCT FROM OLD.close_kind OR NEW.closed_at IS DISTINCT FROM OLD.closed_at
            OR NEW.closed_by IS DISTINCT FROM OLD.closed_by
