@@ -8,18 +8,21 @@ import { HPDI_EVIDENCE_STALE_DAYS, HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, HPDI_MINI
 import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
 import { BoardBlock } from '@/components/features/board/BoardBlock'
 import boardStyles from '@/components/features/board/board.module.css'
+import { Button } from '@/components/ui/Button'
 import { HpdiRadar } from './HpdiRadar'
 import styles from './assessment.module.css'
 
 const ROLE_LABEL_VI: Record<HpdiMiniRole, string> = { manager: 'quản lý', officer: 'cán bộ', accountant: 'kế toán' }
 const FULL_LOCKED_VI = 'Đánh giá đầy đủ theo bộ chỉ số DTI: chưa mở vì bộ tiêu chí chưa được duyệt'
 const EXPECTED_ROLES = 3
+const NOT_WIRED_TITLE = 'Sẽ mở ở bước sau'
 
 const dateVi = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(iso))
 
 /** The HPDI-Mini card: a self-assessment region of its own, separate from the tea H-P-D-I card. Read-only; its buttons have no dialog yet. */
 export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
-  const title = HPDI_MINI_SELF_ASSESSMENT_LABEL_VI
+  // The title comes from the view's labelVi; only the error and not-assessed states have no view to read it from.
+  const title = state?.latest?.labelVi ?? HPDI_MINI_SELF_ASSESSMENT_LABEL_VI
   if (!state) {
     return (
       <div className={boardStyles.wide}>
@@ -28,9 +31,7 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
     )
   }
   const { latest, draft } = state
-  const startButton = state.canStart && (
-    <button type="button" className={styles.action} disabled title="Sẽ mở ở bước sau">Bắt đầu tự đánh giá</button>
-  )
+  const startButton = state.canStart && <Button variant="primary" disabled title={NOT_WIRED_TITLE}>Bắt đầu tự đánh giá</Button>
   return (
     <div className={boardStyles.wide}>
       <BoardBlock title={title}>
@@ -69,8 +70,8 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
               <p className={boardStyles.muted}>{`Đã trả lời: ${draft.answeredRoles.map(role => ROLE_LABEL_VI[role]).join(', ')}`}</p>
             )}
             <div className={styles.actions}>
-              {draft.myAnswers === null && <button type="button" className={styles.action} disabled title="Sẽ mở ở bước sau">Trả lời tự đánh giá</button>}
-              {state.canSubmit && <button type="button" className={styles.action} disabled title="Sẽ mở ở bước sau">Xem và chốt kết quả</button>}
+              {draft.myAnswers === null && <Button variant="secondary" disabled title={NOT_WIRED_TITLE}>Trả lời tự đánh giá</Button>}
+              {state.canSubmit && <Button variant="secondary" disabled title={NOT_WIRED_TITLE}>Xem và chốt kết quả</Button>}
             </div>
           </>
         )}
