@@ -227,6 +227,23 @@ maybe('data quality quarantine on a real Postgres', () => {
     expect(await events(done.id, 'dq.issue.resolved')).toHaveLength(1)
   })
 
+  it('the note is in the row and in no audit event of the item, the row UPDATE event included', async () => {
+    const marker = `staff-note-marker-${run}`
+    const { id } = await repo.file(issue(A.htx))
+    await repo.acknowledge(A.htx, id, 'u-red')
+    await repo.resolve(A.htx, id, 'u-red', 'RESOLVED', `${marker} names a customer`, 'INC-9')
+    const stored = await prisma.$queryRaw<{ resolution_note: string }[]>`SELECT resolution_note FROM core.dq_quarantine_items WHERE id = ${id}`
+    expect(stored[0].resolution_note).toBe(`${marker} names a customer`)
+    const events = await prisma.$queryRaw<{ table_name: string | null; op: string; text: string; new_data: Record<string, unknown> | null }[]>`
+      SELECT table_name, op, (coalesce(old_data::text, '') || coalesce(new_data::text, '')) AS text, new_data FROM audit.events WHERE row_id = ${id} ORDER BY id`
+    // The row events (insert, acknowledge, resolve) and the named event are all there, and none holds the note.
+    expect(events.filter((e) => e.table_name === 'dq_quarantine_items').map((e) => e.op)).toEqual(['INSERT', 'UPDATE', 'UPDATE'])
+    expect(events.some((e) => e.op === 'dq.issue.resolved')).toBe(true)
+    for (const e of events) expect(e.text).not.toContain(marker)
+    const last = events.filter((e) => e.table_name === 'dq_quarantine_items').pop()!
+    expect(last.new_data).toMatchObject({ status: 'RESOLVED', resolution_note: '<redacted>' })
+  })
+
   it('a concurrent second resolve gets 409, not a second write', async () => {
     const { ResolveDataQualityIssueUseCase } = require('@/application/data-quality/DataQualityIssueUseCases')
     const { id } = await repo.file(issue(A.htx))
