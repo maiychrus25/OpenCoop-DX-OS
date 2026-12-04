@@ -86,6 +86,19 @@ describe('HPDI-Mini use case', () => {
     expect(stored).not.toHaveProperty('responses')
   })
 
+  it('a submit against the collecting assessment with one stored response publishes it', async () => {
+    const withOne: AssessmentRow = {
+      id: 'a1', htxProfileId: 'htx', status: 'collecting', rowVersion: 4, createdBy: 'u1', createdAt: daysAgo(1), updatedAt: daysAgo(1), publishedAt: null,
+      responses: { u2: snapshot().responses.u2 },
+    }
+    const publish = jest.fn().mockResolvedValue(snapshot())
+    const useCase = new HpdiMiniAssessmentUseCase(repo({ findCollecting: jest.fn().mockResolvedValue(withOne), publish }), () => NOW)
+    await expect(useCase.submit(manager, 'a1', { P: 30, D: 20, I: 10 }, 4)).resolves.toMatchObject({ methodId: 'hpdi-mini@1.0.0' })
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish.mock.calls[0].slice(0, 3)).toEqual(['htx', 'a1', 4])
+    expect(publish.mock.calls[0][3]).toMatchObject({ answers: { P: 30, D: 20, I: 10 }, hTenths: 400, level: 3 })
+  })
+
   it('submit while no response is stored -> 409 ASSESSMENT_NO_RESPONSE and publishes nothing', async () => {
     const empty: AssessmentRow = { id: 'a1', htxProfileId: 'htx', status: 'collecting', rowVersion: 1, createdBy: 'u1', createdAt: daysAgo(1), updatedAt: daysAgo(1), publishedAt: null, responses: {} }
     const publish = jest.fn()
