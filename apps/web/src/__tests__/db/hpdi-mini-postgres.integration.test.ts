@@ -9,6 +9,10 @@
 
 export {}
 
+// Only the export route case below reads these: the session is replaced, the repository and the database are real.
+jest.mock('@/auth', () => ({ auth: jest.fn() }))
+jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
+
 const url = process.env.HPDI_ASSESSMENT_TEST_DATABASE_URL
 if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) {
   throw new Error('HPDI_ASSESSMENT_TEST_DATABASE_URL must point at 127.0.0.1 or localhost: this suite writes rows')
@@ -54,7 +58,9 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
   }
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url
+    const widened = new URL(url!)
+    widened.searchParams.set('connection_limit', '8') // the overlap case holds one connection and polls on another
+    process.env.DATABASE_URL = widened.toString()
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
     errors = require('@/domain/errors')
     const { PrismaHpdiMiniAssessmentRepository } = require('@/infrastructure/db/hpdi/PrismaHpdiMiniAssessmentRepository')
@@ -184,5 +190,142 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     expect(await attempt(
       `INSERT INTO core.assessment_snapshots (htx_profile_id, assessment_id, mode, mini_method_id, formula_method_id, p_tenths, d_tenths, i_tenths, h_tenths, level, answers, responses, respondent_count, input_hash, data_status, assessed_at, published_by)
        VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', 200, 100, 100, 600, 2, '{}', '{}', 0, '${'d'.repeat(64)}', 'synthetic', now(), 'u')`, other, a.id)).toMatch(/assessment_snapshots_assessment_fkey|foreign key/i)
+  })
+  // WP03-05 (HP09). Turns red if a snapshot read stops being filtered by the cooperative. The empty `enabled_packs` list is the column default; the case shows it changes nothing (no product code reads it here).
+  it('HP09: a cooperative with enabled_packs = [] drafts and closes a round; another cooperative reads its snapshot id as nothing', async () => {
+    const { HpdiMiniAssessmentUseCase } = require('@/application/hpdi/HpdiMiniAssessmentUseCase')
+    const htx = (await prisma.htxProfile.create({ data: { name: 'HTX hp09', address: 'x', crop_types: [], enabled_packs: [], htx_code: `HQ${String(counter++).padStart(2, '0')}${run.slice(-6)}` } })).id
+    const other = await newHtx()
+    expect((await prisma.htxProfile.findUnique({ where: { id: htx }, select: { enabled_packs: true } }))!.enabled_packs).toEqual([])
+    const useCase = new HpdiMiniAssessmentUseCase(repo)
+    const who = { htxProfileId: htx, userId: 'hp09-manager', role: 'manager' as const }
+    const { assessmentId, rowVersion } = await useCase.start(who)
+    const answered = await useCase.putResponse(who, assessmentId, { P: 20, D: 10, I: 10 })
+    expect((await useCase.getState(who)).draft).toMatchObject({ assessmentId, respondentCount: 1 })
+    const closed = await useCase.submit(who, assessmentId, { P: 20, D: 10, I: 10 }, answered.rowVersion)
+    expect(rowVersion).toBe(1)
+    expect(closed).toMatchObject({ scores: { H: 60, P: 20, D: 10, I: 10 }, level: 2, isOfficialScore: false })
+    await expect(repo.snapshotById(htx, closed.snapshotId)).resolves.toMatchObject({ id: closed.snapshotId, htxProfileId: htx })
+    await expect(repo.snapshotById(other, closed.snapshotId)).resolves.toBeNull()
+    await expect(repo.latestSnapshot(other)).resolves.toBeNull()
+    await expect(useCase.snapshotForExport({ ...who, htxProfileId: other }, closed.snapshotId)).rejects.toBeInstanceOf(errors.NotFoundError)
+    expect((await useCase.getState({ ...who, htxProfileId: other })).latest).toBeNull()
+  })
+
+  // WP03-05. Turns red if BOTH the `status = 'collecting'` and the `row_version` guards leave the close UPDATE (the loser then rewrites the published row and hits its trigger), if the loser's answer stops being ASSESSMENT_CLOSED, or if a second snapshot is written.
+  // It does NOT catch removing only one of those two guards: the other still makes the loser's UPDATE match nothing, so it is still answered closed.
+  // The overlap is forced: a held FOR UPDATE makes both closes wait on the lock before either can commit.
+  // Explicit 30 s timeout: the forced overlap needs two lock waits on CI, and the barrier's own 15 s deadline must fire before Jest's.
+  it('two managers close the same round at once: exactly one snapshot, one winner, the other gets ASSESSMENT_CLOSED', async () => {
+    const { HpdiMiniAssessmentUseCase } = require('@/application/hpdi/HpdiMiniAssessmentUseCase')
+    const useCase = new HpdiMiniAssessmentUseCase(repo)
+    const htx = await newHtx()
+    const first = { htxProfileId: htx, userId: 'race-a', role: 'manager' as const }
+    const second = { htxProfileId: htx, userId: 'race-b', role: 'manager' as const }
+    const { assessmentId } = await useCase.start(first)
+    const { rowVersion } = await useCase.putResponse(first, assessmentId, { P: 20, D: 10, I: 10 })
+
+    // The holder is a Prisma interactive transaction: it keeps one pooled connection (the pool is widened in beforeAll) and no `pg` client is installed.
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let locked!: () => void
+    const holding = new Promise<void>((resolve) => { locked = resolve })
+    let holderPid = 0
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe('SELECT id FROM core.assessments WHERE id = $1 FOR UPDATE', assessmentId)
+      holderPid = (await tx.$queryRawUnsafe<{ pid: number }[]>('SELECT pg_backend_pid() AS pid'))[0].pid
+      locked()
+      await gate
+    }, { timeout: 60_000, maxWait: 10_000 })
+    let settled: PromiseSettledResult<{ snapshotId: string }>[]
+    let both: Promise<PromiseSettledResult<{ snapshotId: string }>[]> = Promise.resolve([])
+    try {
+      await Promise.race([holding, holder]) // a holder that fails before it holds the lock rejects here instead of hanging the case
+      both = Promise.allSettled([
+        useCase.submit(first, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion),
+        useCase.submit(second, assessmentId, { P: 30, D: 0, I: 0 }, rowVersion),
+      ])
+      // Our two closes only: running the close statement, waiting on a lock, and blocked by the holder or by a backend that the holder blocks
+      // (the second waiter on a row waits for the first waiter's tuple lock, so its direct blocker is the first waiter, not the holder).
+      const barrierSql = `SELECT count(*)::int AS n FROM pg_stat_activity a
+        WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'
+          AND a.query LIKE '%UPDATE core.assessments%' AND a.query LIKE '%status = ''published''%'
+          AND ($1::int = ANY(pg_blocking_pids(a.pid))
+            OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(a.pid)) AS b(pid) WHERE $1::int = ANY(pg_blocking_pids(b.pid))))`
+      const deadline = Date.now() + 15_000 // shorter than the Jest timeout of this case, so a red run names its own cause
+      let waiting = 0
+      while (waiting < 2) {
+        if (Date.now() > deadline) {
+          let seen: string
+          try {
+            seen = JSON.stringify(await prisma.$queryRawUnsafe(
+              'SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid)::text AS blocked_by, left(query, 120) AS query FROM pg_stat_activity WHERE datname = current_database() ORDER BY pid'))
+          } catch (error) {
+            seen = `unavailable (${String(error)})`
+          }
+          throw new Error(`the overlap was not reached: ${waiting} of 2 closes waited behind holder pid ${holderPid} after 15 s; pg_stat_activity: ${seen}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        waiting = (await prisma.$queryRawUnsafe<{ n: number }[]>(barrierSql, holderPid))[0].n
+      }
+      release()
+      settled = await both
+    } finally {
+      // Every path ends the holder: the gate opens, the closes settle (allSettled never rejects), then the transaction commits.
+      release()
+      await both
+      await holder
+    }
+    const won = settled.filter((r) => r.status === 'fulfilled')
+    const lost = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+    expect(won).toHaveLength(1)
+    expect(lost).toHaveLength(1)
+    expect(lost[0].reason).toBeInstanceOf(errors.ConflictError)
+    expect(lost[0].reason.code).toBe('ASSESSMENT_CLOSED')
+    const rows = await prisma.$queryRawUnsafe<{ n: number }[]>('SELECT count(*)::int AS n FROM core.assessment_snapshots WHERE htx_profile_id = $1', htx)
+    expect(rows[0].n).toBe(1)
+    const latest = await repo.latestSnapshot(htx)
+    expect(latest!.id).toBe((won[0] as PromiseFulfilledResult<{ snapshotId: string }>).value.snapshotId)
+  }, 30_000)
+
+  // WP03-05. Turns red if the export route stops asking the repository with the session's cooperative, or if the CSV starts to carry a respondent's or a reviewer's user id.
+  it('the export route with the real repository: foreign snapshot 404, own snapshot 200, no user id in the CSV', async () => {
+    const { HpdiMiniAssessmentUseCase } = require('@/application/hpdi/HpdiMiniAssessmentUseCase')
+    const exportRoute = require('@/app/api/assessments/hpdi-mini/snapshots/[id]/export.csv/route')
+    const { requireTenant } = require('@/lib/api/tenant')
+    const [htx, other] = [await newHtx(), await newHtx()]
+    const ids = { manager: 'zq-mgr-7f3k1', officer: 'zq-off-2h9d4', accountant: 'zq-acc-5j8w6' }
+    const useCase = new HpdiMiniAssessmentUseCase(repo)
+    const who = { htxProfileId: htx, userId: ids.manager, role: 'manager' as const }
+    const { assessmentId } = await useCase.start(who)
+    await useCase.putResponse({ ...who, userId: ids.officer, role: 'officer' }, assessmentId, { P: 10, D: 10, I: 10 })
+    await useCase.putResponse({ ...who, userId: ids.accountant, role: 'accountant' }, assessmentId, { P: 30, D: 0, I: 0 })
+    const { rowVersion } = await useCase.putResponse(who, assessmentId, { P: 20, D: 10, I: 10 })
+    const { snapshotId } = await useCase.submit(who, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)
+
+    const before = process.env.DXOS_HPDI_ASSESSMENT
+    process.env.DXOS_HPDI_ASSESSMENT = '1'
+    const get = (id: string) => exportRoute.GET(new Request(`http://x/api/assessments/hpdi-mini/snapshots/${id}/export.csv`), { params: Promise.resolve({ id }) })
+    try {
+      requireTenant.mockResolvedValue({ userId: 'zq-mgr-other-1', role: 'manager', htxCode: 'OT', htxProfileId: other })
+      const foreign = await get(snapshotId)
+      expect(foreign.status).toBe(404)
+      expect((await foreign.json()).error.code).toBe('NOT_FOUND')
+      const missing = await get('00000000-0000-4000-8000-000000000000')
+      expect(missing.status).toBe(404)
+
+      requireTenant.mockResolvedValue({ userId: ids.manager, role: 'manager', htxCode: 'OW', htxProfileId: htx })
+      const own = await get(snapshotId)
+      expect(own.status).toBe(200)
+      expect(own.headers.get('Content-Type')).toBe('text/csv; charset=utf-8')
+      expect(own.headers.get('Content-Disposition')).toMatch(/^attachment; filename="hpdi-mini-\d{4}-\d{2}-\d{2}\.csv"$/)
+      const body = await own.text()
+      expect(body).toContain('hpdi-mini@1.0.0')
+      expect(body).toContain('Người trả lời 3')
+      for (const id of [...Object.values(ids), htx, other, snapshotId, assessmentId]) expect(body).not.toContain(id)
+    } finally {
+      if (before === undefined) delete process.env.DXOS_HPDI_ASSESSMENT
+      else process.env.DXOS_HPDI_ASSESSMENT = before
+    }
   })
 })
