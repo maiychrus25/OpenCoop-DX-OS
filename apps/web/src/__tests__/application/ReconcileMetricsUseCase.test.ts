@@ -7,7 +7,8 @@ import type { MetricRole } from '@/domain/metrics/catalog'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import type { DirectorBoard } from '@/domain/board/views'
 import { MetricReader } from '@/application/metrics/MetricReader'
-import { ReconcileMetricsUseCase } from '@/application/metrics/ReconcileMetricsUseCase'
+import { ReconcileMetricsUseCase, type PeriodScreens } from '@/application/metrics/ReconcileMetricsUseCase'
+import type { StoredMetricObservation } from '@/domain/metrics/ports/MetricObservationRepository'
 
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
 
@@ -81,6 +82,74 @@ describe('ReconcileMetricsUseCase', () => {
     }
     expect(by['leaf.net_kg']).toMatchObject({ old_value: '62.0', new_value: '62.0' })
     expect(by['settlement.period_total_vnd']).toMatchObject({ comparison: 'no_old_figure', old_value: null, new_value: '700000', difference: null })
+  })
+
+  describe('the stored observations of the period against the screens', () => {
+    const stored = (metric_id: string, value: string | null, extra: Partial<StoredMetricObservation> = {}): StoredMetricObservation =>
+      ({ metric_id, version: 1, scope_key: 'htx', as_of: NOW, state: value === null ? 'missing' : 'ok', value, data_status: value === null ? 'insufficient_evidence' : 'synthetic', detail: null, ...extra })
+    const observations = [
+      stored('leaf.net_kg', '62'), // the database keeps no trailing zero of "62.0"
+      stored('leaf.amount_vnd', '620000'),
+      stored('ticket.void_rate', '0.1429'),
+      stored('settlement.period_total_vnd', '700000', { scope_key: 'period:P1' }),
+      stored('settlement.close_to_paid_hours', '15.0', { scope_key: 'period:P1', detail: { p90: '22.2' } }),
+    ]
+    const forPeriod = jest.fn(async (..._args: unknown[]) => observations)
+    const screens: PeriodScreens = {
+      settlementTotalVnd: jest.fn(async () => '700000'),
+      purchasesTotal: jest.fn(async () => ({ net_kg: '62.0', amount_vnd: '630000' })),
+    }
+    const withStored = (over: Partial<PeriodScreens> = {}) => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW, { repository: { appendIfAbsent: async () => false, forPeriod }, screens: { ...screens, ...over } })
+
+    it('lists the seven stored figures with the screen figure where one exists, and the difference of the independent ones', async () => {
+      process.env.DXOS_METRIC_SHADOW = '1'
+      const report = await withStored().execute(caller, 'P1', 'synthetic')
+      const by = Object.fromEntries(report!.stored.map((r) => [r.metric_id, r]))
+      expect(Object.keys(by)).toEqual(['leaf.net_kg', 'leaf.amount_vnd', 'ticket.void_rate', 'period_closed_on_time_rate', 'settlement.period_total_vnd', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate'])
+      // Same kg at a different scale is a difference of zero; the money differs by 10.000 (old 630.000, stored 620.000).
+      expect(by['leaf.net_kg']).toMatchObject({ comparison: 'independent', old_value: '62.0', new_value: '62', difference: '0.0', data_status: 'synthetic' })
+      expect(by['leaf.amount_vnd']).toMatchObject({ comparison: 'independent', old_value: '630000', new_value: '620000', difference: '10000' })
+      expect(by['settlement.period_total_vnd']).toMatchObject({ comparison: 'independent', old_value: '700000', new_value: '700000', difference: '0' })
+      for (const id of ['ticket.void_rate', 'settlement.close_to_paid_hours']) expect(by[id]).toMatchObject({ comparison: 'no_old_figure', old_value: null, difference: null })
+      expect(by['settlement.close_to_paid_hours']).toMatchObject({ new_value: '15.0', detail: { p90: '22.2' } })
+      // The first call asks for the period of this cooperative, by its code and exactly its days: 2026-11-01 00:00 VN to 2026-11-11 00:00 VN.
+      expect(forPeriod).toHaveBeenCalledWith('htx-1', 'P1', new Date('2026-10-31T17:00:00Z'), new Date('2026-11-10T17:00:00Z'))
+      expect(screens.settlementTotalVnd).toHaveBeenCalledWith('p-1')
+      expect(screens.purchasesTotal).toHaveBeenCalledWith('2026-11-01', '2026-11-10')
+    })
+
+    it('says a figure was not stored yet, with the old figure beside it and no difference, never a 0', async () => {
+      process.env.DXOS_METRIC_SHADOW = '1'
+      const report = await withStored().execute(caller, 'P1', 'synthetic')
+      const missing = report!.stored.filter((r) => r.state === 'missing')
+      expect(missing.map((r) => r.metric_id).sort()).toEqual(['period_closed_on_time_rate', 'settlement.line_first_pass_rate'])
+      for (const row of missing) expect(row).toMatchObject({ new_value: null, difference: null, data_status: 'insufficient_evidence', note: expect.stringMatching(/Chưa có quan sát đã ghi/) })
+    })
+
+    it('has no old figure when a screen fails, and does not fail the report', async () => {
+      process.env.DXOS_METRIC_SHADOW = '1'
+      const report = await withStored({ settlementTotalVnd: async () => { throw new Error('boom') }, purchasesTotal: async () => null }).execute(caller, 'P1', 'synthetic')
+      const by = Object.fromEntries(report!.stored.map((r) => [r.metric_id, r]))
+      for (const id of ['leaf.net_kg', 'leaf.amount_vnd', 'settlement.period_total_vnd']) expect(by[id]).toMatchObject({ old_value: null, difference: null })
+      expect(by['settlement.period_total_vnd'].new_value).toBe('700000')
+    })
+
+    it('leaves the live rows and the stored rows of a report without a store exactly as before', async () => {
+      process.env.DXOS_METRIC_SHADOW = '1'
+      const plain = await build().execute(caller, 'P1', 'synthetic')
+      expect(plain!.stored).toEqual([])
+      const both = await withStored().execute(caller, 'P1', 'synthetic')
+      expect(both!.rows).toEqual(plain!.rows)
+    })
+
+    it('does nothing while the flag is off, and never reads the store for a refused role', async () => {
+      delete process.env.DXOS_METRIC_SHADOW
+      expect(await withStored().execute(caller, 'P1', 'synthetic')).toBeNull()
+      process.env.DXOS_METRIC_SHADOW = '1'
+      await expect(withStored().execute({ ...caller, role: 'officer' }, 'P1', 'synthetic')).rejects.toBeInstanceOf(ForbiddenError)
+      expect(forPeriod).not.toHaveBeenCalled()
+    })
+    afterEach(() => { forPeriod.mockClear() })
   })
 
   it('refuses every asOf but now, before any read', async () => {

@@ -26,7 +26,18 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+function pythonFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) return entry.name === '__pycache__' ? [] : pythonFiles(full)
+    return entry.name.endsWith('.py') ? [full] : []
+  })
+}
+
 const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith(`${r}/`) || rel.startsWith(`${r}.`))
+
+// The only files outside the registry that may import it: the two manager-only routes behind the shadow flag. Nothing else, ever.
+const ENTRY_POINTS = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
 
 /** Whether the text of a file (at `file`, relative to src) imports the registry by alias, relative path, require or dynamic import. */
 function importsRegistry(file: string, text: string): boolean {
@@ -38,12 +49,51 @@ function importsRegistry(file: string, text: string): boolean {
 }
 
 describe('the metric registry stays beside the Dashboard and A10', () => {
-  it('is imported by nothing outside its own modules, by alias, relative path, require or dynamic import', () => {
-    const importers = sourceFiles(SRC)
-      .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
-      .filter((file) => !inside(file))
-      .filter((file) => importsRegistry(file, fs.readFileSync(path.join(SRC, file), 'utf8')))
-    expect(importers).toEqual([])
+  const outsideImporters = () => sourceFiles(SRC)
+    .map((file) => path.relative(SRC, file).split(path.sep).join('/'))
+    .filter((file) => !inside(file))
+    .filter((file) => importsRegistry(file, fs.readFileSync(path.join(SRC, file), 'utf8')))
+
+  it('is imported by nothing outside its own modules but the two shadow routes, by alias, relative path, require or dynamic import', () => {
+    expect(outsideImporters().filter((file) => !ENTRY_POINTS.includes(file))).toEqual([])
+  })
+
+  it('has both shadow routes in place, behind the flag, for managers only', () => {
+    expect(outsideImporters().sort()).toEqual([...ENTRY_POINTS].sort())
+    for (const route of ENTRY_POINTS) {
+      const text = fs.readFileSync(path.join(SRC, route), 'utf8')
+      expect(text).toContain('isMetricShadowEnabled()')
+      expect(text).toContain("requireRole(tenant, 'manager')")
+      // The flag is read before the session, so the answer with the flag off does not depend on who asks.
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeLessThan(text.indexOf('requireTenant()'))
+    }
+  })
+
+  // PO decision 2026-12-04, item 8: K = 3 days and a baseline first. The metric must not be a goal or an agent's input yet.
+  it('names period_closed_on_time_rate in no goal list, no agent module and no agent code of the platform', () => {
+    const id = 'period_closed_on_time_rate'
+    const root = path.resolve(SRC, '..', '..', '..')
+    const agentDirs = ['application/agent', 'domain/agent', 'infrastructure/db/agent', 'app/api/internal/agent'].map((d) => path.join(SRC, d))
+    const platformAgent = path.join(root, 'platform', 'agent')
+    const files = [
+      ...agentDirs.filter((d) => fs.existsSync(d)).flatMap((d) => sourceFiles(d)),
+      ...(fs.existsSync(platformAgent) ? pythonFiles(platformAgent) : []),
+      // A goal list wherever it lives, found by its name and the module that builds it.
+      ...sourceFiles(SRC).filter((f) => /GOAL_DEFS|goal-sources/.test(fs.readFileSync(f, 'utf8'))),
+    ]
+    expect(files.length).toBeGreaterThan(0)
+    const naming = Array.from(new Set(files)).filter((f) => fs.readFileSync(f, 'utf8').includes(id)).map((f) => path.relative(root, f))
+    expect(naming).toEqual([])
+  })
+
+  it('can fail: the id check sees the id in a temporary agent file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metric-goal-'))
+    try {
+      fs.writeFileSync(path.join(dir, 'goal.ts'), "export const GOAL = { key: 'period_closed_on_time_rate' }\n")
+      expect(sourceFiles(dir).filter((f) => fs.readFileSync(f, 'utf8').includes('period_closed_on_time_rate'))).toHaveLength(1)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('can fail: it sees every way of importing the registry, in strings and in a file of a temporary directory', () => {

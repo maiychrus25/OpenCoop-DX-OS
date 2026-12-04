@@ -7,18 +7,48 @@ import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import type { DirectorBoard } from '@/domain/board/views'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
-import { vnDayOf } from '@/application/agent/campaign/vn-day'
+import type { MetricObservationRepository } from '@/domain/metrics/ports/MetricObservationRepository'
+import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
+import { logger } from '@/lib/logger'
 import type { MetricCaller, MetricReader } from './MetricReader'
 
 /** "Now" is allowed to be this far from the clock of the caller. */
 const NOW_TOLERANCE_MS = 5 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export interface ReconciliationReport {
   period_code: string
   period: { from: string; to: string }
   as_of: string
+  /** The live registry readings against the Dashboard (see the class comment). */
   rows: ReconcileRow[]
+  /** The stored observations of this period against the figures the settlement and report screens show; empty when no store is wired. */
+  stored: ReconcileRow[]
 }
+
+/** The figures of the existing screens for one closed period, read the way those screens read them. A figure that cannot be read is null, never 0. */
+export interface PeriodScreens {
+  /** The total payable of the period's lines as the settlement screen sums them. */
+  settlementTotalVnd(periodId: string): Promise<string | null>
+  /** The purchases total of the season report for the days of the period (kg to one decimal, whole dong). */
+  purchasesTotal(from: string, to: string): Promise<{ net_kg: string; amount_vnd: string } | null>
+}
+
+export interface StoredComparison {
+  repository: MetricObservationRepository
+  screens: PeriodScreens
+}
+
+/** The metrics a writer run stores for a period, and whether a screen shows the same figure today (`independent`) or not (`no_old_figure`). */
+const STORED_FOR_PERIOD: { id: string; comparison: 'independent' | 'no_old_figure' }[] = [
+  { id: 'leaf.net_kg', comparison: 'independent' },
+  { id: 'leaf.amount_vnd', comparison: 'independent' },
+  { id: 'ticket.void_rate', comparison: 'no_old_figure' },
+  { id: 'period_closed_on_time_rate', comparison: 'no_old_figure' },
+  { id: 'settlement.period_total_vnd', comparison: 'independent' },
+  { id: 'settlement.close_to_paid_hours', comparison: 'no_old_figure' },
+  { id: 'settlement.line_first_pass_rate', comparison: 'no_old_figure' },
+]
 
 /**
  * Input of the dual-run report the product owner reads (PO decision 2026-12-04, item 11): for one cooperative and one
@@ -38,6 +68,7 @@ export class ReconcileMetricsUseCase {
     private readonly source: MetricSource,
     private readonly board: { read(htxProfileId: string, now: Date, role: 'manager' | 'accountant'): Promise<DirectorBoard> },
     private readonly now: () => Date = () => new Date(),
+    private readonly stored: StoredComparison | null = null,
   ) {}
 
   async execute(caller: MetricCaller, periodCode: string, provenance: DataProvenance, asOf: Date = this.now()): Promise<ReconciliationReport | null> {
@@ -72,6 +103,31 @@ export class ReconcileMetricsUseCase {
       // The Dashboard has no period total.
       reconcileRow({ id: total.metric_id, version: 1 }, 'no_old_figure', null, total),
     ]
-    return { period_code: periodCode, period: { from: lines.date_from, to: lines.date_to }, as_of: asOf.toISOString(), rows }
+    return { period_code: periodCode, period: { from: lines.date_from, to: lines.date_to }, as_of: asOf.toISOString(), rows, stored: await this.storedRows(htxProfileId, periodCode, lines) }
+  }
+
+  /** One line per figure a writer run stores for the period: what is stored, and what the settlement or report screen shows for it. */
+  private async storedRows(htxProfileId: string, code: string, period: { period_id: string; date_from: string; date_to: string }): Promise<ReconcileRow[]> {
+    if (!this.stored) return []
+    const { repository, screens } = this.stored
+    const from = vnDayStart(period.date_from)
+    const to = new Date(vnDayStart(period.date_to).getTime() + DAY_MS)
+    // A screen that fails to load is a missing old figure, not a 0 and not a failed report.
+    const orNull = <T>(label: string, read: () => Promise<T | null>) => read().catch((error) => { logger.error(`Dual run: the ${label} figure failed`, { error }); return null })
+    const [observations, settlementTotal, purchases] = await Promise.all([
+      repository.forPeriod(htxProfileId, code, from, to),
+      orNull('settlement total', () => screens.settlementTotalVnd(period.period_id)),
+      orNull('purchases', () => screens.purchasesTotal(period.date_from, period.date_to)),
+    ])
+    const oldFigure: Record<string, string | null> = { 'leaf.net_kg': purchases?.net_kg ?? null, 'leaf.amount_vnd': purchases?.amount_vnd ?? null, 'settlement.period_total_vnd': settlementTotal }
+    return STORED_FOR_PERIOD.map(({ id, comparison }) => {
+      const found = observations.find((o) => o.metric_id === id && o.version === 1)
+      const old = comparison === 'independent' ? oldFigure[id] : null
+      if (!found) {
+        return reconcileRow({ id, version: 1 }, comparison, old, { state: 'missing', value: null, data_status: 'insufficient_evidence', detail: null },
+          'Chưa có quan sát đã ghi cho kỳ này: chạy bộ ghi quan sát cho đúng các ngày của kỳ trước khi đối soát.')
+      }
+      return reconcileRow({ id, version: 1 }, comparison, old, { state: found.state, value: found.value, data_status: found.data_status, detail: found.detail })
+    })
   }
 }
