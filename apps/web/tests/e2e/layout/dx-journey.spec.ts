@@ -101,7 +101,7 @@ test.describe('DX Journey screen layout', () => {
     await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
     await page.goto('/manager/dx-journey')
 
-    await page.getByLabel('Điểm nghẽn').focus()
+    await page.getByLabel('Điểm nghẽn', { exact: true }).focus()
     await page.keyboard.type('Sai lệch phiếu cân')
     await page.keyboard.press('Tab')
     await page.keyboard.type('Tỷ lệ sai lệch')
@@ -116,7 +116,7 @@ test.describe('DX Journey screen layout', () => {
     await page.keyboard.press('Tab')
     await page.keyboard.type('Dừng nếu vẫn sai')
     await page.keyboard.press('Tab')
-    await page.getByLabel('Người bảo trợ').focus()
+    await page.getByLabel('Người bảo trợ', { exact: true }).focus()
     await page.keyboard.press('ArrowDown')
     await page.getByRole('button', { name: 'Ghi điểm nghẽn' }).focus()
     await page.keyboard.press('Enter')
