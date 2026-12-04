@@ -304,6 +304,27 @@ maybe('two people for money on a real Postgres', () => {
       expect(await executedEvent(id)).toMatchObject({ demo: true, data_status: 'synthetic', kind })
     })
 
+    it('a demo self-approval whose status write was lost is failed as interrupted with the demo marker, and an ordinary one is not marked', async () => {
+      const lose = (id: string) => prisma.$executeRaw`UPDATE platform.agent_proposals SET status = 'approved', executed_at = NULL, result = NULL, decided_at = now() - interval '11 minutes' WHERE id = ${id}::uuid`
+      const failedEvent = async (id: string) =>
+        (await prisma.$queryRaw<{ new_data: Record<string, unknown> }[]>`SELECT new_data FROM audit.events WHERE row_id = ${id} AND op = 'agent.proposal.failed'`)[0].new_data
+      enable()
+      const demoSubject = await subject('ledger.adjust')
+      const demoId = await request(managerM(), 'ledger.adjust', demoSubject.payload)
+      expect((await decide(managerM(), demoId, 'web', REASON)).outcome).toBe('executed')
+      const plainSubject = await subject('ledger.adjust')
+      const plainId = await request(accountantA(), 'ledger.adjust', plainSubject.payload)
+      expect((await decide(managerB(), plainId)).outcome).toBe('executed')
+      // the state a crash between the money write and markExecuted leaves, ten minutes old
+      await lose(demoId)
+      await lose(plainId)
+      const { PrismaProposalRepository } = require('@/infrastructure/db/agent/PrismaProposalRepository')
+      await new PrismaProposalRepository().list(htxCode, { statuses: ['failed'] })
+      expect(await failedEvent(demoId)).toMatchObject({ error: 'interrupted', demo: true, data_status: 'synthetic' })
+      expect(await failedEvent(plainId)).toMatchObject({ error: 'interrupted' })
+      expect(await failedEvent(plainId)).not.toHaveProperty('demo')
+    })
+
     it('an ordinary approval by another manager and an emergency self-approval leave no demo marker on the executed event', async () => {
       enable()
       const ordinary = await subject('ticket.void')

@@ -14,15 +14,11 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `00000000-0000-40
 describe('PostgresStaffTaskRepository.reassignMany, the transaction budget', () => {
   beforeEach(() => jest.clearAllMocks())
 
-  test('asks for a timeout that grows with the list, above the 5 s default, and stays bounded', async () => {
+  test('the transaction timeout is fixed at 35 s whatever the size, with the default maxWait', async () => {
     transaction.mockResolvedValue([])
     await new PostgresStaffTaskRepository().reassignMany('TC', 'gone', ids(3), TO, 'user:m1')
-    await new PostgresStaffTaskRepository().reassignMany('TC', 'gone', ids(2000), TO, 'user:m1')
-    await new PostgresStaffTaskRepository().reassignMany('TC', 'gone', ids(200000), TO, 'user:m1')
-    const [small, large, huge] = transaction.mock.calls.map((c) => (c[1] as { timeout: number }).timeout)
-    expect(small).toBeGreaterThan(5000)
-    expect(large).toBeGreaterThan(small)
-    expect(huge).toBeLessThanOrEqual(300_000)
+    await new PostgresStaffTaskRepository().reassignMany('TC', 'gone', ids(200), TO, 'user:m1')
+    expect(transaction.mock.calls.map((c) => c[1])).toEqual([{ timeout: 35_000, maxWait: 10_000 }, { timeout: 35_000, maxWait: 10_000 }])
   })
 
   test('a timeout (P2028) is a clear 409 saying nothing was moved, not an unhandled error', async () => {

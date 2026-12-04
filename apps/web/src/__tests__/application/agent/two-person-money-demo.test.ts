@@ -138,6 +138,13 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  it('it does not widen the emergency rule: with the emergency switch alone (the demo switch off) an over-limit self-approval stays refused', async () => {
+    enable('DXOS_TWO_PERSON_MONEY', 'DXOS_DEMO_REALM', 'DXOS_EMERGENCY_SELF_APPROVAL')
+    process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000'
+    amount(5000)
+    expect(await setup(kind).decide(tenantOf('A'), 'web', REASON)).toEqual({ outcome: 'self_approval' })
+  })
+
   it('with both exceptions on, a request within the emergency limit is the emergency one, never both', async () => {
     enable(...SWITCHES, 'DXOS_EMERGENCY_SELF_APPROVAL')
     process.env.DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND = '1000000'

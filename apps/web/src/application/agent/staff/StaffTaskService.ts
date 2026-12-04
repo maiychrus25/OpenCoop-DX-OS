@@ -62,8 +62,13 @@ export type OrphanTaskView = StaffTaskView & { orphan_reason: OrphanReason }
 
 /** Why a task stayed with its old assignee in a bulk reassignment. */
 export type NotMovedReason = 'ROLE_CANNOT_HOLD' | 'ACCEPTOR_IS_TARGET' | 'CHANGED'
+/** The most tasks one bulk call moves: one transaction of two round trips each must end well inside every HTTP limit. */
+export const BULK_REASSIGN_LIMIT = 200
+
 export interface BulkReassignResult {
   moved: StaffTaskView[]
+  /** Tasks of `from_ref` that could move but were not attempted in this call (over the limit); call again to continue. 0 when all were attempted. */
+  remaining: number
   not_moved: { task_id: string; title_vi: string; reason: NotMovedReason }[]
 }
 
@@ -249,10 +254,14 @@ export class StaffTaskService {
       }
       movable.push(t)
     }
-    const moved = await this.tasks.reassignMany(viewer.htxCode, from.ref, movable.map((t) => t.id), { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`)
+    // Oldest first, as the list orders them. Refused tasks stay with the old assignee and are not counted as remaining, so a repeat call
+    // takes the next movable ones and ends: moved tasks leave `from_ref`, so repeating is idempotent and never moves a task twice.
+    const batch = movable.slice(0, BULK_REASSIGN_LIMIT)
+    const remaining = movable.length - batch.length
+    const moved = await this.tasks.reassignMany(viewer.htxCode, from.ref, batch.map((t) => t.id), { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`)
     const movedIds = new Set(moved.map((t) => t.id))
-    for (const t of movable) if (!movedIds.has(t.id)) notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'CHANGED' })
-    return { moved: moved.map((t) => this.view(viewer, t)), not_moved: notMoved }
+    for (const t of batch) if (!movedIds.has(t.id)) notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'CHANGED' })
+    return { moved: moved.map((t) => this.view(viewer, t)), remaining, not_moved: notMoved }
   }
 
   /** Who a manager can give a task to: the cooperative's active officers and managers with a web account; for a pilot step task (`taskId`), the users holding the role of the step. */

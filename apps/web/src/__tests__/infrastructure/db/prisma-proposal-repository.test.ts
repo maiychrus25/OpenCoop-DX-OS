@@ -244,6 +244,24 @@ describe('PrismaProposalRepository', () => {
     expect(detailsOf()).not.toHaveProperty('data_status')
   })
 
+  test('an interrupted proposal of a demo self-approval is failed with the demo marker; an ordinary one without', async () => {
+    mockPrisma.$queryRaw.mockResolvedValue([])
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([
+      { id: 'p-demo', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h1'], demo: true },
+      { id: 'p-plain', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h2'], demo: false },
+    ])
+    await new PrismaProposalRepository().list('TC', { statuses: ['failed'] } as never)
+    const sql = (mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[])[0] as string[]
+    expect(sql.join('?')).toContain("op = 'money.demo_self_approval'") // looked up in the same statement as the update
+    const events = mockPrisma.__tx.$executeRaw.mock.calls
+      .filter((c) => sqlOf(c as unknown[]).includes('agent.proposal.failed'))
+      .map((c) => ({ id: (c as unknown[])[1], details: JSON.parse((c as unknown[])[2] as string) }))
+    expect(events).toHaveLength(2)
+    expect(events[0]).toMatchObject({ id: 'p-demo', details: { error: 'interrupted', demo: true, data_status: 'synthetic' } })
+    expect(events[1].details).not.toHaveProperty('demo')
+    expect(events[1].details).not.toHaveProperty('data_status')
+  })
+
   test('markExecuted moves a task waiting for the staff app to sent_to_staff_app, not executed', async () => {
     const repo = new PrismaProposalRepository()
 

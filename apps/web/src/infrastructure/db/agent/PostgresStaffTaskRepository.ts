@@ -19,9 +19,8 @@ import type { PilotStepCode } from '@/domain/agent/pilot-raci'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
 
 const LIST_LIMIT = 200
-const BULK_BASE_MS = 15_000
-const BULK_PER_TASK_MS = 100
-const BULK_MAX_MS = 300_000
+// A bulk call moves at most 200 tasks (the service's limit): 15 s plus 100 ms each, fixed so it stays under every HTTP limit.
+const BULK_TIMEOUT_MS = 35_000
 
 type TaskRow = {
   id: string
@@ -241,8 +240,8 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
           moved.push(done[0])
         }
         return moved
-        // Two round trips per task: Prisma's 5 s default would cut a large backlog, so the budget grows with the list (bounded).
-      }, { timeout: Math.min(BULK_MAX_MS, BULK_BASE_MS + taskIds.length * BULK_PER_TASK_MS), maxWait: 10_000 })
+        // Two round trips per task: Prisma's 5 s default is too short for 200 of them.
+      }, { timeout: BULK_TIMEOUT_MS, maxWait: 10_000 })
       return rows.map(toTask)
     } catch (e) {
       // P2028: the transaction was cut (time or connection); it is rolled back as a whole.

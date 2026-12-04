@@ -203,11 +203,41 @@ describe('POST /api/staff-tasks/reassign-bulk', () => {
     expect(repo.reassignMany.mock.calls[1][2]).toEqual([s7.id])
   })
 
+  test('at most 200 tasks per call, oldest first: 201 tasks attempt 200 and say remaining 1; the repeat call moves the last one (idempotent: moved tasks leave from_ref)', async () => {
+    as('manager')
+    const all = Array.from({ length: 201 }, () => task())
+    repo.listUnfinishedUserTasks.mockResolvedValueOnce(all)
+    repo.reassignMany.mockImplementationOnce(async (_h: string, _f: string, ids: string[]) => movedOf(all.filter((t) => ids.includes(t.id))))
+    const first = await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))).json()
+    expect(repo.reassignMany.mock.calls[0][2]).toEqual(all.slice(0, 200).map((t) => t.id))
+    expect(first.moved).toHaveLength(200)
+    expect(first.remaining).toBe(1)
+    expect(first.not_moved).toEqual([])
+    repo.listUnfinishedUserTasks.mockResolvedValueOnce(all.slice(200)) // the 200 moved ones are no longer from_ref's
+    repo.reassignMany.mockImplementationOnce(async (_h: string, _f: string, ids: string[]) => movedOf(all.filter((t) => ids.includes(t.id))))
+    const second = await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))).json()
+    expect(repo.reassignMany.mock.calls[1][2]).toEqual([all[200].id])
+    expect(second.moved).toHaveLength(1)
+    expect(second.remaining).toBe(0)
+  })
+
+  test('refused tasks are not attempted and not counted as remaining, so a repeat call makes progress', async () => {
+    as('manager')
+    const s7 = Array.from({ length: 3 }, () => step('S7', { assigneeRef: 'gone' })) // an officer cannot hold these
+    const plain = Array.from({ length: 201 }, () => task())
+    repo.listUnfinishedUserTasks.mockResolvedValue([...s7, ...plain])
+    repo.reassignMany.mockResolvedValue([])
+    const body = await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))).json()
+    expect(body.not_moved.filter((n: { reason: string }) => n.reason === 'ROLE_CANNOT_HOLD')).toHaveLength(3)
+    expect(repo.reassignMany.mock.calls[0][2]).toEqual(plain.slice(0, 200).map((t) => t.id))
+    expect(body.remaining).toBe(1)
+  })
+
   test('a person with no task moves nothing and is not an error', async () => {
     as('manager')
     repo.listUnfinishedUserTasks.mockResolvedValue([])
     repo.reassignMany.mockResolvedValue([])
-    expect(await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))).json()).toEqual({ moved: [], not_moved: [] })
+    expect(await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))).json()).toEqual({ moved: [], remaining: 0, not_moved: [] })
   })
 
   test('a pilot step task goes only to a holder of its role: an officer keeps the S7 task behind, a field task moves', async () => {

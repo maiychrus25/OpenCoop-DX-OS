@@ -203,17 +203,19 @@ export class PrismaProposalRepository implements ProposalRepository {
   private async failInterrupted(htxCode: string): Promise<void> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:web', true)`
-      const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[] }[]>`
+      const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[]; demo: boolean }[]>`
         UPDATE platform.agent_proposals
         SET status = 'failed', executed_at = now(), result = ${JSON.stringify({ error: 'interrupted' })}::jsonb
         WHERE htx_code = ${htxCode}
           AND status = 'approved'
           AND executed_at IS NULL
           AND decided_at < now() - interval '10 minutes'
-        RETURNING id::text AS id, agent, kind, subject_ids
+        RETURNING id::text AS id, agent, kind, subject_ids,
+                  -- a demo self-approval marks the failure of its own execution too (the money row may have been written before the crash)
+                  EXISTS (SELECT 1 FROM audit.events e WHERE e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval') AS demo
       `
       for (const row of rows) {
-        const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, error: 'interrupted' }
+        const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, error: 'interrupted', ...demoMark(row) }
         await tx.$executeRaw`
           SELECT audit.record_event('web', 'agent.proposal.failed', ${row.id}, ${JSON.stringify(details)}::jsonb)
         `
