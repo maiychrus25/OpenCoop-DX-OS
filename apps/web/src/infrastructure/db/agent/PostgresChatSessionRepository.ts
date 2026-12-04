@@ -26,7 +26,7 @@ import type {
 import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer } from '@/infrastructure/db/care/care-ticket-sql'
+import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer, resumeOnCustomerMessage } from '@/infrastructure/db/care/care-ticket-sql'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
@@ -293,6 +293,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
       if (isCustomer) {
+        await resumeOnCustomerMessage(tx, input.htxCode, input.sessionId)
         // Ids and classification only: no message text, no name.
         const intentName = typeof input.intent?.intent === 'string' ? input.intent.intent : null
         await emitEvent(tx, {

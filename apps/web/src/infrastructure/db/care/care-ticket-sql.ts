@@ -3,6 +3,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { businessMinutesBetween } from '@/domain/care/care-sla'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 
 type Tx = Prisma.TransactionClient
@@ -116,5 +117,55 @@ export async function resolveLiveTicket(
     subject: live[0].id,
     payload: { ticket_id: live[0].id, session_id: input.sessionId, close_kind: 'resolved' },
   })
+  await enqueueCsatAsk(tx, input.htxCode, live[0].id)
   return 'ok'
+}
+
+export const CSAT_ASK_TEXT = (htxName: string): string =>
+  `[${htxName}] Yêu cầu của bạn đã được xử lý. Bạn hài lòng ở mức nào? Trả lời một số từ 1 (không hài lòng) đến 5 (rất hài lòng). Nhắn /dung nếu không muốn nhận tin.`
+
+/**
+ * The one satisfaction question of a ticket, queued with the resolved close (same transaction): Telegram only, never twice for the same ticket
+ * (`feedback_asked_at`, also after a reopen), never to a customer who opted out of care messages.
+ */
+async function enqueueCsatAsk(tx: Tx, htxCode: string, ticketId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ channel?: string; chat_id?: string; htx_name?: string | null }[]>`
+    SELECT s.channel, s.external_user_id AS chat_id, COALESCE((SELECT p.name FROM htx_profiles p WHERE p.htx_code = t.htx_code), t.htx_code) AS htx_name
+    FROM platform.care_tickets t
+    JOIN platform.chat_sessions s ON s.id = t.session_id AND s.htx_code = t.htx_code
+    WHERE t.id = ${ticketId}::uuid AND t.htx_code = ${htxCode} AND t.feedback_asked_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM platform.chat_sessions o
+                      WHERE o.htx_code = s.htx_code AND o.channel = s.channel AND o.external_user_id = s.external_user_id AND o.care_opt_out)
+  `
+  const row = rows[0]
+  if (row?.channel !== 'telegram' || !row.chat_id || !row.htx_name) return
+  await tx.$executeRaw`
+    INSERT INTO platform.telegram_outbox (htx_code, chat_id, op, text, purpose, next_attempt_at)
+    VALUES (${htxCode}, ${row.chat_id}::bigint, 'send', ${CSAT_ASK_TEXT(row.htx_name)}, 'reply', clock_timestamp())
+  `
+  await tx.$executeRaw`UPDATE platform.care_tickets SET feedback_asked_at = now(), updated_at = now() WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode}`
+}
+
+/**
+ * A customer message ends a pause: the business minutes the pause lasted are added to `paused_business_minutes` and the clock runs again.
+ * A separate call, not a change of the message statement, so the statement the switch-off path runs stays as it was.
+ */
+export async function resumeOnCustomerMessage(tx: Tx, htxCode: string, sessionId: string): Promise<void> {
+  if (!isCareTicketsEnabled()) return
+  const paused = await tx.$queryRaw<{ id: string; paused_at: Date }[]>`
+    SELECT id::text AS id, paused_at FROM platform.care_tickets
+    WHERE session_id = ${sessionId}::uuid AND htx_code = ${htxCode} AND status = 'open' AND paused_at IS NOT NULL FOR UPDATE
+  `
+  if (!paused[0]) return
+  const minutes = businessMinutesBetween(paused[0].paused_at, new Date())
+  await tx.$executeRaw`
+    UPDATE platform.care_tickets SET paused_at = NULL, paused_business_minutes = paused_business_minutes + ${minutes}, updated_at = now()
+    WHERE id = ${paused[0].id}::uuid AND htx_code = ${htxCode}
+  `
+  await emitEvent(tx, {
+    topic: 'care.ticket.resumed',
+    htxCode,
+    subject: paused[0].id,
+    payload: { ticket_id: paused[0].id, by: 'customer_message' },
+  })
 }

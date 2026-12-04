@@ -29,9 +29,9 @@ const staffTaskPayloadObject = z.object({
   assignee_ref: z.string().min(1).max(64),
   assignee_name: z.string().min(1).max(80).optional(),
   source: z
-    .object({ kind: z.string().min(1).max(64), proposal_id: z.string().min(1).optional(), session_id: z.string().uuid().optional() })
+    .object({ kind: z.string().min(1).max(64), proposal_id: z.string().min(1).optional(), session_id: z.string().uuid().optional(), ticket_id: z.string().uuid().optional() })
     .strict()
-    .refine((s) => !(s.proposal_id && s.session_id), 'one source id'),
+    .refine((s) => [s.proposal_id, s.session_id, s.ticket_id].filter(Boolean).length <= 1, 'one source id'),
   // The "5 RÕ" fields of a pilot step task (WP05-01 D3): a step, the row it is about, the goal it serves. A payload without them is the task of today.
   step_code: z.enum(PILOT_STEP_CODES).optional(),
   subject: z.object({ kind: z.enum(['settlement_period', 'member_settlement', 'fresh_leaf_ticket']), id: z.string().min(1).max(64) }).strict().optional(),
@@ -89,6 +89,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
     // A step task has no chat or proposal source; its own subject keeps two steps or two rows from sharing one dedupe key.
     if (payload.step_code && payload.subject) return [`${payload.step_code}:${payload.subject.kind}:${payload.subject.id}`]
     if (payload.source.session_id) return [`session:${payload.source.session_id}`]
+    if (payload.source.ticket_id) return [`ticket:${payload.source.ticket_id}`]
     return payload.source.proposal_id ? [payload.source.proposal_id] : []
   },
   async validate(payload, ctx) {
@@ -101,6 +102,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
     if (parseAssigneeRef(payload.assignee_ref).kind === 'user') {
       await new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository()).usersStrictWithRoles(ctx.htxCode, assignableRolesFor(payload.source.kind))
     }
+    if (payload.source.ticket_id && !(await new PostgresStaffTaskRepository().isSourceTicketOpen(ctx.htxCode, payload.source.ticket_id))) return SOURCE_CLOSED_MESSAGE
     if (sessionId && !(await new PostgresStaffTaskRepository().isSourceSessionHandedOff(ctx.htxCode, sessionId))) return SOURCE_CLOSED_MESSAGE
     if (payload.step_code && payload.subject && (await new PostgresStaffTaskRepository().hasOpenTaskForSubject(ctx.htxCode, payload.step_code, payload.subject))) return DUPLICATE_SUBJECT_MESSAGE
     return isEvidenceStale(evidence, ctx.htxCode, ctx.loaders)
@@ -130,6 +132,7 @@ export const staffTaskCreateAction: ActionDefinition<StaffTaskCreatePayload> = {
       assigneeName: name,
       sourceKind: payload.source.kind,
       sourceSessionId: payload.source.session_id ?? null,
+      sourceTicketId: payload.source.ticket_id ?? null,
       sourceProposalId: payload.source.proposal_id && UUID_RE.test(payload.source.proposal_id) ? payload.source.proposal_id : null,
       stepCode: payload.step_code ?? null,
       subject: payload.subject ?? null,

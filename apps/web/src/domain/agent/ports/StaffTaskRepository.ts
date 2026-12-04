@@ -54,6 +54,8 @@ export interface NewStaffTask {
   assigneeName: string
   sourceKind: string
   sourceSessionId: string | null
+  /** A care ticket as the source (WP09-02): the task is linked to it; needs the ticket open and of this cooperative. */
+  sourceTicketId?: string | null
   sourceProposalId: string | null
   stepCode?: PilotStepCode | null
   subject?: TaskSubject | null
@@ -82,6 +84,8 @@ export interface StaffTaskRepository {
   subjectBelongsToHtx(htxCode: string, subject: TaskSubject): Promise<boolean>
   /** Whether a task of this step and subject is not done yet. */
   hasOpenTaskForSubject(htxCode: string, stepCode: PilotStepCode, subject: TaskSubject): Promise<boolean>
+  /** Whether the care ticket is still open and of this cooperative (false with DXOS_CARE_TICKETS off). */
+  isSourceTicketOpen(htxCode: string, ticketId: string): Promise<boolean>
   /** Whether the session of a care source is still handed off (an A8 proposal is stale otherwise). */
   isSourceSessionHandedOff(htxCode: string, sessionId: string): Promise<boolean>
   /** Open and in-progress tasks per assignee, keyed `<kind>:<ref>` in the column form. */

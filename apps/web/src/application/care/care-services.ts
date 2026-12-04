@@ -6,8 +6,10 @@ import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
+import { PostgresCareTicketOps } from '@/infrastructure/db/care/PostgresCareTicketOps'
 import { PostgresCareTicketReader } from '@/infrastructure/db/care/PostgresCareTicketReader'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { CareEntry } from './CareEntry'
 import { CareService } from './CareService'
 import { ConversationService } from './ConversationService'
@@ -44,6 +46,7 @@ export function careEntry(): CareEntry {
     optOutCustomer: async (htxCode, channel, externalUserId) => {
       await new PostgresChatSessionRepository().optOutCustomer(htxCode, channel, externalUserId)
     },
+    recordCsat: async (channel, externalUserId, score) => (isCareTicketsEnabled() ? new PostgresCareTicketOps().recordCsat(channel, externalUserId, score) : null),
   })
 }
 
@@ -64,4 +67,9 @@ export function conversationService(): ConversationService {
     actions: writer,
     tickets: new PostgresCareTicketReader(),
   })
+}
+
+/** Pause, resume, reopen, the ticket list and the stats (all behind DXOS_CARE_TICKETS in their routes). */
+export function careTicketOps(): PostgresCareTicketOps {
+  return new PostgresCareTicketOps()
 }

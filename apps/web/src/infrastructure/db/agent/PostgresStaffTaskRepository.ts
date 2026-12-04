@@ -74,6 +74,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
   async createFromApproval(task: NewStaffTask): Promise<CreateTaskOutcome> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:staff-task', true)`
+      if (task.sourceTicketId) {
+        // The ticket is the source: it must be open and of this cooperative (a missing table is a closed source, not an error).
+        if (!isCareTicketsEnabled()) return 'source_closed'
+        const rows = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM platform.care_tickets WHERE id = ${task.sourceTicketId}::uuid AND htx_code = ${task.htxCode} FOR SHARE
+        `
+        if (rows[0]?.status !== 'open') return 'source_closed'
+      }
       if (task.sourceSessionId) {
         // FOR SHARE makes a concurrent close wait for this insert, or this check see the close.
         const rows = await tx.$queryRaw<{ status: string }[]>`
@@ -86,7 +94,9 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
       // does not name the column or the table at all (empty fragments), so turning the switch off is a rollback even if the column is dropped.
       const careTickets = isCareTicketsEnabled()
       const linkColumn = careTickets ? Prisma.sql`, care_ticket_id` : Prisma.empty
-      const linkValue = careTickets
+      const linkValue = careTickets && task.sourceTicketId
+        ? Prisma.sql`, ${task.sourceTicketId}::uuid`
+        : careTickets
         ? Prisma.sql`, (SELECT t.id FROM platform.care_tickets t WHERE t.htx_code = ${task.htxCode} AND t.session_id = ${task.sourceSessionId}::uuid AND t.status = 'open')`
         : Prisma.empty
       // A roster task shows the roster's own name; the payload's name is only the fallback.
@@ -133,6 +143,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         SELECT 1 FROM platform.staff_tasks
         WHERE htx_code = ${htxCode} AND step_code = ${stepCode} AND subject_kind = ${subject.kind} AND subject_id = ${subject.id} AND status <> 'done'
       ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  async isSourceTicketOpen(htxCode: string, ticketId: string): Promise<boolean> {
+    if (!isCareTicketsEnabled()) return false
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM platform.care_tickets WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode} AND status = 'open') AS ok
     `
     return rows[0]?.ok === true
   }
