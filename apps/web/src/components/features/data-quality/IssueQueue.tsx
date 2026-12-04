@@ -18,7 +18,7 @@ export type { IssueRow } from './issue-labels'
 export interface IssueSection { key: string; title: string; items: IssueRow[]; nextHref: string | null }
 
 const SUCCESS: Record<IssueActionKind, string> = {
-  ack: 'Đã ghi nhận: mục này đã được nhận. Danh sách đã được cập nhật.',
+  ack: 'Đã ghi nhận: mục này đã được nhận.',
   RESOLVED: 'Đã đóng mục: đã xử lý. Số liệu đã lưu không thay đổi.',
   DISMISSED: 'Đã bỏ qua mục. Số liệu đã lưu không thay đổi.',
 }
@@ -127,6 +127,7 @@ export function IssueQueue({ sections, emptyText }: Props) {
                       <IssueActions
                         item={item}
                         headingId={`dq-${item.id}-rule`}
+                        excluded={item.exclude_from_kpi}
                         locked={settled === item.id}
                         pending={pending}
                         onAcknowledge={() => run(item, 'ack')}

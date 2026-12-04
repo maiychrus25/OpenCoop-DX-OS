@@ -21,6 +21,8 @@ interface Props {
   item: IssueRow
   /** The id of the item's rule heading: each control is described by it, so a screen reader says which item it is. */
   headingId: string
+  /** The item carries the "Loại khỏi KPI" mark: closing it clears the mark, and the line says so. */
+  excluded: boolean
   locked: boolean
   pending: PendingAction | null
   onAcknowledge: () => void
@@ -28,12 +30,14 @@ interface Props {
 }
 
 /** The actions of one open item: "Đã nhận", and the two closing actions that need a note. The queue owns the requests. */
-export function IssueActions({ item, headingId, locked, pending, onAcknowledge, onClose }: Props) {
+export function IssueActions({ item, headingId, excluded, locked, pending, onAcknowledge, onClose }: Props) {
   const [note, setNote] = useState('')
   const [ref, setRef] = useState('')
   const noteId = useId()
   const refId = useId()
   const counterId = useId()
+  const markId = useId()
+  const closeDescribedBy = excluded ? `${headingId} ${markId}` : headingId
   const noteLength = note.trim().length
   const noteReady = noteLength >= NOTE_MIN && noteLength <= NOTE_MAX
   const busy = locked || pending !== null
@@ -51,9 +55,10 @@ export function IssueActions({ item, headingId, locked, pending, onAcknowledge, 
         <label htmlFor={refId} className={styles.label}>Tham chiếu (không bắt buộc)</label>
         <input id={refId} type="text" className={styles.input} maxLength={REF_MAX} value={ref} aria-describedby={headingId} onChange={(event) => setRef(event.target.value)} />
         <div className={styles.closeButtons}>
-          <Button variant="primary" size="md" aria-label="Đã xử lý" aria-describedby={headingId} isLoading={spins('RESOLVED')} disabled={busy || !noteReady} onClick={() => onClose('RESOLVED', note.trim(), ref.trim())}>Đã xử lý</Button>
-          <Button variant="secondary" size="md" aria-label="Bỏ qua" aria-describedby={headingId} isLoading={spins('DISMISSED')} disabled={busy || !noteReady} onClick={() => onClose('DISMISSED', note.trim(), ref.trim())}>Bỏ qua</Button>
+          <Button variant="primary" size="md" aria-label="Đã xử lý" aria-describedby={closeDescribedBy} isLoading={spins('RESOLVED')} disabled={busy || !noteReady} onClick={() => onClose('RESOLVED', note.trim(), ref.trim())}>Đã xử lý</Button>
+          <Button variant="secondary" size="md" aria-label="Bỏ qua" aria-describedby={closeDescribedBy} isLoading={spins('DISMISSED')} disabled={busy || !noteReady} onClick={() => onClose('DISMISSED', note.trim(), ref.trim())}>Bỏ qua</Button>
         </div>
+        {excluded && <p id={markId} className={styles.count}>{"Đóng mục này sẽ bỏ dấu 'Loại khỏi KPI'."}</p>}
       </div>
     </div>
   )

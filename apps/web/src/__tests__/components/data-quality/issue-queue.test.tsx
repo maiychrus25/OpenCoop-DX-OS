@@ -139,7 +139,8 @@ describe('IssueQueue actions', () => {
     const heading = document.getElementById('dq-dq-1-rule')
     expect(heading).toHaveTextContent('DQ-VAL-06')
     expect(ack()).toHaveAttribute('aria-describedby', 'dq-dq-1-rule')
-    expect(dismiss()).toHaveAttribute('aria-describedby', 'dq-dq-1-rule')
+    // Round 2: the default fixture carries the mark, so the closing buttons also point at the mark line (before: 'dq-dq-1-rule').
+    expect(dismiss()).toHaveAttribute('aria-describedby', `dq-dq-1-rule ${screen.getByText("Đóng mục này sẽ bỏ dấu 'Loại khỏi KPI'.").id}`)
     const described = (note().getAttribute('aria-describedby') ?? '').split(' ')
     expect(described).toContain('dq-dq-1-rule')
     const counter = described.map((id) => document.getElementById(id)).find((el) => el?.textContent === '0/2000')
@@ -190,5 +191,31 @@ describe('IssueQueue actions', () => {
     render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
     fireEvent.click(ack())
     expect(await screen.findByText('Phiên đăng nhập đã hết. Hãy đăng nhập lại.')).toBeInTheDocument()
+  })
+
+  // Turns red if the mark line is missing on an open item that carries the mark, or if it shows on an item without it.
+  test('an open item with the mark says that closing clears it, and the closing buttons point at that line', () => {
+    const { unmount } = render(<IssueQueue sections={sections([row({ exclude_from_kpi: true })])} emptyText="Chưa có việc cần xử lý" />)
+    const line = screen.getByText("Đóng mục này sẽ bỏ dấu 'Loại khỏi KPI'.")
+    expect(resolve()).toHaveAttribute('aria-describedby', `dq-dq-1-rule ${line.id}`)
+    expect(dismiss()).toHaveAttribute('aria-describedby', `dq-dq-1-rule ${line.id}`)
+    unmount()
+    render(<IssueQueue sections={sections([row({ exclude_from_kpi: false })])} emptyText="Chưa có việc cần xử lý" />)
+    expect(screen.queryByText("Đóng mục này sẽ bỏ dấu 'Loại khỏi KPI'.")).not.toBeInTheDocument()
+    expect(resolve()).toHaveAttribute('aria-describedby', 'dq-dq-1-rule')
+  })
+
+  // Turns red if a closed item still shows the mark line.
+  test('a closed item shows no mark line', () => {
+    render(<IssueQueue sections={[{ key: 'RESOLVED', title: 'Đã xử lý', items: [row({ status: 'RESOLVED', exclude_from_kpi: true, resolution_note: NOTE })], nextHref: null }]} emptyText="x" />)
+    expect(screen.queryByText("Đóng mục này sẽ bỏ dấu 'Loại khỏi KPI'.")).not.toBeInTheDocument()
+  })
+
+  // Turns red if the acknowledge sentence says the list was reloaded before the reload has arrived.
+  test('the acknowledge sentence states only what the server confirmed', async () => {
+    render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.click(ack())
+    expect(await screen.findByText('Đã ghi nhận: mục này đã được nhận.')).toBeInTheDocument()
+    expect(screen.queryByText(/Danh sách đã được cập nhật/)).not.toBeInTheDocument()
   })
 })
