@@ -20,10 +20,11 @@ import path from 'path'
  * - a wrapper other than idb-keyval, localforage and dexie is not seen: package.json lists idb-keyval as the only one installed.
  *
  * Sensitive words: a word in SENSITIVE_WORDS flags every identifier that contains it (`fileName`, `titleCase`, `noteId`
- * too). An exception is one named compound in SENSITIVE_COMPOUND_EXCEPTIONS with a written reason, never the removal of a word.
+ * too). An exception is one named compound, bound to the one file it was written for, in SENSITIVE_COMPOUND_EXCEPTIONS with
+ * a written reason, never the removal of a word.
  *
- * Beyond web storage: the app registers a service worker through @ducanh2912/next-pwa (generated into public/ at build,
- * not in src), so the Cache API is used by that generated file for static assets and HTML pages; /api/ and RSC are NetworkOnly.
+ * KNOWN GAP the scanner cannot see (SERVICE_WORKER_GAP below, printed with the other warnings): the generated service worker
+ * caches signed-in HTML pages. The facts it rests on are pinned by a test that reads next.config.js.
  */
 
 const SRC = path.resolve(__dirname, '../..')
@@ -75,7 +76,7 @@ interface Hit { api: Api; line: number }
 function scanSource(source: string): Hit[] {
   const hits: Hit[] = []
   stripComments(source).split('\n').forEach((text, index) => {
-    for (const [api, pattern] of ACCESS) if (pattern.test(text) && !hits.some(hit => hit.api === api && hit.line === index + 1)) hits.push({ api, line: index + 1 })
+    for (const [api, pattern] of ACCESS) for (const _match of Array.from(text.matchAll(new RegExp(pattern.source, 'g')))) hits.push({ api, line: index + 1 })
   })
   return hits
 }
@@ -235,14 +236,16 @@ const SENSITIVE_WORDS: Record<string, string> = {
   passcode: 'a one-time code grants access once',
 }
 
-/** A named compound that contains a sensitive word but is not sensitive, with the reason. Keep this list short. */
-const SENSITIVE_COMPOUND_EXCEPTIONS: Record<string, string> = {
-  trade_name: 'the public pesticide trade name from the shared catalogue, not a person or household name',
-  label_note: 'the public label note of a catalogue product, not a note a person wrote',
+/** Per file: a named compound that contains a sensitive word but is not sensitive there, with the reason. Keep this list short. */
+const SENSITIVE_COMPOUND_EXCEPTIONS: Record<string, Record<string, string>> = {
+  'lib/pesticide/catalogue.ts': {
+    trade_name: 'the public pesticide trade name from the shared catalogue, not a person or household name',
+    label_note: 'the public label note of a catalogue product, not a note a person wrote',
+  },
 }
 
-function sensitiveWordsIn(expression: string): string[] {
-  const withoutExceptions = Object.keys(SENSITIVE_COMPOUND_EXCEPTIONS).reduce((text, compound) => text.replace(new RegExp(`\\b${compound}\\b`, 'g'), ' '), expression)
+function sensitiveWordsIn(expression: string, file = ''): string[] {
+  const withoutExceptions = Object.keys(SENSITIVE_COMPOUND_EXCEPTIONS[file] ?? {}).reduce((text, compound) => text.replace(new RegExp(`\\b${compound}\\b`, 'g'), ' '), expression)
   const withoutType = withoutExceptions.replace(/\bsatisfies\b.*$/, '').replace(/'[^']*'/g, ' ')
   const identifiers = withoutType.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []
   const words = identifiers.flatMap(identifier => [
@@ -256,7 +259,7 @@ function sensitiveWordsIn(expression: string): string[] {
 
 interface AllowedFile {
   file: string
-  /** The exact number of lines that mention each API: any new mention (an alias, a helper, another call) fails until a person updates it. */
+  /** The exact number of matches (several can share a line) of each API: any new mention (an alias, a helper, another call) fails until a person updates it. */
   mentions: Partial<Record<Api, number>>
   /** The exact writes the file may make. keyConst names the `const` in that file whose literal is the key (or key prefix). */
   writes: Array<{ keyExpr: string; keyConst: string; storageKey: string; valueExpr: string; value: string; clearedWhen: string }>
@@ -335,6 +338,20 @@ const ALLOWED: AllowedFile[] = [
   },
 ]
 
+/**
+ * Known gap: the service worker. next.config.js wraps the app with @ducanh2912/next-pwa (worker generated into public/ at
+ * build, not in src). Read from next.config.js and the library's defaults (10.2.9, dist/index.js): with extendDefaultRuntimeCaching
+ * the four user rules (all NetworkOnly: the notification stream, /apps/, /api/, RSC requests) come first and every default rule
+ * stays, because the user rules reuse no default cache name. So the HTML document of every same-origin page outside /api/ and
+ * /apps/, signed-in pages with household and money data included, goes to the "pages" cache (NetworkFirst, 32 entries, 24 hours).
+ * Same-origin .json/.xml/.csv outside /api/ go to "static-data-assets" (24 hours), /_next/image responses (object-storage images
+ * included) to "next-image" (24 hours), cross-origin GETs (presigned object-storage links) to "cross-origin" (1 hour). Nothing in
+ * src deletes caches, unregisters the worker or sends Clear-Site-Data: sign-out clears nothing, and offline a cached page is served
+ * to whoever uses that browser profile next. NOT confirmed without a production build: the generated route order in sw.js, whether
+ * redirect responses overwrite cached pages, when expiry really purges, and that the app-router HTML embeds the RSC data.
+ */
+const SERVICE_WORKER_GAP = 'The generated service worker (next-pwa) keeps HTML pages of every same-origin route outside /api/ and /apps/ in the "pages" cache (NetworkFirst, 32 entries, 24 hours), including signed-in pages with household and money data; also .json/.xml/.csv (24 h), /_next/image responses (24 h) and cross-origin GETs (1 h). /api/ and RSC are NetworkOnly. Sign-out clears no cache, so offline a cached page is served to whoever uses the browser profile next. Not confirmed without a production build: route order in sw.js, redirect handling, real expiry.'
+
 /** The forms that may build a draft key (first argument of draftKey) and the callers allowed to hand fields to signInAgain. */
 const DRAFT_FORMS = ['bank', 'close', 'payout']
 const DRAFT_CALLERS: Array<{ file: string; fieldsExpr: string; sensitive: string[] }> = [
@@ -408,7 +425,7 @@ describe('browser storage: the real product tree', () => {
         const source = read(entry.file)
         const bodies = entry.storedTypes.map(name => typeBody(source, name))
         expect({ file: entry.file, missing: entry.storedTypes.filter((_name, index) => !bodies[index]) }).toEqual({ file: entry.file, missing: [] })
-        expect({ file: entry.file, sensitive: sensitiveWordsIn(bodies.join('\n')) }).toEqual({ file: entry.file, sensitive: entry.storedSensitive })
+        expect({ file: entry.file, sensitive: sensitiveWordsIn(bodies.join('\n'), entry.file) }).toEqual({ file: entry.file, sensitive: entry.storedSensitive })
       }
       expect({ file: entry.file, hasGap: Boolean(entry.knownGap) }).toEqual({ file: entry.file, hasGap: entry.storedSensitive.length > 0 })
     }
@@ -430,10 +447,26 @@ describe('browser storage: the real product tree', () => {
     expect(read(REAUTH_DRAFT)).toContain('{ at: Date.now(), user: userId, fields }')
   })
 
+  it('the service worker facts the known gap rests on still hold in next.config.js', () => {
+    const config = fs.readFileSync(path.resolve(SRC, '../next.config.js'), 'utf8')
+    const facts = {
+      wrapperPresent: /require\(["']@ducanh2912\/next-pwa["']\)/.test(config),
+      extendsDefaults: /extendDefaultRuntimeCaching:\s*true/.test(config),
+      noRuleNamesACache: !/cacheName/.test(config) && !/["']pages["']/.test(config),
+      fourNetworkOnlyRules: (config.match(/handler:\s*["']NetworkOnly["']/g) ?? []).length === 4,
+    }
+    // When one of these changes, re-read next.config.js and update SERVICE_WORKER_GAP, the header comment and docs/rules-and-limits.md.
+    expect({ facts, update: 'update SERVICE_WORKER_GAP, the header and docs/rules-and-limits.md' }).toEqual({
+      facts: { wrapperPresent: true, extendsDefaults: true, noRuleNamesACache: true, fourNetworkOnlyRules: true },
+      update: 'update SERVICE_WORKER_GAP, the header and docs/rules-and-limits.md',
+    })
+  })
+
   it('every known gap is printed', () => {
     const gaps = ALLOWED.filter(entry => entry.knownGap)
     expect(gaps.map(entry => entry.file)).toEqual([REAUTH_DRAFT, JOURNAL_QUEUE, DIAGNOSIS_QUEUE])
     for (const gap of gaps) console.warn(`WARNING browser storage known gap: ${gap.file}: ${gap.knownGap}`)
+    console.warn(`WARNING browser storage known gap: service worker (next.config.js): ${SERVICE_WORKER_GAP}`)
   })
 })
 
@@ -456,6 +489,14 @@ describe('browser storage scanner', () => {
     ["document.cookie = 'a=b'", 'cookie'],
   ])('catches %s', (source, api) => {
     expect(apis(source)).toContain(api)
+  })
+
+  it.each([
+    ["sessionStorage.getItem('a'); leakStore = [sessionStorage][0]"],
+    ["import { get } from 'idb-keyval'; import * as kv from 'idb-keyval'"],
+    ["sessionStorage.clear(); hand({ s: sessionStorage })"],
+  ])('counts every match on a line, so an evasion on a line that already mentions storage changes the count: %s', source => {
+    expect(scanSource(source)).toHaveLength(2)
   })
 
   it('reports the line', () => {
@@ -553,6 +594,12 @@ describe('browser storage scanner', () => {
 
   it.each(['payable_vnd', 'nationalId', 'idNumber', 'email', 'homeAddress', 'description', 'comment', 'memo', 'observation', 'performer', 'pin', 'otp', 'amountVnd'])('flags %s as sensitive', field => {
     expect(sensitiveWordsIn(`{ ${field} }`)).not.toEqual([])
+  })
+
+  it('an exception holds only in the file it was written for', () => {
+    expect(sensitiveWordsIn('{ trade_name, label_note }', 'lib/pesticide/catalogue.ts')).toEqual([])
+    expect(sensitiveWordsIn('{ trade_name, label_note }', 'lib/hooks/useOfflineSync.ts')).toEqual(['name', 'note'])
+    expect(sensitiveWordsIn('{ trade_name }')).toEqual(['name'])
   })
 
   it('flags sensitive words in a value, camel case included', () => {
