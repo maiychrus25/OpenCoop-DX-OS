@@ -78,7 +78,8 @@ export function buildTicketsUrl(filter: QueueFilter, cursor?: string | null): st
   return `/api/care/tickets?${params.toString()}`
 }
 
-const VN_DATE_TIME = new Intl.DateTimeFormat('vi-VN', {
+/** Exported so a test can read the zone option: without `timeZone` the formatter would follow the machine zone. */
+export const VN_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   timeZone: 'Asia/Ho_Chi_Minh',
   day: '2-digit',
   month: '2-digit',
@@ -86,7 +87,8 @@ const VN_DATE_TIME = new Intl.DateTimeFormat('vi-VN', {
   hour: '2-digit',
   minute: '2-digit',
   hour12: false,
-})
+}
+export const VN_DATE_TIME = new Intl.DateTimeFormat('vi-VN', VN_DATE_TIME_OPTIONS)
 
 /** Day and time in Vietnam time, whatever the browser's zone. Empty for a value that is not a date. */
 export function formatVnDateTime(iso: string): string {
