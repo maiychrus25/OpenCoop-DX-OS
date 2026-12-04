@@ -129,6 +129,11 @@ const APP_META_MAP: Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconNam
     {} as Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconName }>,
   )
 
+/** True when `page` is the catalogue route itself or a page under it (a household or lot detail). */
+function isRoutePage(routeHref: string, page: string | undefined): boolean {
+  return page !== undefined && (page === routeHref || page.startsWith(`${routeHref}/`))
+}
+
 function getRoleLabel(role: string): string {
   return isHumanRole(role) ? ROLE_LABELS[role] : role
 }
@@ -736,7 +741,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       : null
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
   const windows = useMemo(() => prefs.windows.filter(win => !isAppWindow(win.id) ||
-    (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => item.href === win.href)),
+    (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => isRoutePage(item.href, win.href))),
   ), [frameApps, noteNamespace, prefs.windows])
   const workspaceWindows = useMemo(() => {
     const visible = windows.filter((w) => w.workspace === prefs.workspace && !w.minimized)
@@ -757,8 +762,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     return app ? [app] : []
   }), ...runningApps]
 
+  // A page under a catalogue route (a household or lot detail) opens in that route's app window.
   const openCatalogRoute = useCallback((href: string) => {
-    const app = launcherApps.find(candidate => candidate.routes.some(item => item.href === href))
+    const under = (route: NavItem) => isRoutePage(route.href, href)
+    const app = launcherApps.find(candidate => candidate.routes.some(under))
     if (!app) return
     if (overlay === 'launcher') closeOverlay()
     if (href === pathname && subRouteTitle) {
@@ -768,7 +775,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const id = `app:${app.id}` as const
     const title = app.id === 'opentea' || app.id === 'assistant' || app.id.startsWith('plugin:')
       ? app.title
-      : app.routes.find(item => item.href === href)!.label
+      : (app.routes.find(item => item.href === href) ?? app.routes.find(under))!.label
     setPrefs(prev => {
       const existing = prev.windows.find(win => win.id === id)
       const z = Math.max(10, ...prev.windows.map(win => win.z)) + 1
@@ -1462,6 +1469,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       <SpotlightModal
         open={overlay === 'spotlight'}
         commands={commands}
+        searchRole={role === 'manager' || role === 'officer' ? role : undefined}
+        onOpenResult={openCatalogRoute}
         onClose={closeOverlay}
       />
 
