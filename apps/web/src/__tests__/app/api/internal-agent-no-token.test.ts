@@ -105,6 +105,22 @@ describe('the agent-origin routes without an agent token', () => {
     expect(created).toHaveBeenCalledWith(expect.objectContaining({ htxCode: 'TC', origin: 'agent' }))
   })
 
+  it('improvements: a good token reaches the use case', async () => {
+    improvement.mockResolvedValueOnce({ deduped: true })
+    const body = { week: '2026-11-30', kind: 'process', metric_key: 'm', title_vi: 'Tiêu đề', rationale_vi: 'Lý do', baseline: 1, evidence: {} }
+    const res = await send(postImprovement, { 'x-dxos-gateway': GATEWAY, authorization: 'Bearer good-tok' }, body)
+    expect(res.status).toBe(200)
+    expect(improvement).toHaveBeenCalledWith('TC', expect.objectContaining({ metric_key: 'm' }))
+  })
+
+  it('strategy plans: a good token reaches the use case', async () => {
+    strategy.mockResolvedValueOnce({ existing: true })
+    const body = { season: '2026-Q4', goals: [], priorities: [], initiatives: [] }
+    const res = await send(postStrategy, { 'x-dxos-gateway': GATEWAY, authorization: 'Bearer good-tok' }, body)
+    expect(res.status).toBe(200)
+    expect(strategy).toHaveBeenCalledWith('TC', expect.objectContaining({ season: '2026-Q4' }))
+  })
+
   it('app-builder spec: a good token reaches the service', async () => {
     proposeSpec.mockResolvedValueOnce('prop-2')
     const res = await send(postSpec, { 'x-dxos-gateway': GATEWAY, authorization: 'Bearer good-tok' }, {})
