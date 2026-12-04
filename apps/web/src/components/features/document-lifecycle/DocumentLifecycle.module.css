@@ -146,12 +146,25 @@
   align-items: flex-end;
 }
 
+/* Only the row form lets its fields share a line; in column layouts a field takes the full width. */
+.levelForm .field {
+  flex: 1 1 200px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  border-top: 1px solid var(--color-border-row);
+  padding-top: var(--spacing-3);
+  min-width: 0;
+}
+
 .field {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-1);
   min-width: 0;
-  flex: 1 1 200px;
   color: var(--color-ink-secondary);
   font-size: 0.875rem;
 }

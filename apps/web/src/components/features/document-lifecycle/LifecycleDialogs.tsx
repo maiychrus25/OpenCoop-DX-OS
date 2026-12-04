@@ -1,43 +1,58 @@
-// SPDX-FileCopyrightText: 2026 OpenTea Developers
 // SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 'use client'
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/Modal/Modal'
 import styles from './DocumentLifecycle.module.css'
-import { lifecycleApi, uploadToStorage, type CatalogDocument, type DocumentZone } from './lifecycle-api'
+import { lifecycleApi, LifecycleError, uploadToStorage, type CatalogDocument, type DocumentZone, type SpaceRow } from './lifecycle-api'
 import { errorMessage, ZONE_LABEL } from './lifecycle-copy'
 
+const FILE_NAME_MAX = 255
 const ZONES: DocumentZone[] = ['PROJECTS', 'AREAS', 'RESOURCES']
 
 interface UploadDialogProps {
-  /** Given: a new version of this document. Absent: a new document (title and zone are asked). */
+  /** Given: a new version of this document. Absent: a new document (title and zone are asked, or fixed by `space`). */
   document?: CatalogDocument
+  /** Given: the new document goes into this space; its zone is the space's zone. */
+  space?: SpaceRow
   onClose: () => void
   /** Called once the draft is stored and complete; the caller says so and reloads. */
   onDone: (documentId: string) => void
 }
 
-/** Creates a document if needed, then a draft version, uploads the file under the signed policy and completes it. Submitting for review is a separate action. */
-export function UploadDialog({ document, onClose, onDone }: UploadDialogProps) {
+/**
+ * Creates a document if needed, then a draft version, uploads the file under the signed policy and completes it. Submitting for review is
+ * a separate action. The created document id is kept, so a retry continues the same document and never creates a second one.
+ */
+export function UploadDialog({ document, space, onClose, onDone }: UploadDialogProps) {
   const [title, setTitle] = useState('')
   const [zone, setZone] = useState<DocumentZone>('AREAS')
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const heading = document ? `Tải bản mới lên: ${document.title}` : 'Tạo tài liệu mới'
+  const createdIdRef = useRef<string | null>(null)
+  const heading = document ? `Tải bản mới lên: ${document.title}` : space ? `Tạo tài liệu trong ${space.name}` : 'Tạo tài liệu mới'
+  const effectiveZone = space ? space.zone : zone
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!file) return
+    if (file.name.length > FILE_NAME_MAX) {
+      setError(`Tên tệp dài quá ${FILE_NAME_MAX} ký tự. Hãy đổi tên tệp rồi thử lại.`)
+      return
+    }
     setBusy(true)
     setError(null)
-    let documentId = document?.id ?? null
     let stage: 'create' | 'version' | 'upload' | 'complete' = 'create'
     try {
-      if (!documentId) documentId = (await lifecycleApi.createDocument({ title: title.trim(), zone })).id
+      if (!document && !createdIdRef.current) {
+        const spaceFields = space ? { space_id: space.id } : {}
+        createdIdRef.current = (await lifecycleApi.createDocument({ title: title.trim(), zone: effectiveZone, ...spaceFields })).id
+      }
+      const documentId = document?.id ?? createdIdRef.current!
       stage = 'version'
       const grant = await lifecycleApi.startVersion(documentId, { fileName: file.name, contentType: file.type || 'application/octet-stream' })
       stage = 'upload'
@@ -48,12 +63,15 @@ export function UploadDialog({ document, onClose, onDone }: UploadDialogProps) {
     } catch (err) {
       const message = errorMessage(err)
       if (stage === 'create') setError(message)
+      else if (!document) setError(`${message} Đã tạo tài liệu nhưng chưa có bản nháp. Bấm Tạo bản nháp để thử lại.`)
       else if (stage === 'version') setError(`${message} Tài liệu vẫn ở trạng thái cũ; thử lại.`)
       else setError(`${message} Bản nháp chưa hoàn tất; tải lại tệp để tạo bản mới.`)
     } finally {
       setBusy(false)
     }
   }
+
+  const createdAlready = createdIdRef.current !== null
 
   return (
     <Modal isOpen onClose={() => !busy && onClose()} title={heading}>
@@ -62,18 +80,22 @@ export function UploadDialog({ document, onClose, onDone }: UploadDialogProps) {
           <>
             <label className={styles.field}>
               <span>Tên tài liệu</span>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} disabled={busy} />
+              <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} disabled={busy || createdAlready} />
             </label>
-            <label className={styles.field}>
-              <span>Ngăn</span>
-              <select value={zone} onChange={(e) => setZone(e.target.value as DocumentZone)} disabled={busy}>
-                {ZONES.map((z) => <option key={z} value={z}>{ZONE_LABEL[z]}</option>)}
-              </select>
-            </label>
+            {space ? (
+              <p className={styles.muted}>Ngăn: {ZONE_LABEL[space.zone]} (theo không gian)</p>
+            ) : (
+              <label className={styles.field}>
+                <span>Ngăn</span>
+                <select value={zone} onChange={(e) => setZone(e.target.value as DocumentZone)} disabled={busy || createdAlready}>
+                  {ZONES.map((z) => <option key={z} value={z}>{ZONE_LABEL[z]}</option>)}
+                </select>
+              </label>
+            )}
           </>
         )}
         <label className={styles.field}>
-          <span>Tệp</span>
+          <span>Tệp (tối đa {FILE_NAME_MAX} ký tự tên)</span>
           <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={busy} />
         </label>
         {error && <p role="alert" className={styles.error}>{error}</p>}
@@ -88,14 +110,13 @@ export function UploadDialog({ document, onClose, onDone }: UploadDialogProps) {
 
 interface WithdrawDialogProps {
   document: CatalogDocument
-  note: string
+  busy: boolean
   onClose: () => void
   onConfirm: () => void
-  busy: boolean
 }
 
 /** Says what readers lose before the withdrawal is sent. */
-export function WithdrawDialog({ document, note, onClose, onConfirm, busy }: WithdrawDialogProps) {
+export function WithdrawDialog({ document, busy, onClose, onConfirm }: WithdrawDialogProps) {
   return (
     <Modal isOpen onClose={() => !busy && onClose()} title={`Rút khỏi công bố: ${document.title}`}>
       <div className={styles.dialogForm}>
@@ -103,10 +124,164 @@ export function WithdrawDialog({ document, note, onClose, onConfirm, busy }: Wit
           Sau khi rút, cán bộ và trợ lý không còn đọc được bản {document.current_version?.version_no ?? ''} đang công bố.
           Tài liệu vẫn giữ mọi phiên bản và có thể công bố lại bằng một lần công bố khác.
         </p>
-        {note && <p className={styles.muted}>Ghi chú: {note}</p>}
+        {document.classification === 'PUBLIC' && (
+          <p>Tài liệu này là Công khai: trang chứng nhận công khai của lô cũng sẽ không còn hiển thị tệp này.</p>
+        )}
         <div className={styles.dialogActions}>
           <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</Button>
           <Button variant="danger" type="button" onClick={onConfirm} isLoading={busy}>Rút khỏi công bố</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+interface CreateSpaceDialogProps {
+  onClose: () => void
+  onDone: () => void
+  notify: (tone: 'ok' | 'error', text: string) => void
+}
+
+/** Manager only. A project needs a due date (DUE_DATE_REQUIRED); an area does not. */
+export function CreateSpaceDialog({ onClose, onDone, notify }: CreateSpaceDialogProps) {
+  const [zone, setZone] = useState<'PROJECTS' | 'AREAS'>('PROJECTS')
+  const [name, setName] = useState('')
+  const [dueOn, setDueOn] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await lifecycleApi.createSpace({ zone, name: name.trim(), ...(zone === 'PROJECTS' && dueOn ? { due_on: dueOn } : {}) })
+      notify('ok', `Đã tạo ${zone === 'PROJECTS' ? 'dự án' : 'khu vực'} "${name.trim()}".`)
+      onDone()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal isOpen onClose={() => !busy && onClose()} title="Tạo không gian">
+      <form onSubmit={submit} className={styles.dialogForm}>
+        <label className={styles.field}>
+          <span>Loại</span>
+          <select value={zone} onChange={(e) => setZone(e.target.value as 'PROJECTS' | 'AREAS')} disabled={busy}>
+            <option value="PROJECTS">Dự án (có hạn, đóng được)</option>
+            <option value="AREAS">Khu vực (lâu dài)</option>
+          </select>
+        </label>
+        <label className={styles.field}>
+          <span>Tên</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} disabled={busy} />
+        </label>
+        {zone === 'PROJECTS' && (
+          <label className={styles.field}>
+            <span>Hạn</span>
+            <input type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} required disabled={busy} />
+          </label>
+        )}
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+        <div className={styles.dialogActions}>
+          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</Button>
+          <Button type="submit" disabled={!name.trim() || (zone === 'PROJECTS' && !dueOn)} isLoading={busy}>Tạo không gian</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+interface CloseSpaceDialogProps {
+  space: SpaceRow
+  /** The open documents of the space (every one needs a decision). */
+  documents: CatalogDocument[]
+  onClose: () => void
+  onDone: () => void
+  notify: (tone: 'ok' | 'error', text: string) => void
+}
+
+/** Manager only. One decision per open document, as the route requires; nothing is deleted. */
+export function CloseSpaceDialog({ space, documents, onClose, onDone, notify }: CloseSpaceDialogProps) {
+  const [decisions, setDecisions] = useState<Record<string, 'ARCHIVE' | 'DISCARD_REQUEST' | ''>>({})
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const complete = documents.every((document) => decisions[document.id])
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const list = documents.map((document) => ({ document_id: document.id, decision: decisions[document.id] as 'ARCHIVE' | 'DISCARD_REQUEST' }))
+      await lifecycleApi.closeSpace(space.id, list, note.trim() || null)
+      notify('ok', `Đã đóng không gian "${space.name}".`)
+      onDone()
+    } catch (err) {
+      if (err instanceof LifecycleError && err.code === 'DECISION_MISSING' && Array.isArray(err.details.missing)) {
+        const names = (err.details.missing as string[]).map((id) => documents.find((d) => d.id === id)?.title ?? 'tài liệu chưa rõ')
+        setError(`Còn thiếu quyết định cho: ${names.join(', ')}.`)
+      } else {
+        setError(errorMessage(err))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal isOpen onClose={() => !busy && onClose()} title={`Đóng dự án: ${space.name}`}>
+      <form onSubmit={submit} className={styles.dialogForm}>
+        <p>
+          Đóng dự án không xóa gì. Tài liệu chọn <strong>Lưu trữ</strong> chỉ còn để đọc và không công bố được.
+          Chọn <strong>Yêu cầu hủy</strong> thì chỉ ghi một sự kiện kiểm toán; tài liệu vẫn còn nguyên.
+          Sau khi đóng, không thêm được tài liệu hay bản mới vào dự án này.
+        </p>
+        {documents.length === 0 && <p className={styles.muted}>Dự án này chưa có tài liệu nào cần quyết định.</p>}
+        {documents.map((document) => (
+          <label key={document.id} className={styles.field}>
+            <span>{document.title}</span>
+            <select value={decisions[document.id] ?? ''} onChange={(e) => setDecisions((current) => ({ ...current, [document.id]: e.target.value as 'ARCHIVE' | 'DISCARD_REQUEST' | '' }))} disabled={busy} required>
+              <option value="" disabled>Chọn quyết định</option>
+              <option value="ARCHIVE">Lưu trữ</option>
+              <option value="DISCARD_REQUEST">Yêu cầu hủy</option>
+            </select>
+          </label>
+        ))}
+        <label className={styles.field}>
+          <span>Ghi chú</span>
+          <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} disabled={busy} />
+        </label>
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+        <div className={styles.dialogActions}>
+          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</Button>
+          <Button type="submit" variant="danger" disabled={!complete} isLoading={busy}>Đóng dự án</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+interface AdoptArchiveDialogProps {
+  fileName: string
+  busy: boolean
+  onClose: () => void
+  onConfirm: () => void
+}
+
+/** A file under Archives becomes an archived document: it is kept, and it cannot be published. */
+export function AdoptArchiveDialog({ fileName, busy, onClose, onConfirm }: AdoptArchiveDialogProps) {
+  return (
+    <Modal isOpen onClose={() => !busy && onClose()} title={`Nhận nuôi tệp lưu trữ: ${fileName}`}>
+      <div className={styles.dialogForm}>
+        <p>Tệp này nằm trong Archives. Khi nhận nuôi, tài liệu sẽ được lưu trữ và không thể công bố.</p>
+        <div className={styles.dialogActions}>
+          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</Button>
+          <Button type="button" onClick={onConfirm} isLoading={busy}>Nhận nuôi và lưu trữ</Button>
         </div>
       </div>
     </Modal>

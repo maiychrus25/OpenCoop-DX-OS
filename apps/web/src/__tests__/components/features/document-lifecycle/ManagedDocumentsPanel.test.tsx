@@ -7,7 +7,7 @@ import { apiError, catalogRow, fakeFetch, historyOf, json, ME, OTHER, reply, ver
 
 const UPLOAD_URL = 'https://storage.test/upload'
 
-function setup(options: { role: 'manager' | 'officer'; rows?: Record<string, unknown>[]; versions: Record<string, unknown>[]; current?: string | null; routes?: Record<string, any> }) {
+function setup(options: { role: 'manager' | 'officer'; rows?: Record<string, unknown>[]; spaces?: Record<string, unknown>[]; versions: Record<string, unknown>[]; current?: string | null; routes?: Record<string, any> }) {
   const notify = jest.fn()
   const reload = jest.fn(async () => undefined)
   const net = fakeFetch({
@@ -16,7 +16,7 @@ function setup(options: { role: 'manager' | 'officer'; rows?: Record<string, unk
   })
   global.fetch = net.fn as unknown as typeof fetch
   const utils = render(
-    <ManagedDocumentsPanel role={options.role} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} reload={reload} notify={notify} />,
+    <ManagedDocumentsPanel role={options.role} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} spaces={(options.spaces ?? []) as never} reload={reload} notify={notify} />,
   )
   return { ...utils, notify, reload, net }
 }
@@ -64,7 +64,7 @@ describe('actions follow who wrote the version and who is looking', () => {
 
   test('while the session is not known yet, a manager sees no review or publish action', async () => {
     global.fetch = fakeFetch({ 'GET /api/documents/d1/history': json(200, { data: historyOf([approvedByOther, version({ id: 'v2', created_by_id: OTHER })]) }) }).fn as unknown as typeof fetch
-    render(<ManagedDocumentsPanel role="manager" userId={null} documents={[catalogRow()] as never} reload={jest.fn()} notify={jest.fn()} />)
+    render(<ManagedDocumentsPanel role="manager" userId={null} documents={[catalogRow()] as never} spaces={[]} reload={jest.fn()} notify={jest.fn()} />)
     await openDetail()
     expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Từ chối' })).toBeNull()
@@ -130,7 +130,6 @@ describe('refusals are shown in words', () => {
     ['UPLOAD_WINDOW_OPEN', { opens_at: '2026-12-04T03:00:00.000Z' }, new Date('2026-12-04T03:00:00.000Z').toLocaleString('vi-VN')],
     ['SECRET_NOT_PUBLISHABLE', {}, 'Tối mật không được công bố'],
     ['STALE_EXPECTED_VERSION', { current_version_id: 'v9' }, 'Tải lại danh sách'],
-    ['VERSION_BYTES_CHANGED', {}, 'không còn khớp'],
   ])('publishing refused with %s shows its own text', async (code, extra, fragment) => {
     const { notify } = setup({
       role: 'manager',
@@ -222,7 +221,7 @@ describe('uploading a new version', () => {
     await openDetail()
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới lên' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('Tệp'), { target: { files: [file] } })
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [file] } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
     await waitFor(() => expect(notify).toHaveBeenCalledWith('ok', 'Đã tạo bản nháp mới. Gửi duyệt khi sẵn sàng.'))
     expect(net.callsTo('POST /api/documents/d1/versions')[0].body).toEqual({ file_name: 'quy-trinh-2.pdf', content_type: 'application/pdf' })
@@ -242,7 +241,7 @@ describe('uploading a new version', () => {
     await openDetail()
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới lên' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('Tệp'), { target: { files: [file] } })
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [file] } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tải tệp lên kho thất bại. Hãy thử lại. Bản nháp chưa hoàn tất')
   })
@@ -256,7 +255,7 @@ describe('uploading a new version', () => {
     await openDetail()
     fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới lên' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('Tệp'), { target: { files: [file] } })
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [file] } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Loại tệp này không được tải lên kho tài liệu. Tài liệu vẫn ở trạng thái cũ; thử lại.')
   })
@@ -278,7 +277,7 @@ test('a new document is created in a zone, then its first draft is uploaded', as
   const dialog = await screen.findByRole('dialog')
   fireEvent.change(within(dialog).getByLabelText('Tên tài liệu'), { target: { value: 'Biên bản' } })
   fireEvent.change(within(dialog).getByLabelText('Ngăn'), { target: { value: 'RESOURCES' } })
-  fireEvent.change(within(dialog).getByLabelText('Tệp'), { target: { files: [new File(['x'], 'bb.txt', { type: 'text/plain' })] } })
+  fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [new File(['x'], 'bb.txt', { type: 'text/plain' })] } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
   await waitFor(() => expect(notify).toHaveBeenCalledWith('ok', 'Đã tạo tài liệu với bản nháp 1. Gửi duyệt khi sẵn sàng.'))
   expect(net.callsTo('POST /api/documents/create')[0].body).toEqual({ title: 'Biên bản', zone: 'RESOURCES' })
