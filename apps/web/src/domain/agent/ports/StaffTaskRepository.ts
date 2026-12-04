@@ -7,6 +7,10 @@ import type { DataProvenance } from '../../shared/data-provenance'
 
 export type StaffTaskStatus = 'open' | 'in_progress' | 'done'
 
+/** Why a task changes hands (WP05-04): a fixed list, never free text, because the code lands in the append-only audit log. */
+export const HANDOVER_REASON_CODES = ['absence', 'workload', 'wrong_person', 'role_change', 'left_cooperative'] as const
+export type HandoverReasonCode = (typeof HANDOVER_REASON_CODES)[number]
+
 /** The business row a pilot step task is about; one open task per `(cooperative, step, subject)`. */
 export type TaskSubjectKind = 'settlement_period' | 'member_settlement' | 'fresh_leaf_ticket'
 export interface TaskSubject {
@@ -40,6 +44,10 @@ export interface StaffTask {
   goalKey: string | null
   /** Whether the content is real, synthetic or without enough evidence; null = not stated (never assumed real). */
   dataStatus: DataProvenance | null
+  /** The `staff.task.create` proposal that made the task (only the source link reads it); absent in older fixtures. */
+  proposalId?: string | null
+  /** The conversation of the task's care ticket, read only with care tickets on; a ticket task has no `sourceSessionId`. */
+  ticketSessionId?: string | null
 }
 
 export interface NewStaffTask {
@@ -97,16 +105,16 @@ export interface StaffTaskRepository {
   listUnfinishedUserTasks(htxCode: string, assigneeUserId?: string): Promise<StaffTask[]>
   /** One task of this cooperative, or null. */
   find(htxCode: string, id: string): Promise<StaffTask | null>
-  /** Moves to `in_progress` or `done`; null when the task is not of this cooperative, and a ConflictError for a forbidden move. `onlyAssignee` puts the owner check in the UPDATE itself (a ForbiddenError when the row is not that web user's, even if it changed hands after the caller looked). */
-  transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string): Promise<StaffTask | null>
-  /** Gives a task that is not done to another assignee; same null and ConflictError as `transition`. */
-  reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null>
+  /** Moves to `in_progress` or `done` (with `outcomeVi` stored on `done`); null when the task is not of this cooperative, and a ConflictError for a forbidden move. `onlyAssignee` puts the owner check in the UPDATE itself (a ForbiddenError when the row is not that web user's, even if it changed hands after the caller looked). */
+  transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string, outcomeVi?: string): Promise<StaffTask | null>
+  /** Gives a task that is not done to another assignee; same null and ConflictError as `transition`. `reasonCode` goes into the audit event. */
+  reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string, reasonCode?: HandoverReasonCode): Promise<StaffTask | null>
   /**
    * Gives the listed tasks of web user `fromUserId` that are still not done to `to`, in one transaction: the submission of each is cleared
    * and each writes the same `staff.task.reassigned` event as `reassign`. A task that is no longer `fromUserId`'s or is done by now is left
    * out of the answer; any other failure (a guard error) undoes the whole call (ConflictError).
    */
-  reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask[]>
+  reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string, reasonCode?: HandoverReasonCode): Promise<StaffTask[]>
   /**
    * The assignee (`owner`, in the UPDATE itself) hands an in-progress `needs_acceptance` task over for acceptance: sets `submitted_at` and
    * `outcome_vi`. Null for another cooperative; ForbiddenError when the row is not the owner's; ConflictError for a task that is not

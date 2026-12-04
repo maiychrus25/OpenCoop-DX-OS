@@ -548,6 +548,102 @@ maybe('staff tasks on a real Postgres', () => {
           expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([])
         }
       })
+
+      // WP05-04: the reason code is the only evidence of a handover in the audit log; the outcome is the evidence of a completion.
+      describe('evidence on handover and completion (WP05-04)', () => {
+        const members = [
+          { ref: 'user:a9', name: 'Kế toán mới', role: 'accountant' as const },
+          { ref: 'user:m1', name: 'Trưởng', role: 'manager' as const },
+          // an active member whose role cannot hold a pilot step S7 (an accountant's step)
+          { ref: 'user:o9', name: 'Cán bộ', role: 'officer' as const },
+        ]
+        // the row-level audit events of a task (trigger dxos_audit_row): what the log says about the row itself
+        const rowEventsOf = (id: string) =>
+          prisma.$queryRaw<{ op: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null }[]>`
+            SELECT op, old_data, new_data FROM audit.events WHERE table_name = 'staff_tasks' AND row_id = ${id} ORDER BY id`
+        const service = () => {
+          const { StaffTaskService } = require('@/application/agent/staff/StaffTaskService')
+          const directory = { usersStrict: async () => members, usersStrictWithRoles: async (_htx: string, roles: string[]) => members.filter((m) => roles.includes(m.role)) }
+          return new StaffTaskService(tasks, directory, { resolve: async () => ({ userIds: ['m1'], degraded: false }) })
+        }
+        const manager = { userId: 'm1', role: 'manager' as const, htxCode: HTX }
+
+        it('one reassignment writes its reason code in the same event and no free text; without a reason the event is as before', async () => {
+          const ref = `rsn${++seq}`
+          const a = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          const b = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          await tasks.reassign(HTX, a, TO, 'user:m1', 'workload')
+          await tasks.reassign(HTX, b, TO, 'user:m1')
+          expect(await eventsOf(a, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: a, reason_code: 'workload' } }])
+          expect(await eventsOf(b, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: b } }])
+          // no free text anywhere in the log for this task: the web event holds ids and the code, the row-level events hold no outcome text
+          for (const id of [a, b]) {
+            for (const e of await rowEventsOf(id)) {
+              for (const side of [e.old_data, e.new_data]) expect(side?.outcome_vi ?? null).toBeNull()
+            }
+          }
+        })
+
+        it('a bulk handover writes one event per task, each with the reason code', async () => {
+          const ref = `blk${++seq}`
+          const ids = [(await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id, await submittedTask(ref)]
+          const moved = await tasks.reassignMany(HTX, ref, ids, TO, 'user:m1', 'left_cooperative')
+          expect(moved).toHaveLength(2)
+          for (const id of ids) expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id, reason_code: 'left_cooperative' } }])
+        })
+
+        it('the outcome text is masked in the row-level audit event while the task row keeps it', async () => {
+          const ref = `red${++seq}`
+          const id = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          await tasks.transition(HTX, id, 'done', `user:${ref}`, ref, 'Khách Nguyễn Văn A đã nhận lại tiền')
+          expect(await tasks.find(HTX, id)).toMatchObject({ outcomeVi: 'Khách Nguyễn Văn A đã nhận lại tiền' })
+          const update = (await rowEventsOf(id)).filter((e) => e.op === 'UPDATE').pop()
+          expect(update?.new_data?.outcome_vi).toBe('<redacted>')
+          expect(JSON.stringify(await rowEventsOf(id))).not.toContain('Nguyễn')
+          // every other column of the event is still there
+          expect(update?.new_data).toMatchObject({ status: 'done', id })
+        })
+
+        it('done with an outcome stores it; done without one keeps what the column held', async () => {
+          const ref = `out${++seq}`
+          const withOutcome = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          const without = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          expect(await tasks.transition(HTX, withOutcome, 'done', `user:${ref}`, ref, 'Đã đối chiếu xong')).toMatchObject({ status: 'done', outcomeVi: 'Đã đối chiếu xong' })
+          expect(await tasks.transition(HTX, without, 'done', `user:${ref}`, ref)).toMatchObject({ status: 'done', outcomeVi: null })
+        })
+
+        it('no orphan after a handover: a non-member is refused with 0 rows changed, and a bulk handover leaves nothing with the leaver', async () => {
+          const ref = `leave${++seq}`
+          // pilot step S7: an accountant holds it, a manager accepts it
+          const ids = [(await makeStepTask({ assigneeRef: ref })).id, (await makeStepTask({ assigneeRef: ref })).id, await submittedTask(ref)]
+          await expect(service().reassign(manager, ids[0], 'user:ghost', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          await expect(service().reassignBulk(manager, `user:${ref}`, 'user:ghost', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          for (const id of ids) expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: ref })
+          const result = await service().reassignBulk(manager, `user:${ref}`, 'user:a9', 'left_cooperative')
+          expect(result.not_moved).toEqual([])
+          expect(await tasks.listUnfinishedUserTasks(HTX, ref)).toEqual([])
+          for (const id of ids) expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'a9' })
+        })
+
+        it('an active member whose role cannot hold the step is refused, alone and in bulk, with the task left where it was', async () => {
+          const ref = `role${++seq}`
+          const again = (await makeStepTask({ assigneeRef: ref })).id // S7: only an accountant holds it; o9 is an active officer of the directory
+          await expect(service().reassign(manager, again, 'user:o9', 'role_change')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          const result = await service().reassignBulk(manager, `user:${ref}`, 'user:o9', 'role_change')
+          expect(result.moved).toEqual([])
+          expect(result.not_moved).toEqual([{ task_id: again, title_vi: expect.any(String), reason: 'ROLE_CANNOT_HOLD' }])
+          expect(await tasks.find(HTX, again)).toMatchObject({ assigneeRef: ref })
+        })
+
+        it('a person who is not an active member is refused with 0 rows changed', async () => {
+          const ref = `ghost${++seq}`
+          const id = (await makeStepTask({ assigneeRef: ref })).id
+          await expect(service().reassign(manager, id, 'user:nobody', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          await expect(service().reassignBulk(manager, `user:${ref}`, 'user:nobody', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: ref })
+          expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([])
+        })
+      })
     })
 
     it('the trigger refuses an assignee change while the task is submitted, whoever writes it', async () => {
