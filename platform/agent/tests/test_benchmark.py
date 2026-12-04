@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Benchmark runner (contract C5): replay scores every suite, provider failures are recorded, the table has its format."""
+import re
 import pytest
 
 import benchmark
@@ -105,6 +106,7 @@ def test_an_unknown_cost_is_reported_as_unknown_not_zero():
     results = [SuiteResult("a7_assistant", [priced, unknown])]
     assert results[0].cost_usd is None
     section = benchmark.format_section(results, "2026-11-26", "openai", "mystery")
-    assert "| a7_assistant | 2 | 2 |" in section and "| không rõ |" in section
-    assert "| **Tổng** | 2 | 2 |" in section and section.rstrip().endswith("| không rõ |")
+    # The latency is real time, printed by format_section as `{:.1f}` (one decimal); everything else of each row is exact.
+    assert re.search(r"^\| a7_assistant \| 2 \| 2 \| \d+\.\d \| không rõ \|$", section, re.M)
+    assert re.search(r"^\| \*\*Tổng\*\* \| 2 \| 2 \| \d+\.\d \| không rõ \|$", section, re.M)
     assert benchmark._sum_costs([0.25, 0.5]) == 0.75
