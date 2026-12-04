@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03), `dq_quarantine_items` (hàng đợi cách ly chất lượng dữ liệu, WP17-01). `assessments` và `assessment_snapshots` (tự đánh giá HPDI-Mini, WP03-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `data_subject_requests` (sổ yêu cầu của chủ thể dữ liệu, WP22-04), `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03), `dq_quarantine_items` (hàng đợi cách ly chất lượng dữ liệu, WP17-01). `assessments` và `assessment_snapshots` (tự đánh giá HPDI-Mini, WP03-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -148,6 +148,34 @@ Khung Legal Hold sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một p
 `reason` và `metadata` chỉ ghi mã vụ việc, không ghi thông tin cá nhân, vì nhật ký kiểm toán giữ một bản sao không xóa được. Chỉ một kiểu UPDATE được phép: gỡ phong tỏa đang hiệu lực, mọi cột khác giữ nguyên (trigger `legal_holds_release_only`). Phong tỏa toàn HTX đúng là `('htx', '*')` (hai CHECK `legal_holds_htx_scope_check`, `legal_holds_wildcard_scope_check`).
 
 Chỉ mục từng phần `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`, không UNIQUE: hai vụ việc có thể cùng phong tỏa một phạm vi. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit`.
+
+### `data_subject_requests`
+**Schema:** `core`
+
+Sổ yêu cầu của chủ thể dữ liệu (WP22-04), sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một yêu cầu xem, xuất, sửa hoặc xóa dữ liệu. Sổ chỉ ghi quyết định, không xóa hay đổi dữ liệu của ai. Chỉ id và mã: không có văn bản tự do, không JSON, không số ngày.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | TEXT | PK | UUID do ứng dụng cấp |
+| htx_profile_id | TEXT | NOT NULL, FK `htx_profiles(id)` ON DELETE RESTRICT | HTX nhận yêu cầu |
+| kind | TEXT | NOT NULL, CHECK | `access`, `export`, `rectify`, `delete` |
+| subject_type | TEXT | NOT NULL, CHECK | `household`, `member_user`, `chat_customer` |
+| subject_id | TEXT | NOT NULL, CHECK không rỗng | Id hộ, id tài khoản, hoặc id phiên chat của người đó |
+| received_via | TEXT | NOT NULL, CHECK | `in_person`, `phone`, `written`, `online` |
+| status | TEXT | NOT NULL, default `received`, CHECK | `received`, `verified`, `on_hold`, `fulfilled`, `refused` |
+| identity_check | TEXT | NULL, CHECK | `id_document_seen`, `known_in_person`, `account_login`; null cho đến khi xác minh |
+| refusal_reason | TEXT | NULL, CHECK | `identity_not_verified`, `not_the_data_subject`, `legal_obligation_to_keep`, `duplicate_request`, `handled_outside_system`; có giá trị đúng khi `refused` |
+| legal_hold_id | TEXT | NULL, FK `legal_holds(id)` ON DELETE RESTRICT | Phong tỏa đang giữ yêu cầu; có giá trị đúng khi `on_hold` |
+| requested_by | TEXT | NOT NULL | Quản lý ghi nhận |
+| verified_by | TEXT | NULL | Quản lý xác minh |
+| decided_by | TEXT | NULL | Quản lý quyết định |
+| created_at | TIMESTAMP(3) | NOT NULL, default now | Thời điểm ghi nhận |
+| verified_at | TIMESTAMP(3) | NULL | Thời điểm xác minh |
+| decided_at | TIMESTAMP(3) | NULL | Thời điểm quyết định |
+
+Các CHECK nối cột có thể null với trạng thái: bộ ba `identity_check`/`verified_by`/`verified_at` cùng null hoặc cùng có; `received` chưa có `identity_check`; `verified`, `on_hold`, `fulfilled` đã có; `decided_by`/`decided_at` có đúng khi `fulfilled` hoặc `refused`; `refusal_reason` có đúng khi `refused`; `legal_hold_id` có đúng khi `on_hold`. Trigger `data_subject_requests_moves_only` chỉ cho bảy bước `received→verified`, `received→refused`, `verified→fulfilled`, `verified→refused`, `verified→on_hold`, `on_hold→fulfilled`, `on_hold→refused`, và giữ nguyên các cột nhận dạng (`id`, `htx_profile_id`, `kind`, `subject_type`, `subject_id`, `received_via`, `requested_by`, `created_at`) cùng bộ ba xác minh sau khi đã có; dòng không bao giờ bị xóa (`data_subject_requests_no_delete`, kèm chặn TRUNCATE).
+
+Chỉ mục duy nhất từng phần `dsr_one_open_per_subject_idx` trên `(htx_profile_id, kind, subject_type, subject_id) WHERE status IN ('received','verified','on_hold')`: mỗi người một yêu cầu mở cho mỗi loại; `dsr_list_idx` cho danh sách mới nhất trước. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit` (không cần che vì không có văn bản).
 
 ### `step_owners`
 **Schema:** `core`
