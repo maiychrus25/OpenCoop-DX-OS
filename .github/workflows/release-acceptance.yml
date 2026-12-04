@@ -223,8 +223,9 @@ jobs:
         run: bash platform/tests/release-acceptance.sh 2>&1 | tee "$RUNNER_TEMP/probe-output.txt"
 
       # README "Triển khai một bản phát hành": the four kcadm commands as written, run after the probes (the "no users" probe needs an
-      # empty realm). kcadm asks for each password on stdin, so it is piped in; -T because there is no terminal. The password is
-      # random, masked, kept in secrets.txt for the scrub, and handed to the browser spec through RELEASE_E2E_PASSWORD.
+      # empty realm). kcadm asks for each password on stdin, so it is piped in; -T because there is no terminal. Here both
+      # passwords are printed inside the container, not piped from the runner (issue #254), so this step does not prove that the README's
+      # host-piped form works. The password is random, masked, kept in secrets.txt for the scrub, and handed to the browser spec through RELEASE_E2E_PASSWORD.
       - name: Create the first platform admin with the README kcadm steps
         shell: bash
         run: |
