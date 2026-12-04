@@ -4,6 +4,8 @@
 
 import fs from 'fs'
 import path from 'path'
+import { APPROVER_ROLES } from '@/application/agent/action-catalog'
+import { isDocumentStaff } from '@/domain/document/document-lifecycle'
 import { EXPORT_CALLER_ROLES, canRoleExportRecord, datasetLevel, type ExportCallerRole } from '@/domain/export/tenant-export-bundle'
 
 // WP22-04: every route under app/api that hands out a file (a download, a CSV, a signed link, a redirect to one) is on this exact list
@@ -20,6 +22,8 @@ interface FileRoute {
   callers: readonly Caller[]
   /** The route sends everything through the export module (`planSubjectExport`), which decides by level; no gap is possible. */
   throughExportModule?: true
+  /** For a route with several handlers: the text between these two markers is the handler that hands out the file. */
+  scope?: [from: string, to: string]
   knownGap?: string
 }
 
@@ -29,22 +33,29 @@ const FILE_ROUTES: Record<string, FileRoute> = {
   'app-store/apps/[id]/screenshots/[position]': { dataset: 'app_store_screenshot', callers: ['manager'], knownGap: 'manager reads catalogue screenshots; the dataset is not in the table, so it counts as CONFIDENTIAL (it holds no cooperative data)' },
   'assessments/hpdi-mini/snapshots/[id]/export.csv': { dataset: 'hpdi_mini_snapshot', callers: ['manager'], knownGap: 'manager downloads a self-assessment snapshot CSV; the dataset is not in the table, so it counts as CONFIDENTIAL' },
   'certificates/[id]/file': { dataset: 'htx_certificate_file', callers: ['manager', 'officer'], knownGap: 'manager and officer open a certificate file by a redirect to a signed link; the route checks the document label (a secret file is for the manager only) but the dataset is not in the table, so it counts as CONFIDENTIAL' },
+  'diagnosis': { dataset: 'disease_photo', callers: ['farmer'], knownGap: 'POST uploads a field photo and answers with a signed link to it (CONFIDENTIAL); farmer only, own cooperative' },
   'data-subject-requests/[id]/export': { dataset: 'household', callers: ['manager'], throughExportModule: true },
+  'documents/[id]/versions/[vid]/url': { dataset: 'managed_document', callers: ['officer', 'manager'], knownGap: 'officer and manager get a 15 minute signed link to a version of a managed document; the route checks state, scan and the level of that document (an officer up to CONFIDENTIAL, a manager up to SECRET) but the dataset is not in the table, so it counts as CONFIDENTIAL' },
+  'documents/url': { dataset: 'managed_document', callers: ['officer', 'manager'], knownGap: 'officer and manager get a signed link to any document key of the cooperative; the document label decides who may be signed (secret only for the manager) but the dataset is not in the table, so it counts as CONFIDENTIAL' },
   'input-advances/export.csv': { dataset: 'input_advance', callers: ['manager', 'accountant'], knownGap: 'manager and accountant download every input advance of the cooperative with household names (CONFIDENTIAL), up to 20000 rows' },
   'internal/app-core/[appId]/files/content': { dataset: 'unlabelled_file', callers: ['service'], knownGap: 'an app with the files permission reads the bytes of its own clean files (a file without a label is CONFIDENTIAL)' },
   'internal/app-core/[appId]/files/download-url': { dataset: 'unlabelled_file', callers: ['service'], knownGap: 'an app with the files permission gets a signed link to its own clean files (a file without a label is CONFIDENTIAL)' },
   'internal/telegram/media': { dataset: 'app_build_file', callers: ['service'], knownGap: 'the Telegram relay reads app build screenshots and the bulletin as audio; neither dataset is in the table, so they count as CONFIDENTIAL (the bulletin is already published)' },
-  'journal': { dataset: 'journal_photo', callers: ['farmer', 'officer', 'manager'], knownGap: 'GET lists journal entries with a 1 hour signed link to each photo (CONFIDENTIAL); a farmer sees only the own household, an officer and a manager any household of the cooperative; the Hasura gateway read decides the rows and a photo labelled secret is not signed for the other roles' },
+  'journal': { dataset: 'journal_photo', callers: ['farmer', 'officer', 'manager', 'accountant', 'platform_admin'], scope: ['async function getJournalEntries', 'async function postJournalEntry'], knownGap: 'GET lists journal entries with a 1 hour signed link to each photo (CONFIDENTIAL). The route admits any signed-in role (auth() only, no role check); the rows are limited by the Hasura gateway read for that role, which is not verified here. A farmer is pinned to the own household by the route; a photo labelled secret is not signed for the other roles; a role with no cooperative code gets no link' },
   'leaf-tickets/export.csv': { dataset: 'leaf_ticket', callers: ['manager', 'accountant'], knownGap: 'manager and accountant download every leaf ticket of the cooperative with household names (CONFIDENTIAL), up to 20000 rows' },
   'lineage/bundle': { dataset: 'lot_evidence_bundle', callers: ['manager', 'officer'], knownGap: 'manager and officer download a signed evidence bundle of a lot meant for outsiders (names hidden as on the public page); the dataset is not in the table, so it counts as CONFIDENTIAL' },
   'lot/[lot_code]/certificate': { dataset: 'public_certificate', callers: ['public'] },
   'lots/[id]/export-qr': { dataset: 'public_lot_trace', callers: ['manager', 'officer'] },
   'officer/diseases': { dataset: 'disease_photo', callers: ['officer'], knownGap: 'officer lists pending disease reports with a signed link to each photo (CONFIDENTIAL)' },
+  'parcels/[id]/latest-photo': { dataset: 'disease_photo', callers: ['farmer', 'officer', 'manager', 'accountant'], knownGap: 'any role of the cooperative gets a signed link to the latest disease photo of any parcel of the cooperative (TenantGuard checks the cooperative only, not the household), through GetParcelPhotoUseCase' },
+  'platform/disease-dataset': { dataset: 'disease_photo', callers: ['platform_admin'], knownGap: 'platform admin reads a manifest of signed field-photo links from consenting cooperatives, for model training (CONFIDENTIAL)' },
   'reports/season.csv': { dataset: 'season_report', callers: ['manager', 'accountant'], knownGap: 'manager and accountant download a season report section (totals and rows per household where the section has them); the dataset is not in the table, so it counts as CONFIDENTIAL' },
 }
 
 // A route that matches the detector and is not a data export, with the reason.
 const NOT_A_DATA_EXPORT: Record<string, string> = {
+  certificates: 'imports CertificateUseCases, which also holds the CertificateFileUrl signer; this route only lists and creates certificates and signs nothing',
+  'certificates/[id]/revoke': 'imports CertificateUseCases, which also holds the CertificateFileUrl signer; this route only revokes and signs nothing',
   tts: 'speech synthesised from the text the caller sends; no stored data leaves',
 }
 
@@ -60,10 +71,71 @@ export function handsOutAFile(routeDir: string, source: string): boolean {
   )
 }
 
+const SRC = path.join(__dirname, '../..')
+// A signer: the storage ports' presign methods, the document lifecycle's versionUrl, and the `presignedUrl` an upload answers with.
+// signableDocumentKeys and signableTrace are label filters that decide which keys may be signed; they sign nothing themselves.
+const SIGNER_CALL = /\.(?:getPresignedUrl|generateDownloadUrl|createDownloadUrl|downloadUrl|versionUrl|presignedGetObject)\(|\.presignedUrl\b/
+
+function resolveImport(from: string, spec: string): string | null {
+  const base = spec.startsWith('@/') ? path.join(SRC, spec.slice(2)) : spec.startsWith('.') ? path.resolve(path.dirname(from), spec) : null
+  if (!base) return null
+  for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) if (fs.existsSync(candidate)) return candidate
+  return null
+}
+
+const signs = (file: string) => SIGNER_CALL.test(stripComments(fs.readFileSync(file, 'utf8')))
+
+/**
+ * True when the route, or an application or lib file it imports directly, calls a signer. Infrastructure is not followed (a route that
+ * only builds an adapter does not sign) and neither is a second hop (that would reach every agent route through the chat tools): a use
+ * case or helper that signs for a route is one the route imports itself.
+ */
+export function reachesASigner(file: string): boolean {
+  if (signs(file)) return true
+  const code = stripComments(fs.readFileSync(file, 'utf8'))
+  return Array.from(code.matchAll(/(?:from|import\()\s*['"]([^'"]+)['"]/g), (m) => m[1])
+    .filter((spec) => spec.startsWith('.') || /^@\/(application|lib)\//.test(spec))
+    .map((spec) => resolveImport(file, spec))
+    .some((resolved) => resolved !== null && signs(resolved))
+}
+
 function gapCallers(entry: FileRoute): Caller[] {
   if (entry.throughExportModule) return []
   const level = datasetLevel(entry.dataset)
   return entry.callers.filter((caller) => (caller === 'public' || caller === 'service' ? level !== 'PUBLIC' : !canRoleExportRecord(caller, level, false)))
+}
+
+const TENANT_ROLES: Caller[] = ['farmer', 'officer', 'manager', 'accountant']
+const sorted = (callers: readonly string[]) => Array.from(new Set(callers)).sort() as Caller[]
+
+/**
+ * Whom a route's guard admits, read from its text: the roles of requireRole, the named guards, or the full chain of `role !== 'x'`
+ * tests (every literal is a role let through). Anything it cannot read is 'unreadable', which never equals a list. A guard that is
+ * widened or narrowed changes this set and fails the list.
+ */
+export function admittedCallers(source: string): Caller[] | ['unreadable'] {
+  const code = stripComments(source)
+  const requireRole = code.match(/requireRole\(\s*\w+\s*,([^)]*)\)/)
+  if (requireRole) return sorted(Array.from(requireRole[1].matchAll(/'(\w+)'/g), (m) => m[1]))
+  if (/requirePlatformAdmin\(/.test(code)) return ['platform_admin']
+  if (/requireManagerSession\(/.test(code)) return ['manager']
+  if (/isApproverRole\(/.test(code)) return sorted(APPROVER_ROLES)
+  if (/requireAppCaller\(|requireTelegramCaller\(/.test(code)) return ['service']
+  if (/!==\s*'\w+'\s*\|\|/.test(code)) return ['unreadable']
+  const denied = Array.from(code.matchAll(/\brole\s*!==\s*'(\w+)'/g), (m) => m[1])
+  if (denied.length > 0) return sorted(denied)
+  // The route only signs in; the service of the document lifecycle then admits staff (asserted below).
+  if (/\.versionUrl\(/.test(code)) return sorted(EXPORT_CALLER_ROLES.filter((role) => isDocumentStaff(role)))
+  if (/requireTenant\(/.test(code)) return sorted(TENANT_ROLES)
+  if (/\bauth\(\)/.test(code)) return sorted(EXPORT_CALLER_ROLES)
+  return ['public']
+}
+
+const scoped = (source: string, scope?: [string, string]) => {
+  if (!scope) return source
+  const from = source.indexOf(scope[0])
+  const to = source.indexOf(scope[1], from)
+  return from >= 0 && to > from ? source.slice(from, to) : ''
 }
 
 const ROOT = path.join(__dirname, '../../app/api')
@@ -75,7 +147,7 @@ function routeFiles(dir = ROOT): string[] {
   })
 }
 const dirOf = (file: string) => path.relative(ROOT, path.dirname(file)).split(path.sep).join('/')
-const found = routeFiles().map((file) => ({ dir: dirOf(file), source: fs.readFileSync(file, 'utf8') })).filter((r) => handsOutAFile(r.dir, r.source))
+const found = routeFiles().map((file) => ({ file, dir: dirOf(file), source: fs.readFileSync(file, 'utf8') })).filter((r) => handsOutAFile(r.dir, r.source) || reachesASigner(r.file))
 
 describe('every route that hands out a file', () => {
   it('is on the exact list, or is exempt with a reason', () => {
@@ -94,6 +166,16 @@ describe('every route that hands out a file', () => {
     expect(handsOutAFile('farm/households', "return NextResponse.json({ data })")).toBe(false)
     expect(handsOutAFile('x', "return new NextResponse(null, { status: 204 })")).toBe(false)
     expect(handsOutAFile('x', "// Content-Disposition in a comment only\nreturn NextResponse.json({})")).toBe(false)
+  })
+
+  it('the detector finds a route that signs through a use case it imports, and not one that only builds an adapter', () => {
+    const route = (dir: string) => path.join(ROOT, dir, 'route.ts')
+    expect(reachesASigner(route('parcels/[id]/latest-photo'))).toBe(true)
+    expect(reachesASigner(route('diagnosis'))).toBe(true)
+    expect(reachesASigner(route('platform/disease-dataset'))).toBe(true)
+    expect(reachesASigner(route('documents/url'))).toBe(true)
+    expect(reachesASigner(route('data-subject-requests'))).toBe(false)
+    expect(reachesASigner(route('farm/households/[id]'))).toBe(false)
   })
 
   it('the detector sees each way of handing out a file', () => {
@@ -119,30 +201,34 @@ describe('every route that hands out a file', () => {
     expect(wrong).toEqual([])
   })
 
-  it('a guard named on the list is still in the route (a changed guard fails here)', () => {
-    const roleGuards: Record<string, RegExp[]> = {
-      'agent/app-requests/[id]/files/[name]': [/requireManagerSession\(/],
-      'agent/proposals/[id]/evidence-file': [/isApproverRole\(/],
-      'app-store/apps/[id]/screenshots/[position]': [/role !== 'manager'/],
-      'assessments/hpdi-mini/snapshots/[id]/export.csv': [/requireRole\(tenant, 'manager'\)/],
-      'certificates/[id]/file': [/requireRole\(tenant, 'officer', 'manager'\)/],
-      'data-subject-requests/[id]/export': [/requireRole\(tenant, 'manager'\)/],
-      'input-advances/export.csv': [/requireRole\(tenant, 'manager', 'accountant'\)/],
-      'internal/app-core/[appId]/files/content': [/requireAppCaller\(/],
-      'internal/app-core/[appId]/files/download-url': [/requireAppCaller\(/],
-      'internal/telegram/media': [/requireTelegramCaller\(/],
-      'journal': [/role === 'farmer'/],
-      'officer/diseases': [/session\.user\.role !== 'officer'/],
-      'leaf-tickets/export.csv': [/requireRole\(tenant, 'manager', 'accountant'\)/],
-      'lineage/bundle': [/tenant\.role !== 'manager' && tenant\.role !== 'officer'/],
-      'lot/[lot_code]/certificate': [/^(?![\s\S]*requireTenant)/],
-      'lots/[id]/export-qr': [/role !== 'officer' && role !== 'manager'/],
-      'reports/season.csv': [/requireRole\(tenant, 'manager', 'accountant'\)/],
-    }
-    expect(Object.keys(roleGuards).sort()).toEqual(Object.keys(FILE_ROUTES).sort())
-    for (const [route, patterns] of Object.entries(roleGuards)) {
-      const source = stripComments(found.find((r) => r.dir === route)!.source)
-      for (const pattern of patterns) expect({ route, ok: pattern.test(source) }).toEqual({ route, ok: true })
+  it('what the guard admits is what the entry says (a widened or narrowed guard fails here)', () => {
+    const wrong = Object.entries(FILE_ROUTES).map(([route, entry]) => ({
+      route,
+      admits: admittedCallers(scoped(found.find((r) => r.dir === route)!.source, entry.scope)),
+      says: sorted(entry.callers),
+    })).filter((r) => JSON.stringify(r.admits) !== JSON.stringify(r.says))
+    expect(wrong).toEqual([])
+  })
+
+  it('admittedCallers reads each kind of guard, and a widened guard is a different set', () => {
+    expect(admittedCallers("requireRole(tenant, 'manager', 'accountant')")).toEqual(['accountant', 'manager'])
+    expect(admittedCallers("if (tenant.role !== 'manager' && tenant.role !== 'officer') return")).toEqual(['manager', 'officer'])
+    expect(admittedCallers("if (tenant.role !== 'manager' && tenant.role !== 'officer' && tenant.role !== 'farmer') return")).toEqual(['farmer', 'manager', 'officer'])
+    expect(admittedCallers("if (role !== 'manager' || role !== 'officer') return")).toEqual(['unreadable'])
+    expect(admittedCallers('await requireTenant()')).toEqual(['accountant', 'farmer', 'manager', 'officer'])
+    expect(admittedCallers('const s = await auth()')).toEqual([...EXPORT_CALLER_ROLES].sort())
+    expect(admittedCallers('return NextResponse.json({})')).toEqual(['public'])
+  })
+
+  it('the document version link is for staff because the service says so, before it signs', () => {
+    const service = fs.readFileSync(path.join(SRC, 'application/document/document-lifecycle.service.ts'), 'utf8')
+    expect(/async versionUrl\([^)]*\) \{\s*this\.assertStaff\(actor\)/.test(service)).toBe(true)
+    expect(EXPORT_CALLER_ROLES.filter((role) => isDocumentStaff(role))).toEqual(['manager', 'officer'])
+  })
+
+  it('an exempt route does not use the signer its imports hold', () => {
+    for (const route of ['certificates', 'certificates/[id]/revoke']) {
+      expect({ route, uses: /CertificateFileUrl/.test(found.find((r) => r.dir === route)!.source) }).toEqual({ route, uses: false })
     }
   })
 
