@@ -103,15 +103,16 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
   }
 
   /**
-   * A run counts once: running and fresh -> its reservation (`reserved`); finished with a cost -> that cost (`spent`);
-   * finished with an unknown cost and no stored cost -> its reservation for the rest of the month (a cost that is stored counts in `spent`, never also here) (`reserved`, never `spent`, so no screen shows an invented
-   * figure; a run that started on the internal model has none stored, hence the COALESCE); finished internal -> nothing.
+   * A run counts once: running and fresh -> exactly its stored reservation (`reserved`; an internal-model run stores none and counts nothing);
+   * finished with a cost -> that cost (`spent`); finished with an unknown cost and no stored cost -> its reservation for the rest of the month,
+   * `COALESCE`d to the default because a run that started internal and ended with a paid call has none stored (`reserved`, never `spent`, so no
+   * screen shows an invented figure); finished internal -> nothing. The default applies to that finished arm only, never to a running run.
    */
   async spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend> {
     const rows = await prisma.$queryRaw<{ spent: number; reserved: number }[]>`
       SELECT
         COALESCE(SUM(cost_estimate) FILTER (WHERE status <> 'running'), 0)::float8 AS spent,
-        COALESCE(SUM(COALESCE(reserved_usd, ${RUN_RESERVE_USD}::numeric)) FILTER (
+        COALESCE(SUM(CASE WHEN status = 'running' THEN reserved_usd ELSE COALESCE(reserved_usd, ${RUN_RESERVE_USD}::numeric) END) FILTER (
           WHERE (status = 'running' AND started_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}::int))
              OR (status <> 'running' AND cost_status = 'unknown' AND cost_estimate IS NULL)
         ), 0)::float8 AS reserved
