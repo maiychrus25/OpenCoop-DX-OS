@@ -140,7 +140,10 @@ function NodeSettings({ node, onChange }: { node: WorkflowNode; onChange: (node:
   )
 }
 
-export function WorkflowEditor({ storageKey }: { storageKey: string }) {
+const WORKFLOW_DRAFT_PREFIX = 'dxos:workflow-draft:v1:'
+
+export function WorkflowEditor({ scope }: { scope: string }) {
+  const storageKey = `${WORKFLOW_DRAFT_PREFIX}${scope}`
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [ready, setReady] = useState(false)
   const [selectedId, setSelectedId] = useState('')
