@@ -34,6 +34,8 @@ describe('C1: every source names the tables of one pack', () => {
     'payable.open_total_vnd@1': 'app_tea', 'settlement.period_total_vnd@1': 'app_tea', 'settlement.close_to_paid_hours@1': 'app_tea',
     'settlement.line_first_pass_rate@1': 'app_tea', 'period_closed_on_time_rate@1': 'app_tea', 'northstar.settlement_line_ok_rate@1': 'app_tea',
     'ai.proposal_approval_rate@1': 'platform',
+    // Wave 5 S7: the three agent definitions read only `platform` tables (agent_proposals, agent_runs).
+    'ai.proposal_approval_rate@2': 'platform', 'ai.execution_success_rate@1': 'platform', 'ai.cost_per_outcome@1': 'platform',
   }
 
   it('pins one pack for every active entry and no other', () => {
@@ -101,6 +103,10 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
     periodsClosedSince: async () => [closing],
     agentEnabled: async () => true,
     humanDecisions: async (_h, from, to) => { asked.push(`decisions:${from.toISOString()}|${to.toISOString()}`); return { decided: proposals.length, approved: proposals.filter((p) => p.status !== 'rejected').length } },
+    // The fixture has no agent proposals or runs: these three return the literals the three pins below are worked out from by hand.
+    agentDecisions: async () => ({ decided: 12, approved: 9 }),
+    agentExecutions: async () => ({ run: 8, ok: 5 }),
+    agentCostAndOutcomes: async () => ({ costUsd: '2.0000', unknownCostRuns: 0, achieved: 3 }),
   }
   const AS_OF = new Date(G.as_of)
   const DAY = { from: '2026-11-20', to: '2026-11-20' }
@@ -111,7 +117,7 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
   // One case per active entry: who reads, the scope and the window, and the value pinned by hand or by the fixture.
   // Hand arithmetic where the fixture has no single number: period_closed_on_time_rate@1 of P1 (last day 2026-11-15, K = 3): deadline
   // 2026-11-15 00:00+07 + 4 days = 2026-11-18T17:00Z; P1 closed 2026-11-16T03:00Z is before it, so 1 on time of 1 period = 1.0000.
-  const CASES: { id: string; role: MetricRole; scope: string; period: { from: string; to: string } | null; state: 'ok' | 'na'; value: string | null }[] = [
+  const CASES: { id: string; version?: number; role: MetricRole; scope: string; period: { from: string; to: string } | null; state: 'ok' | 'na'; value: string | null }[] = [
     { id: 'leaf.net_kg', role: 'manager', scope: 'htx', period: DAY, state: 'ok', value: E['leaf_day_2026-11-20'].net_kg },
     { id: 'leaf.amount_vnd', role: 'manager', scope: 'htx', period: DAY, state: 'ok', value: String(E['leaf_day_2026-11-20'].amount_vnd) },
     { id: 'ticket.void_rate', role: 'manager', scope: 'htx', period: { from: G.period.date_from, to: G.period.date_to }, state: 'ok', value: '0.1429' }, // 1 of 7
@@ -123,17 +129,21 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
     { id: 'period_closed_on_time_rate', role: 'manager', scope: 'htx', period: P15, state: 'ok', value: '1.0000' },
     { id: 'northstar.settlement_line_ok_rate', role: 'manager', scope: 'period:P1', period: null, state: 'na', value: null }, // D_ext missing, never a rate
     { id: 'ai.proposal_approval_rate', role: 'manager', scope: 'htx', period: null, state: 'ok', value: '0.6667' }, // 4 of 6
+    // Wave 5 S7, by hand from the three literals of the fake source: 9 of 12 = 0.75; 5 of 8 = 0.625; 2.0000 USD over 3 achieved = 0.66666..., half up at four decimals = 0.6667.
+    { id: 'ai.proposal_approval_rate', version: 2, role: 'manager', scope: 'htx', period: null, state: 'ok', value: '0.7500' },
+    { id: 'ai.execution_success_rate', role: 'manager', scope: 'htx', period: null, state: 'ok', value: '0.6250' },
+    { id: 'ai.cost_per_outcome', role: 'manager', scope: 'htx', period: null, state: 'ok', value: '0.6667' },
   ]
-  const readCase = (c: (typeof CASES)[number]) => new MetricReader(source).read({ htxProfileId: 'syn-htx', role: c.role }, c.id, 1, c.scope, c.period, AS_OF, 'synthetic')
+  const readCase = (c: (typeof CASES)[number]) => new MetricReader(source).read({ htxProfileId: 'syn-htx', role: c.role }, c.id, c.version ?? 1, c.scope, c.period, AS_OF, 'synthetic')
   let readings: { c: (typeof CASES)[number]; r: MetricReading }[]
   beforeAll(async () => { readings = await Promise.all(CASES.map(async (c) => ({ c, r: await readCase(c) }))) })
 
   describe('C3: unit and currency', () => {
-    it('the unit of every entry is one of VND, kg, ratio, hours', () => {
-      for (const m of METRIC_CATALOG) expect(['VND', 'kg', 'ratio', 'hours']).toContain(m.unit)
+    it('the unit of every entry is one of VND, kg, ratio, hours, USD', () => {
+      for (const m of METRIC_CATALOG) expect(['VND', 'kg', 'ratio', 'hours', 'USD']).toContain(m.unit)
     })
 
-    const FORMAT: Record<string, RegExp> = { VND: /^-?\d+$/, kg: /^\d+\.\d$/, ratio: /^\d\.\d{4}$/, hours: /^-?\d+\.\d$/ }
+    const FORMAT: Record<string, RegExp> = { VND: /^-?\d+$/, kg: /^\d+\.\d$/, ratio: /^\d\.\d{4}$/, hours: /^-?\d+\.\d$/, USD: /^\d+\.\d{4}$/ }
     it('every ok reading on the golden fixture matches the format of its unit, and every unit is exercised', () => {
       const units = new Set<string>()
       for (const { c, r } of readings.filter((x) => x.c.state === 'ok')) {
@@ -142,7 +152,18 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
         expect({ id: c.id, value: r.value }).toEqual({ id: c.id, value: expect.stringMatching(FORMAT[unit]) })
         units.add(unit)
       }
-      expect(Array.from(units).sort()).toEqual(['VND', 'hours', 'kg', 'ratio'])
+      expect(Array.from(units).sort()).toEqual(['USD', 'VND', 'hours', 'kg', 'ratio'])
+    })
+
+    // Product change that turns this red: a USD figure shown with a float, with other than four fraction digits, or negative.
+    it('USD is decimal text with exactly four fraction digits and never negative: the division rounds half up and never goes through a float', async () => {
+      const cost = (costUsd: string, achieved: number) => new MetricReader({ ...source, agentCostAndOutcomes: async () => ({ costUsd, unknownCostRuns: 0, achieved }) })
+        .read({ htxProfileId: 'syn-htx', role: 'manager' }, 'ai.cost_per_outcome', 1, 'htx', null, AS_OF, 'synthetic')
+      for (const [sum, n, want] of [['0.0000', 1, '0.0000'], ['0.0001', 2, '0.0001'], ['0.0001', 3, '0.0000'], ['10.0000', 3, '3.3333'], ['0.3000', 1, '0.3000'], ['12345678.9012', 7, '1763668.4145']] as const) {
+        const r = await cost(sum, n)
+        expect({ sum, n, value: r.value }).toEqual({ sum, n, value: want })
+        expect(r.value).toMatch(/^\d+\.\d{4}$/)
+      }
     })
 
     it('a ratio keeps four decimals at both ends, and a count behind a rate is a whole number', () => {
@@ -163,12 +184,12 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
 
   describe('C6: the method version is locked', () => {
     it('every active id@version has a pinned golden value, and the pins name no other entry (a new active entry without a pin fails)', () => {
-      expect(CASES.map((c) => `${c.id}@1`).sort()).toEqual(ACTIVE.map(idOf).sort())
+      expect(CASES.map((c) => `${c.id}@${c.version ?? 1}`).sort()).toEqual(ACTIVE.map(idOf).sort())
     })
 
-    it.each(CASES.map((c) => [`${c.id}@1`, c] as const))('MetricReader computes %s to its pinned value', async (_key, c) => {
+    it.each(CASES.map((c) => [`${c.id}@${c.version ?? 1}`, c] as const))('MetricReader computes %s to its pinned value', async (_key, c) => {
       const r = readings.find((x) => x.c === c)!.r
-      expect({ state: r.state, value: r.value, version: r.version, published: r.published }).toEqual({ state: c.state, value: c.value, version: 1, published: false })
+      expect({ state: r.state, value: r.value, version: r.version, published: r.published }).toEqual({ state: c.state, value: c.value, version: c.version ?? 1, published: false })
     })
 
     it('MetricReader refuses every id@version+1 and does not guess a formula for it', async () => {
