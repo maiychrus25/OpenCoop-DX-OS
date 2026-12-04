@@ -32,7 +32,7 @@ type Spec = {
 }
 
 type Counted = { cur_n: number; cur_k: number; base_n: number; base_k: number }
-type Row = { value: string; cur_n: number; base_n: number }
+type Row = { value: string; cur_k: number; cur_n: number; base_k: number; base_n: number }
 const LIMIT = Prisma.raw(String(MAX_DRIVER_VALUES + 1))
 const EVIDENCE_LIMIT = Prisma.raw(String(MAX_EVIDENCE_IDS))
 
@@ -47,20 +47,28 @@ async function read(spec: Spec): Promise<SignalCounts> {
 
   const drivers: DriverInput[] = []
   for (const [dimension, { expr, from }] of Object.entries(spec.dimensions)) {
+    // Each value counts its numerator rows and its denominator rows in both windows; values with no numerator row in either window are left out.
     const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
       SELECT ${expr} AS value,
+             count(DISTINCT t.id) FILTER (WHERE ${spec.current} AND ${spec.numerator})::int AS cur_k,
              count(DISTINCT t.id) FILTER (WHERE ${spec.current})::int AS cur_n,
+             count(DISTINCT t.id) FILTER (WHERE ${spec.baseline} AND ${spec.numerator})::int AS base_k,
              count(DISTINCT t.id) FILTER (WHERE ${spec.baseline})::int AS base_n
-      FROM ${from ?? spec.from} WHERE t.htx_profile_id = ${id} AND ${spec.denominator} AND ${spec.numerator} AND ${spec.span}
-      GROUP BY 1 ORDER BY cur_n DESC, base_n DESC, value ASC LIMIT ${LIMIT}`)
+      FROM ${from ?? spec.from} WHERE t.htx_profile_id = ${id} AND ${spec.denominator} AND ${spec.span}
+      GROUP BY 1 HAVING count(*) FILTER (WHERE ${spec.numerator}) > 0
+      ORDER BY cur_k DESC, base_k DESC, value ASC LIMIT ${LIMIT}`)
     const listed = rows.slice(0, MAX_DRIVER_VALUES)
-    drivers.push(...listed.map((r) => ({ dimension, value: r.value, current: r.cur_n, baseline: r.base_n })))
+    drivers.push(...listed.map((r) => ({
+      dimension, value: r.value,
+      current: { numerator: r.cur_k, denominator: r.cur_n }, baseline: { numerator: r.base_k, denominator: r.base_n },
+    })))
     // The rest is summed only when values were cut off, so an overlapping dimension (a batch with two grades) never goes negative.
     if (rows.length > MAX_DRIVER_VALUES) {
+      const rest = (total: number, pick: (r: Row) => number) => Math.max(0, total - listed.reduce((n, r) => n + pick(r), 0))
       drivers.push({
         dimension, value: null,
-        current: Math.max(0, totals.cur_k - listed.reduce((n, r) => n + r.cur_n, 0)),
-        baseline: Math.max(0, totals.base_k - listed.reduce((n, r) => n + r.base_n, 0)),
+        current: { numerator: rest(totals.cur_k, (r) => r.cur_k), denominator: rest(totals.cur_n, (r) => r.cur_n) },
+        baseline: { numerator: rest(totals.base_k, (r) => r.base_k), denominator: rest(totals.base_n, (r) => r.base_n) },
       })
     }
   }

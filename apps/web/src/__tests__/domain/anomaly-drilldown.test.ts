@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import {
-  CLAIM_LEVEL, MAX_WINDOW_DAYS, MIN_SAMPLE, buildHypothesis, precedingWindow, validateWindow,
+  CLAIM_LEVEL, MAX_WINDOW_DAYS, MIN_RATE_CHANGE_POINTS, MIN_SAMPLE, buildHypothesis, precedingWindow, validateWindow,
   type DriverInput, type HypothesisInput,
 } from '@/domain/anomaly/drilldown'
 
@@ -21,7 +21,10 @@ const base = (over: Partial<HypothesisInput> = {}): HypothesisInput => ({
   evidence: { table: 'app_tea.fresh_leaf_tickets', ids: ['a', 'b'] },
   ...over,
 })
-const driver = (value: string | null, current: number, baseline: number, dimension = 'created_by_id'): DriverInput => ({ dimension, value, current, baseline })
+// [numerator, denominator] of the value in the window and in the one before it
+const driver = (value: string | null, current: [number, number], baseline: [number, number], dimension = 'grade_id'): DriverInput => ({
+  dimension, value, current: { numerator: current[0], denominator: current[1] }, baseline: { numerator: baseline[0], denominator: baseline[1] },
+})
 
 describe('minimum samples', () => {
   it('are the design numbers', () => {
@@ -47,7 +50,7 @@ describe('buildHypothesis', () => {
   })
 
   it('has no field named or shaped like a forecast, trend or verdict, at any depth', () => {
-    const h = buildHypothesis(base({ drivers: [driver('u1', 5, 1)] }))
+    const h = buildHypothesis(base({ drivers: [driver('g1', [5, 30], [1, 60])] }))
     const keys: string[] = []
     const walk = (v: unknown) => {
       if (Array.isArray(v)) v.forEach(walk)
@@ -78,15 +81,15 @@ describe('buildHypothesis', () => {
   })
 
   it('below the minimum: no rate, no comparison, no share, counts kept, data_status insufficient', () => {
-    const h = buildHypothesis(base({ current: { numerator: 3, denominator: 19 }, drivers: [driver('u1', 3, 1)] }))
+    const h = buildHypothesis(base({ current: { numerator: 3, denominator: 19 }, drivers: [driver('g1', [3, 10], [1, 60])] }))
     expect(h.state).toBe('insufficient_evidence')
     expect(h.data_status).toBe('insufficient_evidence')
     expect(h.observed).toMatchObject({ numerator: 3, denominator: 19, current_value: null, baseline_value: null, baseline_n: 100, baseline_unavailable_reason: 'current_below_minimum_sample' })
-    expect(h.correlated_drivers).toEqual([{ dimension: 'created_by_id', value: 'u1', count: 3, baseline_count: 1, share_of_delta: null }])
+    expect(h.correlated_drivers).toEqual([{ dimension: 'grade_id', value: 'g1', count: 3, of: 10, rate: null, baseline_count: 1, baseline_of: 60, baseline_rate: 0.017, share_of_delta: null }])
   })
 
   it('a zero denominator never divides: counts of zero, no rate, no share', () => {
-    const h = buildHypothesis(base({ current: { numerator: 0, denominator: 0 }, baseline: { numerator: 0, denominator: 0 }, drivers: [driver('u1', 0, 0)] }))
+    const h = buildHypothesis(base({ current: { numerator: 0, denominator: 0 }, baseline: { numerator: 0, denominator: 0 }, drivers: [driver('g1', [0, 0], [0, 0])] }))
     expect(h.state).toBe('insufficient_evidence')
     expect(h.observed).toMatchObject({ numerator: 0, denominator: 0, current_value: null, baseline_value: null, baseline_n: 0 })
     expect(h.correlated_drivers[0].share_of_delta).toBeNull()
@@ -94,32 +97,32 @@ describe('buildHypothesis', () => {
   })
 
   it('a preceding window below the minimum gives a null comparison with the reason and no share', () => {
-    const h = buildHypothesis(base({ baseline: { numerator: 1, denominator: 19 }, drivers: [driver('u1', 5, 1)] }))
+    const h = buildHypothesis(base({ baseline: { numerator: 1, denominator: 19 }, drivers: [driver('g1', [5, 30], [1, 60])] }))
     expect(h.state).toBe('ok')
     expect(h.observed.current_value).toBe(0.12)
     expect(h.observed.baseline_value).toBeNull()
     expect(h.observed.baseline_n).toBe(19)
     expect(h.observed.baseline_unavailable_reason).toBe('baseline_below_minimum_sample')
-    expect(h.correlated_drivers[0]).toMatchObject({ count: 5, baseline_count: 1, share_of_delta: null })
+    expect(h.correlated_drivers[0]).toMatchObject({ count: 5, of: 30, rate: 0.167, baseline_count: 1, baseline_of: 60, share_of_delta: null })
   })
 
   it('share_of_delta is the driver\'s part of the change in the rate, by integer arithmetic', () => {
     // rate 6/50 = 0.12 against 4/100 = 0.04: the change is 0.08.
     // u1: 5/50 - 1/100 = 0.09; u2: 1/50 - 3/100 = -0.01; 0.09 / 0.08 = 1.125, -0.01 / 0.08 = -0.125
-    const h = buildHypothesis(base({ drivers: [driver('u1', 5, 1), driver('u2', 1, 3)] }))
+    const h = buildHypothesis(base({ drivers: [driver('g1', [5, 30], [1, 60]), driver('g2', [1, 20], [3, 40])] }))
     expect(h.correlated_drivers.map((d) => d.share_of_delta)).toEqual([1.125, -0.125])
     expect(h.correlated_drivers.reduce((s, d) => s + (d.share_of_delta ?? 0), 0)).toBe(1)
   })
 
   it('a delta of zero gives a null share, not a division by zero', () => {
-    const h = buildHypothesis(base({ current: { numerator: 5, denominator: 50 }, baseline: { numerator: 10, denominator: 100 }, drivers: [driver('u1', 5, 10)] }))
+    const h = buildHypothesis(base({ current: { numerator: 5, denominator: 50 }, baseline: { numerator: 10, denominator: 100 }, drivers: [driver('g1', [5, 30], [10, 60])] }))
     expect(h.observed.current_value).toBe(0.1)
     expect(h.observed.baseline_value).toBe(0.1)
     expect(h.correlated_drivers[0].share_of_delta).toBeNull()
   })
 
   it('keeps the other bucket as a null value', () => {
-    const h = buildHypothesis(base({ drivers: [driver(null, 2, 2, 'void_reason')] }))
+    const h = buildHypothesis(base({ drivers: [driver(null, [2, 5], [2, 5], 'void_reason')] }))
     expect(h.correlated_drivers[0]).toMatchObject({ dimension: 'void_reason', value: null, count: 2 })
   })
 
@@ -139,6 +142,51 @@ describe('buildHypothesis', () => {
   })
 })
 
+describe('share_of_delta guards', () => {
+  it('is never given for a person, even when every other condition holds', () => {
+    const h = buildHypothesis(base({ drivers: [driver('u1', [5, 30], [1, 60], 'created_by_id'), driver('Thợ A', [5, 30], [1, 60], 'master_name'), driver('Ca 1', [5, 30], [1, 60], 'shift')] }))
+    expect(h.correlated_drivers.map((d) => d.share_of_delta)).toEqual([null, null, 1.125])
+  })
+
+  it('a weigher whose part of all weighing rises from 20% to 80% at an unchanged personal void rate shows no share, by person or by any other value', () => {
+    // overall 10/100 now against 3/100 before; the weigher voids 10% of what they weigh in both windows
+    const input = base({ current: { numerator: 10, denominator: 100 }, baseline: { numerator: 3, denominator: 100 } })
+    const person = buildHypothesis({ ...input, drivers: [driver('u1', [8, 80], [2, 20], 'created_by_id')] }).correlated_drivers[0]
+    expect(person).toMatchObject({ count: 8, of: 80, rate: 0.1, baseline_count: 2, baseline_of: 20, baseline_rate: 0.1, share_of_delta: null })
+  })
+
+  it('is null when the overall rate moved by less than the named number of points, so it cannot be unbounded', () => {
+    expect(MIN_RATE_CHANGE_POINTS).toBe(1)
+    // 100/1000 = 10.0% against 99/1000 = 9.9%: 0.1 point
+    const small = buildHypothesis(base({ current: { numerator: 100, denominator: 1000 }, baseline: { numerator: 99, denominator: 1000 }, drivers: [driver('g1', [60, 500], [10, 500])] }))
+    expect(small.correlated_drivers[0].share_of_delta).toBeNull()
+  })
+
+  it('is given at exactly one point of change and below it is not', () => {
+    // 11/100 against 10/100: exactly 1 point
+    const at = buildHypothesis(base({ current: { numerator: 11, denominator: 100 }, baseline: { numerator: 10, denominator: 100 }, drivers: [driver('g1', [11, 50], [9, 50])] }))
+    expect(at.correlated_drivers[0].share_of_delta).toBe(2)
+    // 109/1000 against 10/100: 0.9 point
+    const below = buildHypothesis(base({ current: { numerator: 109, denominator: 1000 }, baseline: { numerator: 10, denominator: 100 }, drivers: [driver('g1', [11, 50], [9, 50])] }))
+    expect(below.correlated_drivers[0].share_of_delta).toBeNull()
+    // a fall of one point counts as well
+    const fall = buildHypothesis(base({ current: { numerator: 10, denominator: 100 }, baseline: { numerator: 11, denominator: 100 }, drivers: [driver('g1', [9, 50], [11, 50])] }))
+    expect(fall.correlated_drivers[0].share_of_delta).toBe(2)
+  })
+
+  it('is null unless both windows meet the minimum sample', () => {
+    const h = buildHypothesis(base({ current: { numerator: 20, denominator: 50 }, baseline: { numerator: 1, denominator: 19 }, drivers: [driver('g1', [20, 50], [1, 19])] }))
+    expect(h.correlated_drivers[0].share_of_delta).toBeNull()
+  })
+
+  it('gives a value its own rate only when its own denominator meets the minimum sample', () => {
+    const h = buildHypothesis(base({ drivers: [driver('g1', [3, 19], [3, 20])] }))
+    expect(h.correlated_drivers[0]).toMatchObject({ count: 3, of: 19, rate: null, baseline_count: 3, baseline_of: 20, baseline_rate: 0.15 })
+    const b = buildHypothesis(base({ signal: BAND, current: { numerator: 2, denominator: 8 }, baseline: { numerator: 1, denominator: 9 }, drivers: [driver('Ca 1', [2, 5], [1, 4], 'shift')] }))
+    expect(b.correlated_drivers[0]).toMatchObject({ rate: 0.4, baseline_rate: null })
+  })
+})
+
 describe('precedingWindow', () => {
   it('is the same number of days right before the window', () => {
     expect(precedingWindow({ from: '2026-11-16', to: '2026-11-30' })).toEqual({ from: '2026-11-01', to: '2026-11-15' })
@@ -149,10 +197,10 @@ describe('precedingWindow', () => {
 
 describe('validateWindow', () => {
   const today = '2026-12-04'
-  it('accepts a window of one to 92 days ending today or before', () => {
-    expect(validateWindow('2026-12-04', '2026-12-04', today)).toEqual({ from: '2026-12-04', to: '2026-12-04' })
+  it('accepts a window of one to 92 whole days ending before today', () => {
+    expect(validateWindow('2026-12-03', '2026-12-03', today)).toEqual({ from: '2026-12-03', to: '2026-12-03' })
     expect(MAX_WINDOW_DAYS).toBe(92)
-    expect(validateWindow('2026-09-04', '2026-12-04', today)).toEqual({ from: '2026-09-04', to: '2026-12-04' })
+    expect(validateWindow('2026-09-03', '2026-12-03', today)).toEqual({ from: '2026-09-03', to: '2026-12-03' })
   })
   it.each([
     ['missing from', null, '2026-12-01'],
@@ -160,7 +208,8 @@ describe('validateWindow', () => {
     ['not a date', '2026-12-1', '2026-12-04'],
     ['not a real day', '2026-02-30', '2026-12-04'],
     ['from after to', '2026-12-03', '2026-12-02'],
-    ['93 days', '2026-09-03', '2026-12-04'],
+    ['93 days', '2026-09-02', '2026-12-03'],
+    ['ending today', '2026-12-01', '2026-12-04'],
     ['in the future', '2026-12-01', '2026-12-05'],
   ])('refuses %s', (_label, from, to) => {
     expect(() => validateWindow(from, to, today)).toThrow(/ngày|cửa sổ|khoảng/i)

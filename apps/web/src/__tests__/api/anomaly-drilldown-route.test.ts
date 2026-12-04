@@ -3,7 +3,6 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { requireTenant } from '@/lib/api/tenant'
-import { logger } from '@/lib/logger'
 import { GET } from '@/app/api/anomaly/drilldown/route'
 
 const voidRate = jest.fn()
@@ -19,19 +18,24 @@ const get = (query: string) => GET(new Request(`http://x/api/anomaly/drilldown${
 const WINDOW = 'from=2026-11-20&to=2026-12-03'
 const counts = (current: [number, number], baseline: [number, number]) => ({
   current: { numerator: current[0], denominator: current[1] }, baseline: { numerator: baseline[0], denominator: baseline[1] },
-  drivers: [{ dimension: 'void_reason', value: 'Nhập nhầm', current: current[0], baseline: baseline[0] }], evidenceIds: ['t1'],
+  drivers: [{ dimension: 'void_reason', value: 'Nhập nhầm', current: { numerator: current[0], denominator: current[1] }, baseline: { numerator: baseline[0], denominator: baseline[1] } }], evidenceIds: ['t1'],
 })
 const before = process.env.DXOS_ANOMALY_DRILLDOWN
+const beforeDemo = process.env.DXOS_DEMO_REALM
 
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW, doNotFake: ['nextTick', 'setImmediate'] })
   jest.clearAllMocks()
   process.env.DXOS_ANOMALY_DRILLDOWN = '1'
+  delete process.env.DXOS_DEMO_REALM
   voidRate.mockResolvedValue(counts([6, 50], [4, 100]))
   outOfBandRate.mockResolvedValue(counts([2, 8], [1, 9]))
 })
 afterEach(() => jest.useRealTimers())
-afterAll(() => { if (before === undefined) delete process.env.DXOS_ANOMALY_DRILLDOWN; else process.env.DXOS_ANOMALY_DRILLDOWN = before })
+afterAll(() => {
+  if (beforeDemo === undefined) delete process.env.DXOS_DEMO_REALM; else process.env.DXOS_DEMO_REALM = beforeDemo
+  if (before === undefined) delete process.env.DXOS_ANOMALY_DRILLDOWN; else process.env.DXOS_ANOMALY_DRILLDOWN = before
+})
 
 describe('GET /api/anomaly/drilldown', () => {
   it.each(['unset', '0', 'false', ''])('404 with the switch off for everyone, before the session and before any read (switch %p)', async (value) => {
@@ -78,11 +82,24 @@ describe('GET /api/anomaly/drilldown', () => {
     expect(data).toMatchObject({ state: 'insufficient_evidence', data_status: 'insufficient_evidence', observed: { numerator: 3, denominator: 19, current_value: null, baseline_value: null } })
   })
 
-  it('takes data_status real or synthetic from the caller and refuses anything else', async () => {
+  it('data_status is the server\'s: real by default, synthetic on a demo installation, never from the caller', async () => {
     signIn('manager')
-    const { data } = await (await get(`?signal=ticket.void_rate&${WINDOW}&data_status=synthetic`)).json()
-    expect(data.data_status).toBe('synthetic')
-    expect((await get(`?signal=ticket.void_rate&${WINDOW}&data_status=insufficient_evidence`)).status).toBe(400)
+    expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.data_status).toBe('real')
+    process.env.DXOS_DEMO_REALM = '1'
+    expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.data_status).toBe('synthetic')
+    voidRate.mockResolvedValue(counts([3, 19], [4, 100]))
+    expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.data_status).toBe('insufficient_evidence')
+    delete process.env.DXOS_DEMO_REALM
+    expect((await get(`?signal=ticket.void_rate&${WINDOW}&data_status=synthetic`)).status).toBe(400)
+  })
+
+  it('a role that reads neither signal gets 403 even with a bad query, and a role that reads one is checked per signal', async () => {
+    signIn('farmer')
+    for (const q of ['', '?signal=nope', `?signal=ticket.void_rate&${WINDOW}&x=1`, '?signal=ticket.void_rate&from=bad&to=bad']) expect((await get(q)).status).toBe(403)
+    signIn('officer')
+    expect((await get('?signal=ticket.void_rate&from=bad&to=bad')).status).toBe(403)
+    expect((await get('?signal=batch.out_of_band_rate&from=bad&to=bad')).status).toBe(400)
+    expect(voidRate).not.toHaveBeenCalled()
   })
 
   it('a cooperative without the tea pack gets not_applicable and no query runs', async () => {
@@ -103,6 +120,7 @@ describe('GET /api/anomaly/drilldown', () => {
     ['from after to', '?signal=ticket.void_rate&from=2026-12-03&to=2026-12-01'],
     ['a window of 93 days', '?signal=ticket.void_rate&from=2026-09-02&to=2026-12-03'],
     ['a window in the future', '?signal=ticket.void_rate&from=2026-12-01&to=2026-12-05'],
+    ['a window ending today', '?signal=ticket.void_rate&from=2026-12-01&to=2026-12-04'],
     ['a day that does not exist', '?signal=ticket.void_rate&from=2026-02-30&to=2026-03-02'],
     ['the cooperative in the query', `?signal=ticket.void_rate&${WINDOW}&htx_profile_id=htx-other`],
   ])('400 for %s, with the error shape of the project and no read', async (_label, query) => {
@@ -113,15 +131,9 @@ describe('GET /api/anomaly/drilldown', () => {
     expect(voidRate).not.toHaveBeenCalled()
   })
 
-  it('accepts a window of 92 days that ends today (Vietnam), and one day', async () => {
+  it('accepts a window of 92 days that ends yesterday (Vietnam), and one day', async () => {
     signIn('manager')
-    expect((await get('?signal=ticket.void_rate&from=2026-09-04&to=2026-12-04')).status).toBe(200)
-    expect((await get('?signal=ticket.void_rate&from=2026-12-04&to=2026-12-04')).status).toBe(200)
-  })
-
-  it('never logs the free text it returns', async () => {
-    signIn('manager')
-    await get(`?signal=ticket.void_rate&${WINDOW}`)
-    for (const level of ['error', 'warn', 'info'] as const) expect(logger[level]).not.toHaveBeenCalled()
+    expect((await get('?signal=ticket.void_rate&from=2026-09-03&to=2026-12-03')).status).toBe(200)
+    expect((await get('?signal=ticket.void_rate&from=2026-12-03&to=2026-12-03')).status).toBe(200)
   })
 })

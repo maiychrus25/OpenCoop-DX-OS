@@ -80,20 +80,24 @@ maybe('anomaly drill-down on a real Postgres', () => {
   })
   afterAll(async () => { await prisma.$disconnect() })
 
-  const dim = (drivers: { dimension: string; value: string | null; current: number; baseline: number }[], name: string) => drivers.filter((d) => d.dimension === name)
+  type Driver = { dimension: string; value: string | null; current: { numerator: number; denominator: number }; baseline: { numerator: number; denominator: number } }
+  const dim = (drivers: Driver[], name: string) => drivers.filter((d) => d.dimension === name)
+  // [value, numerator now, denominator now, numerator before, denominator before]
+  const flat = (rows: Driver[]) => rows.map((d) => [d.value, d.current.numerator, d.current.denominator, d.baseline.numerator, d.baseline.denominator])
 
   it('counts one cooperative only: figures and evidence of A never include rows of B', async () => {
     const a = await newCoop()
     const b = await newCoop()
-    const aIds = await tickets(a, [...valid(8), { at: '2026-11-21T03:00:00Z', voided: true, by: 'ua' }, { at: '2026-11-22T03:00:00Z', voided: true, by: 'ua', reason: 'Lỗi mạng' }, { at: '2026-11-15T03:00:00Z', voided: true, by: 'ua' }])
+    const aIds = await tickets(a, [...valid(5), ...Array.from({ length: 3 }, () => ({ at: '2026-11-22T03:00:00Z', by: 'ua' })), { at: '2026-11-21T03:00:00Z', voided: true, by: 'ua' }, { at: '2026-11-22T03:00:00Z', voided: true, by: 'ua', reason: 'Lỗi mạng' }, { at: '2026-11-15T03:00:00Z', voided: true, by: 'ua' }])
     // B is bigger and voids more, in the same windows with the same user ids and reasons.
     await tickets(b, [...valid(30), ...Array.from({ length: 10 }, () => ({ at: '2026-11-21T03:00:00Z', voided: true, by: 'ua' })), ...Array.from({ length: 4 }, () => ({ at: '2026-11-15T03:00:00Z', voided: true, by: 'ua' }))])
     const counts = await source.voidRate(a.id, CURRENT, BASELINE)
     expect(counts.current).toEqual({ numerator: 2, denominator: 10 })
     expect(counts.baseline).toEqual({ numerator: 1, denominator: 1 })
-    expect(dim(counts.drivers, 'created_by_id')).toEqual([{ dimension: 'created_by_id', value: 'ua', current: 2, baseline: 1 }])
-    expect(dim(counts.drivers, 'void_reason').map((d) => [d.value, d.current, d.baseline])).toEqual([['Nhập nhầm', 1, 1], ['Lỗi mạng', 1, 0]])
-    expect(dim(counts.drivers, 'grade_id')).toEqual([{ dimension: 'grade_id', value: a.gradeId, current: 2, baseline: 1 }])
+    // A value counts its own denominator too: ua weighed 5 tickets now (2 voided) and 1 before; u1 voided none and is not listed.
+    expect(flat(dim(counts.drivers, 'created_by_id'))).toEqual([['ua', 2, 5, 1, 1]])
+    expect(flat(dim(counts.drivers, 'void_reason'))).toEqual([['Nhập nhầm', 1, 1, 1, 1], ['Lỗi mạng', 1, 1, 0, 0]])
+    expect(flat(dim(counts.drivers, 'grade_id'))).toEqual([[a.gradeId, 2, 10, 1, 1]])
     expect(counts.evidenceIds).toHaveLength(2)
     expect(counts.evidenceIds.every((id) => aIds.includes(id))).toBe(true)
     // The other way round.
@@ -111,7 +115,7 @@ maybe('anomaly drill-down on a real Postgres', () => {
     expect(counts.evidenceIds).toHaveLength(50)
     const weighers = dim(counts.drivers, 'created_by_id')
     expect(weighers).toHaveLength(21)
-    expect(weighers[20]).toEqual({ dimension: 'created_by_id', value: null, current: 40, baseline: 0 })
+    expect(weighers[20]).toEqual({ dimension: 'created_by_id', value: null, current: { numerator: 40, denominator: 40 }, baseline: { numerator: 0, denominator: 0 } })
   })
 
   it('19 tickets in the window give insufficient evidence, 20 give a rate', async () => {
@@ -137,12 +141,11 @@ maybe('anomaly drill-down on a real Postgres', () => {
     const counts = await source.voidRate(d.id, CURRENT, BASELINE)
     expect(counts.current).toEqual({ numerator: 3, denominator: 3 })
     expect(counts.baseline).toEqual({ numerator: 1, denominator: 1 })
-    const hours = Object.fromEntries(dim(counts.drivers, 'hour_of_day').map((x) => [x.value, [x.current, x.baseline]]))
-    expect(hours).toEqual({ '00': [1, 0], '23': [2, 1] })
+    expect(flat(dim(counts.drivers, 'hour_of_day'))).toEqual([['23', 2, 2, 1, 1], ['00', 1, 1, 0, 0]])
     // 00:30 local on the 21st (17:30Z on the 20th) is hour 00, not hour 17.
     const e = await newCoop()
     await tickets(e, [{ at: '2026-11-20T17:30:00Z', voided: true }, { at: '2026-11-20T16:30:00Z', voided: true }])
-    const edge = Object.fromEntries(dim((await source.voidRate(e.id, CURRENT, BASELINE)).drivers, 'hour_of_day').map((x) => [x.value, x.current]))
+    const edge = Object.fromEntries(dim((await source.voidRate(e.id, CURRENT, BASELINE)).drivers, 'hour_of_day').map((x) => [x.value, x.current.numerator]))
     expect(edge).toEqual({ '00': 1, '23': 1 })
   })
 
@@ -163,10 +166,10 @@ maybe('anomaly drill-down on a real Postgres', () => {
     const counts = await source.outOfBandRate(f.id, CURRENT, BASELINE)
     expect(counts.current).toEqual({ numerator: 2, denominator: 5 })
     expect(counts.baseline).toEqual({ numerator: 1, denominator: 1 })
-    expect(dim(counts.drivers, 'shift').map((d) => [d.value, d.current, d.baseline])).toEqual([['Ca 1', 2, 1]])
-    expect(dim(counts.drivers, 'master_name').map((d) => [d.value, d.current, d.baseline])).toEqual([['Thợ A', 1, 1], ['Thợ B', 1, 0]])
+    expect(flat(dim(counts.drivers, 'shift'))).toEqual([['Ca 1', 2, 2, 1, 1]])
+    expect(flat(dim(counts.drivers, 'master_name'))).toEqual([['Thợ A', 1, 3, 1, 1], ['Thợ B', 1, 1, 0, 0]])
     // A batch counts once under each grade it made.
-    expect(dim(counts.drivers, 'grade').map((d) => [d.value, d.current])).toEqual([['DINH', 2], ['TOM_NON', 1]])
+    expect(flat(dim(counts.drivers, 'grade'))).toEqual([['DINH', 2, 5, 1, 1], ['TOM_NON', 1, 1, 0, 0]])
     expect(counts.evidenceIds).toHaveLength(2)
     expect(counts.evidenceIds.every((id) => fIds.includes(id))).toBe(true)
 
