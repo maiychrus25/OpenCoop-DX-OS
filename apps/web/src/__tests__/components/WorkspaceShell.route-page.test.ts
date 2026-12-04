@@ -32,6 +32,10 @@ describe('isRoutePage', () => {
     ['a newline inside a parent segment', `${ROUTE}/.\n./platform`],
     ['a carriage return inside a segment', `${ROUTE}/hh\rsample`],
     ['an encoded tab', `${ROUTE}/hh%09sample`],
+    ['a parent segment with a trailing space', `${ROUTE}/.. `],
+    ['a parent segment with a trailing control character', `${ROUTE}/..\u0007`],
+    ['a parent segment before a query string', `${ROUTE}/..?x`],
+    ['a parent segment before a fragment', `${ROUTE}/..#x`],
     ['a page under another route', '/manager/lots/LO-MAU-01'],
     ['a page that only shares the prefix', '/officer/households-archive/hh-1'],
   ])('refuses %s', (_label, page) => {
