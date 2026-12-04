@@ -1,0 +1,267 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 var(--spacing-4) var(--spacing-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-size-h1);
+  font-weight: 700;
+  color: var(--color-ink-primary);
+}
+
+.subtitle,
+.hint {
+  margin: 0;
+  font-size: var(--font-size-meta);
+  color: var(--color-ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+.back,
+.link {
+  font-size: var(--font-size-label);
+  color: var(--primary);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+  border: 1px solid var(--border);
+  border-radius: var(--rounded-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--font-size-h2);
+  font-weight: 600;
+  color: var(--color-ink-primary);
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--rounded-md);
+  min-width: 0;
+}
+
+.countValue {
+  font-size: var(--font-size-h2);
+  font-weight: 600;
+  color: var(--color-ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.countLabel {
+  font-size: var(--font-size-meta);
+  color: var(--color-ink-secondary);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+
+.label,
+.triageLabel {
+  font-size: var(--font-size-label);
+  font-weight: 600;
+  color: var(--color-ink-primary);
+}
+
+.select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-primary);
+  font: inherit;
+  font-size: var(--font-size-body);
+}
+
+.select:focus-visible,
+.link:focus-visible,
+.back:focus-visible,
+.pager:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-label);
+}
+
+.table th,
+.table td {
+  padding: var(--spacing-2);
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.table th {
+  background: var(--color-table-head);
+  font-size: var(--font-size-meta);
+  color: var(--color-ink-secondary);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  font-weight: 600;
+  color: var(--color-ink-primary);
+}
+
+.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--rounded-full);
+  background: var(--color-surface-sunken);
+  font-size: var(--font-size-meta);
+}
+
+.glyphBad {
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+.glyphWait {
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.glyphOk {
+  background: var(--color-success-subtle);
+  color: var(--color-success);
+}
+
+.mono {
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+}
+
+.triage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-width: 160px;
+}
+
+.triageButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.triageButtons button {
+  min-height: 44px;
+}
+
+.pager {
+  align-self: flex-start;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-label);
+  color: var(--primary);
+}
+
+.notice {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--rounded-md);
+  background: var(--color-warning-subtle);
+  color: var(--color-ink-primary);
+  font-size: var(--font-size-label);
+}
+
+.trace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.traceItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--rounded-md);
+  font-size: var(--font-size-label);
+  color: var(--color-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-ink-secondary);
+}
+
+@media (min-width: 768px) {
+  .page {
+    padding: 0 var(--spacing-gutter-desktop) var(--spacing-6);
+  }
+}
