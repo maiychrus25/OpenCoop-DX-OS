@@ -60,6 +60,20 @@ test.describe('HPDI-Mini switch on', () => {
     await page?.context().close()
   })
 
+  /**
+   * At rest: no CSS transition or animation is running or pending for three animation frames in a row, counted from this call (a transition can start one frame
+   * after a viewport or colour-scheme change, so a single empty look is not enough). An animation that never ends fails this wait after 15 s: that is a finding.
+   */
+  async function waitForRest() {
+    await page.evaluate(() => { (window as unknown as { __quietFrames: number }).__quietFrames = 0 })
+    await page.waitForFunction(() => {
+      const holder = window as unknown as { __quietFrames: number }
+      const busy = document.getAnimations().some((animation) => animation.playState === 'running' || animation.pending)
+      holder.__quietFrames = busy ? 0 : holder.__quietFrames + 1
+      return holder.__quietFrames >= 3
+    }, undefined, { polling: 'raf', timeout: 15_000 })
+  }
+
   /** Every viewport in both schemes on the same page and session: overflow check, with a dialog open the size of its close control, the dialog's own box and content, and one full-page screenshot each. */
   async function lookAt(state: 'empty' | 'wizard' | 'review' | 'result') {
     for (const viewport of VIEWPORTS) {
@@ -67,6 +81,7 @@ test.describe('HPDI-Mini switch on', () => {
         await page.setViewportSize(viewport)
         await page.emulateMedia({ colorScheme: scheme })
         await page.evaluate(() => document.fonts.ready)
+        await waitForRest()
         const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
         expect(widths.scroll, `horizontal overflow, ${state} ${viewport.width} ${scheme}: ${JSON.stringify(widths)}`).toBeLessThanOrEqual(widths.client)
         if (state === 'wizard' || state === 'review') {
@@ -96,6 +111,7 @@ test.describe('HPDI-Mini switch on', () => {
     await expect(page.getByText('Chưa đánh giá', { exact: true })).toBeVisible()
     await expect(page.getByText('Chưa có lần tự đánh giá nào cho hợp tác xã.', { exact: true })).toBeVisible()
     await expect(page.getByText(HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, { exact: true })).toHaveCount(1)
+    await expect(page.getByText(HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, { exact: true })).toBeVisible()
     // Printed by CoreDashboard.tsx only (the tea dashboard also shows the Mini card, so the card does not prove the cooperative has no pack).
     await expect(page.getByText('Chưa có ứng dụng nào đưa số liệu lên đây.', { exact: true })).toBeVisible()
     await lookAt('empty')
@@ -127,6 +143,7 @@ test.describe('HPDI-Mini switch on', () => {
     await expect(page.getByText('Mức 2', { exact: true })).toBeVisible()
     await expect(page.getByText(`H: 60 (trục tối đa ${HPDI_RADAR_AXIS_MAX.H})`, { exact: true })).toBeVisible()
     await expect(page.getByText(HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, { exact: true })).toHaveCount(1)
+    await expect(page.getByText(HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, { exact: true })).toBeVisible()
     await lookAt('result')
   })
 
