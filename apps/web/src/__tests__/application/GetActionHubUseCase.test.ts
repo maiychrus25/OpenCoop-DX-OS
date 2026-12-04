@@ -313,11 +313,44 @@ describe('GetActionHubUseCase: goal name (goalLabelVi)', () => {
     expect(s.adoptedPlan).not.toHaveBeenCalled()
   })
 
-  it.each(['officer', 'accountant'] as const)('%s: null on every item and the plan is not read', async (role) => {
-    const s = mineWithGoal()
+  it.each(['officer', 'accountant'] as const)('%s: the label on their own task only; one plan read', async (role) => {
+    const s = sources({
+      tasks: jest.fn(async (_c, scope) => (scope === 'mine' ? [task('a', { goal_key: 'g_a' }), task('x', { goal_key: 'g_zz' }), task('n'), task('o', { goal_key: 'g_b', assignee_ref: 'user:u-2' })] : [])),
+      adoptedPlan: jest.fn(async () => plan),
+    })
     const hub = await run(s, caller(role))
-    expect(labels(hub)).toEqual({ a: null, x: null, n: null })
+    expect(labels(hub)).toEqual({ a: 'Tăng sản lượng', x: null, n: null, o: null })
+    expect(hub.top.find((i) => i.id === 'a')?.goalLabelVi).toBe('Tăng sản lượng')
+    expect(s.adoptedPlan).toHaveBeenCalledTimes(1)
+    expect(s.adoptedPlan).toHaveBeenCalledWith('TC', '2026-Q4')
+  })
+
+  it.each(['officer', 'accountant'] as const)('%s: the plan is not read when the only keyed task is not assigned to them', async (role) => {
+    const s = sources({ tasks: jest.fn(async () => [task('o', { goal_key: 'g_a', assignee_ref: 'user:u-2' })]), adoptedPlan: jest.fn(async () => plan) })
+    const hub = await run(s, caller(role))
+    expect(labels(hub)).toEqual({ o: null })
     expect(s.adoptedPlan).not.toHaveBeenCalled()
+  })
+
+  it.each(['officer', 'accountant'] as const)('%s: a failed plan read gives null labels and the same answer otherwise', async (role) => {
+    jest.mocked(logger.error).mockClear()
+    const throwing = jest.fn(async () => { throw new Error('db down') })
+    const failed = await run(mineWithGoal({ adoptedPlan: throwing }), caller(role))
+    const healthy = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => null) }), caller(role))
+    expect(failed).toEqual(healthy)
+    expect(labels(failed)).toEqual({ a: null, x: null, n: null })
+    expect(throwing).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith('Action hub goal names failed', { error: expect.any(Error) })
+    expect(logger.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('manager: the name on every item, also a keyed task of another user in the accept scope', async () => {
+    const s = sources({
+      tasks: jest.fn(async (_c, scope) => (scope === 'accept' ? [task('o', { goal_key: 'g_a', assignee_ref: 'user:u-2', awaiting_acceptance: true })] : [])),
+      adoptedPlan: jest.fn(async () => plan),
+    })
+    const hub = await run(s, caller('manager'))
+    expect(Object.fromEntries(hub.blocks[1].items.map((i) => [i.id, i.goalLabelVi]))).toEqual({ o: 'Tăng sản lượng' })
   })
 
   it('a failed plan read gives null labels and one log line; the rest equals the healthy answer without labels', async () => {
