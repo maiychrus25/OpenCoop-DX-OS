@@ -37,14 +37,18 @@ export default async function FarmerLayout({ children }: { children: React.React
   // Per open-work source: a count the shell may read as zero is 'answered'; a failed or unknown one is 'failed' and never a zero.
   const badgeStatus: BadgeStatuses = {}
   try {
-    const household = await prisma.household.findFirst({ where: { keycloak_user_id: session.user.id }, select: { id: true, phone: true } })
+    // No user id: no lookup at all. A missing key in the where clause matches any household, and a count without the user is unknown.
+    const userId = session.user.id
+    const household = userId
+      ? await prisma.household.findFirst({ where: { keycloak_user_id: userId }, select: { id: true, phone: true } })
+      : null
     phone = household?.phone
-    if (household) {
+    if (household && userId) {
       const [journals, reports, notifications] = await Promise.all([
         prisma.journalEntry.count({ where: { parcel: { household_id: household.id }, status: 'PENDING_APPROVAL' } }),
         prisma.diseaseReport.count({ where: { household_id: household.id, status: 'PENDING' } }),
         // Its own catch: a Hasura hiccup must not blank the other two badges.
-        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? '')
+        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(userId)
           .then((count) => ({ count, answered: true }), () => ({ count: 0, answered: false })),
       ])
       pendingJournals = journals
