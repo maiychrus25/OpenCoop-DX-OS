@@ -22,8 +22,15 @@ export const dynamic = 'force-dynamic'
 
 const PAGE_PATH = '/manager/ai/workflow-runs'
 const GLYPH_CLASS: Partial<Record<RunStatus, string>> = { failed: styles.glyphBad, dead_letter: styles.glyphBad, limited: styles.glyphWait, skipped: styles.glyphWait, done: styles.glyphOk }
+/** A stored error code is shown only in the shape of a code; any other text in that column is not shown at all. */
+const CODE_SHAPE = /^[A-Z0-9_]+$/
 
-type Query = { status?: string; op?: string; cursor?: string; trace?: string }
+type Query = Record<string, string | string[] | undefined>
+
+/** A repeated parameter (`?status=a&status=b`) counts as its first value. */
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value
+}
 
 /** A read the page can show as one sentence: a bad filter, cursor or correlation id is a 404 or 400 from the service, not an error page. */
 async function tolerate<T>(read: Promise<T>): Promise<T | null> {
@@ -52,14 +59,17 @@ export default async function ManagerWorkflowRunsPage({ searchParams }: { search
 
   const tenant = await requireTenant()
   const service = workflowRunService()
-  const traceId = searchParams.trace ?? ''
+  const status = first(searchParams.status)
+  const op = first(searchParams.op)
+  const cursor = first(searchParams.cursor)
+  const traceId = first(searchParams.trace) ?? ''
   const [metrics, page, inventory, trace] = await Promise.all([
     service.metrics(tenant.htxCode),
-    tolerate(service.list(tenant.htxCode, { status: searchParams.status, op: searchParams.op, cursor: searchParams.cursor })),
+    tolerate(service.list(tenant.htxCode, { status, op, cursor })),
     service.workflows(tenant.htxCode),
     traceId ? tolerate(service.trace(tenant.htxCode, traceId)) : Promise.resolve(undefined),
   ])
-  const filters = { status: searchParams.status, op: searchParams.op }
+  const filters = { status, op }
 
   return (
     <div className={styles.page}>
@@ -92,7 +102,7 @@ export default async function ManagerWorkflowRunsPage({ searchParams }: { search
         <form method="get" action={PAGE_PATH} className={styles.filters}>
           <div className={styles.field}>
             <label htmlFor="filter-status" className={styles.label}>Trạng thái</label>
-            <select id="filter-status" name="status" className={styles.select} defaultValue={searchParams.status ?? ''}>
+            <select id="filter-status" name="status" className={styles.select} defaultValue={status ?? ''}>
               <option value="">Tất cả</option>
               {RUN_STATUSES.map((status) => (
                 <option key={status} value={status}>{STATUS_LABEL[status]}</option>
@@ -101,7 +111,7 @@ export default async function ManagerWorkflowRunsPage({ searchParams }: { search
           </div>
           <div className={styles.field}>
             <label htmlFor="filter-op" className={styles.label}>Việc</label>
-            <select id="filter-op" name="op" className={styles.select} defaultValue={searchParams.op ?? ''}>
+            <select id="filter-op" name="op" className={styles.select} defaultValue={op ?? ''}>
               <option value="">Tất cả</option>
               {WORKFLOW_CORE_OPS.map((op) => (
                 <option key={op} value={op}>{OP_LABEL[op]}</option>
@@ -142,15 +152,15 @@ export default async function ManagerWorkflowRunsPage({ searchParams }: { search
                     <td>{run.attempts}</td>
                     <td>
                       {run.reason && <div>Lý do: <span className={styles.mono}>{run.reason}</span></div>}
-                      {run.errorCode && <div>Mã lỗi: <span className={styles.mono}>{run.errorCode}</span></div>}
-                      {!run.reason && !run.errorCode && '—'}
+                      {run.errorCode && CODE_SHAPE.test(run.errorCode) && <div>Mã lỗi: <span className={styles.mono}>{run.errorCode}</span></div>}
+                      {!run.reason && !(run.errorCode && CODE_SHAPE.test(run.errorCode)) && '—'}
                     </td>
                     <td>
                       <div>{formatVietnamTime(run.createdAt)}</div>
-                      {run.nextAttemptAt && <div className={styles.hint}>Thử lại lúc {formatVietnamTime(run.nextAttemptAt)}</div>}
+                      {run.nextAttemptAt && metrics.retryEnabled && <div className={styles.hint}>Thử lại lúc {formatVietnamTime(run.nextAttemptAt)}</div>}
                     </td>
                     <td>
-                      <Link href={pageHref({ ...filters, trace: run.correlationId })} className={styles.link}>Xem dấu vết</Link>
+                      <Link href={`${pageHref({ status, op, cursor, trace: run.correlationId })}#run-trace`} className={styles.link}>Xem dấu vết</Link>
                     </td>
                     <td>
                       <TriageControls runId={run.id} status={run.status} retryEnabled={metrics.retryEnabled} />

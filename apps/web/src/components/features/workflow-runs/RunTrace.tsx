@@ -10,8 +10,8 @@ type Props = { correlationId: string; trace: (TraceResult & { correlationId: str
 /** One event or schedule followed through its trigger, its deliveries and its runs. Only codes and times: never an error text. */
 export function RunTrace({ correlationId, trace }: Props) {
   return (
-    <section className={styles.section} aria-labelledby="run-trace">
-      <h2 id="run-trace" className={styles.sectionTitle}>Dấu vết lượt chạy</h2>
+    <section id="run-trace" className={styles.section} aria-labelledby="run-trace-title">
+      <h2 id="run-trace-title" className={styles.sectionTitle}>Dấu vết lượt chạy</h2>
       {trace === null ? (
         <p role="status" className={styles.notice}>{TRACE_NOT_FOUND_SENTENCE}</p>
       ) : (

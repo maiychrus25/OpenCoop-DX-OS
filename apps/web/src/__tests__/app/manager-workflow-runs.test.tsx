@@ -58,7 +58,7 @@ function runView(overrides: Partial<RunView>): RunView {
   }
 }
 
-async function renderPage(searchParams: Record<string, string> = {}) {
+async function renderPage(searchParams: Record<string, string | string[]> = {}) {
   render(await ManagerWorkflowRunsPage({ searchParams }))
 }
 
@@ -100,6 +100,7 @@ describe('manager workflow runs page', () => {
     await renderPage()
     expect(screen.getByText('Chưa đủ dữ liệu')).toBeInTheDocument()
     expect(screen.queryAllByText('0')).toHaveLength(0)
+    expect(screen.queryAllByRole('definition')).toHaveLength(0)
   })
 
   test('a dead-lettered run has both actions and a failed run only dismiss', async () => {
@@ -129,6 +130,21 @@ describe('manager workflow runs page', () => {
     expect(row.queryAllByRole('button')).toHaveLength(0)
   })
 
+  test('a failed run is labelled Lỗi, and shows its retry time only when retrying is on', async () => {
+    const nextAttemptAt = '2026-12-04T03:00:00.000Z'
+    mockStore.list.mockResolvedValue({ items: [runView({ id: FAILED_ID, status: 'failed', correlationId: 'outbox:6', nextAttemptAt })], next: null })
+    mockStore.metrics.mockResolvedValue({ counts: countsWith({ failed: 1 }), oldestDueAgeSeconds: null })
+    const off = render(await ManagerWorkflowRunsPage({ searchParams: {} }))
+    const offRow = within(off.getAllByRole('row')[1])
+    expect(offRow.getByText('Lỗi')).toBeInTheDocument()
+    expect(offRow.queryByText(/Thử lại lúc/)).not.toBeInTheDocument()
+    off.unmount()
+
+    process.env.DXOS_WORKFLOW_RETRY = '1'
+    const on = render(await ManagerWorkflowRunsPage({ searchParams: {} }))
+    expect(within(on.getAllByRole('row')[1]).getByText(/Thử lại lúc/)).toBeInTheDocument()
+  })
+
   test('the trace of an unknown correlation id shows the sentence, not an error', async () => {
     mockStore.trace.mockResolvedValue(null)
     await renderPage({ trace: 'outbox:999' })
@@ -147,14 +163,36 @@ describe('manager workflow runs page', () => {
     expect(screen.getByText(/503/)).toBeInTheDocument()
   })
 
+  test('the trace link keeps the cursor and the filters, and points at the trace', async () => {
+    const after = { createdAt: '2026-12-04 16:59:30.123456+00', op: 'care.nudge_staff', subject: 'event:1', day: '2000-01-01' }
+    const cursor = encodeCursor(after)
+    mockStore.list.mockResolvedValue({ items: [runView({ status: 'done', correlationId: 'outbox:9' })], next: null })
+    await renderPage({ status: 'done', op: 'care.nudge_staff', cursor })
+    const url = new URL(screen.getByRole('link', { name: 'Xem dấu vết' }).getAttribute('href') ?? '', 'http://localhost')
+    expect(url.pathname).toBe('/manager/ai/workflow-runs')
+    expect(url.searchParams.get('status')).toBe('done')
+    expect(url.searchParams.get('op')).toBe('care.nudge_staff')
+    expect(url.searchParams.get('cursor')).toBe(cursor)
+    expect(url.searchParams.get('trace')).toBe('outbox:9')
+    expect(url.hash).toBe('#run-trace')
+  })
+
+  test('a repeated filter parameter counts as its first value', async () => {
+    await renderPage({ status: ['failed', 'done'] })
+    expect(mockStore.list).toHaveBeenCalledWith('HTX-A', expect.objectContaining({ status: 'failed' }))
+  })
+
   test('no error text reaches the HTML', async () => {
     const leak = 'SECRET-SQL relation core.customers Nguyễn Văn Khách 0912345678'
     mockStore.list.mockResolvedValue({
-      items: [{ ...runView({ status: 'failed', reason: 'app_not_enabled', errorCode: 'ETIMEDOUT', correlationId: 'outbox:4' }), errorMessage: leak }],
+      items: [
+        { ...runView({ id: FAILED_ID, status: 'failed', reason: 'app_not_enabled', errorCode: leak, correlationId: 'outbox:4' }), errorMessage: leak },
+        runView({ id: DEAD_ID, status: 'dead_letter', errorCode: 'ETIMEDOUT', correlationId: 'outbox:5', op: 'care.handoff_notify' }),
+      ],
       next: null,
     })
     mockStore.trace.mockResolvedValue({ trigger: null, deliveries: [], runs: [], lastError: leak })
-    mockStore.metrics.mockResolvedValue({ counts: countsWith({ failed: 1 }), oldestDueAgeSeconds: null })
+    mockStore.metrics.mockResolvedValue({ counts: countsWith({ failed: 1, dead_letter: 1 }), oldestDueAgeSeconds: null })
     await renderPage({ trace: 'outbox:4' })
     expect(screen.getAllByText('ETIMEDOUT').length).toBeGreaterThan(0)
     expect(document.body.innerHTML).not.toContain('SECRET-SQL')

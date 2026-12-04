@@ -9,7 +9,7 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
   done: 'Hoàn tất',
   skipped: 'Không cần chạy',
   limited: 'Tạm hoãn (vượt hạn mức)',
-  failed: 'Lỗi, sẽ thử lại',
+  failed: 'Lỗi',
   dead_letter: 'Đã bỏ cuộc',
   dismissed: 'Đã bỏ qua',
 }
@@ -43,6 +43,8 @@ export const TRIAGE_REASON_LABEL: Record<TriageReasonCode, string> = {
 export const RETRY_OFF_SENTENCE = 'Thử lại tự động đang tắt. Bạn vẫn có thể bỏ qua lượt này.'
 export const NOT_TRIAGEABLE_SENTENCE = 'Lượt chạy này đã đổi trạng thái. Trang vừa được tải lại.'
 export const TRIAGE_FAILED_SENTENCE = 'Không thể xử lý lượt chạy này. Vui lòng thử lại.'
+export const RUN_GONE_SENTENCE = 'Lượt chạy này không còn tồn tại. Trang vừa được tải lại.'
+export const TRIAGE_DONE_SENTENCE = 'Đã ghi nhận xử lý. Trang vừa được tải lại.'
 export const TRACE_NOT_FOUND_SENTENCE = 'Không tìm thấy lượt chạy nào của mã này.'
 export const INVALID_LIST_SENTENCE = 'Bộ lọc hoặc trang không hợp lệ. Hãy bỏ bộ lọc rồi thử lại.'
 export const DRAFT_ONLY_SENTENCE =
