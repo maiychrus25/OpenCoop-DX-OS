@@ -3,11 +3,14 @@
 
 import React from 'react'
 import { HarvestCalendar } from '@/components/features/schedule/HarvestCalendar'
+import { MyTaskAgenda } from '@/components/features/schedule/MyTaskAgenda'
+import { isQuickNotesEnabled } from '@/lib/flags/quick-notes'
 
 export default function OfficerSchedulePage() {
   return (
     <div>
       <HarvestCalendar userRole="OFFICER" />
+      {isQuickNotesEnabled() && <MyTaskAgenda role="officer" />}
     </div>
   )
 }
