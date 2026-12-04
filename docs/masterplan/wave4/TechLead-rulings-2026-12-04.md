@@ -7,7 +7,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 - **Người ghi:** Tech Lead (làn Claude), theo uỷ quyền của PO trong đêm 2026-12-04.
 - **Căn cứ:** [PO-decision-2026-12-04.md](../wave3/PO-decision-2026-12-04.md), [PR-breakdown.md](./PR-breakdown.md).
 - **Phạm vi:** các làn nặng "Claude Dev 1–4". Mọi PR Core vào `integrate/wave4`, PR UI vào `integrate/wave4-ui`. Không có gì của Wave 4 vào `main`, không cờ nào được bật.
-- **Cách đọc:** mục 1 là những điều Tech Lead đã tự quyết vì thiết kế hoặc quyết định PO chưa nói rõ; PO có thể đảo bất kỳ điều nào. Mục 2 là những điều Tech Lead **không** tự quyết. Mục 3 là trạng thái từng gói.
+- **Cách đọc:** mục 1 là những điều Tech Lead đã tự quyết vì thiết kế hoặc quyết định PO chưa nói rõ; PO có thể đảo bất kỳ điều nào. Mục 2 là những điều Tech Lead **không** tự quyết. Mục 3 là trạng thái từng gói. Mục 4 là quyết định của PO sáng 2026-12-04 trả lời tài liệu này; chỗ nào mục 4 khác mục 1 thì mục 4 thắng.
 
 ## 1. Phán quyết đã áp dụng
 
@@ -74,7 +74,7 @@ Mốc migration giữ đúng như bảng phân công. `fix/w4-document-label-gap
 7. Tệp phẳng đã được "nhận nuôi" lấy cấp **nghiêm hơn** giữa nhãn riêng của nó và cấp của tài liệu có quản lý; cả đường ký lẫn trợ lý dùng chung một quy tắc. Khi `DXOS_DOC_CLASSIFICATION` tắt thì không đọc nhãn nào, nên tệp đã nhận nuôi chỉ lấy cấp của tài liệu (nếu không, chứng chỉ của lô cũ mà quản lý xếp Public sẽ bị chặn trên trang truy xuất công khai).
 8. Hạ cấp phân loại: người đã viết bất kỳ phiên bản nào của tài liệu không được tự hạ. Quản lý khác được hạ, có lý do, có nhật ký.
 9. Mỗi lần đọc một phiên bản đã phát hành đều so etag của tệp trong kho với bản ghi; lệch thì không phục vụ (chính sách tải lên còn hiệu lực 15 phút nên tệp có thể bị ghi đè sau khi duyệt). Không công bố khi chính sách tải lên còn dùng được: `409 UPLOAD_WINDOW_OPEN` cho tới 900 giây + 60 giây dự phòng sau lúc tạo phiên bản; thời điểm tạo do ứng dụng ghi, cùng một đồng hồ với chính sách (không lấy giờ của cơ sở dữ liệu). Phiên bản nhận nuôi được miễn.
-10. Giai đoạn B đọc danh mục **và** tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Thiết kế 4.6 ghi "chỉ danh mục"; đây là điểm lệch, xem câu hỏi 12.
+10. Giai đoạn B đọc danh mục **và** tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Thiết kế 4.6 ghi "chỉ danh mục"; đây là điểm lệch, xem câu hỏi 12. **PO đã bác (mục 4.3): RAG không đọc tệp phẳng trực tiếp. Bản xây chưa sửa; cờ giữ tắt.**
 
 ### 1.7. Legal Hold (mục 17)
 
@@ -90,8 +90,8 @@ Khi cờ `DXOS_DATA_LIFECYCLE` tắt, `isHeld` **vẫn đọc bảng** (không m
 
 | # | Câu hỏi | Vì sao chưa tự quyết |
 |---|---|---|
-| 1 | Tên đăng nhập Keycloak là SĐT và duy nhất toàn hệ thống. HTX thứ hai giữ được hộ trùng SĐT nhưng không cấp được tài khoản. Có đổi cách đặt tên đăng nhập không? | Đổi hợp đồng đăng nhập của mọi nông dân |
-| 2 | HTX một quản lý: ai duyệt yêu cầu tiền của chính quản lý đó? Hiện chỉ còn luật khẩn cấp. | Quy tắc nghiệp vụ tiền |
+| 1 | **PO đã quyết, mục 4.2.** Tên đăng nhập Keycloak là SĐT và duy nhất toàn hệ thống. HTX thứ hai giữ được hộ trùng SĐT nhưng không cấp được tài khoản. Có đổi cách đặt tên đăng nhập không? | Đổi hợp đồng đăng nhập của mọi nông dân |
+| 2 | **PO đã quyết, mục 4.1.** HTX một quản lý: ai duyệt yêu cầu tiền của chính quản lý đó? Hiện chỉ còn luật khẩn cấp. | Quy tắc nghiệp vụ tiền |
 | 3 | HTX một quản lý: bản nháp tài liệu của quản lý chờ ai duyệt? | Nguyên tắc 4 không có ngoại lệ |
 | 4 | Ai là chủ từng bước trong `core.step_owners`, ai là chủ từng metric? | Phân công con người |
 | 5 | Lý do từ chối nghiệm thu chưa hiện cho người được giao. Có cần không? | Thay đổi trải nghiệm |
@@ -101,7 +101,7 @@ Khi cờ `DXOS_DATA_LIFECYCLE` tắt, `isHeld` **vẫn đọc bảng** (không m
 | 9 | Cảnh báo đổi tài khoản nhận tiền qua Telegram chưa có giới hạn tần suất theo từng nông dân. | Nhận xét của người duyệt trên PR #284 |
 | 10 | Hạn mức tự duyệt khẩn cấp tính theo từng lần, chưa có tổng hay giới hạn tần suất. Có cần không? | Quy tắc nghiệp vụ tiền |
 | 11 | Hạ cấp phân loại xuống Public (hoặc hạ từ Secret) có cần hai quản lý không? Hiện một quản lý không phải tác giả là đủ. | Nguyên tắc 4 áp dụng tới đâu cho việc gắn nhãn |
-| 12 | Giai đoạn B của RAG: thiết kế 4.6 ghi "chỉ danh mục", bản xây đọc thêm tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Giữ hay theo thiết kế? | Đổi những gì trợ lý đọc được |
+| 12 | **PO đã quyết, mục 4.3.** Giai đoạn B của RAG: thiết kế 4.6 ghi "chỉ danh mục", bản xây đọc thêm tệp phẳng có nhãn Public/Internal chưa nhận nuôi. Giữ hay theo thiết kế? | Đổi những gì trợ lý đọc được |
 | 13 | Người gửi yêu cầu tiền chưa được báo kết quả (đã ghi / bị từ chối); nút "Duyệt" trên Telegram vẫn hiện khi bắt đăng nhập lại. Làm trước khi bật cờ? | Thay đổi trải nghiệm, chưa có UI |
 | 14 | Dòng kiểm toán của dòng tiền ghi người gửi (theo D1). Có cần thêm mã yêu cầu vào dòng đó không? | Thay đổi nội dung nhật ký |
 | 15 | Nhãn `real` của Vitality phụ thuộc `DXOS_DEPLOYMENT = production`; chưa kiểm trên máy demo đang chạy. | Cấu hình máy chủ của PO |
@@ -138,3 +138,83 @@ Nhánh ứng viên `integrate/wave4-candidate` @ `a4a2388b` gồm đủ bảy g�
 ### Chưa bắt đầu
 
 Bộ ghi quan sát metric, job snapshot và ba bộ đọc metric còn thiếu; lần chạy song song một kỳ quyết toán (mục 11) và báo cáo cho PO; danh sách việc mồ côi, giao lại hàng loạt, bộ sinh việc thí điểm; `period_closed_on_time_rate` (K = 3 ngày); issue #208, #209; toàn bộ UI của WP05 (nút nộp/nghiệm thu, tab "Chờ tôi nghiệm thu", hộp giao lại gửi `task_id`), trạng thái "đang chờ duyệt" (202) của màn hình tiền, màn hình vòng đời tài liệu; phần còn lại của mục 3 (tìm thực thể, trạng thái rỗng); probe Release Acceptance với cờ nhãn tài liệu bật (issue #280 vẫn mở); ngoại lệ demo cho tiền; `para seed` phát hành mẫu tổng hợp (mục 13).
+
+## 4. Quyết định của PO sáng 2026-12-04 (trả lời PR #292)
+
+Ghi lại nguyên ý lời PO. Trạng thái "đã làm / chưa làm" bên dưới là của Tech Lead.
+
+### 4.0. Quyết định tổng thể
+
+- Chưa đóng Wave 3 ngay.
+- Dev được tiếp tục triển khai Wave 4 **sau khi** nhánh cũ được xoá và cổng ứng viên chạy lại.
+- Không thêm chuỗi test vào `.gitleaksignore`.
+- Không bật `DXOS_DOC_LIFECYCLE` hoặc `DXOS_TWO_PERSON_MONEY` cho dữ liệu thật khi các mục chưa hoàn tất.
+- `CI_DEV_FAST=1` phải tắt trước khi chạy cổng nghiệm thu chính thức. *(Đã tắt: biến được xoá lúc 07:30 ngày 2026-12-04.)*
+- Chỉ được nâng `integrate/wave4` lên `integrate/wave4-candidate` sau khi Mini-app Smoke và Release Acceptance xanh trên đúng commit ứng viên.
+
+### 4.1. HTX chỉ có một quản lý (trả lời câu hỏi 2)
+
+Không cho quản lý tự duyệt giao dịch tiền thật theo mặc định.
+
+- Yêu cầu `backup_user_id` hoặc người duyệt thay thế.
+- Chưa có người thứ hai thì giao dịch ở trạng thái chờ.
+- Tự duyệt chỉ có trong sandbox, demo hoặc chính sách khẩn cấp được bật rõ ràng.
+- Mọi ngoại lệ phải ghi lý do, người bật cờ, thời gian và nhật ký kiểm toán.
+
+So với bản xây (#290): giao dịch chờ khi chưa có người thứ hai, tự duyệt mặc định bị chặn, luật khẩn cấp có lý do, hạn mức và sự kiện kiểm toán riêng — **đã có**. **Chưa có:** người duyệt thay thế (`backup_user_id`); ngoại lệ sandbox/demo; ghi lại **ai bật cờ** khẩn cấp và lúc nào (cờ hiện là biến môi trường, không có người bật trong dữ liệu).
+
+### 4.2. SĐT trong Keycloak vẫn duy nhất toàn hệ thống (trả lời câu hỏi 1)
+
+Giữ SĐT duy nhất toàn hệ thống trong Wave 4. Khi một người tham gia nhiều HTX:
+
+- Không tạo người dùng Keycloak mới.
+- Liên kết người dùng hiện có với HTX mới bằng OTP và sự đồng ý của họ.
+- Một tài khoản có thể có nhiều membership và vai trò theo từng `htx_code`.
+
+Hai người khác nhau dùng chung một SĐT: hệ thống phải yêu cầu định danh hoặc SĐT khác. Không phá tính duy nhất toàn cục khi chưa có thiết kế chuyển đổi định danh đầy đủ.
+
+So với bản xây (#286): ràng buộc hộ theo HTX và việc giữ tên đăng nhập duy nhất toàn cục — **đúng hướng**. **Chưa có:** luồng liên kết tài khoản sẵn có với HTX mới bằng OTP và đồng ý; xử lý trường hợp hai người chung một SĐT. Hiện HTX thứ hai giữ được hộ nhưng không cấp được tài khoản.
+
+### 4.3. RAG giai đoạn B không đọc tệp phẳng trực tiếp (trả lời câu hỏi 12, bác phán quyết 1.6.10)
+
+Thiết kế chính thức: RAG chỉ đọc tài liệu qua vòng đời tài liệu và chính sách.
+
+- Chỉ đọc tài liệu đã quét, có phiên bản, phân loại, phạm vi và trạng thái phát hành hợp lệ.
+- Tệp phẳng có nhãn chỉ được dùng qua một adapter tuân thủ cùng chính sách.
+- Không cho RAG đọc trực tiếp tệp phẳng và bỏ qua ACL, phiên bản hoặc vòng đời.
+- Chưa sửa kịp thì giữ giai đoạn B ở mức thử nghiệm hoặc tắt cờ.
+
+So với bản xây (#291): giai đoạn B đang đọc danh mục **và** tệp phẳng có nhãn chưa nhận nuôi — **trái quyết định này, chưa sửa**. `DXOS_DOC_LIFECYCLE` đang tắt và giữ tắt cho tới khi sửa xong.
+
+### 4.4. PO xác nhận 17 mục của quyết định 2026-12-04
+
+| Mục | Quyết định PO |
+|---|---|
+| 1 | Đồng ý chạy lại toàn bộ cổng sau khi rebase lên `3ad1d252`. |
+| 2 | Đồng ý đưa toàn bộ security spec và bài test "Sổ của HTX" vào CI. |
+| 3 | Đồng ý sửa nhãn, khoảng chừa Dock và nút đóng Modal đạt 44 px. Tìm kiếm thực thể và trạng thái rỗng chuyển Wave 4. |
+| 4 | Đồng ý vá ba lỗi mật khẩu, Keycloak và xoá bản nháp tiền khi đăng xuất. |
+| 5 | Đồng ý OTP bắt buộc cho `platform_admin`, `manager`, `accountant`. Officer phải step-up khi xử lý PHI hoặc nghiệp vụ nhạy cảm. |
+| 6 | Đồng ý schema `step_owners`, `needs_acceptance` và RACI cố định cho pilot. |
+| 7 | Đồng ý kiểm soát hai người. Không cho `self_approved` đối với tiền thật, trừ sandbox hoặc chính sách khẩn cấp có audit riêng. |
+| 8 | Đồng ý K = 3 ngày. Chưa đưa metric vào mục tiêu của AI khi chưa có baseline. |
+| 9 | Đồng ý dùng `htx_profile_id` và phạm vi Metric Registry v1. Metric bắt buộc có source, owner, unit, period và method version. |
+| 10 | Đồng ý chuyển unique SĐT thành `UNIQUE(htx_profile_id, phone)`. |
+| 11 | Đồng ý dual-run ít nhất một kỳ quyết toán. Chưa đổi số hiển thị chính hoặc kích hoạt A10 trước khi PO duyệt đối soát. |
+| 12 | Đồng ý mặc định tài liệu chưa gắn nhãn là Confidential, không đưa vào RAG. |
+| 13 | Đồng ý `para seed` chỉ tạo dữ liệu tổng hợp, không có PII, ở trạng thái PUBLISHED/Internal. |
+| 14 | Đồng ý loại bỏ toàn bộ điểm thưởng cài app. Không có dữ liệu phải hiển thị `no_data`. |
+| 15 | Đồng ý khoá `hpdi-formula@1.0.0` và `hpdi-mini@1.0.0`, làm tròn một chữ số và giữ tổng H–P–D–I bằng 100. |
+| 16 | Đồng ý RPO ≤ 24 giờ và RTO ≤ 2 giờ dưới dạng mục tiêu pilot, chưa gọi là SLA. |
+| 17 | Đồng ý xây khung Legal Hold phía sau feature flag. Chưa bật trên dữ liệu thật khi chưa có thẩm định pháp lý. |
+
+### 4.5. Việc phát sinh từ mục 4 (đều **chưa làm**, không đánh dấu hoàn tất)
+
+1. Tiền: người duyệt thay thế (`backup_user_id`), ngoại lệ sandbox/demo, ghi người bật và thời điểm bật chính sách khẩn cấp (4.1).
+2. Định danh: liên kết tài khoản Keycloak sẵn có với HTX mới bằng OTP và đồng ý; nhiều membership theo `htx_code`; xử lý hai người chung SĐT (4.2).
+3. RAG: giai đoạn B chỉ đọc qua vòng đời tài liệu; tệp phẳng có nhãn đi qua adapter cùng chính sách (4.3).
+4. `para seed` phát hành mẫu tổng hợp ở trạng thái PUBLISHED/Internal (mục 13).
+5. Metric: không đưa vào mục tiêu của AI khi chưa có baseline (mục 8); không đổi số hiển thị chính, không kích hoạt A10 trước khi PO duyệt đối soát dual-run (mục 11).
+6. Các mục ở "Chưa bắt đầu" (mục 3) giữ nguyên trạng thái mở.
+
+Các câu hỏi 3–11 và 13–17 ở mục 2 chưa được trả lời trong quyết định này.
