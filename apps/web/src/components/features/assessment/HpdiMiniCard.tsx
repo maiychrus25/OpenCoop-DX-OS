@@ -8,14 +8,12 @@ import { HPDI_EVIDENCE_STALE_DAYS, HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, HPDI_MINI
 import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
 import { BoardBlock } from '@/components/features/board/BoardBlock'
 import boardStyles from '@/components/features/board/board.module.css'
-import { Button } from '@/components/ui/Button'
 import { HpdiRadar } from './HpdiRadar'
-import styles from './assessment.module.css'
+import { HpdiMiniActions } from './HpdiMiniWizard'
 
 const ROLE_LABEL_VI: Record<HpdiMiniRole, string> = { manager: 'quản lý', officer: 'cán bộ', accountant: 'kế toán' }
 const FULL_LOCKED_VI = 'Đánh giá đầy đủ theo bộ chỉ số DTI: chưa mở vì bộ tiêu chí chưa được duyệt'
 const EXPECTED_ROLES = 3
-const NOT_WIRED_TITLE = 'Sẽ mở ở bước sau'
 
 const dateVi = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(iso))
 
@@ -31,7 +29,6 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
     )
   }
   const { latest, draft } = state
-  const startButton = state.canStart && <Button variant="primary" disabled title={NOT_WIRED_TITLE}>Bắt đầu tự đánh giá</Button>
   return (
     <div className={boardStyles.wide}>
       <BoardBlock title={title}>
@@ -39,14 +36,12 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
           <>
             <p className={boardStyles.bigValue}>Chưa đánh giá</p>
             <p className={boardStyles.muted}>Chưa có lần tự đánh giá nào cho hợp tác xã.</p>
-            {startButton && <div className={styles.actions}>{startButton}</div>}
           </>
         )}
 
         {latest && latest.freshness === 'stale' && (
           <>
             <p className={boardStyles.line}>{`Chưa đủ bằng chứng: lần tự đánh giá gần nhất ngày ${dateVi(latest.assessedAt)} đã quá ${HPDI_EVIDENCE_STALE_DAYS} ngày`}</p>
-            {startButton && <div className={styles.actions}>{startButton}</div>}
           </>
         )}
 
@@ -69,13 +64,10 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
             {draft.answeredRoles.length > 0 && (
               <p className={boardStyles.muted}>{`Đã trả lời: ${draft.answeredRoles.map(role => ROLE_LABEL_VI[role]).join(', ')}`}</p>
             )}
-            <div className={styles.actions}>
-              {draft.myAnswers === null && <Button variant="secondary" disabled title={NOT_WIRED_TITLE}>Trả lời tự đánh giá</Button>}
-              {state.canSubmit && <Button variant="secondary" disabled title={NOT_WIRED_TITLE}>Xem và chốt kết quả</Button>}
-            </div>
           </>
         )}
 
+        <HpdiMiniActions state={state} />
         <p className={boardStyles.muted}>{FULL_LOCKED_VI}</p>
       </BoardBlock>
     </div>
