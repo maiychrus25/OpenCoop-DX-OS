@@ -218,6 +218,7 @@ describe('PrismaProposalRepository', () => {
   })
 
   test('markExecuted records agent, kind and subjects with the approver as actor', async () => {
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
     const repo = new PrismaProposalRepository()
 
     await repo.markExecuted('prop-1', { approved_count: 1 }, {
@@ -227,18 +228,22 @@ describe('PrismaProposalRepository', () => {
       subjectIds: ['e1'],
     })
 
-    // Third statement is the audit call: values are the event, the proposal id and the JSON details.
-    const details = JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls[2] as unknown[])[3] as string)
-    expect(details).toMatchObject({ actor: 'user:u1', agent: 'journal-review', kind: 'journal.approve', subject_ids: ['e1'] })
+    // The second $executeRaw statement is the audit call: values are the event, the proposal id and the JSON details.
+    const details = JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls[1] as unknown[])[3] as string)
+    expect(details).toMatchObject({ actor: 'user:u1', agent: 'journal-review', kind: 'journal.approve', subject_ids: ['e1'], correlation_id: 'corr-1' })
   })
 
   test.each([['markExecuted'], ['markFailed']] as const)('%s of a demo self-approval says demo and synthetic; an ordinary one says nothing of the kind', async (method) => {
+    // Once per call: clearAllMocks does not reset an implementation, so a plain mockResolvedValue would leak into later tests.
+    const updated = () => mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
+    updated()
     const repo = new PrismaProposalRepository()
     const call = (meta: object) => (method === 'markExecuted' ? repo.markExecuted('prop-1', { done: true }, meta) : repo.markFailed('prop-1', 'lỗi', meta))
     const detailsOf = () => JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls.at(-1) as unknown[]).at(-1) as string) // the audit call is the last statement
     await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'], demo: true })
     expect(detailsOf()).toMatchObject({ demo: true, data_status: 'synthetic', kind: 'ledger.adjust' })
     jest.clearAllMocks()
+    updated()
     await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'] })
     expect(detailsOf()).not.toHaveProperty('demo')
     expect(detailsOf()).not.toHaveProperty('data_status')
@@ -265,21 +270,23 @@ describe('PrismaProposalRepository', () => {
   test('markExecuted moves a task waiting for the staff app to sent_to_staff_app, not executed', async () => {
     const repo = new PrismaProposalRepository()
 
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
     await repo.markExecuted('prop-1', { state: 'waiting_for_staff_app' }, { actorId: 'u1', kind: 'staff.task.create' })
 
-    const update = mockPrisma.__tx.$executeRaw.mock.calls[1] as unknown[]
+    const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
     expect(sqlOf(update)).toContain('SET status = ?::text')
     expect(update.slice(1)).toContain('sent_to_staff_app')
     expect(update.slice(1)).not.toContain('executed')
-    expect(mockPrisma.__tx.$executeRaw.mock.calls[2]).toContain('agent.proposal.sent_to_staff_app')
+    expect(mockPrisma.__tx.$executeRaw.mock.calls[1]).toContain('agent.proposal.sent_to_staff_app')
   })
 
   test('markExecuted still marks every other result executed', async () => {
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
     await new PrismaProposalRepository().markExecuted('prop-1', { approved_count: 1 })
 
-    const update = mockPrisma.__tx.$executeRaw.mock.calls[1] as unknown[]
+    const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
     expect(update.slice(1)).toContain('executed')
-    expect(mockPrisma.__tx.$executeRaw.mock.calls[2]).toContain('agent.proposal.executed')
+    expect(mockPrisma.__tx.$executeRaw.mock.calls[1]).toContain('agent.proposal.executed')
   })
 
   test('countOpen counts only proposals still awaiting a decision', async () => {
