@@ -65,6 +65,11 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 34. **Wave 6 không làm bộ quy đổi đơn vị cho chatbot.** Chế độ hợp tác xã hiện đã bỏ mọi con số không có trong ảnh chụp số liệu hoặc trong câu hỏi; bộ đánh giá (WP20-02) chứng minh điều đó trên 12 ca về số. Nếu sai: câu trả lời cần đổi đơn vị (kg sang tấn) sẽ bị cắt số thay vì được tính.
 35. **DX Journey (WP10-02):** chưa có nguồn đo bằng chứng trục P và trục D (câu hỏi 11), nên cổng tăng trưởng luôn từ chối quyết định `integrate` và chỉ ghi `hold` hoặc `stop`. Chỉ số của một quick win do quản lý tự nhập, vì sổ chỉ số (MetricRegistry) mới chạy ở chế độ bóng và không được nhập ở nơi khác. Nếu sai: không hợp tác xã nào qua được cổng cho tới khi PO nói cái gì được tính là bằng chứng.
 36. **Action Hub đặt ở đầu các trang tổng quan hiện có** của quản lý, cán bộ, kế toán và ở chế độ không ứng dụng, chỉ khi `DXOS_ACTION_HUB` bật; mọi thứ đang có giữ nguyên ở bên dưới; trang của nông hộ không đụng tới.
+37. **Hàng đợi chăm sóc (WP09-03):** các trường thêm cho danh sách phiếu (chủ đề, kênh, nhãn khách, tên người phụ trách, điểm hài lòng, nguồn gốc dữ liệu), bộ lọc theo chủ đề và route đếm đầu hàng đợi đều nằm sau công tắc sẵn có `DXOS_CARE_TICKETS`; không thêm công tắc, không thêm bảng. Nhãn khách chỉ là thứ danh sách hội thoại hiện đã cho cùng vai trò xem. Luồng U07 được kiểm trên Postgres trong cùng lát.
+38. **Mục tiêu của một việc chưa hiện trên Action Hub:** phần đọc chỉ trả mã mục tiêu, không có tên; không hiện mã thô cho người dùng. Việc cần làm sau: phần đọc trả thêm tên mục tiêu. Nếu sai: đặc tả WP08-01 (mỗi việc gắn một mục tiêu) chưa được đáp ứng trên màn hình.
+39. **Các bài kiểm bố cục bằng Playwright của Wave 6 là bài chạy tay** trên một stack đang chạy (CI liệt kê bài theo đường dẫn và hiện không chạy bài bố cục nào, kể cả `appshell.spec.ts`). Hệ quả: chưa ai nhìn màn hình thật ở 390 và 1440, sáng và tối. Trước khi dựng nhánh ứng viên sẽ thêm một job CI riêng bật các công tắc Wave 6, chạy các bài bố cục và lưu ảnh chụp; cho tới lúc đó mục "kiểm hiển thị" của mọi lát màn hình là **chưa làm**.
+40. **Ghi chú thành việc (WP06-02): chỉ thành việc của chính người ghi.** `staff.task.create` có mức rủi ro `medium` nên theo chính sách hiện có người gửi không tự duyệt được; không sửa chính sách. Thêm đúng một loại hành động mới `staff.task.self` (rủi ro thấp, không tiền, không an toàn thực phẩm, chỉ do người dùng khởi tạo, người duyệt = người gửi = người nhận việc; tác tử và chế độ tự chạy không dùng được). Giao việc đó cho người khác là thao tác giao lại sẵn có của quản lý (có mã lý do). `proposal_id` của bảng việc giữ nguyên bắt buộc và duy nhất. Nếu sai: một người có thể tự tạo việc cho mình mà không ai duyệt (chỉ cho chính mình, không tiền).
+41. **"Chuẩn hoàn thành" của việc sinh từ ghi chú lưu vào cột `note_vi` sẵn có**, không thêm cột chữ tự do mới (cột mới đòi thay hai hàm kiểm toán lần thứ tư trong cùng wave). Máy chủ không tự chép nội dung ghi chú sang việc: người dùng xác nhận tiêu đề và chuẩn hoàn thành.
 
 ## 2. Câu hỏi cần PO quyết (đang dùng lựa chọn chặt hơn)
 
@@ -87,6 +92,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 15 | **WP20-02, mô hình `general`:** chấp nhận kiểm băm không sau công tắc (phán quyết 27), kèm việc bản cài phải có `ai-models/general/registry.json`? | Có, không công tắc. |
 | 16 | **WP20-02, chế độ thị trường và kỹ thuật:** câu trả lời ở hai chế độ này được phát dần từng chữ và không qua bước kiểm số như chế độ hợp tác xã. Áp bước kiểm số thì mất phát dần (phải chờ đủ câu mới hiện). PO chọn bên nào? | Giữ phát dần, không kiểm số ở hai chế độ này; đã ghi trong báo cáo đánh giá. |
 | 17 | **Nhãn nguồn gốc dữ liệu:** một bản cài dev chạy dữ liệu sinh bằng `make demo-data` vẫn được ghi là `real`, trừ khi đặt `DXOS_DEMO_REALM=1`. Có cần một dấu riêng cho dữ liệu sinh không? | Không thêm dấu; dựa vào `DXOS_DEMO_REALM`. |
+| 18 | **WP06-02, ghi chú thành việc:** chấp nhận "chỉ thành việc của chính mình, tự duyệt theo luật rủi ro thấp sẵn có" (phán quyết 40)? Hay một ghi chú phải được giao thẳng cho người khác, và khi đó ai duyệt? | Chỉ cho chính mình; giao cho người khác bằng thao tác giao lại của quản lý. |
+| 19 | **Kiểm hiển thị màn hình Wave 6:** PO chấp nhận bằng chứng là ảnh chụp từ một job CI riêng (bật công tắc Wave 6), hay cần chạy trên stack của anh? | Sẽ dựng job CI riêng; chưa có ảnh nào. |
 
 ## 3. Trạng thái lúc 20:51 ngày 2026-12-04
 
@@ -121,6 +128,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 ## 4. Lỗ hổng đã biết, chưa xử lý
 
 - Issue #254 còn mở (phán quyết 5). Lượt chẩn đoán Builder Smoke ở repo UI (47337360262, đã giải phóng thêm đĩa) vẫn hết giờ ở bước "Builder Smoke Test": dung lượng đĩa không phải nguyên nhân (hoặc không phải nguyên nhân duy nhất).
+- Chatbot, chế độ thị trường và kỹ thuật: "nguồn" hiển thị là dòng "Nguồn:" do mô hình tự viết, không đối chiếu với dữ liệu đã truy xuất (mô hình bỏ dòng đó thì không có nguồn; viết nguồn bịa thì nguồn bịa đi thẳng ra người dùng). Bộ đánh giá WP20-02 phát hiện, ghi trong `WP20-02-chatbot-eval-report.md` mục 5; chưa sửa.
+- Chatbot, chế độ hợp tác xã: câu trả lời dạng danh sách đánh số bị mất số thứ tự (nội dung giữ nguyên); chưa sửa.
 - `BulletinView.tsx` dùng cùng nhãn nguồn `'Dữ liệu hệ thống'` cho bản tin; ngoài phạm vi WP20-02, chưa sửa.
 - Các đường xoá đang chạy hôm nay (xoá tin nhắn khi huỷ liên kết, dọn 90 ngày, dọn 7 ngày, xoá nhật ký, xoá thửa, xoá ảnh) chưa hỏi lệnh giữ pháp lý cho tới khi lát của phán quyết 20 được gộp và công tắc được bật.
 - Bộ phân loại của mô-đun xuất dùng tên `RESTRICTED`, phân loại tài liệu dùng `SECRET`; chưa thống nhất.
