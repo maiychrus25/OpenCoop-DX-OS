@@ -7,6 +7,7 @@ import { businessMinutesBetween, careSlaState, type CareSlaTicket, type SlaClock
 import { ConflictError, NotFoundError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { toTicketView, type TicketRow } from '@/infrastructure/db/care/PostgresCareTicketReader'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type Tx = Prisma.TransactionClient
@@ -21,7 +22,7 @@ const STATS_ROW_LIMIT = 20000
 
 type Actor = { id: string; role: 'manager' | 'officer' }
 type Row = TicketRow & { session_id: string; paused_business_minutes: number; db_now: Date }
-export type TicketListItem = TicketView & { sessionId: string; sla: { response: SlaClock; resolution: SlaClock } }
+export type TicketListItem = TicketView & { sessionId: string; sla: { response: SlaClock; resolution: SlaClock }; dataStatus: DataProvenance | null }
 
 const COLUMNS = Prisma.raw(`id::text AS id, session_id::text AS session_id, status, owner_user_id, opened_at, first_response_at, close_kind, closed_at, resolution_proof_vi,
   reopen_count, previous_ticket_id::text AS previous_ticket_id, paused_at, paused_business_minutes`)
@@ -108,8 +109,8 @@ export class PostgresCareTicketOps {
     const open = filter.status === 'open'
     const scan = filter.sla !== undefined ? SLA_SCAN_LIMIT : LIST_PAGE_SIZE + 1
     const order = open ? Prisma.sql`opened_at ASC, id ASC` : Prisma.sql`closed_at DESC, id DESC`
-    const rows = await prisma.$queryRaw<Row[]>`
-      SELECT ${COLUMNS} FROM platform.care_tickets WHERE htx_code = ${htxCode} AND status = ${filter.status} ORDER BY ${order} LIMIT ${scan} OFFSET ${filter.cursor}
+    const rows = await prisma.$queryRaw<(Row & { data_status: string | null })[]>`
+      SELECT ${COLUMNS}, data_status FROM platform.care_tickets WHERE htx_code = ${htxCode} AND status = ${filter.status} ORDER BY ${order} LIMIT ${scan} OFFSET ${filter.cursor}
     `
     const items: TicketListItem[] = []
     let consumed = 0
@@ -118,7 +119,7 @@ export class PostgresCareTicketOps {
       consumed++
       const sla = slaOf(r, now)
       if (filter.sla && !(sla.response.state === filter.sla || sla.resolution.state === filter.sla)) continue
-      items.push({ ...toTicketView(r), sessionId: r.session_id, sla })
+      items.push({ ...toTicketView(r), sessionId: r.session_id, sla, dataStatus: isDataProvenance(r.data_status) ? r.data_status : null })
     }
     const more = consumed < rows.length || (filter.sla !== undefined && rows.length === SLA_SCAN_LIMIT)
     return { items, nextCursor: more ? String(filter.cursor + consumed) : null }
