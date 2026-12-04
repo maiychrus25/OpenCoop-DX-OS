@@ -80,7 +80,7 @@ async function main() {
   const [atTc, suffix] = process.argv.slice(1);
   const headers = { Authorization: "Bearer " + atTc, "Content-Type": "application/json" };
   // A proposal needs a run of the same agent.
-  const run = await fetch("http://apisix:9081/api/internal/agent/runs", { method: "POST", headers, body: JSON.stringify({ agent: "cross-check", trigger: "manual", provider: "replay" }) });
+  const run = await fetch("http://apisix:9081/api/internal/agent/runs", { method: "POST", headers, body: JSON.stringify({ agent: "cross-check", trigger: "manual", provider: "replay", prompt_version: "command-center-seed" }) });
   if (run.status !== 201) throw new Error("run start answered " + run.status);
   const runId = (await run.json()).data.id;
   // Evidence with no rows: the server checks sha256 of the canonical rows list, which is "[]".
@@ -93,6 +93,9 @@ async function main() {
     if (res.status !== 201) throw new Error("proposal " + n + " answered " + res.status);
     console.log((await res.json()).data.id);
   }
+  // The run is finished so it does not show as running in the command centre.
+  const done = await fetch("http://apisix:9081/api/internal/agent/runs/" + runId, { method: "PATCH", headers, body: JSON.stringify({ status: "ok" }) });
+  if (done.status !== 200) throw new Error("run finish answered " + done.status);
 }
 main().catch((err) => { console.error(err.message); process.exit(1); });
 ' "$1" "$2"
@@ -126,6 +129,7 @@ cleanup() {
   psql_app "delete from platform.telegram_conversations where proposal_id in ($rows)" >/dev/null
   psql_app "delete from platform.campaign_items where proposal_id in ($rows)" >/dev/null
   psql_app "delete from platform.agent_proposals where reason_vi like '$MARK%'" >/dev/null
+  psql_app "delete from platform.agent_runs where agent = 'cross-check' and prompt_version = 'command-center-seed'" >/dev/null
   ./dxos agent disable TC >/dev/null 2>&1 || true
   pass "command center proposals removed and the TC agent is disabled again"
 }

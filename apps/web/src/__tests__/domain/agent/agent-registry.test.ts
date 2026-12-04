@@ -62,6 +62,10 @@ describe('agent registry', () => {
     }
   })
 
+  it('no built-in profile grants a wildcard kind', () => {
+    expect(AGENT_REGISTRY.flatMap((profile) => profile.allowedKinds).filter((kind) => kind.endsWith('.*'))).toEqual([])
+  })
+
   it('never lists a kind nothing creates (miniapp.remove stays out)', () => {
     expect(AGENT_REGISTRY.flatMap((profile) => profile.allowedKinds)).not.toContain('miniapp.remove')
   })

@@ -36,5 +36,7 @@ export const profileRef = (profile: AgentProfile): string => `${profile.agent}@$
 export function mayPropose(agent: string, kind: string): boolean {
   const profile = agentProfile(agent)
   if (!profile) return false
-  return profile.allowedKinds.some((allowed) => (allowed.endsWith('.*') ? kind.startsWith(allowed.slice(0, -1)) : allowed === kind))
+  // A `.*` wildcard exists only on the synthesised profile of a mini-app; a built-in profile matches exact kinds.
+  const isApp = profile.agent.startsWith('app:')
+  return profile.allowedKinds.some((allowed) => (isApp && allowed.endsWith('.*') ? kind.startsWith(allowed.slice(0, -1)) : allowed === kind))
 }
