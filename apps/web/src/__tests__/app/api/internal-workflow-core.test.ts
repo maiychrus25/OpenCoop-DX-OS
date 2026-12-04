@@ -16,7 +16,7 @@ jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({
   PrismaHtxProfileRepository: jest.fn().mockImplementation(() => ({ findByCode: (code: string) => mockFindByCode(code) })),
 }))
 
-// A store with the claim semantics of the primary key (op, htx, subject, day).
+// A ledger with the claim semantics of the primary key (op, htx, subject, day): `runs` holds the keys that block a claim.
 const runs = new Set<string>()
 const mockCareSession = jest.fn()
 const mockCareCodes = jest.fn()
@@ -26,10 +26,15 @@ jest.mock('@/infrastructure/db/workflow-core/PostgresWorkflowCoreStore', () => (
   PostgresWorkflowCoreStore: jest.fn().mockImplementation(() => ({
     claim: async (k: { op: string; htxCode: string; subject: string; day: string }) => {
       const id = JSON.stringify(k)
-      if (runs.has(id)) return false
+      if (runs.has(id)) return null
       runs.add(id)
-      return true
+      return { attempt: 1, effectsDone: 0 }
     },
+    markEffect: async () => true,
+    // Done keeps the key blocked; skipped, limited and failed free it (the run may be taken again).
+    finish: async (k: unknown, _attempt: number, outcome: { status: string }) => (outcome.status === 'done' || runs.delete(JSON.stringify(k)), true),
+    fail: async (k: unknown) => (runs.delete(JSON.stringify(k)), 'failed'),
+    claimMarker: async () => true,
     release: async (k: unknown) => void runs.delete(JSON.stringify(k)),
     careHtxCodes: () => mockCareCodes(),
     careSession: (htx: string, id: string) => mockCareSession(htx, id),
@@ -157,7 +162,13 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     const res = await call('care.nudge_staff', { id: 41, htx_code: 'TC', subject: SESSION })
     expect(res.status).toBe(429)
     expect((await res.json()).data.results[0]).toEqual({ htxCode: 'TC', status: 'limited', reason: 'rate_limited' })
-    expect(runs.size).toBe(0) // the idempotence claim is released
+    expect(runs.size).toBe(0) // the run is limited, so free to take again
+  })
+
+  it('ignores replay_day in the body: a scheduled run is keyed on the day it runs, never on a day the caller names', async () => {
+    const res = await call('care.daily_digest', { htx_code: 'TC', replay_day: '2020-01-01' })
+    expect(res.status).toBe(200)
+    expect(Array.from(runs).some((k) => k.includes('2020-01-01'))).toBe(false)
   })
 
   it('403 EVENT_NOT_FOUND for a forged body: no event id, an id that is not in the outbox, another cooperative\'s code', async () => {

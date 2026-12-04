@@ -5,9 +5,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WorkflowCoreService } from '@/application/workflow-core/WorkflowCoreService'
-import { FEEDBACK_ASKED_OP, WORKFLOW_CORE_OPS } from '@/domain/workflow-core/ops'
+import { FEEDBACK_ASKED_OP, MAX_RUN_ATTEMPTS, WORKFLOW_CORE_OPS } from '@/domain/workflow-core/ops'
 import { digestLine } from '@/infrastructure/db/workflow-core/PostgresWorkflowCoreStore'
-import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, RunMeta, RunOutcome, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { logger } from '@/lib/logger'
 import type { AppNotification, AppNotifyResult } from '@/domain/apps/ports/AppNotifier'
 
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
@@ -27,22 +28,69 @@ const manifest = {
 }
 const ctx = { appId: 'tea-shop', manifest, htxCode: 'TC', htxProfileId: 'htx-tc' }
 
+type LedgerRow = { status: string; attempts: number; effectsDone: number; leaseActive: boolean; reason?: string; errorCode?: string }
+
 class FakeStore implements WorkflowCoreStore {
-  runs = new Set<string>()
+  /** The ledger, with the claim, fence and fail rules of PostgresWorkflowCoreStore. */
+  rows = new Map<string, LedgerRow>()
+  /** The keys that block a claim (what a duplicate is): a run that is running, done, dead or dismissed. A skipped, limited or failed run is free to take. */
+  get runs() {
+    return new Set(Array.from(this.rows).filter(([, r]) => ['running', 'done', 'dead_letter', 'dismissed'].includes(r.status)).map(([k]) => k))
+  }
   sessions = new Map<string, CareSessionFacts>()
   events = new Map<number, OutboxEventFacts>()
   optedOut = new Set<string>()
   roles = new Map<string, string[]>()
   digest: DayDigest = { sessions: 0, waiting: 0, lines: [] }
   demand: DemandSignals = { products: [], intents: [] }
-  private k = (key: WorkflowRunKey) => [key.op, key.htxCode, key.subject, key.day].join('|')
-  async claim(key: WorkflowRunKey) {
-    if (this.runs.has(this.k(key))) return false
-    this.runs.add(this.k(key))
+  k = (key: WorkflowRunKey) => [key.op, key.htxCode, key.subject, key.day].join('|')
+  row(key: WorkflowRunKey) {
+    return this.rows.get(this.k(key))
+  }
+  /** Simulates the clock passing the lease of every running run. */
+  expireLeases() {
+    this.rows.forEach((r) => void (r.leaseActive = false))
+  }
+  async claim(key: WorkflowRunKey, _meta: RunMeta) {
+    const found = this.rows.get(this.k(key))
+    if (!found) {
+      this.rows.set(this.k(key), { status: 'running', attempts: 1, effectsDone: 0, leaseActive: true })
+      return { attempt: 1, effectsDone: 0 }
+    }
+    if (['skipped', 'limited', 'failed'].includes(found.status) || (found.status === 'running' && !found.leaseActive)) {
+      Object.assign(found, { status: 'running', attempts: found.attempts + 1, leaseActive: true })
+      return { attempt: found.attempts, effectsDone: found.effectsDone }
+    }
+    return null
+  }
+  private owned(key: WorkflowRunKey, attempt: number) {
+    const found = this.rows.get(this.k(key))
+    return found && found.attempts === attempt && found.status === 'running' ? found : null
+  }
+  async markEffect(key: WorkflowRunKey, attempt: number, effectsDone: number) {
+    const found = this.owned(key, attempt)
+    if (found) found.effectsDone = effectsDone
+    return found !== null
+  }
+  async finish(key: WorkflowRunKey, attempt: number, outcome: RunOutcome) {
+    const found = this.owned(key, attempt)
+    if (found) Object.assign(found, { status: outcome.status, reason: 'reason' in outcome ? outcome.reason : undefined, leaseActive: false })
+    return found !== null
+  }
+  async fail(key: WorkflowRunKey, attempt: number, errorCode: string) {
+    const found = this.owned(key, attempt)
+    if (!found) return 'fenced' as const
+    found.status = found.attempts >= MAX_RUN_ATTEMPTS ? 'dead_letter' : 'failed'
+    found.errorCode = errorCode
+    return found.status as 'failed' | 'dead_letter'
+  }
+  async claimMarker(key: WorkflowRunKey) {
+    if (this.rows.has(this.k(key))) return false
+    this.rows.set(this.k(key), { status: 'done', attempts: 1, effectsDone: 0, leaseActive: false })
     return true
   }
   async release(key: WorkflowRunKey) {
-    this.runs.delete(this.k(key))
+    this.rows.delete(this.k(key))
   }
   careOff = false
   async careHtxCodes() {
@@ -356,6 +404,103 @@ describe('the notification limit and failures', () => {
     await late.run('care.daily_digest', ctx, {})
     expect(Array.from(t.store.runs)[0]).toContain('2026-12-03')
     expect(DAY).toBe('2026-12-02')
+  })
+})
+
+describe('the run ledger (a crash or a partial send is not a lost or repeated notification)', () => {
+  const nudge = (t: ReturnType<typeof setup>) => t.service.run('care.nudge_staff', ctx, { eventId: 1 })
+  const key = { op: 'care.nudge_staff', htxCode: 'TC', subject: 'event:1', day: '2000-01-01' }
+
+  it('a retry after notification 2 failed sends only notification 2', async () => {
+    const t = setup()
+    t.notifier.send.mockImplementationOnce(async (_c: unknown, n: AppNotification) => (t.sent.push(n), { limited: false, queued: { in_app: 1, telegram: 0 } }))
+    t.notifier.send.mockRejectedValueOnce(new Error('boom'))
+    await expect(nudge(t)).rejects.toThrow('boom')
+    expect(t.store.row(key)).toMatchObject({ status: 'failed', effectsDone: 1, attempts: 1 })
+    expect((await nudge(t)).status).toBe('done')
+    expect(t.sent.map((n) => n.audience)).toEqual([{ roles: ['officer'] }, { roles: ['manager'] }]) // the officer once, the manager once
+    expect(t.store.row(key)).toMatchObject({ status: 'done', effectsDone: 2, attempts: 2 })
+  })
+  it('a run that crashed after the claim is taken over once its lease has expired, and not before', async () => {
+    const t = setup()
+    await t.store.claim(key, { eventId: 1, appId: 'tea-shop' }) // the process dies here: no send, no finish
+    expect((await nudge(t)).status).toBe('duplicate')
+    t.store.expireLeases()
+    expect((await nudge(t)).status).toBe('done')
+    expect(t.sent).toHaveLength(2)
+    expect(t.store.row(key)).toMatchObject({ status: 'done', attempts: 2 })
+  })
+  it('a limited second notification keeps the first as sent and resumes at the second', async () => {
+    const t = setup()
+    t.notifier.send.mockImplementationOnce(async (_c: unknown, n: AppNotification) => (t.sent.push(n), { limited: false, queued: { in_app: 1, telegram: 0 } }))
+    t.notifier.send.mockResolvedValueOnce({ limited: true })
+    expect(await nudge(t)).toMatchObject({ status: 'limited', reason: 'rate_limited' })
+    expect(t.store.row(key)).toMatchObject({ status: 'limited', effectsDone: 1 })
+    expect((await nudge(t)).status).toBe('done')
+    expect(t.sent.map((n) => n.audience)).toEqual([{ roles: ['officer'] }, { roles: ['manager'] }])
+  })
+  it('a fenced finish after a takeover is reported, not thrown', async () => {
+    const t = setup()
+    jest.spyOn(t.store, 'finish').mockResolvedValueOnce(false)
+    expect((await nudge(t)).status).toBe('done')
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('fenced'), expect.anything())
+  })
+  it('stops sending when a mark is fenced, because another attempt owns the run now', async () => {
+    const t = setup()
+    jest.spyOn(t.store, 'markEffect').mockResolvedValueOnce(false)
+    expect((await nudge(t)).status).toBe('duplicate')
+    expect(t.sent).toHaveLength(1)
+  })
+  it('a skip records the reason and a redelivery may run again', async () => {
+    const t = setup({ lastRole: 'staff' })
+    expect(await nudge(t)).toMatchObject({ status: 'skipped', reason: 'already_answered' })
+    expect(t.store.row(key)).toMatchObject({ status: 'skipped', reason: 'already_answered' })
+    t.store.sessions.get(SESSION)!.lastRole = 'user'
+    expect((await nudge(t)).status).toBe('done')
+  })
+  it('the twelfth failure is a dead letter and a redelivery is a duplicate', async () => {
+    const t = setup()
+    t.notifier.send.mockRejectedValue(new Error('private customer text'))
+    for (let i = 1; i <= MAX_RUN_ATTEMPTS; i++) {
+      expect(t.store.row(key)?.status).not.toBe('dead_letter')
+      await expect(nudge(t)).rejects.toThrow()
+    }
+    expect(t.store.row(key)).toMatchObject({ status: 'dead_letter', attempts: 12 })
+    const calls = t.notifier.send.mock.calls.length
+    expect((await nudge(t)).status).toBe('duplicate')
+    expect(t.notifier.send.mock.calls).toHaveLength(calls)
+  })
+  it('keeps error.code (or error.name), never error.message', async () => {
+    const t = setup()
+    t.notifier.send.mockRejectedValueOnce(Object.assign(new Error('customer 0912345678'), { code: 'P2002' }))
+    await expect(nudge(t)).rejects.toThrow()
+    expect(t.store.row(key)?.errorCode).toBe('P2002')
+    t.notifier.send.mockRejectedValueOnce(new TypeError('customer 0912345678'))
+    await expect(nudge(t)).rejects.toThrow()
+    expect(t.store.row(key)?.errorCode).toBe('TypeError')
+  })
+  it('rethrows the original error when recording the failure also fails (the lease heals the run)', async () => {
+    const t = setup()
+    t.notifier.send.mockRejectedValueOnce(new Error('boom'))
+    jest.spyOn(t.store, 'fail').mockRejectedValueOnce(new Error('db gone'))
+    await expect(nudge(t)).rejects.toThrow('boom')
+    t.store.expireLeases()
+    expect((await nudge(t)).status).toBe('done')
+  })
+  it('the feedback marker still never asks twice', async () => {
+    const t = setup()
+    await t.service.run('care.feedback_request', ctx, { eventId: 3, subject: 'order-1' })
+    expect(await t.store.claimMarker({ op: FEEDBACK_ASKED_OP, htxCode: 'TC', subject: SESSION, day: '2000-01-01' })).toBe(false)
+    expect(await t.service.run('care.feedback_request', ctx, { eventId: 5, subject: 'order-2' })).toMatchObject({ status: 'skipped', reason: 'already_asked' })
+    expect(t.telegram.enqueue).toHaveBeenCalledTimes(1)
+  })
+  it('replays a scheduled run under the day it was given (BE-2); an event op ignores it', async () => {
+    const t = setup()
+    t.store.digest = { sessions: 1, waiting: 0, lines: [] }
+    await t.service.run('care.daily_digest', ctx, { replayDay: '2026-11-30' })
+    expect(t.store.row({ op: 'care.daily_digest', htxCode: 'TC', subject: 'digest', day: '2026-11-30' })?.status).toBe('done')
+    await t.service.run('care.nudge_staff', ctx, { eventId: 1, replayDay: '2026-11-30' })
+    expect(t.store.row(key)?.status).toBe('done')
   })
 })
 
