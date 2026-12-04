@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { alertBudgetThresholds, cooperativeBudgetLevel } from '@/application/agent/agent-budget'
+import { alertBudgetThresholds, cooperativeBudgetLevel, readMonthlyBudget } from '@/application/agent/agent-budget'
 
 const loadMock = jest.fn()
 const spentMock = jest.fn()
@@ -29,13 +29,13 @@ describe('Monthly agent budget alerts (C7)', () => {
   })
 
   test('under 80% nothing is queued', async () => {
-    spentMock.mockResolvedValue(7.5)
+    spentMock.mockResolvedValue({ spent: 7.5, reserved: 0 })
     await alertBudgetThresholds('TC', NOW)
     expect(queueBudgetAlertMock).not.toHaveBeenCalled()
   })
 
   test('from 80% the 80% warning is queued with the Vietnam month start', async () => {
-    spentMock.mockResolvedValue(8.2)
+    spentMock.mockResolvedValue({ spent: 8.2, reserved: 0 })
     await alertBudgetThresholds('TC', NOW)
     expect(queueBudgetAlertMock).toHaveBeenCalledTimes(1)
     expect(queueBudgetAlertMock).toHaveBeenCalledWith(
@@ -44,14 +44,14 @@ describe('Monthly agent budget alerts (C7)', () => {
   })
 
   test('from 100% both warnings are offered; the notifier dedupes each per month', async () => {
-    spentMock.mockResolvedValue(10.4)
+    spentMock.mockResolvedValue({ spent: 10.4, reserved: 0 })
     await alertBudgetThresholds('TC', NOW)
     expect(queueBudgetAlertMock.mock.calls.map((call) => call[2])).toEqual([80, 100])
   })
 
   test('without a monthly budget nothing is checked further', async () => {
     loadMock.mockResolvedValue({ agents: {}, monthlyLimit: null })
-    spentMock.mockResolvedValue(999)
+    spentMock.mockResolvedValue({ spent: 999, reserved: 0 })
     await alertBudgetThresholds('TC', NOW)
     expect(queueBudgetAlertMock).not.toHaveBeenCalled()
   })
@@ -61,8 +61,25 @@ describe('Monthly agent budget alerts (C7)', () => {
     await expect(alertBudgetThresholds('TC', NOW)).resolves.toBeUndefined()
   })
 
-  test('the inbox banner level falls back to none when the lookup fails', async () => {
+  // Red when: cooperativeBudgetLevel goes back to answering "no problem" ('unconfigured') when the budget cannot be read.
+  test('unknown_error on a database error', async () => {
     loadMock.mockRejectedValue(new Error('db down'))
-    await expect(cooperativeBudgetLevel('TC')).resolves.toBe('none')
+    await expect(cooperativeBudgetLevel('TC')).resolves.toBe('unknown_error')
+  })
+
+  // Red when: a cooperative with no limit is given the blocking level, or the two levels are merged.
+  test('unconfigured when there is no limit', async () => {
+    loadMock.mockResolvedValue({ agents: {}, monthlyLimit: null })
+    spentMock.mockResolvedValue({ spent: 999, reserved: 5 })
+    await expect(cooperativeBudgetLevel('TC')).resolves.toBe('unconfigured')
+  })
+
+  // Red when: the level is computed on spent only, so runs still going do not count against the limit.
+  test('a running run counts its reservation and not yet its cost', async () => {
+    spentMock.mockResolvedValue({ spent: 7.96, reserved: 0.05 })
+    const budget = await readMonthlyBudget('TC', NOW)
+    expect(budget).toMatchObject({ spent: 7.96, reserved: 0.05, level: 'warn' })
+    spentMock.mockResolvedValue({ spent: 7.96, reserved: 0 })
+    expect((await readMonthlyBudget('TC', NOW)).level).toBe('ok')
   })
 })

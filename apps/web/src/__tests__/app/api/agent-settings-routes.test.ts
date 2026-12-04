@@ -69,13 +69,13 @@ describe('Agent settings routes (C1, C2, C3 and the manager tab)', () => {
     loadMock.mockResolvedValue({ agents: savedSettings, monthlyLimit: 10 })
     availableMock.mockResolvedValue(['ollama', 'anthropic'])
     readBudgetMock.mockResolvedValue({ month: '2026-11', limit: 10, spent: 8.5, level: 'warn' })
-    finishMock.mockResolvedValue(true)
+    finishMock.mockResolvedValue('finished')
     touchHeartbeatMock.mockResolvedValue(undefined)
   })
 
   test('C1: the agent gets its providers, the report time and the budget, with defaults for unset agents', async () => {
     loadMock.mockResolvedValueOnce({ agents: { 'journal-review': savedSettings['journal-review'] }, monthlyLimit: null })
-    readBudgetMock.mockResolvedValueOnce({ month: '2026-11', limit: null, spent: 0, level: 'none' })
+    readBudgetMock.mockResolvedValueOnce({ month: '2026-11', limit: null, spent: 0, reserved: 0, level: 'unconfigured' })
 
     const res = await getInternalCall(new Request('http://web/api/internal/agent/settings'))
     const body = await res.json()
@@ -93,6 +93,18 @@ describe('Agent settings routes (C1, C2, C3 and the manager tab)', () => {
     expect(body.data.report_time).toBe('07:30')
     expect(body.data.budget.exhausted).toBe(true)
     expect(loadMock).toHaveBeenCalledWith('TC')
+  })
+
+  // Red when: the settings read tells the agent "not exhausted" for an unreadable budget, or blocks a cooperative that simply has no limit.
+  test('the door the agent reads: unknown_error blocks like exhausted, unconfigured does not', async () => {
+    const door = async (level: string) => {
+      readBudgetMock.mockResolvedValueOnce({ month: '2026-11', limit: level === 'unconfigured' ? null : 10, spent: 0, reserved: 0, level })
+      return (await (await getInternalCall(new Request('http://web/api/internal/agent/settings'))).json()).data.budget.exhausted
+    }
+    expect(await door('unknown_error')).toBe(true)
+    expect(await door('exhausted')).toBe(true)
+    expect(await door('unconfigured')).toBe(false)
+    expect(await door('ok')).toBe(false)
   })
 
   test('C2: the run finish carries provider, model and external calls, and triggers the budget check when it cost money', async () => {

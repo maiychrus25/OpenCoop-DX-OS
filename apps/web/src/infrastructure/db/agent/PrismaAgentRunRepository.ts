@@ -5,8 +5,12 @@ import { Prisma } from '@prisma/client'
 import type {
   AgentRunRepository,
   FinishAgentRunInput,
+  FinishRunResult,
+  PeriodSpend,
   StartAgentRunInput,
 } from '@/domain/agent/ports/AgentRunRepository'
+import { RESERVATION_TTL_MINUTES, RUN_RESERVE_USD } from '@/domain/agent/budget'
+import { EXTERNAL_PROVIDERS } from '@/domain/agent/settings'
 import { ValidationError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -17,17 +21,19 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const correlationId = input.correlationId ?? null
+      // Only an external provider reserves money; an internal run reserves nothing.
+      const reserved = (EXTERNAL_PROVIDERS as readonly string[]).includes(input.provider ?? '') ? RUN_RESERVE_USD : null
       // The cooperative is the token's. A given id is taken only if a run or proposal of the SAME cooperative already carries it:
       // an unknown id and another cooperative's id fail alike, so the answer reveals nothing about other cooperatives.
       const rows = await tx.$queryRaw<{ id: string; correlation_id: string }[]>`
         INSERT INTO platform.agent_runs (
-          htx_code, agent, trigger, provider, model, prompt_version, input_hash, correlation_id, profile_version, source_event_id
+          htx_code, agent, trigger, provider, model, prompt_version, input_hash, correlation_id, profile_version, source_event_id, reserved_usd
         )
         SELECT
           ${input.htxCode}, ${input.agent}, ${input.trigger},
           ${input.provider ?? null}, ${input.model ?? null},
           ${input.promptVersion ?? null}, ${input.inputHash ?? null},
-          COALESCE(${correlationId}::uuid, gen_random_uuid()), ${input.profileVersion ?? null}, ${input.sourceEventId ?? null}
+          COALESCE(${correlationId}::uuid, gen_random_uuid()), ${input.profileVersion ?? null}, ${input.sourceEventId ?? null}, ${reserved}::numeric(12,4)
         WHERE ${correlationId}::uuid IS NULL OR (
           EXISTS (SELECT 1 FROM platform.agent_runs WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
           OR EXISTS (SELECT 1 FROM platform.agent_proposals WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
@@ -39,13 +45,16 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
     })
   }
 
-  async finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<boolean> {
+  async finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<FinishRunResult> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'agent-runtime', true)`
       const costDecimal =
         input.costEstimate !== undefined && input.costEstimate !== null
           ? new Prisma.Decimal(input.costEstimate)
           : null
+      // Unknown is never 0: a paid call without a cost is `unknown`, and the null stays null.
+      const calls = input.externalCalls ?? 0
+      const costStatus = calls > 0 ? (costDecimal === null ? 'unknown' : 'measured') : 'internal'
       const rows = await tx.$queryRaw<{ id: string; agent: string }[]>`
         UPDATE platform.agent_runs
         SET finished_at = now(),
@@ -55,12 +64,19 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
             tokens_in = COALESCE(${input.tokensIn ?? null}::integer, tokens_in),
             tokens_out = COALESCE(${input.tokensOut ?? null}::integer, tokens_out),
             cost_estimate = COALESCE(${costDecimal}::numeric(12,4), cost_estimate),
-            error = COALESCE(${input.error ?? null}::text, error)
+            error = COALESCE(${input.error ?? null}::text, error),
+            cost_status = ${costStatus},
+            error_category = ${input.errorCategory ?? null}::text
         WHERE id = ${id}::uuid
           AND htx_code = ${htxCode}
+          AND status = 'running'
         RETURNING id::text AS id, agent
       `
-      if (rows.length === 0) return false
+      if (rows.length === 0) {
+        // Nothing was changed: either a repeat of an earlier finish, or not this cooperative's run.
+        const known = await tx.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM platform.agent_runs WHERE id = ${id}::uuid AND htx_code = ${htxCode}`
+        return known.length > 0 ? 'already_finished' : 'not_found'
+      }
       if (input.externalCalls && input.externalCalls > 0) {
         // Only what left the server is audited: provider, model, agent and the call count, never the content.
         const details = {
@@ -75,20 +91,27 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
           SELECT audit.record_event('web', 'agent.external_call', ${id}, ${JSON.stringify(details)}::jsonb)
         `
       }
-      return true
+      return 'finished'
     })
   }
 
-  /** Sum of `cost_estimate` for the cooperative's runs started in [start, end). */
-  async spentBetween(htxCode: string, start: Date, end: Date): Promise<number> {
-    const rows = await prisma.$queryRaw<{ total: number }[]>`
-      SELECT COALESCE(SUM(cost_estimate), 0)::float8 AS total
+  async statusOf(htxCode: string, id: string): Promise<string | null> {
+    const rows = await prisma.$queryRaw<{ status: string }[]>`SELECT status FROM platform.agent_runs WHERE id = ${id}::uuid AND htx_code = ${htxCode}`
+    return rows[0]?.status ?? null
+  }
+
+  /** A run counts once: finished by its cost, running (and younger than the TTL) by its reservation. */
+  async spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend> {
+    const rows = await prisma.$queryRaw<{ spent: number; reserved: number }[]>`
+      SELECT
+        COALESCE(SUM(cost_estimate) FILTER (WHERE status <> 'running'), 0)::float8 AS spent,
+        COALESCE(SUM(reserved_usd) FILTER (WHERE status = 'running' AND started_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}::int)), 0)::float8 AS reserved
       FROM platform.agent_runs
       WHERE htx_code = ${htxCode}
         AND started_at >= ${start}
         AND started_at < ${end}
     `
-    return rows[0]?.total ?? 0
+    return { spent: rows[0]?.spent ?? 0, reserved: rows[0]?.reserved ?? 0 }
   }
 
   async existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean> {

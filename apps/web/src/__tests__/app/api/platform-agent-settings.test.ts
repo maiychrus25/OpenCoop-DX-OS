@@ -42,7 +42,7 @@ beforeEach(() => {
   findByCode.mockImplementation(async (code: string) => (code === 'TC' || code === 'LB' ? { id: `htx-${code}`, name: code } : null))
   loadMock.mockResolvedValue({ agents: {}, monthlyLimit: 10 })
   availableMock.mockResolvedValue(['ollama', 'anthropic'])
-  readBudgetMock.mockResolvedValue({ month: '2026-11', limit: 10, spent: 1, level: 'none' })
+  readBudgetMock.mockResolvedValue({ month: '2026-11', limit: 10, spent: 1, reserved: 0, level: 'unconfigured' })
 })
 
 describe('platform agent settings of one cooperative', () => {

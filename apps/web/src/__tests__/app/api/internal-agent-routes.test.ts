@@ -11,6 +11,8 @@ import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
 const startRunMock = jest.fn()
 const finishRunMock = jest.fn()
 const existsForHtxMock = jest.fn()
+const statusOfMock = jest.fn()
+const alertMock = jest.fn()
 const createProposalExecuteMock = jest.fn()
 
 jest.mock('@/lib/api/internal-agent-auth', () => ({
@@ -22,8 +24,11 @@ jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
     start: startRunMock,
     finish: finishRunMock,
     existsForHtx: existsForHtxMock,
+    statusOf: statusOfMock,
   })),
 }))
+
+jest.mock('@/application/agent/agent-budget', () => ({ alertBudgetThresholds: (...a: unknown[]) => alertMock(...a) }))
 
 jest.mock('@/application/agent/CreateProposalUseCase', () => ({
   CreateProposalUseCase: jest.fn().mockImplementation(() => ({
@@ -123,7 +128,7 @@ describe('Internal agent API routes', () => {
   })
 
   test('PATCH /api/internal/agent/runs/[id] updates owned run and returns 404 for cross-HTX/missing run', async () => {
-    finishRunMock.mockResolvedValueOnce(true)
+    finishRunMock.mockResolvedValueOnce('finished')
     const okRes = await patchRun(
       new Request(`http://web/api/internal/agent/runs/${RUN_UUID}`, {
         method: 'PATCH',
@@ -138,7 +143,7 @@ describe('Internal agent API routes', () => {
       expect.objectContaining({ status: 'ok', tokensIn: 100, tokensOut: 25, costEstimate: 0 })
     )
 
-    finishRunMock.mockResolvedValueOnce(false)
+    finishRunMock.mockResolvedValueOnce('not_found')
     const missingRes = await patchRun(
       new Request(`http://web/api/internal/agent/runs/${RUN_UUID}`, {
         method: 'PATCH',
@@ -156,6 +161,38 @@ describe('Internal agent API routes', () => {
       { params: { id: 'not-a-uuid' } }
     )
     expect(invalidId.status).toBe(400)
+  })
+
+  const patchBody = (body: unknown) =>
+    patchRun(new Request(`http://web/api/internal/agent/runs/${RUN_UUID}`, { method: 'PATCH', body: JSON.stringify(body) }), { params: { id: RUN_UUID } })
+
+  // Red when: the route answers a repeated finish as a fresh one (alert, 200 with the new body status) instead of the stored status.
+  test('a repeated PATCH does not change cost, status or audit', async () => {
+    finishRunMock.mockResolvedValueOnce('already_finished')
+    statusOfMock.mockResolvedValueOnce('ok')
+    const res = await patchBody({ status: 'failed', cost_estimate_usd: 9, external_calls: 3, error_category: 'bookkeeping_or_infra_error' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ data: { id: RUN_UUID, status: 'ok', idempotent: true } })
+    expect(alertMock).not.toHaveBeenCalled()
+  })
+
+  // Red when: the route turns a null cost into 0 (or drops it) before the repository, so an unpriced model looks free.
+  test('a null cost reaches the repository as null, never 0', async () => {
+    finishRunMock.mockResolvedValueOnce('finished')
+    const res = await patchBody({ status: 'ok', provider: 'openai', model: 'mystery', external_calls: 2, cost_estimate_usd: null })
+    expect(res.status).toBe(200)
+    const input = finishRunMock.mock.calls[0][2]
+    expect(input.costEstimate).toBeNull()
+    expect(input.externalCalls).toBe(2)
+    expect(alertMock).not.toHaveBeenCalled()
+  })
+
+  // Red when: the error_category enum is loosened or the route stops passing it on.
+  test('error_category must be one of the seven codes', async () => {
+    expect((await patchBody({ status: 'failed', error_category: 'made_up' })).status).toBe(400)
+    finishRunMock.mockResolvedValueOnce('finished')
+    expect((await patchBody({ status: 'failed', error_category: 'provider_unavailable_or_timeout' })).status).toBe(200)
+    expect(finishRunMock.mock.calls[0][2].errorCategory).toBe('provider_unavailable_or_timeout')
   })
 
   test('POST /api/internal/agent/proposals ignores body htx_code and handles 201, 200 deduped and 400 validation', async () => {

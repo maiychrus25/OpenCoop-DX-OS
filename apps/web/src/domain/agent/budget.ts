@@ -5,7 +5,18 @@
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000
 export const BUDGET_WARN_RATIO = 0.8
 
-export type BudgetLevel = 'none' | 'ok' | 'warn' | 'exhausted'
+/** USD held against the month while an external-provider run is still going. */
+export const RUN_RESERVE_USD = 0.05
+/** A reservation older than this no longer counts (a crashed run must not hold money for ever). */
+export const RESERVATION_TTL_MINUTES = 60
+
+/** `unconfigured`: no limit set (not blocked). `unknown_error`: the budget could not be read (blocked, like `exhausted`). */
+export type BudgetLevel = 'unconfigured' | 'ok' | 'warn' | 'exhausted' | 'unknown_error'
+
+/** Whether the agent must make no paid call at this level. */
+export function blocksPaidCalls(level: BudgetLevel): boolean {
+  return level === 'exhausted' || level === 'unknown_error'
+}
 
 /** The Vietnam calendar month of `now`, as `YYYY-MM`. */
 export function vnMonth(now: Date): string {
@@ -22,9 +33,9 @@ export function vnMonthBounds(month: string): { start: Date; end: Date } {
   }
 }
 
-/** `none` when the cooperative has no budget; `warn` from 80%; `exhausted` from 100%. */
+/** `unconfigured` when the cooperative has no budget; `warn` from 80%; `exhausted` from 100%. */
 export function budgetLevel(limit: number | null, spent: number): BudgetLevel {
-  if (limit === null) return 'none'
+  if (limit === null) return 'unconfigured'
   if (spent >= limit) return 'exhausted'
   if (spent >= limit * BUDGET_WARN_RATIO) return 'warn'
   return 'ok'
