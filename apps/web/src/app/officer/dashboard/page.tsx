@@ -18,6 +18,9 @@ import { loadOverview } from './overview-query'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
+import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import styles from '@/components/features/officer-web/overview.module.css'
@@ -34,17 +37,23 @@ const MAP_STATES = {
 export default async function OfficerDashboard({ searchParams }: { searchParams?: { page?: string } }) {
   const session = await auth()
   if (!session || session.user?.role !== 'officer') redirect('/login')
-  const { htxProfileId, htxCode, enabledPacks } = await requireTenant()
+  const { htxProfileId, htxCode, enabledPacks, userId } = await requireTenant()
+  const hpdiMiniOn = isHpdiAssessmentEnabled()
   // A tenant that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (!isTeaOrUnknown(enabledPacks)) {
-    const [htx, cards] = await Promise.all([
+    const [htx, cards, hpdiMini] = await Promise.all([
       prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
       loadDashboardCards('officer', htxCode),
+      hpdiMiniOn ? loadHpdiMiniCard(htxProfileId, userId, 'officer', new Date()) : undefined,
     ])
-    return <CoreDashboard role="officer" userName={session.user.name || 'Cán bộ KT'} htxName={htx?.name ?? ''} cards={cards} />
+    return <CoreDashboard role="officer" userName={session.user.name || 'Cán bộ KT'} htxName={htx?.name ?? ''} cards={cards} hpdiMini={hpdiMini} />
   }
   const now = new Date()
-  const [data, cards] = await Promise.all([loadOverview(htxProfileId, now, Number(searchParams?.page ?? 1)), loadDashboardCards('officer', htxCode)])
+  const [data, cards, hpdiMini] = await Promise.all([
+    loadOverview(htxProfileId, now, Number(searchParams?.page ?? 1)),
+    loadDashboardCards('officer', htxCode),
+    hpdiMiniOn ? loadHpdiMiniCard(htxProfileId, userId, 'officer', now) : undefined,
+  ])
   const { pendingEntries, pendingDiseases, households, diseases, cycles, htx } = data
   const parcels = households.flatMap(household => household.parcels)
   const active = parcels.filter(parcel => cultivated(parcel.status))
@@ -165,6 +174,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
       </Panel>
     </div>
 
+    {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
     <AppCards cards={cards} />
   </main>
 }

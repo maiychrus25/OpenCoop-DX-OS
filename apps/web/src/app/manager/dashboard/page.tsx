@@ -15,7 +15,10 @@ import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
+import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
+import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
+import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
@@ -64,8 +67,9 @@ export default async function ManagerDashboard() {
     redirect('/login')
   }
 
-  const { htxCode } = await requireTenant()
+  const { htxCode, userId } = await requireTenant()
   const today = new Date()
+  const hpdiMiniOn = isHpdiAssessmentEnabled()
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -93,17 +97,18 @@ export default async function ManagerDashboard() {
 
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (hasProfile && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} />
+    return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} hpdiMini={hpdiMiniOn ? await loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined} />
   }
 
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
   let board = null as Awaited<ReturnType<typeof loadDirectorBoard>> | null
   let hpdi: Awaited<ReturnType<typeof loadHpdiMaturity>> = null
+  let hpdiMini: Awaited<ReturnType<typeof loadHpdiMiniCard>> | undefined
   let analysisEnabled = false
   let cards: Awaited<ReturnType<typeof loadDashboardCards>> = []
 
   if (hasProfile && profileId) {
-    const [entries, loaded, loadedHpdi, enabled, loadedCards] = await Promise.all([
+    const [entries, loaded, loadedHpdi, enabled, loadedCards, loadedMini] = await Promise.all([
       prisma.journalEntry.findMany({
         where: { parcel: { household: { htx_profile_id: profileId } }, status: 'PENDING_APPROVAL' },
         orderBy: { entry_date: 'desc' },
@@ -120,7 +125,9 @@ export default async function ManagerDashboard() {
       loadHpdiMaturity(profileId, htxCode, today),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
       loadDashboardCards('manager', htxCode),
+      hpdiMiniOn ? loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined,
     ])
+    hpdiMini = loadedMini
     pending = entries
     board = loaded
     hpdi = loadedHpdi
@@ -174,7 +181,8 @@ export default async function ManagerDashboard() {
             }))} />
           </div>
 
-          <HpdiMaturityCard hpdi={hpdi} />
+          <HpdiMaturityCard hpdi={hpdi} legacyNamed={hpdiMiniOn} />
+          {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
 
           <AppCards cards={cards} />
         </>
