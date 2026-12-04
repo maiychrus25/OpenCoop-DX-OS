@@ -380,7 +380,10 @@ export class DecideProposalUseCase {
     for (const delay of RECORD_DELAYS_MS) {
       if (delay > 0) await this.sleep(delay)
       try {
-        await this.repo.markExecuted(htxCode, proposal.id, result, audit)
+        if (!(await this.repo.markExecuted(htxCode, proposal.id, result, audit))) {
+          // No approved row of this cooperative was left to record (already settled, or not ours): nothing was written. Ids only.
+          logger.error('agent.proposal.execution_not_recorded', { htxCode, proposalId: proposal.id })
+        }
         return
       } catch (err) {
         console.error('[DecideProposal] could not record execution of proposal', proposal.id, err)

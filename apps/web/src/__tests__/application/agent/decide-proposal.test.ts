@@ -347,6 +347,21 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     errorSpy.mockRestore()
   })
 
+  test('a markExecuted that changed no row is logged with the ids only', async () => {
+    const logSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+    repo.markExecuted.mockResolvedValueOnce(false)
+
+    const outcome = await approve(withSleep(repo, loaders, executeSpy, []))
+
+    expect(outcome.outcome).toBe('executed')
+    expect(repo.markExecuted).toHaveBeenCalledTimes(1)
+    expect(repo.markBookkeepingPending).not.toHaveBeenCalled()
+    expect(logSpy).toHaveBeenCalledTimes(1)
+    // The cooperative code and the proposal id, nothing else: no payload, no result, no note.
+    expect(logSpy).toHaveBeenCalledWith('agent.proposal.execution_not_recorded', { htxCode: officerTenant.htxCode, proposalId: proposal.id })
+    logSpy.mockRestore()
+  })
+
   test('a domain error is execution_domain_error', async () => {
     executeSpy.mockRejectedValueOnce(new DomainError('Chưa qua thời gian cách ly'))
     const sleeps: number[] = []

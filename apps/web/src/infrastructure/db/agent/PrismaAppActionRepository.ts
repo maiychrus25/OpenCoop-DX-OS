@@ -30,7 +30,7 @@ export class PrismaAppActionRepository implements AppActionSource {
       return tx.$queryRaw<{ id: string }[]>`
         WITH expired AS (
           UPDATE platform.agent_proposals p
-          SET status = 'expired'
+          SET status = 'expired', execution_status = 'expired'
           WHERE p.status = 'proposed' AND p.kind LIKE 'app.%'
             -- A built-in kind (M13) that happens to start with app. is not an action of an installed app.
             AND p.kind <> 'app.spec.approve'
