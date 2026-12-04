@@ -68,7 +68,7 @@ maybe('the correlation id of an agent run, its proposal, its audit events and it
     expect((await repo.findById(HTX, id))).toMatchObject({ correlationId: run.correlationId, profileVersion: 'bulletin@1', runId: run.id })
     const claimed = await repo.claim(HTX, id, decision)
     expect(claimed?.correlationId).toBe(run.correlationId)
-    await repo.markExecuted(id, { ok: true }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s1'] })
+    await repo.markExecuted(HTX, id, { ok: true }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s1'] })
 
     const audit = await auditOf(id)
     expect(audit.map((e) => e.op)).toEqual(['agent.proposal.created', 'agent.proposal.approved', 'agent.proposal.executed'])
@@ -146,12 +146,12 @@ maybe('the correlation id of an agent run, its proposal, its audit events and it
 
     // Executed (and approved, with a money-style edit), rejected, failed.
     await repo.claim(HTX, probe!.id, { ...decision, editedPayload: { n: 4, marker: EDIT_MARKER }, policy: { rules: [], digest: 'd', verdicts: [], version: 'policy@1', created_version: 'policy@1' } })
-    await repo.markExecuted(probe!.id, { note_text: RESULT_MARKER }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s4'] })
+    await repo.markExecuted(HTX, probe!.id, { note_text: RESULT_MARKER }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s4'] })
     const rejected = await repo.create(record(5))
     await repo.markRejected(HTX, rejected!.id, { ...decision, note: NOTE_MARKER })
     const failed = await repo.create(record(6))
     await repo.claim(HTX, failed!.id, decision)
-    await repo.markFailed(failed!.id, ERROR_MARKER, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s6'] })
+    await repo.markFailed(HTX, failed!.id, ERROR_MARKER, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s6'] }, 'execution_domain_error')
 
     const events: { op: string; details: Record<string, unknown> }[] = []
     for (const id of [probe!.id, rejected!.id, failed!.id]) {
