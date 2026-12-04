@@ -5,7 +5,7 @@
 // horizontal overflow, and the controls operable by keyboard. The API is mocked; the forged session is accepted only by the
 // Playwright dev server.
 //
-// RUN BY HAND. CI does not run this spec. It needs the anomaly switch on and a database for the session and tenant lookup:
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: It needs the anomaly switch on and a database for the session and tenant lookup:
 //   DXOS_ANOMALY_DRILLDOWN=1 npx playwright test tests/e2e/layout/anomaly-diagnostics.spec.ts
 // Without the database the page cannot render, so the spec fails at the first navigation. playwright.config.ts runs the
 // `setup` project (auth.setup.ts, a real login) before the chromium project, so that stack must be up as well.
@@ -13,6 +13,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 
 const DRILLDOWN = {
   hypothesis_id: 'ticket.void_rate:2026-11-27..2026-12-03', kpi_id: 'ticket.void_rate', method_version: 1, htx_profile_id: 'htx-e2e',
@@ -55,6 +56,7 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: 'Tỷ lệ hủy phiếu cân', level: 2 })).toBeVisible()
         await expect(page.getByText('7,5%')).toBeVisible()
         await expectNoOverflow(page)
+        await shootLayout(page, 'anomaly-diagnostics', 'result')
       })
 
       test('the controls work from the keyboard alone', async ({ page }) => {
@@ -71,6 +73,7 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: 'Tỷ lệ hủy phiếu cân', level: 2 })).toBeVisible()
         expect(requests).toHaveLength(1)
         expect(requests[0]).toContain('signal=ticket.void_rate')
+        await shootLayout(page, 'anomaly-diagnostics', 'keyboard-result')
       })
     })
   }

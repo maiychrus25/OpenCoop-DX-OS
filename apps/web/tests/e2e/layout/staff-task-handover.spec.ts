@@ -9,6 +9,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 
 const TITLE = 'Đối chiếu phiếu cân tuần 49 với sổ giấy của hộ mẫu, còn thiếu hai phiếu của tháng trước và cần xác nhận lại'
 
@@ -68,6 +69,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await page.goto('/manager/tasks')
       await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
       await expectNoOverflow(page)
+      await shootLayout(page, 'staff-task-handover', 'list')
       // The source link is a touch target: at least 44 px tall.
       const sourceLink = page.getByRole('link', { name: 'Mở quyết toán' })
       expect((await sourceLink.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
@@ -78,6 +80,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       const dialog = page.getByRole('dialog')
       await expect(dialog).toBeVisible()
       await expectNoOverflow(page)
+      await shootLayout(page, 'staff-task-handover', 'dialog')
 
       // The reason is a radio group with no default; the confirm button waits for a person and a reason.
       const confirm = dialog.getByRole('button', { name: 'Giao lại' })
