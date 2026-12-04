@@ -65,7 +65,7 @@ describe('the assistant abstains without retrieved context', () => {
   test('technical without a document store is a retrieval failure, not "no data"', async () => {
     const out = await lines(await new ChatbotUseCase(undefined, undefined, undefined, token, 'TC').execute('hi', [], undefined, undefined, 'technical'))
     expect(create).not.toHaveBeenCalled()
-    expect(out[0]).toMatchObject({ error: true })
+    expect(out).toEqual([{ error: true, message: 'Chưa đọc được dữ liệu, vui lòng thử lại sau.' }])
   })
 
   test('with context the model is called once and an answer that cites nothing gets no made-up source', async () => {

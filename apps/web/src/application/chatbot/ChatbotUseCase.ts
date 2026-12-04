@@ -21,10 +21,10 @@ export interface ChatbotResponse {
   model: string
 }
 
-// AI Invariant: system prompt MUST include 4 rules
 const ABSTAIN_MARKET = 'Tôi không có dữ liệu cập nhật cho câu hỏi này.'
 const ABSTAIN_TECHNICAL = 'Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này.'
 
+// AI Invariant: system prompt MUST include 4 rules
 const SYSTEM_PROMPT = `Bạn là chuyên gia phân tích thị trường nông sản của Hợp tác xã.
 
 QUY TẮC BẮT BUỘC:
@@ -185,8 +185,9 @@ export class ChatbotUseCase {
     }
     // A broken retrieval is not "no data": say the data could not be read and never ask the model.
     if (retrievalFailed) return this.unavailableStream('Chưa đọc được dữ liệu, vui lòng thử lại sau.')
-    // Nothing retrieved: the model would answer from its own memory, so abstain without calling it.
-    if (ragContextStr === '') {
+    // Nothing to ground on (market: no context block; technical: no passage, notes about unreadable files do not count):
+    // the model would answer from its own memory, so abstain without calling it.
+    if (chatType === 'market' ? ragContextStr === '' : passageSources.length === 0) {
       return this.abstainStream(chatType === 'market' ? ABSTAIN_MARKET : ABSTAIN_TECHNICAL, chatType, userId, sessionId)
     }
 
