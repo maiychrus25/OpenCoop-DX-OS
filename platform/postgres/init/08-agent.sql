@@ -685,3 +685,65 @@ CREATE TABLE IF NOT EXISTS platform.user_quick_notes (
 CREATE INDEX IF NOT EXISTS user_quick_notes_owner ON platform.user_quick_notes (htx_code, owner_user_id, owner_role, updated_at DESC);
 CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.user_quick_notes
   FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+
+-- WP10-02: the DX Journey (Assessment -> Pain -> Quick Win -> Review), one append-only row per step, cycle after cycle. Written only when
+-- DXOS_DX_JOURNEY is on. The same statements as migration 20261204084000_dx_journey_records. A trigger refuses UPDATE and DELETE; the stage
+-- columns are tied to their stage by CHECKs (a column of another stage is NULL). The five _vi texts are masked in the audit log
+-- (audit.redact_row, 03-audit-triggers.sql). No foreign keys: the snapshot (core) and the task are checked by the service, per cooperative.
+CREATE OR REPLACE FUNCTION platform.dx_journey_records_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  RAISE EXCEPTION 'dx_journey_records is append-only';
+END $fn$;
+CREATE TABLE IF NOT EXISTS platform.dx_journey_records (
+  id                     uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code               text        NOT NULL,
+  cycle_no               int         NOT NULL CHECK (cycle_no >= 1),
+  seq                    int         NOT NULL CHECK (seq >= 1),
+  stage                  text        NOT NULL CHECK (stage IN ('assessment', 'pain', 'quick_win', 'review')),
+  recorded_at            timestamptz NOT NULL DEFAULT now(),
+  recorded_by            text        NOT NULL,
+  data_status            text        NOT NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence')),
+  assessment_snapshot_id text        NULL,
+  formula_version        text        NULL,
+  mini_version           text        NULL,
+  pain_vi                text        NULL,
+  metric_name_vi         text        NULL,
+  metric_unit            text        NULL,
+  metric_window_days     int         NULL,
+  metric_source_vi       text        NULL,
+  baseline_value         numeric     NULL,
+  stop_criteria_vi       text        NULL,
+  sponsor_user_id        text        NULL,
+  owner_user_id          text        NULL,
+  backup_user_id         text        NULL,
+  goal_key               text        NULL,
+  next_action_task_id    uuid        NULL,
+  after_value            numeric     NULL,
+  decision               text        NULL CHECK (decision IN ('hold', 'integrate', 'stop')),
+  decision_note_vi       text        NULL,
+  decided_by             text        NULL,
+  CONSTRAINT dx_journey_records_position UNIQUE (htx_code, cycle_no, seq),
+  CONSTRAINT dx_journey_records_assessment_cols CHECK (CASE WHEN stage = 'assessment'
+    THEN assessment_snapshot_id IS NOT NULL AND formula_version IS NOT NULL AND mini_version IS NOT NULL
+    ELSE assessment_snapshot_id IS NULL AND formula_version IS NULL AND mini_version IS NULL END),
+  CONSTRAINT dx_journey_records_pain_cols CHECK (COALESCE(CASE WHEN stage = 'pain'
+    THEN char_length(btrim(pain_vi)) BETWEEN 1 AND 300 AND char_length(btrim(metric_name_vi)) BETWEEN 1 AND 120
+      AND char_length(btrim(metric_unit)) BETWEEN 1 AND 20 AND metric_window_days BETWEEN 1 AND 366
+      AND char_length(btrim(metric_source_vi)) BETWEEN 1 AND 120 AND char_length(btrim(stop_criteria_vi)) BETWEEN 1 AND 300
+      AND sponsor_user_id IS NOT NULL
+    ELSE pain_vi IS NULL AND metric_name_vi IS NULL AND metric_unit IS NULL AND metric_window_days IS NULL AND metric_source_vi IS NULL
+      AND baseline_value IS NULL AND stop_criteria_vi IS NULL AND sponsor_user_id IS NULL END, false)),
+  CONSTRAINT dx_journey_records_baseline CHECK (stage <> 'pain' OR ((baseline_value IS NULL) = (data_status = 'insufficient_evidence'))),
+  CONSTRAINT dx_journey_records_quick_win_cols CHECK (CASE WHEN stage = 'quick_win'
+    THEN owner_user_id IS NOT NULL AND goal_key IS NOT NULL AND next_action_task_id IS NOT NULL AND backup_user_id IS DISTINCT FROM owner_user_id
+    ELSE owner_user_id IS NULL AND backup_user_id IS NULL AND goal_key IS NULL AND next_action_task_id IS NULL END),
+  CONSTRAINT dx_journey_records_review_cols CHECK (COALESCE(CASE WHEN stage = 'review'
+    THEN decision IS NOT NULL AND char_length(btrim(decision_note_vi)) BETWEEN 1 AND 300 AND decided_by IS NOT NULL
+      AND ((after_value IS NULL) = (data_status = 'insufficient_evidence'))
+    ELSE after_value IS NULL AND decision IS NULL AND decision_note_vi IS NULL AND decided_by IS NULL END, false))
+);
+CREATE OR REPLACE TRIGGER dx_journey_records_append_only BEFORE UPDATE OR DELETE ON platform.dx_journey_records
+  FOR EACH ROW EXECUTE FUNCTION platform.dx_journey_records_append_only();
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.dx_journey_records
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
