@@ -26,6 +26,8 @@ import type {
 import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer } from '@/infrastructure/db/care/care-ticket-sql'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
 type SessionDbRow = {
@@ -215,6 +217,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         RETURNING id::text AS id
       `
       await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      await closeTicketsForSessions(tx, htxCode, rows.map((r) => r.id), 'source_closed')
       return rows.length
     })
   }
@@ -348,6 +351,8 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         RETURNING id::text AS id
       `
       await closeTasksForSessions(tx, null, closed.map((r) => r.id))
+      await closeTicketsForSessions(tx, null, closed.map((r) => r.id), 'source_closed')
+      await redactProofsOfCustomer(tx, channel, externalUserId, userId)
       return deleted
     })
   }
@@ -503,12 +508,18 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         subject: sessionId,
         payload: { session_id: sessionId, assigned_to: assignedTo, reason: rows[0].handoff_reason },
       })
+      await openLiveTicket(tx, htxCode, sessionId, assignedTo)
       return mapSession(rows[0])
     })
   }
 
   async release(htxCode: string, sessionId: string): Promise<ChatSession | null> {
-    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+    // With care tickets on, the ticket closes as `released` in the transaction that gives the chat back; off, the single statement stays as it was.
+    return isCareTicketsEnabled() ? prisma.$transaction((tx) => this.releaseWith(tx, htxCode, sessionId)) : this.releaseWith(prisma, htxCode, sessionId)
+  }
+
+  private async releaseWith(db: Prisma.TransactionClient, htxCode: string, sessionId: string): Promise<ChatSession | null> {
+    const rows = await db.$queryRaw<SessionDbRow[]>`
       UPDATE platform.chat_sessions s
       SET status = 'open', assigned_to = NULL, handed_off_at = NULL, handoff_reason = NULL, updated_at = now()
       WHERE s.id = ${sessionId}::uuid AND s.htx_code = ${htxCode} AND s.workflow_kind IN (${CARE_KINDS_SQL})
@@ -520,6 +531,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         )
       RETURNING ${SESSION_COLUMNS}
     `
+    if (rows[0]) await closeTicketsForSessions(db, htxCode, [sessionId], 'released')
     return rows[0] ? mapSession(rows[0]) : null
   }
 
@@ -533,6 +545,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         RETURNING ${SESSION_COLUMNS}
       `
       if (rows[0]) await closeTasksForSessions(tx, htxCode, [sessionId])
+      if (rows[0]) await closeTicketsForSessions(tx, htxCode, [sessionId], 'source_closed')
       return rows[0] ? mapSession(rows[0]) : null
     })
   }
@@ -551,6 +564,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       `
       // Sessions that were already closed have no unfinished task, so closing for every matched id is safe.
       await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      await closeTicketsForSessions(tx, htxCode, rows.map((r) => r.id), 'source_closed')
       return rows.length
     })
   }
