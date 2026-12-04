@@ -384,7 +384,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       // Fail closed: the transaction rolled back, so nothing was erased. Every message of the person is "kept for now", and the caller says so.
       logger.error('Chat erase on unlink failed while the legal hold is honoured: nothing was erased', { err })
       const rows = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.chat_messages WHERE session_id IN (${ofUser})`.catch(() => [])
-      return { deleted: 0, keptForHold: rows[0]?.n ?? 0, holdCheckFailed: true }
+      return { deleted: 0, keptForHold: rows[0]?.n ?? 0, eraseFailed: true }
     }
   }
 

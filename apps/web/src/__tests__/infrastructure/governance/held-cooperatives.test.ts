@@ -4,7 +4,7 @@
 
 import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { LegalHoldActiveError } from '@/domain/governance/legal-hold'
-import { deleteHoldFor, heldHtxCodes, ifNotHeld, lockAndAssertNotHeld, notHeldSql } from '@/infrastructure/db/governance/held-cooperatives'
+import { OBJECT_DELETE_TX_TIMEOUT_MS, deleteHoldFor, heldHtxCodes, ifNotHeld, lockAndAssertNotHeld, notHeldSql } from '@/infrastructure/db/governance/held-cooperatives'
 
 const findMany = jest.fn()
 const findFirst = jest.fn()
@@ -108,7 +108,8 @@ describe('lockAndAssertNotHeld', () => {
 })
 
 describe('ifNotHeld', () => {
-  const db = { $transaction: (fn: (t: unknown) => unknown) => fn(tx) } as never
+  const txOptions = jest.fn()
+  const db = { $transaction: (fn: (t: unknown) => unknown, options: unknown) => (txOptions(options), fn(tx)) } as never
 
   it('locks, reads, then runs the action inside the same transaction when not held', async () => {
     findMany.mockResolvedValue([])
@@ -117,6 +118,8 @@ describe('ifNotHeld', () => {
     })
     await expect(ifNotHeld('TC', action, db)).resolves.toBe(true)
     expect(order).toEqual(['lock', 'read', 'action'])
+    expect(txOptions).toHaveBeenCalledWith({ timeout: OBJECT_DELETE_TX_TIMEOUT_MS, maxWait: OBJECT_DELETE_TX_TIMEOUT_MS })
+    expect(OBJECT_DELETE_TX_TIMEOUT_MS).toBeGreaterThan(5000)
   })
 
   it('held: the action never runs and the answer says so', async () => {

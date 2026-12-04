@@ -4,7 +4,7 @@
 
 import { TelegramLinkService } from '@/application/telegram/TelegramLinkService'
 import { ZaloLinkService } from '@/application/zalo/ZaloLinkService'
-import { MESSAGES_KEPT_FOR_HOLD_VI, MESSAGES_KEPT_FOR_NOW_VI } from '@/application/agent/session/held-messages-notice'
+import { MESSAGES_KEPT_FOR_HOLD_VI, MESSAGES_NOT_ERASED_VI } from '@/application/agent/session/held-messages-notice'
 
 describe('unlinking erases the raw chat messages of the member', () => {
   it('Telegram: the web unlink erases by user id after the link is gone', async () => {
@@ -35,7 +35,7 @@ describe('unlinking erases the raw chat messages of the member', () => {
       new TelegramLinkService(repo as never, { healthStatus: jest.fn() } as never, undefined, { eraseForUser: jest.fn(async () => result) } as never).unlink('u-1')
     await expect(run({ deleted: 1, keptForHold: 0 })).resolves.toBeNull()
     await expect(run({ deleted: 1, keptForHold: 2 })).resolves.toBe(MESSAGES_KEPT_FOR_HOLD_VI)
-    await expect(run({ deleted: 0, keptForHold: 5, holdCheckFailed: true })).resolves.toBe(MESSAGES_KEPT_FOR_NOW_VI)
+    await expect(run({ deleted: 0, keptForHold: 5, eraseFailed: true })).resolves.toBe(MESSAGES_NOT_ERASED_VI)
   })
 
   it('Zalo announces kept messages only when something was unlinked', async () => {
