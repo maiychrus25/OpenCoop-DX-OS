@@ -126,7 +126,7 @@ maybe('metric registry on a real Postgres', () => {
   afterAll(async () => { await prisma.$disconnect() })
 
   describe('the tables', () => {
-    it('seeds the thirteen definitions the code catalog names, eleven active and two deprecated (period_closed_on_time_rate came in a later migration)', async () => {
+    it('seeds the sixteen definitions the code catalog names, fourteen active and two deprecated (period_closed_on_time_rate and the three agent definitions of Wave 5 S7 came in later migrations)', async () => {
       // Sorted here, not by the database: the collation of the server decides how dots and underscores order.
       const byId = (x: { metric_id: string }, y: { metric_id: string }) => (x.metric_id < y.metric_id ? -1 : 1)
       const rows = (await prisma.$queryRawUnsafe<{ metric_id: string; version: number; status: string; unit: string; window_kind: string; owner_role: string }[]>('SELECT metric_id, version, status, unit, window_kind, owner_role FROM core.metric_definitions')).sort(byId)

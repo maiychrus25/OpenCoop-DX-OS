@@ -111,6 +111,8 @@ maybe('metric registry contract on a real Postgres', () => {
       ['a ratio of one', 'ai.proposal_approval_rate', '1.0000'],
       ['hours to one decimal', 'settlement.close_to_paid_hours', '15.0'],
       ['a negative hour', 'settlement.close_to_paid_hours', '-1.5'],
+      ['USD to four decimals', 'ai.cost_per_outcome', '0.6667'],
+      ['USD with a zero fraction', 'ai.cost_per_outcome', '12.0000'],
     ])('%s', async (_label, metricId, value) => {
       const scope = `c4:${value}`
       const added = await repository.append(row(metricId, scope, value))
