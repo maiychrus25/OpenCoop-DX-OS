@@ -1644,7 +1644,7 @@ Xuất QR, chốt ảnh chụp dữ liệu truy xuất và gắn chứng nhận.
 
 **Response:** `{ "data": { "lot_code": "TC-CHE-20261128-001", "qr_image_url": "...", "public_page_url": "/q/TC-CHE-20261128-001" } }`. Ảnh QR mã hoá `{gốc}/q/{mã lô}`.
 
-**Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 422 `LOT_WITHOUT_BATCH`; 422 `WITHDRAWAL_NOT_PASSED` (mã nay nằm ở trường `code`, trước đây chỉ là tiền tố của thông điệp); 422 `CERTIFICATE_NOT_VALID` (kèm `certificate_ids` sai); 422 `DOMAIN_ERROR` (lô đã xuất, lô không ở `READY`, lô không có thửa, thửa chưa có lứa đã hái ở đường lô từ thửa).
+**Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 422 `LOT_WITHOUT_BATCH`; 422 `WITHDRAWAL_NOT_PASSED` (mã nay nằm ở trường `code`, trước đây chỉ là tiền tố của thông điệp); 422 `CERTIFICATE_NOT_VALID` (kèm `certificate_ids` sai); 409 `LOT_ALREADY_EXPORTED` (lô đã xuất, kể cả khi hai yêu cầu đến cùng lúc: dòng lô bị khoá, đúng một yêu cầu thắng và chỉ một bộ chứng nhận được ghi; trước đây là 422 `DOMAIN_ERROR`, hoặc 500 khi đua nhau); 422 `DOMAIN_ERROR` (lô không ở `READY`, lô không có thửa, thửa chưa có lứa đã hái ở đường lô từ thửa).
 
 ### `GET /api/certificates`
 Mọi chứng nhận của HTX, hết hạn muộn nhất trước. **Vai:** `officer`, `manager`. **Response:**

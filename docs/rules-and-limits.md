@@ -245,6 +245,8 @@ Rules:
 - QR export generates public_page_data snapshot (JSONB) — immutable after export
 - Once exported (status = qr_exported), lot data is frozen
 - QR public URL: /lot/{lot_code} — no auth required
+- Two exports of one lot, at once or one after the other: the export locks the lot row (FOR UPDATE), so exactly one wins
+  and the other gets 409 LOT_ALREADY_EXPORTED; one set of certificate rows is written
 ```
 
 ### 3.5 Parcel Status Transitions
