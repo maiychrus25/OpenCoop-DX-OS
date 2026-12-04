@@ -142,6 +142,13 @@ describe('list', () => {
     expect(out.nextCursor).toBe('50')
   })
 
+  it('carries the ticket\'s own data_status, null when the column says none or something unknown', async () => {
+    queryRaw.mockResolvedValueOnce([row({ id: 'a', data_status: 'synthetic' }), row({ id: 'b', data_status: null }), row({ id: 'c', data_status: 'odd' })])
+    const out = await new PostgresCareTicketOps().list('TC', { status: 'open', cursor: 0 })
+    expect(out.items.map((i) => [i.id, i.dataStatus])).toEqual([['a', 'synthetic'], ['b', null], ['c', null]])
+    expect(sql(queryRaw.mock.calls[0])).toContain('data_status')
+  })
+
   it('with sla keeps only the matching tickets and scans at most the bound', async () => {
     const late = row({ id: 'late', opened_at: ago(24 * 20) })
     const fresh = row({ id: 'fresh', opened_at: new Date() })
