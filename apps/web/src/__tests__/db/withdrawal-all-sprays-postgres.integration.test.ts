@@ -6,6 +6,8 @@
 //   WITHDRAWAL_TEST_DATABASE_URL=postgresql://... npx jest src/__tests__/db/withdrawal-all-sprays-postgres.integration.test.ts
 // It never runs in the normal suite, which has no database.
 
+export {} // a module of its own: `url` and `maybe` do not clash with the other suites
+
 const url = process.env.WITHDRAWAL_TEST_DATABASE_URL
 const maybe = url ? describe : describe.skip
 
