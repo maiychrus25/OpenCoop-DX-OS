@@ -3,6 +3,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { requireTenant } from '@/lib/api/tenant'
+import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
+import { PrismaDataQualityIssueRepository } from '@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository'
 import * as snapshots from '@/app/api/metrics/snapshots/route'
 import * as reconciliation from '@/app/api/metrics/reconciliation/route'
 
@@ -13,6 +15,7 @@ jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), 
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/infrastructure/db/metrics/PrismaMetricSource', () => ({ PrismaMetricSource: jest.fn() }))
 jest.mock('@/infrastructure/db/metrics/PrismaMetricObservationRepository', () => ({ PrismaMetricObservationRepository: jest.fn() }))
+jest.mock('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository', () => ({ PrismaDataQualityIssueRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/board/PrismaBoardSource', () => ({ PrismaBoardSource: jest.fn() }))
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/report/PrismaReportSource', () => ({ PrismaReportSource: jest.fn() }))
@@ -54,6 +57,8 @@ describe('POST /api/metrics/snapshots', () => {
     record.mockResolvedValue({ inserted: 0 })
     await post(VALID)
     expect(record).toHaveBeenCalledWith({ htxProfileId: 'htx-tc', role: 'manager', packs: [] }, expect.anything(), 'synthetic', 'manager:manager-1')
+    // The writer gets the issue repository as its 5th argument: dropping it would silently stop the filing.
+    expect((RecordMetricObservationsUseCase as unknown as jest.Mock).mock.calls[0][4]).toBeInstanceOf(PrismaDataQualityIssueRepository)
   })
 
   it('lets the manager record a window, for the cooperative of the session and as that manager', async () => {

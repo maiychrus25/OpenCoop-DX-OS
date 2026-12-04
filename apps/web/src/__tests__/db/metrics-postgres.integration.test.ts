@@ -773,7 +773,7 @@ maybe('metric registry on a real Postgres', () => {
       expect(third.changed.length).toBe(second.changed.length)
       expect(third.issues_filed).toEqual([])
       expect(await count()).toBe(filed)
-      const [item] = await prisma.$queryRaw<{ status: string; source_table: string; exclude_from_kpi: boolean; detail: { stored_hash: string; new_hash: string } }[]>`SELECT status, source_table, exclude_from_kpi, detail FROM core.dq_quarantine_items WHERE htx_profile_id = ${d.htx} AND source_record_id = 'leaf.net_kg@1|htx'`
+      const [item] = await prisma.$queryRaw<{ status: string; source_table: string; exclude_from_kpi: boolean; detail: { stored_hash: string; new_hash: string } }[]>`SELECT status, source_table, exclude_from_kpi, detail FROM core.dq_quarantine_items WHERE htx_profile_id = ${d.htx} AND source_record_id = 'leaf.net_kg@1|htx|2026-10-31T17:00:00.000Z/2026-11-10T17:00:00.000Z'`
       expect(item).toMatchObject({ status: 'OPEN', source_table: 'core.metric_observations', exclude_from_kpi: true })
       expect(item.detail.stored_hash).not.toBe(item.detail.new_hash)
       // The stored figure was not corrected: still one row, with the first figure.

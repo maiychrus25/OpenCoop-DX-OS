@@ -4,6 +4,8 @@
 
 import { ForbiddenError } from '@/domain/errors'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
+import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
+import { PrismaDataQualityIssueRepository } from '@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository'
 import { POST } from '@/app/api/internal/agent/metrics/snapshots/route'
 
 const executeDaily = jest.fn()
@@ -12,6 +14,7 @@ jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn(
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }))
 jest.mock('@/infrastructure/db/metrics/PrismaMetricSource', () => ({ PrismaMetricSource: jest.fn() }))
 jest.mock('@/infrastructure/db/metrics/PrismaMetricObservationRepository', () => ({ PrismaMetricObservationRepository: jest.fn() }))
+jest.mock('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository', () => ({ PrismaDataQualityIssueRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/farm/PrismaHtxProfileRepository', () => ({ PrismaHtxProfileRepository: jest.fn(() => ({ findByCode })) }))
 jest.mock('@/application/metrics/RecordMetricObservationsUseCase', () => ({ RecordMetricObservationsUseCase: jest.fn(() => ({ executeDaily })) }))
 
@@ -61,6 +64,8 @@ describe('POST /api/internal/agent/metrics/snapshots', () => {
     findByCode.mockResolvedValue({ id: 'htx-st', enabledPacks: [] })
     await post()
     expect(executeDaily).toHaveBeenCalledWith({ htxProfileId: 'htx-st', role: 'manager', packs: [] }, 'synthetic', 'scheduler')
+    // The writer gets the issue repository as its 5th argument: dropping it would silently stop the filing.
+    expect((RecordMetricObservationsUseCase as unknown as jest.Mock).mock.calls[0][4]).toBeInstanceOf(PrismaDataQualityIssueRepository)
   })
 
   it('needs the data status stated, and a body that is JSON', async () => {

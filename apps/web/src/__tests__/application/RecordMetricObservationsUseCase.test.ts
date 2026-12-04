@@ -7,6 +7,7 @@ import { MetricFigureBusyError, type MetricObservationRepository, type NewMetric
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
 import type { DataQualityIssueRepository, NewDataQualityIssue } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import { metricRecordId } from '@/domain/metrics/quality'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
 import { logger } from '@/lib/logger'
 
@@ -399,6 +400,8 @@ describe('RecordMetricObservationsUseCase', () => {
       const queue = issueRepository(failing)
       return { src, ...store, ...queue, useCase: new RecordMetricObservationsUseCase(new MetricReader(src), src, store.repository, () => FRESH, queue.repository) }
     }
+    // The window of the WINDOW fixture: [2026-11-01 00:00 VN, 2026-11-16 00:00 VN).
+    const ID = (metric: string) => metricRecordId(metric, 1, 'htx', new Date('2026-10-31T17:00:00Z'), AS_OF)
     const brokenLeaf = { leafBetween: async () => { throw new Error('db down') } }
 
     it('files DQ-VAL-06 for a failed reading and still stores the others', async () => {
@@ -410,8 +413,8 @@ describe('RecordMetricObservationsUseCase', () => {
         { rule_id: 'DQ-VAL-06', metric_id: 'leaf.net_kg', scope: 'htx' }, { rule_id: 'DQ-VAL-06', metric_id: 'leaf.amount_vnd', scope: 'htx' },
       ])
       expect(items.map((i) => ({ rule: i.rule_id, severity: i.severity, owner: i.owner_role, table: i.source_table, record: i.source_record_id, htx: i.htx_profile_id, status: i.data_status })).sort((a, b) => (a.record < b.record ? -1 : 1))).toEqual([
-        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: 'leaf.amount_vnd@1|htx', htx: 'htx-1', status: 'synthetic' },
-        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: 'leaf.net_kg@1|htx', htx: 'htx-1', status: 'synthetic' },
+        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: ID('leaf.amount_vnd'), htx: 'htx-1', status: 'synthetic' },
+        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: ID('leaf.net_kg'), htx: 'htx-1', status: 'synthetic' },
       ])
       // Replaying the same window while the source is still down files nothing new.
       const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
@@ -430,7 +433,7 @@ describe('RecordMetricObservationsUseCase', () => {
       expect(second!.issues_filed).toEqual([{ rule_id: 'DQ-VAL-07', metric_id: 'leaf.net_kg', scope: 'htx' }])
       expect(JSON.stringify(rows)).toBe(stored)
       expect(items).toHaveLength(1)
-      expect(items[0]).toMatchObject({ rule_id: 'DQ-VAL-07', source_record_id: 'leaf.net_kg@1|htx', detail: { stored_hash: expect.any(String), new_hash: expect.any(String) } })
+      expect(items[0]).toMatchObject({ rule_id: 'DQ-VAL-07', source_record_id: ID('leaf.net_kg'), detail: { stored_hash: expect.any(String), new_hash: expect.any(String) } })
       expect((items[0].detail as { stored_hash: string }).stored_hash).not.toBe((items[0].detail as { new_hash: string }).new_hash)
       // The same change again: the item is already open.
       expect((await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1'))!.issues_filed).toEqual([])
@@ -460,8 +463,23 @@ describe('RecordMetricObservationsUseCase', () => {
       expect(result).toMatchObject({ inserted: 1 })
       expect(result!.not_stored.every((n) => n.reason === 'pack_not_enabled')).toBe(true)
       expect(result!.not_stored).toHaveLength(10)
-      // No tea source is read for it.
+      // No tea figure is read for it (the lists of periods are still read, to know which exist; no figure of them is stored).
       expect(src.reads.some((r) => /^(leafBetween|ticketCounts|closedUnpaidVnd|openPayableInputs|periodLines|periodFacts)/.test(r))).toBe(false)
+    })
+
+    it('two changed figures of one metric on two different days file two items, the same one replayed files one', async () => {
+      let kg = '79.4'
+      const { useCase, items } = withIssues({ leafBetween: async () => ({ net_kg: kg, amount_vnd: big(794000), tickets: 3 }) })
+      const days = [{ from: '2026-11-10', to: '2026-11-10' }, { from: '2026-11-11', to: '2026-11-11' }]
+      for (const day of days) await useCase.execute(caller(), day, 'synthetic', 'manager:u1')
+      kg = '80.0'
+      for (const day of days) await useCase.execute(caller(), day, 'synthetic', 'manager:u1')
+      const kgItems = items.filter((i) => i.source_record_id.startsWith('leaf.net_kg@1|htx|'))
+      expect(kgItems.map((i) => i.source_record_id)).toEqual([
+        'leaf.net_kg@1|htx|2026-11-09T17:00:00.000Z/2026-11-10T17:00:00.000Z', 'leaf.net_kg@1|htx|2026-11-10T17:00:00.000Z/2026-11-11T17:00:00.000Z',
+      ])
+      for (const day of days) await useCase.execute(caller(), day, 'synthetic', 'manager:u1') // replayed: nothing new
+      expect(items.filter((i) => i.source_record_id.startsWith('leaf.net_kg@1|htx|'))).toHaveLength(2)
     })
 
     it('unknown packs (null) read as tea, as before', async () => {

@@ -9,6 +9,7 @@ import type { MetricSource, PeriodClosing } from '@/domain/metrics/ports/MetricS
 import type { DataQualityIssueRepository } from '@/domain/data-quality/ports/DataQualityIssueRepository'
 import { dqRule, DQ_SNAPSHOT_MISMATCH, DQ_SOURCE_ERROR } from '@/domain/data-quality/rules'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { metricRecordId } from '@/domain/metrics/quality'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
@@ -156,13 +157,13 @@ export class RecordMetricObservationsUseCase {
     const result: RecordResult = { window, as_of: asOf.toISOString(), inserted: 0, existing: 0, superseded: [], changed: [], not_stored: [], issues_filed: [] }
     const skip = (job: Job, reason: string) => result.not_stored.push({ metric_id: job.entry.id, scope: job.scope, reason })
     // Filing is an addition to the run: it never changes what is stored, and a failure of it is logged, never thrown.
-    const file = async (ruleId: string, job: Job, provenance: DataProvenance, detail: Record<string, unknown> | null) => {
+    const file = async (ruleId: string, job: Job, dataStatus: DataProvenance, detail: Record<string, unknown> | null) => {
       if (!this.issues) return
       const rule = dqRule(ruleId)
       try {
         const filed = await this.issues.file({
           htx_profile_id: caller.htxProfileId, rule_id: rule.id, severity: rule.severity, owner_role: rule.owner_role,
-          source_table: 'core.metric_observations', source_record_id: `${job.entry.id}@${job.entry.version}|${job.scope}`, data_status: provenance, detail,
+          source_table: 'core.metric_observations', source_record_id: metricRecordId(job.entry.id, job.entry.version, job.scope, job.rowFrom, job.rowTo), data_status: dataStatus, detail,
         })
         if (filed.filed) result.issues_filed.push({ rule_id: rule.id, metric_id: job.entry.id, scope: job.scope })
       } catch (error) {
