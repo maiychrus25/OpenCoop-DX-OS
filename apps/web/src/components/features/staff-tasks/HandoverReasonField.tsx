@@ -16,7 +16,7 @@ export function HandoverReasonField({ value, onChange }: { value: HandoverReason
       <legend className={styles.reasonLegend}>Lý do giao lại</legend>
       {HANDOVER_REASON_CODES.map((code) => (
         <label key={code} className={styles.choice}>
-          <input type="radio" name={name} value={code} checked={value === code} onChange={() => onChange(code)} />
+          <input type="radio" name={name} value={code} required checked={value === code} onChange={() => onChange(code)} />
           <span>{HANDOVER_REASON_LABEL[code]}</span>
         </label>
       ))}
