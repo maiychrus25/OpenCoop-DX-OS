@@ -18,9 +18,15 @@
 # It also runs the Postgres tests of miniapps/rice-coop (RICE_TEST_DB_URL, one throwaway schema per test, dropped at the end): the
 # real SQL of its store (one AWD reading per plot per day, closed seasons, lot numbers under concurrency). Skipped tests fail the run.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
+# `--keep-up URL_FILE` (first argument) builds and seeds the same way, writes the connection URL to URL_FILE, leaves the container
+# running and exits without running jest: for a CI job that needs the database for something else (Wave 6 Layout Screens). The
+# runner is discarded after the job, which is what removes the container; never use the flag on a machine you keep.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+
+KEEP_URL_FILE=
+if [ "${1:-}" = --keep-up ]; then KEEP_URL_FILE=${2:?--keep-up needs a file to write the URL to}; shift 2; fi
 
 NAME="dxos-db-integration-$$"
 HOST=127.0.0.1
@@ -63,6 +69,12 @@ init_scripts
 init_scripts
 # The demo-seed suite starts from the base sample data (`npm run seed`), as its header says.
 (cd apps/web && DATABASE_URL="$URL" npx prisma db seed)
+
+if [ -n "$KEEP_URL_FILE" ]; then
+  printf '%s' "$URL" >"$KEEP_URL_FILE"
+  trap - EXIT; rm -rf "$TMP_DIR"
+  exit 0
+fi
 
 cd apps/web
 export APP_ASSETS_TEST_DATABASE_URL=$URL APP_AUDIT_TEST_DATABASE_URL=$URL APP_CORE_TEST_DATABASE_URL=$URL \
