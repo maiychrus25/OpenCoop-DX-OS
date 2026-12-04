@@ -227,6 +227,8 @@ services:
       DXOS_ACTION_HUB: ${DXOS_ACTION_HUB:-}
       # Diagnostic drill-down of two pilot signals (WP18-02): read-only, never says a cause. Off unless "1" or "true": GET /api/anomaly/drilldown answers 404.
       DXOS_ANOMALY_DRILLDOWN: ${DXOS_ANOMALY_DRILLDOWN:-}
+      # Sample SOP link (WP06-03): the My Work link and the sample SOP page. Off unless "1" or "true": the page answers 404.
+      DXOS_SOP_LINK: ${DXOS_SOP_LINK:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}

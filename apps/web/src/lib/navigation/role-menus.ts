@@ -17,8 +17,8 @@ export interface MenuEntry {
 
 const TEA: PackId = 'tea-core'
 
-// [label, path under the role, group, icon, pack, hidden]
-type Row = [string, string, string, string, PackId?, true?]
+// [label, path under the role, group, icon, pack, hidden, menu switch]; a row with a switch is shown only while that switch is on
+type Row = [string, string, string, string, PackId?, true?, string?]
 
 const ROWS: Record<Role, Row[]> = {
   manager: [
@@ -44,13 +44,18 @@ const ROWS: Record<Role, Row[]> = {
     ['Bản tin', 'bulletin', 'Quản trị', 'Newspaper'],
     ['Thông báo', 'notifications', 'Quản trị', 'Bell'],
     ['Thông báo Zalo', 'zalo', 'Quản trị', 'MessageSquare', TEA],
+    ['Phân tích chẩn đoán', 'diagnostics', 'Quản trị', 'Activity', undefined, undefined, 'DXOS_ANOMALY_DRILLDOWN'],
+    ['Hành trình chuyển đổi số', 'dx-journey', 'Quản trị', 'Route', undefined, undefined, 'DXOS_DX_JOURNEY'],
+    ['Lượt chạy workflow', 'ai/workflow-runs', 'Quản trị', 'Workflow', undefined, undefined, 'DXOS_WORKFLOW_RUNS'],
     ['Chatbot', 'chat', 'Ứng dụng', 'MessageCircle'],
     ['Hội thoại khách', 'conversations', 'Ứng dụng', 'MessageSquare'],
+    ['Phiếu chăm sóc', 'care-queue', 'Ứng dụng', 'ClipboardList', undefined, undefined, 'DXOS_CARE_TICKETS'],
     ['Việc của tôi', 'tasks', 'Ứng dụng', 'ListChecks'],
     ['Đề xuất AI', 'ai', 'Ứng dụng', 'Sparkles'],
     ['Luồng sự kiện', 'ai/events', 'Ứng dụng', 'List'],
     ['Sơ đồ workflow', 'ai/workflows', 'Ứng dụng', 'Workflow'],
     ['Kho ứng dụng', 'app-store', 'Ứng dụng', 'Store'],
+    ['Ghi chú nhanh', 'notes', 'Ứng dụng', 'NotebookPen', undefined, undefined, 'DXOS_QUICK_NOTES'],
   ],
   officer: [
     ['Tổng quan', 'dashboard', 'Vận hành', 'Home'],
@@ -67,8 +72,12 @@ const ROWS: Record<Role, Row[]> = {
     ['Bản tin', 'bulletin', 'Tài nguyên', 'Newspaper'],
     ['Chatbot', 'chat', 'Tài nguyên', 'MessageCircle'],
     ['Đề xuất AI', 'ai', 'Tài nguyên', 'Sparkles'],
+    ['Phân tích chẩn đoán', 'diagnostics', 'Tài nguyên', 'Activity', undefined, undefined, 'DXOS_ANOMALY_DRILLDOWN'],
+    ['Hành trình chuyển đổi số', 'dx-journey', 'Tài nguyên', 'Route', undefined, undefined, 'DXOS_DX_JOURNEY'],
     ['Hội thoại khách', 'conversations', 'Ứng dụng', 'MessageSquare'],
+    ['Phiếu chăm sóc', 'care-queue', 'Ứng dụng', 'ClipboardList', undefined, undefined, 'DXOS_CARE_TICKETS'],
     ['Việc của tôi', 'tasks', 'Ứng dụng', 'ListChecks'],
+    ['Ghi chú nhanh', 'notes', 'Ứng dụng', 'NotebookPen', undefined, undefined, 'DXOS_QUICK_NOTES'],
     ['Thông báo', 'notifications', 'Cá nhân', 'Bell'],
     ['Tài khoản', 'profile', 'Cá nhân', 'User'],
   ],
@@ -95,15 +104,21 @@ const ROWS: Record<Role, Row[]> = {
     ['Báo cáo vụ/năm', 'reports', 'Vận hành', 'FileText', TEA],
     ['Chatbot', 'chat', 'Vận hành', 'MessageCircle'],
     ['Việc của tôi', 'tasks', 'Ứng dụng', 'ListChecks'],
+    ['Phân tích chẩn đoán', 'diagnostics', 'Ứng dụng', 'Activity', undefined, undefined, 'DXOS_ANOMALY_DRILLDOWN'],
+    ['Hành trình chuyển đổi số', 'dx-journey', 'Ứng dụng', 'Route', undefined, undefined, 'DXOS_DX_JOURNEY'],
+    ['Ghi chú nhanh', 'notes', 'Ứng dụng', 'NotebookPen', undefined, undefined, 'DXOS_QUICK_NOTES'],
     ['Thông báo', 'notifications', 'Cá nhân', 'Bell'],
     ['Tài khoản', 'profile', 'Cá nhân', 'User'],
   ],
 }
 
-/** The menu of one role for a cooperative with these packs: core entries, plus the entries of each pack it has. */
-export function menuFor(role: Role, packs: readonly string[]): MenuEntry[] {
+/**
+ * The menu of one role for a cooperative with these packs: core entries, plus the entries of each pack it has.
+ * `switchesOn` names the menu switches that are on; a row with a switch is left out unless its name is in the list.
+ */
+export function menuFor(role: Role, packs: readonly string[], switchesOn: readonly string[] = []): MenuEntry[] {
   return ROWS[role]
-    .filter(([, , , , pack]) => !pack || hasPack(packs, pack))
+    .filter(([, , , , pack, , menuSwitch]) => (!pack || hasPack(packs, pack)) && (!menuSwitch || switchesOn.includes(menuSwitch)))
     .map(([label, path, group, icon, pack, hidden]) => ({
       label,
       href: `/${role}/${path}`,
