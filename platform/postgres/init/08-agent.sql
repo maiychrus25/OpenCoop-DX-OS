@@ -624,6 +624,12 @@ ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS care_ticket_id uuid NU
 CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_open_per_care_ticket ON platform.staff_tasks (care_ticket_id)
   WHERE status <> 'done' AND care_ticket_id IS NOT NULL;
 
+-- WP06-02 (note to task): priority and source_id of a task, one task per (cooperative, source_kind, source_id). Same statements as migration
+-- 20261204081200_staff_task_note_source (with the rollback). Nullable and additive; staff_tasks_guard() reads neither column.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS priority text NULL CHECK (priority IN ('must', 'should', 'could', 'wont'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS source_id text NULL CHECK (source_id IS NULL OR char_length(source_id) BETWEEN 1 AND 80);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_per_source ON platform.staff_tasks (htx_code, source_kind, source_id) WHERE source_id IS NOT NULL;
+
 -- WP19-02 S2: trace columns (same statements as migration 20261204073000_agent_registry_correlation_and_outcomes).
 DO $$
 BEGIN

@@ -65,3 +65,32 @@ describe('POST /api/agent/proposals/[id]/block', () => {
     expect(block).not.toHaveBeenCalled()
   })
 })
+
+describe('a private staff.task.self proposal of another person (WP06-02)', () => {
+  const mine = { id: ID, htxCode: 'TC', kind: 'staff.task.self', requestedBy: 'owner-1' }
+  const unknownAnswer = async () => {
+    findById.mockResolvedValue(null)
+    block.mockResolvedValue('not_found')
+    const res = await call()
+    return { status: res.status, body: await res.json() }
+  }
+
+  test.each([['a manager', 'manager'], ['an officer', 'officer'], ['an accountant', 'accountant']])('%s who is not the requester gets exactly the unknown-id answer, and nothing is written', async (_n, role) => {
+    ;(requireTenant as jest.Mock).mockResolvedValue({ ...manager, userId: 'other-1', role })
+    const expected = await unknownAnswer()
+    block.mockClear()
+    findById.mockResolvedValue(mine)
+    const res = await call()
+    expect({ status: res.status, body: await res.json() }).toEqual(role === 'accountant' ? { status: 403, body: expected.body } : expected)
+    expect(block).not.toHaveBeenCalled()
+  })
+
+  test('the requester is not hidden from it: the route goes on as for any proposal', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValue({ ...manager, userId: 'owner-1' })
+    findById.mockResolvedValue(mine)
+    block.mockResolvedValue('not_scheduled')
+    expect(await (await call()).json()).toEqual({ data: { outcome: 'not_scheduled' } })
+    expect(block).toHaveBeenCalledWith('TC', ID, 'owner-1')
+  })
+})
+
