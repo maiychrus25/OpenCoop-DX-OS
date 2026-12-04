@@ -119,6 +119,10 @@ export class PostgresDxJourneyStore implements JourneyStore {
   }
 }
 
+type TaskRow = { id: string; title_vi: string; assignee_name: string; status: JourneyTask['status']; closed_reason: string | null; goal_key: string | null }
+const TASK_COLUMNS = Prisma.raw('id::text AS id, title_vi, assignee_name, status, closed_reason, goal_key')
+const toTask = (r: TaskRow): JourneyTask => ({ id: r.id, titleVi: r.title_vi, assigneeName: r.assignee_name, status: r.status, closedReason: r.closed_reason, goalKey: r.goal_key })
+
 /** Reads the adopted plan and one task, both bound to the cooperative. A task or plan of another cooperative is never visible. */
 export class PostgresJourneyReaders implements JourneyReaders {
   /** The adopted plan of this season, found the way the strategy screens find it; an older season's plan does not count. */
@@ -128,10 +132,18 @@ export class PostgresJourneyReaders implements JourneyReaders {
   }
 
   async task(htxCode: string, id: string): Promise<JourneyTask | null> {
-    const rows = await prisma.$queryRaw<{ id: string; title_vi: string; assignee_name: string; status: JourneyTask['status']; closed_reason: string | null; goal_key: string | null }[]>`
-      SELECT id::text AS id, title_vi, assignee_name, status, closed_reason, goal_key
-      FROM platform.staff_tasks WHERE htx_code = ${htxCode} AND id = ${id}::uuid`
-    const r = rows[0]
-    return r ? { id: r.id, titleVi: r.title_vi, assigneeName: r.assignee_name, status: r.status, closedReason: r.closed_reason, goalKey: r.goal_key } : null
+    const rows = await prisma.$queryRaw<TaskRow[]>`
+      SELECT ${TASK_COLUMNS} FROM platform.staff_tasks WHERE htx_code = ${htxCode} AND id = ${id}::uuid`
+    return rows[0] ? toTask(rows[0]) : null
+  }
+
+  /** The order of the tasks screen (due date, creation, id). The cooperative is in the SQL; the service still applies the write's own rule to what comes back. */
+  async openTasksOfGoals(htxCode: string, goalKeys: readonly string[], limit: number): Promise<JourneyTask[]> {
+    const rows = await prisma.$queryRaw<TaskRow[]>`
+      SELECT ${TASK_COLUMNS} FROM platform.staff_tasks
+      WHERE htx_code = ${htxCode} AND status <> 'done' AND goal_key = ANY(${[...goalKeys]}::text[])
+      ORDER BY due_date ASC, created_at ASC, id ASC
+      LIMIT ${limit}::int`
+    return rows.map(toTask)
   }
 }
