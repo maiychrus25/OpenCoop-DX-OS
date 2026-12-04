@@ -5,7 +5,10 @@ import { LifecycleError, type CatalogDocument, type DocumentLevel, type Document
 
 export const LEVEL_LABEL: Record<DocumentLevel, string> = { PUBLIC: 'Công khai', INTERNAL: 'Nội bộ', CONFIDENTIAL: 'Mật', SECRET: 'Tối mật' }
 
-export const ZONE_LABEL: Record<DocumentZone, string> = { PROJECTS: 'Projects', AREAS: 'Areas', RESOURCES: 'Resources' }
+export const ZONE_LABEL: Record<DocumentZone | 'ARCHIVES', string> = { PROJECTS: 'Projects', AREAS: 'Areas', RESOURCES: 'Resources', ARCHIVES: 'Lưu trữ' }
+
+/** The store refused the file (a 4xx answer to the signed POST): usually too large or a type that is not allowed. */
+export const STORE_REFUSED = 'Kho tài liệu đã từ chối tệp, thường vì tệp quá lớn hoặc thuộc loại không được phép.'
 
 export const REVIEW_LABEL: Record<ReviewState, string> = { DRAFT: 'Bản nháp', SUBMITTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Bị từ chối' }
 
@@ -22,7 +25,7 @@ export function documentStateText(document: Pick<CatalogDocument, 'state' | 'cur
  * Nothing is added to that wording.
  */
 export const PHASE_LABEL: Record<RagPhase, string> = {
-  A: 'Giai đoạn A: trợ lý đọc tệp phẳng như trước, nhưng chỉ tệp đã gắn nhãn.',
+  A: 'Giai đoạn A: trợ lý đọc tệp phẳng như trước, nhưng chỉ tệp đã gắn nhãn Công khai hoặc Nội bộ.',
   B: 'Giai đoạn B: trợ lý chỉ đọc các phiên bản đang công bố trong danh mục, không bao giờ đọc tệp phẳng.',
   C: 'Giai đoạn C: trợ lý chỉ đọc danh mục, không bao giờ đọc tệp phẳng.',
 }
@@ -32,7 +35,7 @@ export const PHASE_STEPS: Record<RagPhase, RagPhase[]> = { A: ['B'], B: ['A', 'C
 
 /** What the counts of a difference measure, in the document's words (api-contract: `difference`). */
 export const DIFFERENCE_NOTE =
-  'Tài liệu quản lý vào hoặc ra khỏi phạm vi đọc theo mã và mức. Tệp phẳng là số tệp giai đoạn A đọc, có nhãn Công khai hoặc Nội bộ; đây là cận trên: thư mục .ai-ignore không được xét, giai đoạn A chỉ đọc .pdf, .md, .txt tới độ sâu 4 và tối đa 30 tệp.'
+  'Tài liệu quản lý vào hoặc ra khỏi phạm vi đọc theo mã và mức. Trợ lý chưa đọc PDF của tài liệu quản lý, chỉ đọc .md và .txt. Tệp phẳng là số tệp giai đoạn A đọc, có nhãn Công khai hoặc Nội bộ; đây là cận trên: thư mục .ai-ignore không được xét, giai đoạn A chỉ đọc .pdf, .md, .txt tới độ sâu 4 và tối đa 30 tệp.'
 
 /** The rule the request button must show: the approval is by another manager, and one manager keeps the phase at A. */
 export const ONE_MANAGER_NOTE = 'Yêu cầu phải được một quản lý khác duyệt. HTX chỉ có một quản lý thì ở lại giai đoạn A, nên không có yêu cầu nào được duyệt.'
@@ -62,6 +65,7 @@ const MESSAGES: Record<string, string> = {
   ONLY_PROJECTS_CLOSE: 'Chỉ không gian dự án mới được đóng.',
   DECISION_MISSING: 'Mỗi tài liệu đang mở cần một quyết định trước khi đóng không gian.',
   DUE_DATE_REQUIRED: 'Một dự án cần có hạn.',
+  SPACE_EXISTS: 'Đã có không gian cùng tên. Hãy đặt tên khác.',
   DOCUMENT_NOT_WRITABLE: 'Tài liệu này không nhận phiên bản mới.',
   DOCUMENT_TYPE_NOT_ALLOWED: 'Loại tệp này không được tải lên kho tài liệu.',
   ALREADY_ADOPTED: 'Tệp này đã được nhận nuôi thành tài liệu quản lý.',

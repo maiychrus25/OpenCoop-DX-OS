@@ -25,6 +25,7 @@ test.each([
   ['ONLY_PROJECTS_CLOSE', 'dự án'],
   ['DECISION_MISSING', 'quyết định'],
   ['DUE_DATE_REQUIRED', 'hạn'],
+  ['SPACE_EXISTS', 'cùng tên'],
   ['ALREADY_ADOPTED', 'đã được nhận nuôi'],
   ['ADOPT_NOT_ALLOWED', 'Projects, Areas, Resources hoặc Archives'],
   ['FILE_TOO_LARGE', 'giới hạn'],
@@ -79,6 +80,7 @@ test('levels and phase steps: phases say what the document says, with no experim
   expect(LEVEL_LABEL.CONFIDENTIAL).toBe('Mật')
   // Changed expectation (review round 1): the phase text now follows docs/rules-and-limits.md of the other lane, not "experimental".
   expect(PHASE_LABEL.A).toContain('đọc tệp phẳng như trước')
+  expect(PHASE_LABEL.A).toContain('chỉ tệp đã gắn nhãn Công khai hoặc Nội bộ')
   expect(PHASE_LABEL.B).toContain('chỉ đọc các phiên bản đang công bố')
   expect(PHASE_LABEL.B).toContain('không bao giờ đọc tệp phẳng')
   expect(PHASE_LABEL.C).toContain('chỉ đọc danh mục')

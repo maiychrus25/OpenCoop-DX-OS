@@ -19,7 +19,7 @@ test('an error answer keeps the API code and its extra fields', async () => {
   global.fetch = fakeFetch({
     'POST /api/documents/d1/publish': reply(409, { error: { code: 'UPLOAD_WINDOW_OPEN', message: 'x', opens_at: '2026-12-04T03:00:00.000Z' } }),
   }).fn as unknown as typeof fetch
-  await expect(lifecycleApi.publish('d1', 'v1', null, null, 'k-one-1')).rejects.toMatchObject({ status: 409, code: 'UPLOAD_WINDOW_OPEN', details: { opens_at: '2026-12-04T03:00:00.000Z' } })
+  await expect(lifecycleApi.publish('d1', 'v1', null, null, 'key-one-1')).rejects.toMatchObject({ status: 409, code: 'UPLOAD_WINDOW_OPEN', details: { opens_at: '2026-12-04T03:00:00.000Z' } })
 })
 
 test('the caller keeps the Idempotency-Key of the intent: it is the header of the request', async () => {

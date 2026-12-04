@@ -109,6 +109,7 @@ test('the one-manager rule is said next to the request, and what the counts meas
   const button = await screen.findByRole('button', { name: 'Yêu cầu chuyển sang giai đoạn B' })
   expect(button.parentElement!.previousElementSibling).toHaveTextContent('HTX chỉ có một quản lý thì ở lại giai đoạn A')
   expect(await screen.findByText(/thư mục .ai-ignore không được xét/)).toBeInTheDocument()
+  expect(screen.getByText(/Trợ lý chưa đọc PDF của tài liệu quản lý, chỉ đọc .md và .txt/)).toBeInTheDocument()
 })
 
 test('an approval refused for the requester names the step the other manager takes', async () => {
