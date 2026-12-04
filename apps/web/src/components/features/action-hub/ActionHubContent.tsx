@@ -44,6 +44,7 @@ function HubRow({ item }: { item: HubItem }) {
           {item.dueDate && <span>{`Hạn: ${formatDueDate(item.dueDate)}`}</span>}
           {item.overdue && <span className={styles.overdue}><AlertTriangle size={14} aria-hidden="true" />Quá hạn</span>}
           {item.ownerVi && <span>{`Người phụ trách: ${item.ownerVi}`}</span>}
+          {typeof item.goalLabelVi === 'string' && item.goalLabelVi.trim() !== '' && <span>{`Mục tiêu: ${item.goalLabelVi}`}</span>}
         </p>
         <DataStatusLabel status={item.dataStatus} />
       </div>
