@@ -766,6 +766,9 @@ for folder, name, path in plan:
     print(f"đã chép {grant['key']}")
 print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ qua {skipped} tệp đã có")
 PY
+  # With DXOS_DOC_LIFECYCLE on (learned from the API's own answer, nothing is read from an environment file) each template becomes a
+  # managed INTERNAL document: this session adopts and submits, DXOS_WEB_COOKIE_2 (a second manager) reviews and publishes. Off: no-op.
+  [ -n "$dry" ] || PYTHONPATH="$ROOT/platform/cli" python3 -m dxos_cli.para_publish "$htx" "$ROOT/docs/templates/para-tea-cooperative" "$ROOT/apps/web/src/domain/document/seed-template-manifest.json"
 }
 
 # The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json): what `demo accounts` handles when given no name.
