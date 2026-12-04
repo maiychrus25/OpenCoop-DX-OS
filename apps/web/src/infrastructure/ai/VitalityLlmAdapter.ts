@@ -122,7 +122,8 @@ export class VitalityLlmAdapter implements VitalityStrategyAdvisor {
     const rawBase = process.env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_API_BASE || 'https://api.anthropic.com'
     const anthropicModel = (process.env.DXOS_ANTHROPIC_MODEL || 'claude-haiku-5-5').trim()
 
-    if (apiKey) {
+    // Core's rule (ChatbotUseCase): nothing goes to an outside model unless DXOS_EXTERNAL_LLM is exactly 'true'.
+    if (apiKey && process.env.DXOS_EXTERNAL_LLM === 'true') {
       try {
         const res = await this.fetchImpl(`${normalizeBaseUrl(rawBase)}/v1/messages`, {
           method: 'POST',

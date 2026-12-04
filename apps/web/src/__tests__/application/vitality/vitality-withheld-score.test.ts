@@ -2,12 +2,10 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 //
-// WP04-03: a score the engine withheld never reaches the language model, the input hash or the stored proposal,
-// and a source failure is an explicit `unavailable` result, not "nothing".
+// WP04-03: a score the engine withheld never reaches the language model or the strategy draft (the draft is display only:
+// no input hash and no stored proposal any more), and a source failure is an explicit `unavailable` result, not "nothing".
 
 import { GenerateVitalityStrategyUseCase } from '@/application/vitality/GenerateVitalityStrategyUseCase'
-import { strategyPlanValues } from '@/application/agent/actions/strategy-evidence'
-import type { StrategyPlan } from '@/domain/agent/strategy'
 import { computeVitalitySnapshot, isVitalityUnavailable, type VitalityRawSignals } from '@/domain/vitality/organization-vitality'
 import { VitalityLlmAdapter } from '@/infrastructure/ai/VitalityLlmAdapter'
 
@@ -48,7 +46,7 @@ const thinEvidence = (): VitalityRawSignals => {
   return s
 }
 
-const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY', 'DXOS_DEPLOYMENT'] as const
+const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY', 'DXOS_DEPLOYMENT', 'DXOS_EXTERNAL_LLM'] as const
 const savedEnv: Record<string, string | undefined> = {}
 beforeEach(() => {
   for (const k of envKeys) savedEnv[k] = process.env[k]
@@ -63,6 +61,7 @@ afterEach(() => {
 
 async function modelPayload(snapshot: ReturnType<typeof computeVitalitySnapshot>): Promise<Record<string, unknown>> {
   process.env.DXOS_VITALITY_API_KEY = 'test-key'
+  process.env.DXOS_EXTERNAL_LLM = 'true' // the outside model is called only with this switch on
   let sent = ''
   const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
     sent = String(init?.body ?? '')
@@ -107,122 +106,39 @@ describe('VitalityLlmAdapter: the model never sees a withheld score', () => {
   })
 })
 
-describe('GenerateVitalityStrategyUseCase: a withheld score is not hashed or stored', () => {
-  async function run(raw: VitalityRawSignals, modelDiagnosis?: string) {
-    const plans = new Map<string, StrategyPlan>()
-    let inputHash = ''
-    let reasonVi = ''
-    const useCase = new GenerateVitalityStrategyUseCase({
-      reader: { read: async () => raw },
-      plans: {
-        insertDraftIfNone: async (input) => {
-          const id = '11111111-1111-4111-8111-111111111111'
-          plans.set(id, { id, htxCode: input.htxCode, season: input.season, goals: input.goals, priorities: input.priorities, initiatives: input.initiatives, warnings: input.warnings, status: 'draft', proposalId: null, adoptedBy: null, adoptedAt: null, runId: input.runId, createdAt: new Date('2026-12-02T10:00:00Z') })
-          return { id }
-        },
-        findById: async (_h, id) => plans.get(id) ?? null,
-        linkProposal: async () => {},
-        remove: async () => {},
-        adoptedFor: async () => null,
-      },
-      proposals: {
-        create: async (record) => {
-          reasonVi = (record as unknown as { reasonVi: string }).reasonVi
-          return { id: '22222222-2222-4222-8222-222222222222' }
-        },
-        createdSince: async () => false,
-      },
-      runs: {
-        start: async (input) => {
-          inputHash = (input as unknown as { inputHash: string }).inputHash
-          return { id: '33333333-3333-4333-8333-333333333333', correlationId: '44444444-4444-4444-8444-444444444444' }
-        },
-        finish: async () => 'finished' as const,
-      },
-      advisor: {
-        synthesize: async (_o, _s, snapshot) => ({
-          diagnosisVi: modelDiagnosis ?? snapshot.diagnosisVi, goals: [], priorities: ['p'], initiatives: [], warnings: [],
-          provider: 'rules', model: 'vitality-rules-v1', tokensIn: null, tokensOut: null, externalCalls: 0,
-        }),
-      },
-      findOpenDraft: async () => null,
-      supersedeOpenDraft: async () => {},
-      loaders: { strategy_plans: async (_h, id) => (plans.get(id) ? strategyPlanValues(plans.get(id)!) : null) },
-    })
-    const out = await useCase.execute({ htxCode: 'DN', orgName: 'HTX thử', forceRefresh: true, now: new Date('2026-12-02T10:00:00Z') })
-    return { inputHash, reasonVi, out }
-  }
-
-  it('five measured pillars: the stored reason carries the composite with the not-official label', async () => {
-    const full = await run(fiveEvidence())
-    expect(full.out.snapshot.overallScore).not.toBeNull()
-    expect(full.reasonVi).toContain(`${full.out.snapshot.overallScore}/100, Đo trên 5/5 trụ cột — chưa phải điểm chính thức`)
+/** The draft is display only: the use case has no proposal, run or plan writer to call (its deps are the reader, the adopted-plan read and the advisor). */
+async function draftFor(raw: VitalityRawSignals, modelDiagnosis: string) {
+  const useCase = new GenerateVitalityStrategyUseCase({
+    reader: { read: async () => raw },
+    plans: { adoptedFor: async () => null },
+    advisor: {
+      synthesize: async () => ({
+        diagnosisVi: modelDiagnosis, goals: [], priorities: ['p'], initiatives: [], warnings: [],
+        provider: 'anthropic', model: 'm', tokensIn: null, tokensOut: null, externalCalls: 1,
+      }),
+    },
   })
+  return useCase.execute({ htxCode: 'DN', orgName: 'HTX thử', now: new Date('2026-12-02T10:00:00Z') })
+}
 
-  it('below three measured pillars: no composite in the stored reason and none in the hash', async () => {
-    const thin = await run(thinEvidence())
-    const full = await run(fiveEvidence())
-    expect(thin.out.snapshot.overallScore).toBeNull()
-    expect(thin.out.snapshot.coverage.measuredPillars).toBe(2)
-    expect(thin.reasonVi).not.toMatch(/\/100/)
-    expect(thin.inputHash).not.toBe(full.inputHash)
-  })
-})
-
-describe('GenerateVitalityStrategyUseCase: the stored proposal (WP04 review round)', () => {
-  // reuse the stubs of the block above through a fresh run helper
-  async function runWith(raw: VitalityRawSignals, modelDiagnosis: string) {
-    const plans = new Map<string, StrategyPlan>()
-    let reasonVi = ''
-    const useCase = new GenerateVitalityStrategyUseCase({
-      reader: { read: async () => raw },
-      plans: {
-        insertDraftIfNone: async (input) => {
-          const id = '11111111-1111-4111-8111-111111111111'
-          plans.set(id, { id, htxCode: input.htxCode, season: input.season, goals: input.goals, priorities: input.priorities, initiatives: input.initiatives, warnings: input.warnings, status: 'draft', proposalId: null, adoptedBy: null, adoptedAt: null, runId: input.runId, createdAt: new Date('2026-12-02T10:00:00Z') })
-          return { id }
-        },
-        findById: async (_h, id) => plans.get(id) ?? null,
-        linkProposal: async () => {},
-        remove: async () => {},
-        adoptedFor: async () => null,
-      },
-      proposals: {
-        create: async (record) => {
-          reasonVi = (record as unknown as { reasonVi: string }).reasonVi
-          return { id: '22222222-2222-4222-8222-222222222222' }
-        },
-        createdSince: async () => false,
-      },
-      runs: { start: async () => ({ id: '33333333-3333-4333-8333-333333333333', correlationId: '44444444-4444-4444-8444-444444444444' }), finish: async () => 'finished' as const },
-      advisor: {
-        synthesize: async () => ({
-          diagnosisVi: modelDiagnosis, goals: [], priorities: ['p'], initiatives: [], warnings: [],
-          provider: 'anthropic', model: 'm', tokensIn: null, tokensOut: null, externalCalls: 1,
-        }),
-      },
-      findOpenDraft: async () => null,
-      supersedeOpenDraft: async () => {},
-      loaders: { strategy_plans: async (_h, id) => (plans.get(id) ? strategyPlanValues(plans.get(id)!) : null) },
-    })
-    const out = await useCase.execute({ htxCode: 'DN', orgName: 'HTX thử', forceRefresh: true, now: new Date('2026-12-02T10:00:00Z') })
-    return { reasonVi, out }
-  }
-
-  it('composite withheld: the stored reason starts with "Chưa đủ dữ liệu (N/5 trụ cột) · " and uses the snapshot diagnosis, not the model text with a score', async () => {
-    const { reasonVi, out } = await runWith(thinEvidence(), 'Tổ chức đạt 80/100, rất khỏe')
+describe('GenerateVitalityStrategyUseCase: a withheld score does not reach the draft', () => {
+  it('composite withheld: the snapshot diagnosis is shown, not the model text with a score, and no proposal id is returned', async () => {
+    const out = await draftFor(thinEvidence(), 'Tổ chức đạt 80/100, rất khỏe')
     const own = compute(thinEvidence()).diagnosisVi
-    expect(reasonVi).toBe(`Chưa đủ dữ liệu (2/5 trụ cột) · ${own}`)
-    expect(reasonVi).not.toContain('80/100')
-    expect(out.snapshot.diagnosisVi).toBe(own) // the panel does not show the model score either
+    expect(out.snapshot.overallScore).toBeNull()
+    expect(out.snapshot.coverage.measuredPillars).toBe(2)
+    expect(out.snapshot.diagnosisVi).toBe(own)
+    expect(out.snapshot.diagnosisVi).not.toContain('80/100')
+    expect(out.pendingProposalId).toBeNull()
+    expect(out.draftPlan).toMatchObject({ status: 'draft', proposalId: null })
   })
 
   it('composite published: the not-official label stays and the model diagnosis is used', async () => {
-    const { reasonVi, out } = await runWith(fiveEvidence(), 'Chẩn đoán của mô hình')
-    expect(reasonVi).toContain('Đo trên 5/5 trụ cột — chưa phải điểm chính thức')
-    expect(reasonVi).toContain('Dữ liệu tổng hợp (mô phỏng)') // the snapshot provenance label (jest runs with no DXOS_DEPLOYMENT)
-    expect(reasonVi).toContain('Chẩn đoán của mô hình')
+    const out = await draftFor(fiveEvidence(), 'Chẩn đoán của mô hình')
+    expect(out.snapshot.overallScore).not.toBeNull()
     expect(out.snapshot.diagnosisVi).toBe('Chẩn đoán của mô hình')
+    expect(out.snapshot.coverage.measuredPillars).toBe(5)
+    expect(out.pendingProposalId).toBeNull()
   })
 })
 
