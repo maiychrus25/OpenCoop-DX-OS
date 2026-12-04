@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..evidence import canonical_json, sha256_hex
 
@@ -18,6 +18,8 @@ def error_category_for(exc: BaseException) -> str:
     """The `error_category` code a failed run is recorded with (the web checks it against its seven codes)."""
     if isinstance(exc, ExternalLlmDisabled):
         return "external_llm_disabled"
+    if isinstance(exc, BudgetPreflightDenied):
+        return "budget_exhausted_or_unpriced"
     if isinstance(exc, ProviderError):
         return "provider_unavailable_or_timeout"
     return "bookkeeping_or_infra_error"
@@ -31,6 +33,10 @@ def external_llm_enabled() -> bool:
 
 class ProviderError(Exception):
     """Base error raised when an LLM provider fails."""
+
+
+class BudgetPreflightDenied(ProviderError):
+    """Raised when the budget check says no (or cannot answer) before a paid call; the run falls back to the internal model."""
 
 
 class ExternalLlmDisabled(ProviderError):
@@ -191,6 +197,25 @@ class LLMProvider(ABC):
     model: str
     # True for providers outside the cooperative's server: their calls are redacted, priced and audited.
     external: bool = False
+    # Asked before EVERY paid call of an external provider (the retry included); a yes is never remembered. None means "no
+    # budget check wired", which denies. Internal providers never call it.
+    preflight: Callable[[], bool] | None = None
+
+    def require_budget(self) -> None:
+        """Called before every outbound request of an external provider (the transport retry included); raises when denied."""
+        if self.external and not self._budget_allows_call():
+            log.warning("Refused a call to external provider %s: budget preflight denied", self.name)
+            raise BudgetPreflightDenied("budget preflight denied")
+
+    def _budget_allows_call(self) -> bool:
+        """Fail closed: no check, a False, or any exception denies the call."""
+        if self.preflight is None:
+            return False
+        try:
+            return self.preflight() is True
+        except Exception:
+            log.warning("Budget preflight failed for external provider %s; the call is denied", self.name)
+            return False
 
     def complete_json(self, messages: Sequence[LLMMessage], schema: Mapping[str, Any]) -> LLMResult:
         """Request JSON conforming to *schema*, retrying once if validation fails."""
@@ -204,6 +229,7 @@ class LLMProvider(ABC):
         last_error: SchemaValidationError | None = None
 
         for attempt in range(2):
+            self.require_budget()
             response = self._generate(prompt_messages, schema)
             total_in += response.tokens_in
             total_out += response.tokens_out
