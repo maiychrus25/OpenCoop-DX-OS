@@ -180,14 +180,15 @@ class _Seeder:
         if found:
             row, history, version = found
             self.claimed.add(row["id"])
-            if row.get("classification") != "INTERNAL":
-                return self.refuse(item, f"tài liệu {row['id']} có mức {row.get('classification')}, không phải INTERNAL; seed không gửi duyệt, không duyệt, không công bố")
             doc_id, version_id, review_state = row["id"], version["id"], version["review_state"]
             current = history.get("current_version_id")
             if row.get("state") != "ACTIVE" or (history.get("publications") and not current):
                 self.counts["skipped"] += 1
                 return self.say(f"Bỏ qua {item.path}: tài liệu đã thu hồi hoặc lưu trữ, không công bố lại")
             if current == version_id:
+                if row.get("classification") != "INTERNAL":  # a manager changed the level after the publication: not ours to undo or to count
+                    self.counts["skipped"] += 1
+                    return self.say(f"{item.path}: mức đã đổi thành {row.get('classification')} sau khi công bố; seed không làm gì")
                 self.counts["published"] += 1
                 return
             if current:
@@ -204,7 +205,7 @@ class _Seeder:
             if status == 409 and _code(payload) == "ALREADY_ADOPTED":
                 earlier = [r["id"] for r in catalog if r.get("title") == item.safe_name and r.get("zone") == item.zone and r.get("id") not in self.claimed]
                 return self.refuse(item, "tệp phẳng đã nhận vào tài liệu " + (", ".join(earlier) or "(không thấy trong danh mục)")
-                                   + " mà nội dung không khớp mẫu; nếu đó là bản sao bị từ chối ở lần chạy trước thì nó vẫn là DRAFT, không phải bản mẫu; seed không nhận lại")
+                                   + " mà nội dung không khớp mẫu; nếu đó là bản sao bị từ chối ở lần chạy trước thì nó còn là DRAFT hoặc đã bị từ chối, không phải bản mẫu; seed không nhận lại")
             if status != 201 or not isinstance(adopted, dict):
                 return self.failed(item, "POST", "/api/documents/adopt", status)
             doc_id, version_id, review_state = adopted["document_id"], adopted["version_id"], adopted["review_state"]
@@ -219,6 +220,8 @@ class _Seeder:
             if adopted.get("classification") != "INTERNAL":
                 return self.refuse(item, f"nhận vào với mức {adopted.get('classification')}, không phải INTERNAL; không gửi duyệt")
         route = f"/api/documents/{doc_id}/versions/{version_id}"
+        if found and row.get("classification") != "INTERNAL":  # before any POST on a document the seed has not published
+            return self.refuse(item, f"tài liệu {doc_id} có mức {row.get('classification')}, không phải INTERNAL; seed không gửi duyệt, không duyệt, không công bố")
         if review_state == "REJECTED":
             return self.refuse(item, "bản mẫu đã bị từ chối khi duyệt; cần một phiên bản mới, seed không tự làm")
         if review_state == "DRAFT":

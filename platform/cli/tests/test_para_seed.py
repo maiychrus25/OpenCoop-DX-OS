@@ -157,12 +157,12 @@ def test_para_seed_bundle_and_cooperative_templates_hold_no_personal_data():
 
 CAUGHT = [
     "SĐT: 0912345678.", "Liên hệ 0912345678, nhé", "0912.345.678", "ĐT.0912345678", "(+84) 912 345 678", "+84 912 345 678", "tel 091 234 5678", "(0912345678)",
-    "024 3825 1234", "(024) 3825 1234", "SĐT 84 912 345 678", "SĐT: 84912345678", "MST: 8012345678", "Mã số thuế 8012345678-001", "Hộ chiếu B1234567", "Passport No. C12345678",
+    "024 3825 1234", "(024) 3825 1234", "SĐT 84 912 345 678", "SĐT: 84912345678", "84912345678", "gọi 84912345678.", "MST: 8012345678", "Mã số thuế 8012345678-001", "Hộ chiếu B1234567", "Passport No. C12345678",
     "CCCD 001 234 567 890", "số 001.234.567.890.", "001234567890", "CMND: 123 456 789", "số CMND 123456789", "Căn cước công dân số: 123.456.789.",
 ]
 NOT_CAUGHT = [
     "Phiên bản 1.2.3", "ngày 04-12-2026", "0.5 kg mỗi sào", "giá 1.500.000 đồng", "mã a1b2c3d4e5f60718", "tổng 100000000 đồng", "tỷ lệ 0.912345678",
-    "6f2c9a10-1b3d-4e5f-8a01-0000000000c1", "diện tích 12.345 m2", "84000000 đồng", "lô LOT-0912-2026", "mã số lô 8012", "hộ chiếu của xã viên", "bón 120 kg N, 60 kg P2O5, 90 kg K2O",
+    "6f2c9a10-1b3d-4e5f-8a01-0000000000c1", "diện tích 12.345 m2", "84000000 đồng", "tổng 84.000.000 đồng", "lô LOT-0912-2026", "mã số lô 8012", "hộ chiếu của xã viên", "bón 120 kg N, 60 kg P2O5, 90 kg K2O",
 ]
 
 
@@ -178,7 +178,7 @@ def test_personal_data_patterns_leave_ordinary_numbers_alone(text):
 
 
 def test_every_template_name_is_already_safe_for_the_upload_route():
-    # The upload route rewrites a name (anything outside [a-zA-Z0-9.-_] becomes _, a leading dot too) and the catalogue title is that name;
+    # The upload route rewrites a name (anything outside [a-zA-Z0-9.-_] becomes _) and the catalogue title is that name; a leading dot is rewritten later, by the lifecycle safeFileName;
     # the seed finds a document by it. A future unsafe or uuid-like name must fail here, not in a cooperative.
     import re
     from pathlib import Path

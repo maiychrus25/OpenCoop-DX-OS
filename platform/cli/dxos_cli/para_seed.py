@@ -43,8 +43,8 @@ PHONE_RE = re.compile(
     r"|84[ .-]\d{2,3}[ .-]\d{3}[ .-]?\d{3,4}"  # a country code without the plus, spaced like a phone
     r")(?![\w-]|\.\d)"
 )
-# Without the plus and without spaces, "84912345678" is a phone only next to a phone word (84000000 is an amount).
-PHONE_LABELLED_RE = re.compile(r"(?i)(?:sđt|đt|tel|phone|hotline|zalo|điện\s+thoại|liên\s+hệ)\D{0,12}(?<![\d.])84\d{9}(?![\w-]|[.,]?\d)")
+# Without the plus and without spaces, 84 followed by nine digits (11 digits in all) is a phone number; 84000000 (8 digits) is an amount.
+PHONE_LABELLED_RE = re.compile(r"(?<!\d)84\d{9}(?!\d)")
 TAX_CODE_RE = re.compile(r"(?i)(?:\bmst\b|mã\s+số\s+thuế|tax\s*(?:code|id))\D{0,15}(?<![\d.])\d{10}(?:-\d{3})?(?![\w-]|[.,]?\d)")
 PASSPORT_RE = re.compile(r"(?i)(?:hộ\s+chiếu|passport)\D{0,15}(?<![\w])[A-Z]\d{7,8}(?![\w-])")
 CCCD_RE = re.compile(r"(?<![\w,-])(?<!\d\.)\d{3}(?:[ .]?\d{3}){3}(?![\w-]|[.,]\d)")

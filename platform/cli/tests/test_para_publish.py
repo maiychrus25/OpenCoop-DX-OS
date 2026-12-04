@@ -299,6 +299,17 @@ def test_a_found_document_that_is_not_internal_is_refused_before_any_post_on_a_r
     assert code == 1 and stub.count("submit") == submits == 2 and len(stub.posts()) == posts and "INTERNAL" in "\n".join(lines)
 
 
+def test_a_published_document_whose_level_was_changed_afterwards_is_skipped_with_no_post_and_exit_0(stub, templates):
+    seed(stub, templates)
+    changed = next(d for d in stub.docs.values() if d["title"] == "a.md")
+    changed["classification"] = "CONFIDENTIAL"  # a manager legitimately raised it after the publication
+    posts = len(stub.posts())
+    code, lines = seed(stub, templates)
+    text = "\n".join(lines)
+    assert code == 0 and len(stub.posts()) == posts and "Resources/tea/a.md: mức đã đổi thành CONFIDENTIAL sau khi công bố; seed không làm gì" in text
+    assert "2 đã công bố" in text and "1 bỏ qua" in text
+
+
 def test_a_hash_refusal_names_the_draft_it_leaves_and_later_runs_say_it_is_that_earlier_copy(stub, templates):
     stub.flat[only_flat(stub, "a.md")] = "# somebody edited this\n"
     _, first = seed(stub, templates)
@@ -306,7 +317,7 @@ def test_a_hash_refusal_names_the_draft_it_leaves_and_later_runs_say_it_is_that_
     assert draft in "\n".join(first) and "DRAFT" in "\n".join(first)
     code, second = seed(stub, templates)
     text = "\n".join(second)
-    assert code == 1 and draft in text and "lần chạy trước" in text and "đã đổi sau khi nhận" not in text and stub.count("/adopt") == 4
+    assert code == 1 and draft in text and "lần chạy trước" in text and "DRAFT hoặc đã bị từ chối" in text and "đã đổi sau khi nhận" not in text and stub.count("/adopt") == 4
 
 
 # ---- the lifecycle is off, or the probe fails ---------------------------------------------------------------------------------------------------
