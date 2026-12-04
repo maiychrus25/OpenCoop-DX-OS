@@ -499,7 +499,7 @@ maybe('staff tasks on a real Postgres', () => {
         await tasks.transition(HTX, finished, 'done', `user:${ref}`)
         const other = `other${seq}` // fixed before makeStepTask, which advances seq
         const stays = (await makeStepTask({ assigneeRef: other, assigneeName: 'Người khác' })).id
-        const moved = await tasks.reassignMany(HTX, ref, [plain, submitted, finished], TO, 'user:m1')
+        const moved = await tasks.reassignMany(HTX, ref, [plain, submitted, finished, stays], TO, 'user:m1')
         expect(moved.map((t) => t.id).sort()).toEqual([plain, submitted].sort())
         for (const id of [plain, submitted]) {
           expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'o9', assigneeName: 'Cán bộ mới', submittedAt: null })
@@ -508,6 +508,7 @@ maybe('staff tasks on a real Postgres', () => {
         expect(await tasks.find(HTX, submitted)).toMatchObject({ status: 'in_progress', outcomeVi: 'Khớp' })
         expect(await tasks.find(HTX, finished)).toMatchObject({ status: 'done', assigneeRef: ref })
         expect(await eventsOf(finished, 'staff.task.reassigned')).toEqual([])
+        expect(await eventsOf(stays, 'staff.task.reassigned')).toEqual([])
         expect(await tasks.find(HTX, stays)).toMatchObject({ assigneeRef: other })
         // the trigger still refuses a change of hands while submitted: the new assignee submits, then nobody can move it by a plain UPDATE
         await tasks.submit(HTX, submitted, 'o9', 'Làm lại', 'user:o9')
