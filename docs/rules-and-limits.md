@@ -969,6 +969,8 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - NO password storage in application — Keycloak owns all credentials
 ```
 
+**Lưu trữ trong trình duyệt (WP06-03).** Chỉ bốn tệp của web được chạm `localStorage`, `sessionStorage`, `indexedDB`, Cache API hoặc `document.cookie`: giao diện sáng/tối (`opentea-theme`) và trạng thái thu gọn menu (`opentea-menu-collapsed`) ở `localStorage`, cờ webview Telegram (`dxos-tg-webapp`) và bản nháp biểu mẫu tiền khi phải đăng nhập lại (`opentea.money-reauth.*`) ở `sessionStorage` (chỉ trong tab). Nội dung ghi chú nhanh, tiêu đề và kết quả việc, nội dung tin chăm sóc, số điện thoại, tài khoản ngân hàng, giấy tờ tuỳ thân, số tiền, token truy cập hoặc làm mới và mã dùng một lần không được lưu ở đó. `apps/web/src/__tests__/architecture/browser-storage.test.ts` ép danh sách này: tệp ngoài danh sách, khoá mới hoặc trường nhạy cảm mới trong tệp được phép đều làm test đỏ. **Khoảng hở đã biết:** bản nháp đăng nhập lại của tiền giữ `bin`, `account`, `accountName` (biểu mẫu tài khoản ngân hàng hộ) và `ref` (mã tham chiếu chi trả) trong `sessionStorage` tối đa 10 phút qua lần chuyển hướng; xoá khi đăng xuất, khi đọc lại sau chuyển hướng và khi một biểu mẫu tiền mở ra, nếu không thì khi đóng tab. Test in dòng cảnh báo cho khoảng hở này; chưa có quyết định sửa.
+
 **Vai và nhiều vai (GĐ1 S2).**
 
 - **Năm vai người dùng:** `manager`, `officer`, `accountant`, `farmer` (thuộc một HTX) và `platform_admin` (không thuộc HTX nào, không có `htx_code`). Không bao giờ đặt vai tên `admin`: Hasura coi đó là siêu quản trị.
