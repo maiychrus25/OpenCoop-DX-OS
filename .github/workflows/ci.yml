@@ -224,6 +224,7 @@ jobs:
       DXOS_DX_JOURNEY: '1'
       DXOS_CARE_TICKETS: '1'
       DXOS_ANOMALY_DRILLDOWN: '1'
+      DXOS_SOP_LINK: '1'
     steps:
       - uses: actions/checkout@v4
       - name: Setup Node.js
@@ -260,6 +261,7 @@ jobs:
           tests/e2e/layout/schedule-agenda.spec.ts
           tests/e2e/layout/quick-notes.spec.ts
           tests/e2e/layout/dx-journey.spec.ts
+          tests/e2e/layout/sop-link.spec.ts
           tests/e2e/layout/conversation-close-proof.spec.ts
           tests/e2e/layout/care-queue.spec.ts
           tests/e2e/layout/anomaly-diagnostics.spec.ts
