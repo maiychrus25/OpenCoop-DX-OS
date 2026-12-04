@@ -3,7 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { ensureAppActions, getAction, type ApproverRole } from '@/application/agent/action-catalog'
+import { ensureAppActions, getAction, isHiddenFrom, type ApproverRole } from '@/application/agent/action-catalog'
 import { ForbiddenError, ValidationError } from '@/domain/errors'
 import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutopilotRepository'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
@@ -19,6 +19,8 @@ async function postBlockProposal(_request: Request, context: unknown) {
   if (!z.string().uuid().safeParse(id).success) throw new ValidationError('Mã đề xuất không hợp lệ')
 
   const proposal = await new PrismaProposalRepository().findById(tenant.htxCode, id)
+  // A private proposal (staff.task.self) of another person answers exactly as an unknown id does: the repository's `not_found`, nothing written.
+  if (proposal && isHiddenFrom(proposal.kind, proposal.requestedBy, tenant.userId)) return NextResponse.json({ data: { outcome: 'not_found' } })
   if (proposal) {
     await ensureAppActions(proposal.kind)
     const definition = getAction(proposal.kind, tenant.htxCode)

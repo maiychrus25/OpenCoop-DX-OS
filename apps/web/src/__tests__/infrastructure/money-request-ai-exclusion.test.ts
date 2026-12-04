@@ -16,6 +16,8 @@ jest.mock('@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository', () => 
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn() }))
 
 const KINDS = ['ledger.adjust', 'settlement.payout', 'ticket.void']
+// The list the readers bind: the money requests plus the private staff.task.self (WP06-02), which no AI number counts either.
+const EXCLUDED = [...KINDS, 'staff.task.self'].sort()
 const sqlOf = (call: unknown[]) => (call[0] as string[]).join('?')
 const queryRaw = prisma.$queryRaw as jest.Mock
 
@@ -31,7 +33,7 @@ describe('the readers of AI numbers leave the human money requests out', () => {
     const call = queryRaw.mock.calls.find((c) => sqlOf(c).includes('platform.agent_proposals'))!
     expect(sqlOf(call)).toContain('kind <> ALL(')
     const kinds = call.slice(1).find((v: unknown) => Array.isArray(v)) as string[]
-    expect([...kinds].sort()).toEqual(KINDS)
+    expect([...kinds].sort()).toEqual(EXCLUDED)
   })
 
   it('A10 per-kind rates and the overall wait filter by kind', async () => {
@@ -42,7 +44,7 @@ describe('the readers of AI numbers leave the human money requests out', () => {
     for (const call of queryRaw.mock.calls) {
       expect(sqlOf(call)).toContain('kind <> ALL(')
       const kinds = call.slice(1).find((v: unknown) => Array.isArray(v)) as string[]
-      expect([...kinds].sort()).toEqual(KINDS)
+      expect([...kinds].sort()).toEqual(EXCLUDED)
     }
   })
 })
