@@ -6,6 +6,7 @@ import { assignableRolesFor, PILOT_STEPS, pilotSourceKind, type PilotRole } from
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { NOTE_TASK_SOURCE_KIND } from '@/domain/notes/note-to-task'
+import { VERIFY_TASK_SOURCE_KIND } from '@/domain/anomaly/verify-task'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { StaffAssigneeDirectory } from './StaffAssigneeDirectory'
 import type { Acceptors, AcceptorResolver } from './AcceptorResolver'
@@ -376,6 +377,8 @@ function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
 function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['source_ref'] {
   // A task made from a quick note: there is no link back to the note yet, and the proposal that made it is the owner's own bookkeeping, so there is no link.
   if (t.sourceKind === NOTE_TASK_SOURCE_KIND) return null
+  // A verification task of an anomaly hypothesis: its proposal is private to the manager who asked, so a link would be a dead 404.
+  if (t.sourceKind === VERIFY_TASK_SOURCE_KIND) return null
   const encoded = t.subjectId ? encodeURIComponent(t.subjectId) : null
   if (role !== 'officer') {
     if (t.subjectKind === 'settlement_period' && encoded) return { kind: 'settlement', href: `/${role}/settlements/${encoded}` }
