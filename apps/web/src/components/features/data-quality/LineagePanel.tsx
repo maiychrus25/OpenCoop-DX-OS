@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { formatVnDateTime } from './format'
+import { AGGREGATION_LABEL, formatVnDateTime } from './format'
 import styles from './data-quality.module.css'
 import type { FigureLineage } from './types'
 
@@ -40,7 +40,7 @@ export function LineagePanel({ lineage }: { lineage: FigureLineage }) {
         <dt>Kiểu kỳ</dt>
         <dd>{WINDOW_LABEL[definition.window_kind] ?? definition.window_kind}</dd>
         <dt>Cách tổng hợp</dt>
-        <dd>{definition.aggregation}</dd>
+        <dd>{AGGREGATION_LABEL[definition.aggregation] ?? definition.aggregation}</dd>
         <dt>Nguồn dữ liệu</dt>
         <dd>{sourceText(definition.source)}</dd>
         <dt>Ghi chú thay đổi</dt>

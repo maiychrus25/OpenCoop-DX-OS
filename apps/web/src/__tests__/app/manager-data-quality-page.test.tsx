@@ -121,4 +121,36 @@ describe('manager data-quality page', () => {
     expect(document.body.innerHTML).toContain('Trưởng HTX')
     expect(document.body.innerHTML).not.toContain(USER_ID)
   })
+
+  it('a selected figure has a way back to the list', async () => {
+    rows = [leafRow()]
+    await renderPage({ metric: 'leaf.net_kg', version: '1', scope: 'htx' })
+    expect(screen.getByRole('link', { name: 'Về danh sách' })).toHaveAttribute('href', '/manager/data-quality')
+  })
+
+  it('a figure with open issues lists each rule and severity', async () => {
+    rows = [leafRow()]
+    mockIssues.openFor.mockResolvedValue([
+      { id: 'dq-1', rule_id: 'DQ-VAL-07', severity: 'P0_BLOCKER' },
+      { id: 'dq-2', rule_id: 'DQ-FRESH-06', severity: 'P1_WARN' },
+    ])
+    await renderPage({ metric: 'leaf.net_kg', version: '1', scope: 'htx' })
+    expect(screen.getByText('Sự cố đang mở')).toBeInTheDocument()
+    expect(screen.getByText('DQ-VAL-07 · Chặn số (P0)')).toBeInTheDocument()
+    expect(screen.getByText('DQ-FRESH-06 · Cảnh báo (P1)')).toBeInTheDocument()
+  })
+
+  it('a figure without open issues shows no issue block', async () => {
+    rows = [leafRow()]
+    await renderPage({ metric: 'leaf.net_kg', version: '1', scope: 'htx' })
+    expect(screen.queryByText('Sự cố đang mở')).toBeNull()
+    expect(screen.queryByText(/sự cố đang mở/)).toBeNull()
+  })
+
+  it('the lineage names the aggregation in Vietnamese and never shows the bare code', async () => {
+    rows = [leafRow()]
+    await renderPage({ metric: 'leaf.net_kg', version: '1', scope: 'htx' })
+    expect(screen.getByText('Cộng dồn')).toBeInTheDocument()
+    expect(screen.queryByText('sum')).toBeNull()
+  })
 })

@@ -4,7 +4,8 @@
 import { notFound, redirect } from 'next/navigation'
 import { ShieldCheck } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { DataQualityBadge } from '@/components/features/data-quality/DataQualityBadge'
+import Link from 'next/link'
+import { DataQualityBadge, OpenIssueList } from '@/components/features/data-quality/DataQualityBadge'
 import { LineagePanel } from '@/components/features/data-quality/LineagePanel'
 import { MetricFigureList } from '@/components/features/data-quality/MetricFigureList'
 import styles from '@/components/features/data-quality/data-quality.module.css'
@@ -59,6 +60,11 @@ export default async function ManagerDataQualityPage({ searchParams }: { searchP
         title="Chất lượng số liệu"
         description="Các số đã ghi vào sổ chỉ số, với mức chất lượng của từng số. Trang này chỉ để đối chiếu; không đổi số nào ở màn hình khác."
       />
+      {selection && (
+        <Link href="/manager/data-quality" className={styles.link}>
+          Về danh sách
+        </Link>
+      )}
       {selection?.kind === 'sentence' && (
         <section className={styles.panel}>
           <p className={styles.sentence}>{selection.text}</p>
@@ -70,6 +76,7 @@ export default async function ManagerDataQualityPage({ searchParams }: { searchP
             <h2 className={styles.panelTitle}>{selection.figure.metric_id}</h2>
             <DataQualityBadge figure={selection.figure} />
           </div>
+          <OpenIssueList issues={selection.figure.badge.open_issues} />
           {selection.figure.lineage ? (
             <LineagePanel lineage={selection.figure.lineage} />
           ) : (
