@@ -176,6 +176,21 @@ maybe('care tickets on a real Postgres', () => {
     await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 5 WHERE session_id = ${id}::uuid`, 'DX409', 'already has a score')
   })
 
+  it('the row audit of a resolved ticket never holds the proof text, and the ticket row still does', async () => {
+    const htx = newHtx()
+    const id = await newSession(htx)
+    await writer.takeOver(htx, id, officer)
+    const marker = 'ghi-chu-rieng-cua-can-bo-0912'
+    await conversations.close(htx, id, officer, { resolutionProofVi: `Khách gọi lại, ${marker}, đã xử lý xong` })
+    const [ticket] = await ticketsOf(id)
+    expect(ticket.resolution_proof_vi).toContain(marker)
+    const events = await prisma.$queryRaw<{ op: string; old_data: unknown; new_data: unknown }[]>`
+      SELECT op, old_data, new_data FROM audit.events WHERE table_name = 'care_tickets' AND row_id = ${ticket.id as string}`
+    expect(events.map((e) => e.op)).toEqual(expect.arrayContaining(['INSERT', 'UPDATE']))
+    expect(JSON.stringify(events)).not.toContain(marker)
+    expect(JSON.stringify(events)).toContain('<redacted>')
+  })
+
   it('opt-out, stale close and erase close the ticket as source_closed', async () => {
     // opt-out
     let htx = newHtx()
