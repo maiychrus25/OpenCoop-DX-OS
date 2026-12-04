@@ -26,7 +26,7 @@ import type {
 import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer } from '@/infrastructure/db/care/care-ticket-sql'
+import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer, resumeOnCustomerMessage } from '@/infrastructure/db/care/care-ticket-sql'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
@@ -293,6 +293,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
       if (isCustomer) {
+        await resumeOnCustomerMessage(tx, input.htxCode, input.sessionId)
         // Ids and classification only: no message text, no name.
         const intentName = typeof input.intent?.intent === 'string' ? input.intent.intent : null
         await emitEvent(tx, {
@@ -343,6 +344,11 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
           SELECT id FROM platform.chat_sessions
           WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         )
+      `
+      // An erased customer is opted out of care messages for good (so no satisfaction question follows), switch on or off.
+      await tx.$executeRaw`
+        UPDATE platform.chat_sessions SET care_opt_out = true, updated_at = now()
+        WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
       `
       const closed = await tx.$queryRaw<{ id: string }[]>`
         UPDATE platform.chat_sessions

@@ -91,3 +91,67 @@ describe('close', () => {
     expect(JSON.stringify(emitEvent.mock.calls[0][1])).not.toContain('xử lý xong')
   })
 })
+
+describe('closing a reopened ticket whose chat stays closed', () => {
+  const closedSession = (assigned = 'u1') => lockRow({ status: 'closed', assigned_to: assigned })
+
+  it('resolves only the ticket: one closed event, no session or task statement, no second question', async () => {
+    queryRaw.mockResolvedValueOnce([closedSession()]).mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u1' }]).mockResolvedValueOnce([{ ok: false }]).mockResolvedValue([])
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('ok')
+    const all = executed()
+    expect(all.some((s) => s.includes("SET status = 'closed', close_kind = 'resolved'"))).toBe(true)
+    expect(all.some((s) => s.includes('UPDATE platform.chat_sessions'))).toBe(false)
+    expect(all.some((s) => s.includes('staff_tasks'))).toBe(false)
+    expect(all.some((s) => s.includes('telegram_outbox'))).toBe(false)
+    expect(emitEvent).toHaveBeenCalledTimes(1)
+    expect(emitEvent.mock.calls[0][1]).toMatchObject({ topic: 'care.ticket.closed' })
+  })
+
+  it('needs the same proof, and another officer is refused like on a live session', async () => {
+    queryRaw.mockResolvedValueOnce([closedSession()]).mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u1' }])
+    expect(await writer.close('TC', 's-1', officer)).toBe('evidence_required')
+    queryRaw.mockReset()
+    queryRaw.mockResolvedValueOnce([closedSession('u9')]).mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u9' }])
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('not_yours')
+    expect(executed().some((s) => s.includes("close_kind = 'resolved'"))).toBe(false)
+  })
+
+  it('a closed session with no live ticket, or with the switch off, is still a conflict; release and take-over stay refused', async () => {
+    queryRaw.mockResolvedValueOnce([closedSession()]).mockResolvedValueOnce([])
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('conflict')
+    delete process.env.DXOS_CARE_TICKETS
+    queryRaw.mockReset()
+    queryRaw.mockResolvedValueOnce([closedSession()])
+    expect(await writer.close('TC', 's-1', officer)).toBe('conflict')
+    process.env.DXOS_CARE_TICKETS = '1'
+    queryRaw.mockResolvedValue([closedSession()])
+    expect(await writer.release('TC', 's-1', officer)).toBe('conflict')
+    expect(await writer.takeOver('TC', 's-1', officer)).toBe('conflict')
+  })
+})
+
+describe('closing a reopened ticket judges the ticket owner, not the session assignee', () => {
+  const noAssignee = () => lockRow({ status: 'closed', assigned_to: null })
+  const owned = (owner: string | null) => queryRaw.mockResolvedValueOnce([noAssignee()]).mockResolvedValueOnce([{ id: 't-1', owner_user_id: owner }]).mockResolvedValueOnce([{ ok: false }]).mockResolvedValue([])
+
+  it('an officer who is not the owner (session assignee NULL, owner the manager) is refused and nothing is written', async () => {
+    owned('m1')
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('not_yours')
+    expect(executed().filter((s) => !s.includes('set_config'))).toEqual([])
+    expect(emitEvent).not.toHaveBeenCalled()
+  })
+
+  it('a NULL owner refuses an officer; the owner and a manager close it, with no session audit row', async () => {
+    owned(null)
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('not_yours')
+    for (const [owner, actor] of [['u1', officer], ['u1', manager], [null, manager]] as const) {
+      jest.clearAllMocks()
+      queryRaw.mockReset()
+      executeRaw.mockResolvedValue(1)
+      owned(owner)
+      expect(await writer.close('TC', 's-1', actor, { resolutionProofVi: PROOF })).toBe('ok')
+      expect(executed().some((q) => q.includes('audit.record_event'))).toBe(false)
+      expect(emitEvent).toHaveBeenCalledTimes(1)
+    }
+  })
+})

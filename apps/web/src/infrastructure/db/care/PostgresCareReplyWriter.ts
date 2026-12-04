@@ -6,6 +6,7 @@ import type { StaffActor, StaffCloseOptions, StaffOutcome, StaffReplyWriter, Sta
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { closeTasksForSessions } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
 import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /**
@@ -99,7 +100,12 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
   /** With a live care ticket (DXOS_CARE_TICKETS on) the close needs evidence and resolves the ticket in the same transaction; without one it is as it always was. */
   async close(htxCode: string, sessionId: string, actor: StaffActor, options?: StaffCloseOptions): Promise<StaffOutcome> {
     return this.transition(htxCode, sessionId, actor, 'care.session.close', async (tx, s) => {
-      if (s.status === 'closed') return 'conflict'
+      if (s.status === 'closed') {
+        // A reopened ticket outlives its closed chat (reopening does not revive the session): the same close resolves just the ticket. The session did not change, so no session audit row.
+        if (!isCareTicketsEnabled()) return 'conflict'
+        const reopened = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi, sessionClosed: true })
+        return reopened === 'none' ? 'conflict' : reopened === 'ok' ? 'ticket_only' : reopened
+      }
       if (s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager') return 'not_yours'
       const ticket = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi })
       if (ticket !== 'none' && ticket !== 'ok') return ticket
@@ -118,13 +124,14 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
     sessionId: string,
     actor: StaffActor,
     action: string,
-    run: (tx: Tx, session: LockedSession) => Promise<StaffOutcome>
+    run: (tx: Tx, session: LockedSession) => Promise<StaffOutcome | 'ticket_only'>
   ): Promise<StaffOutcome> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actor.id}`}, true)`
       const session = await lockSession(tx, htxCode, sessionId)
       if (!session) return 'not_found' as const
       const outcome = await run(tx, session)
+      if (outcome === 'ticket_only') return 'ok' as const
       if (outcome !== 'ok') return outcome
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${action}, ${sessionId}, ${JSON.stringify({ actor: actor.id, session_id: sessionId })}::jsonb)

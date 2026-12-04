@@ -209,6 +209,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/agent/conversations/[id]/release',
     'POST /api/agent/conversations/[id]/close',
     'POST /api/agent/conversations/[id]/messages',
+    // Care tickets (WP09-02): the staff screen only; behind DXOS_CARE_TICKETS.
+    'GET /api/care/tickets',
+    'GET /api/care/tickets/stats',
+    'POST /api/care/tickets/[id]/pause',
+    'POST /api/care/tickets/[id]/resume',
+    'POST /api/care/tickets/[id]/reopen',
     'GET /api/agent/settings/care',
     'PUT /api/agent/settings/care',
     // Staff tasks (Việc của tôi): the web screen; the staff app and the agent's own proposals are the other ways in.
