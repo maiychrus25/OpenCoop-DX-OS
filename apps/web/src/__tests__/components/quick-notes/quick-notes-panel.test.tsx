@@ -85,6 +85,44 @@ describe('QuickNotesPanel: reading the list', () => {
     expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
   })
 
+  test('"Xem thêm" asks from the number of notes on screen: after two full pages the offset is 100', async () => {
+    const pageOf = (prefix: string, size: number) => Array.from({ length: size }, (_, i) => note({ id: `${prefix}-${i}`, content: `${prefix} ${i}` }))
+    const pages = [pageOf('a', 50), pageOf('b', 50), pageOf('c', 3)]
+    api({ 'GET /api/workspace/notes': () => listOk(pages.shift() ?? []) })
+    render(<QuickNotesPanel role="manager" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }))
+    expect(await screen.findByText('b 49', { selector: 'p' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xem thêm' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Xem thêm' }))
+    expect(await screen.findByText('c 2', { selector: 'p' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/workspace/notes?limit=50&offset=0',
+      '/api/workspace/notes?limit=50&offset=50',
+      '/api/workspace/notes?limit=50&offset=100',
+    ])
+    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
+  }, 15000)
+
+  test('a page that arrives after the filter changed is dropped: no rows, no "Xem thêm" from it', async () => {
+    const firstPage = Array.from({ length: 50 }, (_, i) => note({ id: `f${i}`, content: `Mặc định ${i}` }))
+    const latePage = Array.from({ length: 50 }, (_, i) => note({ id: `late${i}`, content: `Trang trễ ${i}` }))
+    let answerLate: (value: unknown) => void = () => undefined
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/workspace/notes?limit=50&offset=0') return Promise.resolve(listOk(firstPage))
+      if (url === '/api/workspace/notes?limit=50&offset=50') return new Promise((resolve) => (answerLate = resolve))
+      if (url === '/api/workspace/notes?state=archived&limit=50&offset=0') return Promise.resolve(listOk([note({ id: 'arch', content: 'Đã lưu trữ một' })]))
+      throw new Error(`unrouted ${url}`)
+    })
+    render(<QuickNotesPanel role="manager" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }))
+    fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'archived' } })
+    expect(await screen.findByText('Đã lưu trữ một', { selector: 'p' })).toBeInTheDocument()
+    await act(async () => answerLate(listOk(latePage)))
+    expect(screen.queryByText('Trang trễ 0', { selector: 'p' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+  }, 15000)
+
   test('a converted note offers its tasks link, no state change and no archive, but its text can be edited', async () => {
     api({ 'GET /api/workspace/notes': () => listOk([note({ id: 'c1', triageState: 'converted', content: 'Ghi chú đã thành việc' })]) })
     render(<QuickNotesPanel role="manager" />)
@@ -241,15 +279,16 @@ describe('QuickNotesPanel: triage and edit', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thực hiện được. Vui lòng thử lại sau.')
   })
 
-  test('a 404 on a change says the list was read again and reads it', async () => {
+  test('a 404 on a change: the sentence stays on the status line after the re-read removes the card', async () => {
     let reads = 0
     api({
       'GET /api/workspace/notes': () => listOk(reads++ === 0 ? [note()] : []),
       'PATCH /api/workspace/notes/n1': () => fail(404, 'NOT_FOUND'),
     })
     render(<QuickNotesPanel role="manager" />)
-    await screen.findByText('Hỏi giá phân bón')
+    await screen.findByText('Hỏi giá phân bón', { selector: 'p' })
     fireEvent.change(screen.getByRole('combobox', { name: 'Đổi trạng thái' }), { target: { value: 'waiting' } })
     expect(await screen.findByText('Chưa có ghi chú nào. Ghi lại việc cần nhớ ở ô phía trên.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Không tìm thấy ghi chú. Danh sách đã được tải lại.')
   })
 })
