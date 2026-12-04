@@ -20,7 +20,7 @@ export interface MetricLineage {
 export interface MetricFigureView {
   metric_id: string
   version: number
-  unit: 'VND' | 'kg' | 'ratio' | 'hours'
+  unit: 'VND' | 'kg' | 'ratio' | 'hours' | 'USD'
   scope: string
   value: string | null
   numerator: string | null
