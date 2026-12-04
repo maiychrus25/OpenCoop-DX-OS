@@ -35,6 +35,7 @@ maybe('a refused weighing leaves one minimal audit event and no money (WP13-02)'
     SELECT op, actor, row_id, new_data FROM audit.events WHERE op = 'weighing.rejected' AND actor = ${`user:${userId}`} ORDER BY id`
   const weigh = () => handler(new Request('http://localhost/api/leaf-tickets', {
     method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ household_id: householdId, parcel_id: parcelId, grade_id: gradeId, gross_kg: 12.5, deduction_pct: 0 }),
   }), {})
 
@@ -87,6 +88,6 @@ maybe('a refused weighing leaves one minimal audit event and no money (WP13-02)'
     const found = await events()
     expect(found).toHaveLength(1)
     expect(found[0].row_id).toBe(htxCode)
-    expect(found[0].new_data).toEqual({ code: 'PARCEL_IN_WITHDRAWAL', status: 409, parcel_id: parcelId, role: 'manager', htx_code: htxCode })
+    expect(found[0].new_data).toEqual({ code: 'PARCEL_IN_WITHDRAWAL', status: 409, parcel_id: parcelId, role: 'manager' })
   })
 })

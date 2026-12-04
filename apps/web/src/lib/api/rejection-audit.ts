@@ -8,7 +8,9 @@ export type RejectionRecorder = (err: { code: string }, status: number) => Promi
 
 function cloneOf(req: Request): Request | null {
   try {
-    return typeof req.clone === 'function' ? req.clone() : null
+    // Only JSON bodies are read (the ids live there); uploads and other bodies are never copied.
+    const type = req.headers?.get?.('content-type') ?? ''
+    return /\bjson\b/i.test(type) && typeof req.clone === 'function' ? req.clone() : null
   } catch {
     return null
   }
@@ -24,15 +26,16 @@ export function startRejectionAudit(req: Request, context: unknown): RejectionRe
   const copy = cloneOf(req)
   return async (err, status) => {
     if (!AUDITED_REFUSAL_CODES.has(err.code)) return
-    const pathname = new URL(req.url).pathname
-    const op = rejectionOpOf(pathname)
+    let op = 'business.rejected'
     try {
+      const pathname = new URL(req.url).pathname
+      op = rejectionOpOf(pathname)
       const { auth } = await import('@/auth')
       const user = (await auth())?.user
       if (!user?.id || !user.role || !user.htxCode) return // no caller known, so no actor to record
       const segments = ((await (context as { params?: unknown } | undefined)?.params) ?? {}) as Record<string, unknown>
       const body = copy ? await copy.json().catch(() => null) : null
-      const details = { ...buildRejectionDetails(pathname, err.code, status, segments, body), role: user.role, htx_code: user.htxCode }
+      const details = { ...buildRejectionDetails(pathname, err.code, status, segments, body), role: user.role }
       const { PrismaRejectionAuditRepository } = await import('@/infrastructure/db/audit/PrismaRejectionAuditRepository')
       await new PrismaRejectionAuditRepository().record({ op, actor: `user:${user.id}`, htxCode: user.htxCode, details })
     } catch {
