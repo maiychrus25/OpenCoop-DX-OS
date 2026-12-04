@@ -9,6 +9,7 @@ import type { Proposal } from '@/domain/agent/proposal'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
 import { z } from 'zod'
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
+import { logger } from '@/lib/logger'
 import type { Tenant } from '@/lib/api/tenant'
 
 const officerTenant: Tenant = { userId: 'off-1', role: 'officer', htxCode: 'TC', htxProfileId: 'htx-tc' }
@@ -65,6 +66,11 @@ function makeProposal(entry: EvidenceJournalEntry, overrides: Partial<Proposal> 
   }
 }
 
+/** The use case with a sleep that records its delays instead of waiting. */
+function withSleep(repo: unknown, loaders: unknown, execute: jest.Mock, sleeps: number[]): DecideProposalUseCase {
+  return new DecideProposalUseCase(repo as never, loaders as never, execute, undefined, undefined, undefined, undefined, undefined, async (ms) => { sleeps.push(ms) })
+}
+
 describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
   let entry: EvidenceJournalEntry
   let proposal: Proposal
@@ -76,6 +82,7 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     markExpired: jest.Mock
     markExecuted: jest.Mock
     markFailed: jest.Mock
+    markBookkeepingPending: jest.Mock
   }
   let loaders: { journal_entries: jest.Mock }
   let executeSpy: jest.Mock
@@ -99,8 +106,8 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
       markRejected: jest.fn(async () => ({ ...proposal, status: 'rejected' as const })),
       markStale: jest.fn(async () => true),
       markExpired: jest.fn(async () => true),
-      markExecuted: jest.fn(async () => undefined),
-      markFailed: jest.fn(async () => undefined),
+      markExecuted: jest.fn(async () => true),
+      markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(async () => true),
     }
     loaders = { journal_entries: jest.fn(async () => journalEntryValues(entry)) }
     executeSpy = jest.fn(async () => ({ entry_id: entry.id, status: 'REQUEST_CHANGES' }))
@@ -221,9 +228,11 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
 
     expect(outcome).toEqual({ outcome: 'failed', error: 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.' })
     expect(repo.markFailed).toHaveBeenCalledWith(
+      officerTenant.htxCode,
       proposal.id,
       'Không thể thực hiện đề xuất. Vui lòng thử lại sau.',
-      expect.objectContaining({ actorId: 'off-1', agent: 'journal-review', kind: 'journal.reject', subjectIds: ['entry-1'] })
+      expect.objectContaining({ actorId: 'off-1', agent: 'journal-review', kind: 'journal.reject', subjectIds: ['entry-1'] }),
+      'bookkeeping_or_infra_error'
     )
   })
 
@@ -236,7 +245,7 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     })
 
     expect(outcome).toEqual({ outcome: 'failed', error: 'Chưa qua thời gian cách ly' })
-    expect(repo.markFailed).toHaveBeenCalledWith(proposal.id, 'Chưa qua thời gian cách ly', expect.objectContaining({ actorId: 'off-1' }))
+    expect(repo.markFailed).toHaveBeenCalledWith(officerTenant.htxCode, proposal.id, 'Chưa qua thời gian cách ly', expect.objectContaining({ actorId: 'off-1' }), 'execution_domain_error')
   })
 
   test('answers already decided, not stale, when another decision got there first', async () => {
@@ -253,9 +262,10 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
   })
 
   test('still answers executed when recording the execution fails, and logs it', async () => {
+    const sleeps: number[] = []
     repo.markExecuted.mockRejectedValueOnce(new Error('connection reset'))
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
-    const useCase = new DecideProposalUseCase(repo, loaders, executeSpy)
+    const useCase = withSleep(repo, loaders, executeSpy, sleeps)
 
     const outcome = await useCase.execute({
       proposalId: proposal.id,
@@ -271,6 +281,82 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('could not record execution'), proposal.id, expect.any(Error))
     errorSpy.mockRestore()
   })
+
+  const approve = (useCase: DecideProposalUseCase) =>
+    useCase.execute({ proposalId: proposal.id, tenant: officerTenant, userName: 'Cán bộ', decision: 'approve', channel: 'web' })
+
+  test('a markExecuted error is retried and never answers failed', async () => {
+    const sleeps: number[] = []
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    repo.markExecuted.mockRejectedValueOnce(new Error('blip 1')).mockRejectedValueOnce(new Error('blip 2'))
+
+    const outcome = await approve(withSleep(repo, loaders, executeSpy, sleeps))
+
+    expect(outcome.outcome).toBe('executed')
+    expect(repo.markExecuted).toHaveBeenCalledTimes(3)
+    expect(repo.markExecuted).toHaveBeenNthCalledWith(3, officerTenant.htxCode, proposal.id, expect.anything(), expect.anything())
+    expect(sleeps).toEqual([250, 1000])
+    expect(repo.markBookkeepingPending).not.toHaveBeenCalled()
+    expect(repo.markFailed).not.toHaveBeenCalled()
+    expect(executeSpy).toHaveBeenCalledTimes(1)
+    errorSpy.mockRestore()
+  })
+
+  test('after three failures the row is marked bookkeeping_pending', async () => {
+    const sleeps: number[] = []
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const logSpy = jest.spyOn(logger, 'error').mockImplementation(() => undefined)
+    repo.markExecuted.mockRejectedValue(new Error('database down'))
+
+    const outcome = await approve(withSleep(repo, loaders, executeSpy, sleeps))
+    // The log line names ids only: no payload, no result.
+    expect(logSpy).toHaveBeenCalledWith('agent.proposal.bookkeeping_lost', { proposalId: proposal.id, correlationId: proposal.correlationId })
+    logSpy.mockRestore()
+
+    expect(outcome).toMatchObject({ outcome: 'executed' })
+    expect(repo.markExecuted).toHaveBeenCalledTimes(3)
+    expect(repo.markBookkeepingPending).toHaveBeenCalledTimes(1)
+    expect(repo.markBookkeepingPending).toHaveBeenCalledWith(officerTenant.htxCode, proposal.id, (outcome as { result: unknown }).result)
+    expect(repo.markFailed).not.toHaveBeenCalled()
+    // Only the record was retried: the action ran once through all three tries.
+    expect(executeSpy).toHaveBeenCalledTimes(1)
+    errorSpy.mockRestore()
+  })
+
+  test('the action runs once even when markBookkeepingPending fails too', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    repo.markExecuted.mockRejectedValue(new Error('database down'))
+    repo.markBookkeepingPending.mockRejectedValue(new Error('database down'))
+
+    const outcome = await approve(withSleep(repo, loaders, executeSpy, []))
+
+    expect(outcome.outcome).toBe('executed')
+    expect(executeSpy).toHaveBeenCalledTimes(1)
+    expect(repo.markFailed).not.toHaveBeenCalled()
+    errorSpy.mockRestore()
+  })
+
+  test('a second decision on a row left bookkeeping_pending never runs the action again', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    repo.markExecuted.mockRejectedValue(new Error('database down'))
+    const useCase = withSleep(repo, loaders, executeSpy, [])
+    await approve(useCase)
+    // The row stays `approved` until a read settles it, so the claim of any later decision finds nothing to claim.
+    expect((await approve(useCase)).outcome).toBe('already_decided')
+    expect(executeSpy).toHaveBeenCalledTimes(1)
+    errorSpy.mockRestore()
+  })
+
+  test('a domain error is execution_domain_error', async () => {
+    executeSpy.mockRejectedValueOnce(new DomainError('Chưa qua thời gian cách ly'))
+    const sleeps: number[] = []
+
+    expect((await approve(withSleep(repo, loaders, executeSpy, sleeps))).outcome).toBe('failed')
+
+    expect(repo.markFailed).toHaveBeenCalledWith(officerTenant.htxCode, proposal.id, 'Chưa qua thời gian cách ly', expect.anything(), 'execution_domain_error')
+    expect(repo.markExecuted).not.toHaveBeenCalled()
+    expect(sleeps).toEqual([])
+  })
 })
 
 describe('DecideProposalUseCase money policy', () => {
@@ -283,7 +369,7 @@ describe('DecideProposalUseCase money policy', () => {
   const money = (over: Partial<Proposal> = {}): Proposal => makeProposal(makeEntry(), { kind, payload: { fee_vnd: 100 }, risk: 'low', ...over })
   const repoFor = (p: Proposal) => ({
     findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(), markStale: jest.fn(),
-    markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn(),
+    markExpired: jest.fn(), markExecuted: jest.fn(async () => true), markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(),
   })
   beforeEach(() => {
     jest.spyOn(appActionCatalog, 'ensure').mockResolvedValue(undefined)
