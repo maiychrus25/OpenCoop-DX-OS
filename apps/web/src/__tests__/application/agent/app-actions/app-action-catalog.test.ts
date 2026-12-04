@@ -3,7 +3,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { AppActionCatalog, type AgentAppRecord } from '@/application/agent/app-actions/AppActionCatalog'
-import { windowFor, autoEligibility } from '@/application/agent/autopilot/eligibility'
+import { windowFor, autoEligibility, shadowEligibility } from '@/application/agent/autopilot/eligibility'
+import { evaluateProposalPolicy, isBatchEligible } from '@/application/agent/policy'
 
 const teaShop: AgentAppRecord = {
   appId: 'tea-shop',
@@ -34,7 +35,7 @@ const teaShop: AgentAppRecord = {
         name: 'note.add',
         title_vi: 'Ghi chú',
         risk: 'low',
-        approver_roles: ['manager', 'officer'],
+        approver_roles: ['manager', 'officer'], money: false,
         path: '/agent/actions/note-add',
         payload: { type: 'object', properties: { text: { type: 'string', maxLength: 10 } } },
       },
@@ -142,7 +143,7 @@ describe('AppActionCatalog', () => {
     const food: AgentAppRecord = {
       ...teaShop,
       appId: 'shrimp',
-      agent: { actions: [{ name: 'spray.log', title_vi: 'Phun', risk: 'medium', approver_roles: ['manager'], food_safety: true, path: '/s', payload: { type: 'object', properties: {} } }] },
+      agent: { actions: [{ name: 'spray.log', title_vi: 'Phun', risk: 'medium', approver_roles: ['manager'], money: false, food_safety: true, path: '/s', payload: { type: 'object', properties: {} } }] },
     }
     const { catalog } = setup([food])
     await catalog.ensure()
@@ -297,7 +298,7 @@ describe('AppActionCatalog', () => {
             name: 'record_feeding',
             title_vi: 'Ghi cho ăn',
             risk: 'medium',
-            approver_roles: ['manager', 'officer'],
+            approver_roles: ['manager', 'officer'], money: false,
             path: '/agent/actions/record-feeding',
             payload: { type: 'object', additionalProperties: false, properties: { amount_kg: { type: 'number' }, note: { type: 'string' } } },
             editable: ['amount_kg'],
@@ -335,5 +336,60 @@ describe('AppActionCatalog', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ appId: 'tea-shop', requestedBy }))
     await def.execute({ text: 'x' }, approver)
     expect(run).toHaveBeenLastCalledWith(expect.not.objectContaining({ requestedBy: expect.anything() }))
+  })
+
+  // WP19-03 N7: a plugin that does not say whether an action moves money is not trusted to be "no".
+  it('an action without money is skipped', async () => {
+    const { money: _omit, ...withoutMoney } = teaShop.agent.actions[1]
+    const record: AgentAppRecord = { ...teaShop, agent: { actions: [withoutMoney as unknown as AgentAppRecord['agent']['actions'][number], teaShop.agent.actions[0]] } }
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { catalog } = setup([record])
+    await catalog.ensure()
+    expect(catalog.find('app.tea-shop.note.add', 'TC')).toBeUndefined()
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('skipped tea-shop action note.add'), 'money must be declared')
+    log.mockRestore()
+    // The twin: the same action with money declared false is listed.
+    const twin = setup([teaShop])
+    await twin.catalog.ensure()
+    expect(twin.catalog.find('app.tea-shop.note.add', 'TC')).toBeDefined()
+  })
+
+  describe('money or food_safety true gives autonomy never, require_human, not batch eligible, shadow_auto false', () => {
+    const note = teaShop.agent.actions[1]
+    const flags = { money: { ...note, name: 'pay', money: true }, food_safety: { ...note, name: 'spray', food_safety: true }, plain: { ...note, name: 'plain' } }
+    const verdicts = async (def: NonNullable<ReturnType<AppActionCatalog['find']>>) =>
+      (await evaluateProposalPolicy(
+        { stage: 'create', definition: def, payload: {}, origin: 'agent', risk: 'low', requesterRole: null, requestedBy: null, deciderId: null, actor: { userId: 'u', role: 'manager', htxCode: 'TC' } },
+        { check: async () => ({ ok: true, reasonVi: '' }) }
+      )).verdicts
+    const proposal = (policy: Awaited<ReturnType<typeof verdicts>>) => ({
+      origin: 'agent' as const,
+      payload: {},
+      evidence: { rows: [], sha256: '' },
+      policy: { verdicts: policy, evaluated_at: '2026-12-01T00:00:00Z', digest: 'd' },
+    })
+
+    it.each([['money', 'money'], ['food_safety', 'food_safety']] as const)('%s holds every automatic path shut', async (key, rule) => {
+      const { catalog } = setup([{ ...teaShop, appId: 'x', agent: { actions: [flags[key]] } }])
+      await catalog.ensure()
+      const def = catalog.find(`app.x.${flags[key].name}`, 'TC')!
+      const v = await verdicts(def)
+      expect(def.autonomy).toBe('never')
+      expect(v.filter((x) => x.outcome === 'require_human').map((x) => x.rule)).toEqual([rule])
+      expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(false)
+      expect(shadowEligibility(proposal(v), def)).toBe(false)
+    })
+
+    // The autopilot refusal itself (policy_blocked for money and food_safety) is asserted in decide-policy.test.ts, "the autopilot channel".
+    it('twin: the same action without the flags is automatic, needs no person and is batch eligible', async () => {
+      const { catalog } = setup([{ ...teaShop, appId: 'x', agent: { actions: [flags.plain] } }])
+      await catalog.ensure()
+      const def = catalog.find('app.x.plain', 'TC')!
+      const v = await verdicts(def)
+      expect(def.autonomy).toBe('auto')
+      expect(v.filter((x) => x.outcome === 'require_human')).toEqual([])
+      expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(true)
+      expect(shadowEligibility(proposal(v), def)).toBe(true)
+    })
   })
 })
