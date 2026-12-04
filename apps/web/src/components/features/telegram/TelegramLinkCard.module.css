@@ -34,6 +34,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Only a filled notice takes space; the empty live region stays in the tree at zero height. */
+.notice:not(:empty) {
+  margin-top: var(--spacing-1);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
