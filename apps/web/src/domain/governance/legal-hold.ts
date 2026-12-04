@@ -50,12 +50,13 @@ export interface ReleaseLegalHoldInput {
 export class LegalHoldActiveError extends ConflictError {
   readonly scope: LegalHoldScope
 
-  constructor(scope: LegalHoldScope, message?: string) {
+  /** `hideScope` keeps the ids out of the answer body (a person deleting their own row is not told internal ids). */
+  constructor(scope: LegalHoldScope, message?: string, opts?: { hideScope?: boolean }) {
     super(
       'LEGAL_HOLD_ACTIVE',
       message ??
         `Dữ liệu thuộc phạm vi ${scope.scopeType}:${scope.scopeId} của HTX ${scope.htxId} đang bị phong tỏa pháp lý (Legal Hold).`,
-      { htxId: scope.htxId, scopeType: scope.scopeType, scopeId: scope.scopeId },
+      opts?.hideScope ? {} : { htxId: scope.htxId, scopeType: scope.scopeType, scopeId: scope.scopeId },
     )
     this.name = 'LegalHoldActiveError'
     this.scope = scope
@@ -93,4 +94,9 @@ export async function assertNotHeld(
   if (await port.isHeld(scope)) {
     throw new LegalHoldActiveError(scope)
   }
+}
+
+/** Given to a person-initiated delete (journal entry, parcel) only while `DXOS_DATA_LIFECYCLE` is on: the repository checks the hold in the delete's own transaction. */
+export interface DeleteHold {
+  htxId: string
 }

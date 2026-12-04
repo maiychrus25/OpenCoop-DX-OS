@@ -26,6 +26,7 @@ import { ChatEngine, PHOTO_MAX_BYTES, type IncomingPhoto, type ProposalMessage }
 import { ChatUserResolver } from './chat/ChatUserResolver'
 import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
+import { keptNotice } from '@/application/agent/session/held-messages-notice'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 import { autopilotStatusText, proposalResultText, TELEGRAM_BUTTON, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
@@ -360,8 +361,12 @@ export class TelegramUpdateHandler {
   private async unlinkUser(telegramUserId: string, chatId: number): Promise<UpdateResponse> {
     await this.chat.discard(telegramUserId)
     const removed = await this.deps.repo.unlinkUser({ telegramUserId })
-    await this.deps.chat.sessions?.eraseForUser?.('telegram', { externalUserId: telegramUserId }).catch((err: unknown) => logger.error('Telegram: could not erase the chat messages of an unlinked member', { err }))
-    return { replies: [reply(chatId, removed ? TELEGRAM_TEXT.unlinked : TELEGRAM_TEXT.notLinked)] }
+    const erased = await this.deps.chat.sessions?.eraseForUser?.('telegram', { externalUserId: telegramUserId }).catch((err: unknown) => {
+      logger.error('Telegram: could not erase the chat messages of an unlinked member', { err })
+      return null
+    })
+    const kept = keptNotice(erased)
+    return { replies: [reply(chatId, removed ? (kept ? `${TELEGRAM_TEXT.unlinked} ${kept}` : TELEGRAM_TEXT.unlinked) : TELEGRAM_TEXT.notLinked)] }
   }
 
   private async linkGroup(code: string, chatId: number): Promise<UpdateResponse> {

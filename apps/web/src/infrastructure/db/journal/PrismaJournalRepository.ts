@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '@/infrastructure/db/prisma.client'
+import type { DeleteHold } from '@/domain/governance/legal-hold'
+import { lockAndAssertNotHeld } from '@/infrastructure/db/governance/held-cooperatives'
 import {
   JournalPort,
   JournalEntryData,
@@ -409,7 +411,7 @@ export class PrismaJournalRepository implements JournalPort {
     return mapEntry(e)
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string, hold?: DeleteHold): Promise<void> {
     await prisma.$transaction(async (tx) => {
       const entry = await tx.journalEntry.findUnique({
         where: { id },
@@ -424,6 +426,8 @@ export class PrismaJournalRepository implements JournalPort {
         },
       })
 
+      // Legal hold on: the check and the delete are one transaction under a lock on the cooperative (see held-cooperatives.ts).
+      await lockAndAssertNotHeld(tx, hold, entry?.parcel.household_id)
       await tx.journalEntry.delete({ where: { id } })
 
       // SYSTEM with no recipient and no HTX is shown to every HTX, so a household without an HTX writes nothing.

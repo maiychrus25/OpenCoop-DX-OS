@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { keptNotice } from '@/application/agent/session/held-messages-notice'
 import { logger } from '@/lib/logger'
 import { hashLinkCode, LINK_CODE_TTL_MS, newLinkCode } from '@/domain/telegram/link-code'
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
@@ -64,9 +65,14 @@ export class TelegramLinkService {
     return { code, expiresAt }
   }
 
-  async unlink(userId: string): Promise<void> {
+  /** Unlinks and erases the raw messages; returns the sentence for the person when some messages were kept (legal hold), else null. */
+  async unlink(userId: string): Promise<string | null> {
     await this.repo.unlinkUser({ userId })
-    await this.sessions?.eraseForUser('telegram', { userId }).catch((err) => logger.error('Telegram: could not erase the chat messages of an unlinked member', { err }))
+    const erased = await this.sessions?.eraseForUser('telegram', { userId }).catch((err) => {
+      logger.error('Telegram: could not erase the chat messages of an unlinked member', { err })
+      return null
+    })
+    return keptNotice(erased)
   }
 
   async status(actor: LinkActor): Promise<LinkStatus> {

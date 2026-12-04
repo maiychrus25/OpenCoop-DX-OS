@@ -32,8 +32,8 @@ async function postTelegramLink() {
 
 async function deleteTelegramLink() {
   const tenant = await requireTenant()
-  await telegramLinkService().unlink(tenant.userId)
-  return NextResponse.json({ data: { unlinked: true } })
+  const notice = await telegramLinkService().unlink(tenant.userId)
+  return NextResponse.json({ data: { unlinked: true, ...(notice ? { notice } : {}) } })
 }
 
 export const POST = withErrorHandler(postTelegramLink)

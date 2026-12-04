@@ -3,6 +3,8 @@
 
 import { ParcelPort, ParcelSummary, CreateParcelData, ParcelFilters } from '@/domain/farm/ports/ParcelPort'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import type { DeleteHold } from '@/domain/governance/legal-hold'
+import { lockAndAssertNotHeld } from '@/infrastructure/db/governance/held-cooperatives'
 
 // Type for the crop_cycles relation included via CROP_CYCLE_INCLUDE
 interface CropCycleRow {
@@ -181,8 +183,17 @@ export class PrismaParcelRepository implements ParcelPort {
     })
   }
 
-  async delete(id: string): Promise<void> {
-    await prisma.parcel.delete({ where: { id } })
+  async delete(id: string, hold?: DeleteHold): Promise<void> {
+    if (!hold) {
+      await prisma.parcel.delete({ where: { id } })
+      return
+    }
+    // Legal hold on: the check and the delete are one transaction under a lock on the cooperative (see held-cooperatives.ts).
+    await prisma.$transaction(async (tx) => {
+      const parcel = await tx.parcel.findUnique({ where: { id }, select: { household_id: true } })
+      await lockAndAssertNotHeld(tx, hold, parcel?.household_id)
+      await tx.parcel.delete({ where: { id } })
+    })
   }
 
   async approveHarvest(id: string, officerId: string): Promise<ParcelSummary> {
