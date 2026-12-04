@@ -54,7 +54,7 @@ export const METRIC_CATALOG: readonly MetricCatalogEntry[] = [
   { id: 'period_closed_on_time_rate', version: 1, status: 'active', unit: 'ratio', window: 'window', source: 'app_tea.settlement_periods.closed_at, date_to', owner: 'ba', roles: MONEY, pack: 'tea-core' },
   { id: 'northstar.settlement_line_ok_rate', version: 1, status: 'active', unit: 'ratio', window: 'period', source: 'member_settlements and the external ledger count D_ext', owner: 'po_ba', roles: MANAGER, pack: 'tea-core' },
   { id: 'ai.proposal_approval_rate', version: 1, status: 'active', unit: 'ratio', window: 'rolling_28d', source: 'platform.agent_proposals', owner: 'ai_lead', roles: MANAGER, pack: null },
-  // Wave 5 S7, shadow only: version 2 counts `origin = 'agent'` only, and the two agent figures below have no screen and no goal list.
+  // Wave 5 S7, shadow only: version 2 counts proposals of the agent origin only, and the two agent figures below have no screen and no goal list.
   { id: 'ai.proposal_approval_rate', version: 2, status: 'active', unit: 'ratio', window: 'rolling_28d', source: 'platform.agent_proposals', owner: 'ai_lead', roles: MANAGER, pack: null },
   { id: 'ai.execution_success_rate', version: 1, status: 'active', unit: 'ratio', window: 'rolling_28d', source: 'platform.agent_proposals', owner: 'ai_lead', roles: MANAGER, pack: null },
   { id: 'ai.cost_per_outcome', version: 1, status: 'active', unit: 'USD', window: 'rolling_28d', source: 'platform.agent_runs.cost_estimate and platform.agent_proposals.outcome_status', owner: 'ai_lead', roles: MANAGER, pack: null },

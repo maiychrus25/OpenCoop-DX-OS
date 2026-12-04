@@ -33,6 +33,9 @@ function fakeSource(over: Partial<MetricSource> = {}): MetricSource & { calls: s
     periodsClosedSince: note('periodsClosedSince', [] as PeriodClosing[]),
     agentEnabled: note('agentEnabled', true),
     humanDecisions: note('humanDecisions', { decided: 6, approved: 4 }),
+    agentDecisions: note('agentDecisions', { decided: 12, approved: 9 }),
+    agentExecutions: note('agentExecutions', { run: 8, ok: 5 }),
+    agentCostAndOutcomes: note('agentCostAndOutcomes', { costUsd: '2.0000', unknownCostRuns: 0, achieved: 3 }),
     ...over,
   }
 }

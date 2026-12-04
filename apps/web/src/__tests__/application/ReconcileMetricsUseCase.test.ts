@@ -51,6 +51,10 @@ describe('ReconcileMetricsUseCase', () => {
     periodsClosedSince: async () => [],
     agentEnabled: async () => true,
     humanDecisions: async () => ({ decided: 0, approved: 0 }),
+    // The dual run never reads the agent figures: a call would be a product change, so the fakes throw.
+    agentDecisions: async () => { throw new Error('agentDecisions must not be read by the dual run') },
+    agentExecutions: async () => { throw new Error('agentExecutions must not be read by the dual run') },
+    agentCostAndOutcomes: async () => { throw new Error('agentCostAndOutcomes must not be read by the dual run') },
     periodLines: jest.fn(async (_h: string, code: string) => (code === 'P1' ? { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null)),
   }
   const dashboard = {

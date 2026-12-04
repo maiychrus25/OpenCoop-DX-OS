@@ -42,6 +42,9 @@ function source(over: Partial<MetricSource> = {}): MetricSource & { reads: strin
     periodsClosedSince: seen('periodsClosedSince', [closing]),
     agentEnabled: seen('agentEnabled', true),
     humanDecisions: seen('humanDecisions', { decided: 6, approved: 4 }),
+    agentDecisions: seen('agentDecisions', { decided: 12, approved: 9 }),
+    agentExecutions: seen('agentExecutions', { run: 8, ok: 5 }),
+    agentCostAndOutcomes: seen('agentCostAndOutcomes', { costUsd: '2.0000', unknownCostRuns: 0, achieved: 3 }),
     ...over,
   }
 }
