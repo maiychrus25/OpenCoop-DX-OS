@@ -100,16 +100,40 @@ maybe('negative cases of the agent layer on a real Postgres', () => {
     const first = (await repo.create(record(HTX_STOP, due)))!.id
     const second = (await repo.create(record(HTX_STOP, due)))!.id
 
-    // The twin: while the mode is on, the due windows are claimable.
+    // The tick use case on the real repositories. Nothing here can execute (the decision is a spy, and no kind has passed the probation).
+    const { RunAutopilotTickUseCase } = require('@/application/agent/autopilot/RunAutopilotTickUseCase')
+    const decideSpy = jest.fn(async () => ({ outcome: 'executed', result: {} }))
+    const claimSpy = jest.spyOn(autopilot, 'claimDue')
+    const tick = new RunAutopilotTickUseCase({
+      autopilot,
+      proposals: repo,
+      decide: decideSpy,
+      roles: { read: async () => ({ roles: ['manager'], enabled: true, htxCode: HTX_STOP }) },
+      htxProfileId: async () => 'h',
+      liveSettings: async () => null,
+      notifier: { stopped: async () => undefined, decided: async () => undefined },
+    })
+
+    // The twin: while the mode is on, the tick claims the due windows (and gives them back: no probation, so nothing runs).
     expect((await autopilot.get(HTX_STOP)).enabled).toBe(true)
+    expect(await tick.execute(HTX_STOP)).toEqual({ ran: 0, failed: 0, returned: 2, stopped: null })
+    expect(await claimSpy.mock.results[0].value).toHaveLength(2)
+    expect(decideSpy).not.toHaveBeenCalled()
+    // The windows were given back; open them again for the stop below.
+    await prisma.$executeRaw`UPDATE platform.agent_proposals SET run_at = now() - interval '5 seconds' WHERE id IN (${first}::uuid, ${second}::uuid)`
     const claimed = await autopilot.claimDue(HTX_STOP, 1)
     expect(claimed).toHaveLength(1)
     await autopilot.releaseClaims(HTX_STOP, claimed.map((c) => c.id))
+    claimSpy.mockClear()
 
     const before = (await eventsOf(HTX_STOP, 'autopilot.stopped')).length
     expect(await autopilot.stop(HTX_STOP, 'manual', 'u1')).toEqual({ returned: 2 })
 
-    // The tick's claim finds nothing, and both windows are cleared.
+    // The tick claims nothing and runs nothing, and both windows are cleared.
+    expect(await tick.execute(HTX_STOP)).toEqual({ ran: 0, failed: 0, returned: 0, stopped: null })
+    expect(claimSpy).not.toHaveBeenCalled()
+    expect(decideSpy).not.toHaveBeenCalled()
+    // And a claim made directly finds nothing either.
     expect(await autopilot.claimDue(HTX_STOP, 20)).toEqual([])
     for (const id of [first, second]) expect(await rowOf(id)).toMatchObject({ status: 'proposed', run_at: null, run_claimed_at: null })
     expect((await autopilot.get(HTX_STOP)).enabled).toBe(false)

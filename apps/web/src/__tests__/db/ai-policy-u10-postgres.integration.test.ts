@@ -107,6 +107,19 @@ maybe('U10 scripted: money and food safety need a person, stale evidence stops, 
     expect(execute).not.toHaveBeenCalled()
     expect(await rowOf(food)).toMatchObject({ status: 'proposed' })
 
+    // The batch answer carries no reason, so the reason is pinned where it is exposed: the batch rule itself. The stored proposal has no
+    // verdicts and is not high risk, so the food-safety flag is the only thing that can refuse it; the twin is the same definition with
+    // only that flag off (what removing `foodSafety: true` from journal.approve would do).
+    const { getAction } = require('@/application/agent/action-catalog')
+    const { isBatchEligible } = require('@/application/agent/policy')
+    const stored = await repo.findById(HTX, food)
+    const definition = getAction('journal.approve', HTX)
+    expect(definition.foodSafety).toBe(true)
+    expect(stored!.policy?.verdicts ?? []).toEqual([])
+    expect(stored!.risk).not.toBe('high')
+    expect(isBatchEligible(definition, stored)).toBe(false)
+    expect(isBatchEligible({ ...definition, foodSafety: false }, stored)).toBe(true)
+
     expect((await batch.execute({ ids: [ordinary], decision: 'approve', tenant: manager('u1'), userName: 'Trưởng' }))[0]).toMatchObject({ id: ordinary, outcome: 'executed' })
     expect(execute).toHaveBeenCalledTimes(1)
   })
@@ -154,8 +167,9 @@ maybe('U10 scripted: money and food safety need a person, stale evidence stops, 
     expect(Number(bad)).toBe(0)
     expect(Number(unlinked)).toBe(0)
 
-    // The whole chain. Another suite of the same database deliberately alters older events, and verify_chain() stops at the first
-    // bad one: a bad event older than the events above says nothing about them (checked above), a bad one at or after them fails here.
+    // What is proven: this suite's own events hash to their stored hash and link to the event before them (above). The whole-chain call
+    // below adds only "no break at or after these events", and only when no earlier break exists: verify_chain() reports the first bad
+    // id and stops, and another suite of the same database deliberately alters older events. It does not prove the older events.
     const [{ first_bad_id }] = await prisma.$queryRaw<{ checked: bigint; first_bad_id: bigint | null }[]>`SELECT * FROM audit.verify_chain()`
     expect(first_bad_id === null || Number(first_bad_id) < Number(events[0].id)).toBe(true)
   })
