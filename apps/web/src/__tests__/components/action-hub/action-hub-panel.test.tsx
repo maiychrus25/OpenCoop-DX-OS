@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import React from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
 import type { ActionHub } from '@/application/action-hub/GetActionHubUseCase'
@@ -63,7 +63,7 @@ describe('ActionHubPanel, the top three and the actions', () => {
     const top = [item({ id: 'a', titleVi: 'Việc một', href: '/officer/tasks/a' }), item({ id: 'b', titleVi: 'Việc hai', href: '/officer/tasks/b' }), item({ id: 'c', titleVi: 'Việc ba', href: '/officer/tasks/c' })]
     readyWith(hub({ top, blocks: [block('tasks_mine', 'ok', top)] }))
     render(<ActionHubPanel />)
-    const list = await screen.findByRole('list', { name: 'Ba việc cần làm trước' })
+    const list = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
     const links = within(list).getAllByRole('link')
     expect(links).toHaveLength(3)
     expect(links[0]).toHaveAttribute('href', '/officer/tasks/a')
@@ -73,7 +73,7 @@ describe('ActionHubPanel, the top three and the actions', () => {
   test('the due date, the overdue mark and the owner show on the item', async () => {
     readyWith(hub({ top: [item({ overdue: true })], blocks: [block('tasks_mine', 'ok', [item({ overdue: true })])] }))
     render(<ActionHubPanel />)
-    const list = await screen.findByRole('list', { name: 'Ba việc cần làm trước' })
+    const list = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
     expect(within(list).getByText('Hạn: 03/12/2026')).toBeInTheDocument()
     expect(within(list).getByText('Quá hạn')).toBeInTheDocument()
     expect(within(list).getByText('Người phụ trách: An')).toBeInTheDocument()
@@ -151,9 +151,13 @@ describe('ActionHubPanel, the blocks', () => {
 
 describe('ActionHubPanel, the KPI cards', () => {
   test('a null value says so and never shows 0; the kind, decision, owner, time and link show', async () => {
-    readyWith(hub({ role: 'manager', kpis: [kpi({ id: 'a', value: null, dataStatus: 'insufficient_evidence', kind: 'leading', ownerRoleVi: null }), kpi({ id: 'b', value: '1235000', unit: 'VND', kind: 'lagging', decisionVi: 'Cần chuẩn bị bao nhiêu tiền?', ownerRoleVi: 'Kế toán' })] }))
+    readyWith(hub({ role: 'manager', kpis: [kpi({ id: 'a', labelVi: 'Đơn bán sỉ quá hạn', value: null, dataStatus: 'insufficient_evidence', kind: 'leading', ownerRoleVi: null }), kpi({ id: 'b', value: '1235000', unit: 'VND', kind: 'lagging', decisionVi: 'Cần chuẩn bị bao nhiêu tiền?', ownerRoleVi: 'Kế toán' })] }))
     render(<ActionHubPanel />)
     expect(await screen.findByText('Chưa có số liệu')).toBeInTheDocument()
+    const card = screen.getByRole('heading', { name: 'Đơn bán sỉ quá hạn', level: 4 }).closest('article') as HTMLElement
+    expect(within(card).getByText('Chưa có số liệu')).toBeInTheDocument()
+    expect(card.textContent?.split(/\s+/)).not.toContain('0')
+    expect(within(card).queryByText(/^0(\s|$)/)).toBeNull()
     expect(screen.getByText('Chỉ số dẫn dắt')).toBeInTheDocument()
     expect(screen.getByText('Chỉ số kết quả')).toBeInTheDocument()
     expect(screen.getByText('1.235.000')).toBeInTheDocument()
@@ -185,12 +189,58 @@ describe('ActionHubPanel, the KPI cards', () => {
 describe('ActionHubPanel, zero-app mode', () => {
   test('a neutral answer has no tea wording, no KPI row, and still shows tasks and proposals', async () => {
     readyWith(hub({
-      neutral: true, kpis: [],
+      neutral: true, kpis: [kpi({ id: 'leaf_net_kg_today' }), kpi({ id: 'member_payable_total_vnd', labelVi: 'Tổng phải trả xã viên', unit: 'VND' })],
       blocks: [block('tasks_mine', 'ok', [item()]), block('proposals_to_decide', 'ok', [item({ id: 'p1', titleVi: 'Đề xuất trung lập', href: '/officer/ai', action: 'decide_proposal' })]), block('care_at_risk', 'empty'), block('board_alerts', 'not_applicable')],
     }))
     const { container } = render(<ActionHubPanel />)
     expect(await screen.findByText('Đề xuất trung lập')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Chỉ số chính' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Chè tươi thu mua hôm nay')).not.toBeInTheDocument()
+    expect(screen.queryByText('Tổng phải trả xã viên')).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('link', { name: /Xem chi tiết/ })).toHaveLength(0)
     expect(container.textContent?.toLowerCase()).not.toContain('chè')
   })
 })
+
+describe('ActionHubPanel, order, links and retry', () => {
+  test('the order is the top three, then the KPI cards, then the blocks', async () => {
+    readyWith(hub({ kpis: [kpi()], blocks: [block('tasks_mine', 'ok', [item()])] }))
+    render(<ActionHubPanel />)
+    const top = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
+    const kpiHeading = screen.getByRole('heading', { name: 'Chỉ số chính' })
+    const mine = screen.getByRole('heading', { name: 'Việc của tôi' })
+    expect(top.compareDocumentPosition(kpiHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(kpiHeading.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('each action link is described by its row title', async () => {
+    readyWith(hub())
+    render(<ActionHubPanel />)
+    const link = (await screen.findAllByRole('link', { name: 'Bắt đầu' }))[0]
+    const titleId = link.getAttribute('aria-describedby')
+    expect(titleId).toBeTruthy()
+    expect(document.getElementById(titleId as string)).toHaveTextContent('Gọi lại khách hỏi giá')
+  })
+
+  test('a block retry keeps the loaded answer on screen, marked busy, while it reads again', async () => {
+    readyWith(hub({ top: [item()], blocks: [block('tasks_mine', 'ok', [item()]), block('proposals_to_decide', 'error')] }))
+    render(<ActionHubPanel />)
+    const proposals = (await screen.findByRole('heading', { name: 'Đề xuất chờ quyết định' })).closest('section') as HTMLElement
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined))
+    fireEvent.click(within(proposals).getByRole('button', { name: 'Thử lại' }))
+    expect(screen.getAllByText('Gọi lại khách hỏi giá').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Việc cần làm trước' }).closest('section')).toHaveAttribute('aria-busy', 'true')
+  })
+
+  test('when the retried answer arrives, focus moves to the heading', async () => {
+    readyWith(hub({ top: [], blocks: [block('proposals_to_decide', 'error')] }))
+    render(<ActionHubPanel />)
+    const retry = (await screen.findByRole('button', { name: 'Thử lại' }))
+    readyWith(hub())
+    fireEvent.click(retry)
+    await screen.findAllByRole('link', { name: 'Bắt đầu' })
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Việc cần làm trước' })).toHaveFocus())
+  })
+})
+
