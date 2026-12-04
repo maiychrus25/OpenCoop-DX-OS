@@ -151,6 +151,8 @@ export class RecordMetricObservationsUseCase {
     for (const job of jobs) {
       if (job.notBefore && now.getTime() < job.notBefore.getTime()) { skip(job, 'not_due'); continue }
       if (job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > INSTANT_MAX_LAG_MS) { skip(job, 'too_late'); continue }
+      // A supersedable figure is stamped with the clock just before its own read, not the run's start: a slow run that reads a fresher source is not dropped.
+      const readAt = job.supersedable ? this.now() : now
       let reading
       try {
         reading = await this.reader.read(caller, job.entry.id, job.entry.version, job.scope, job.period, job.readAsOf, provenance)
@@ -173,7 +175,7 @@ export class RecordMetricObservationsUseCase {
         period_from: job.rowFrom, period_to: job.rowTo, as_of: job.rowAsOf, published_by: publishedBy,
         value: reading.value, numerator: reading.numerator, denominator: reading.denominator, state: reading.state, data_status: reading.data_status,
         detail: reading.detail, quality,
-        source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: now.toISOString() },
+        source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: readAt.toISOString() },
         source_hash: hash, supersedes_id: null as string | null,
       }
       const changed = (stored: string) => {
@@ -184,7 +186,7 @@ export class RecordMetricObservationsUseCase {
         // The source may have changed after the first row (a line paid): a new row as of this read names the one it replaces.
         let outcome
         try {
-          outcome = await this.repository.appendSuperseding(row, now)
+          outcome = await this.repository.appendSuperseding(row, readAt)
         } catch (error) {
           // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's incident, not the run's: the others are still written and the next run repairs it.
           if (!(error instanceof MetricFigureBusyError) && (error as { code?: string }).code !== 'P2028') throw error

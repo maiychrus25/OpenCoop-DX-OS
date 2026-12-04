@@ -279,6 +279,26 @@ describe('RecordMetricObservationsUseCase', () => {
     expect(JSON.stringify(rows)).toBe(before)
   })
 
+  it('stamps a superseding row with the clock just before the figure is read, so a slow run that reads a fresher source still writes it', async () => {
+    const { useCase, src, clock, rows, repository } = build({}, FRESH)
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    // Run B (starts 2026-11-19 05:00Z) reads one more paid line and supersedes.
+    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, next_period_closed: true, lines: [line(PAID_AT, 500000), line(new Date('2026-11-18T03:00:00Z'))] })
+    clock.now = new Date('2026-11-19T05:00:00Z')
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    // Run A started earlier (2026-11-18 05:00Z) but is slow: its clock reads 2026-11-19 06:00Z when it reads the figure, and the source has changed again.
+    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, next_period_closed: true, lines: [line(PAID_AT, 500000), line(new Date('2026-11-20T03:00:00Z'))] })
+    const ticks = [new Date('2026-11-18T05:00:00Z'), new Date('2026-11-19T06:00:00Z')]
+    let calls = 0
+    const slow = new RecordMetricObservationsUseCase(new MetricReader(src), src, repository, () => ticks[Math.min(ticks.length - 1, calls++)])
+    const result = await slow.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const paid = find(rows, 'settlement.close_to_paid_hours', 'period:P1')
+    expect(result!.superseded.map((x) => x.metric_id)).toContain('settlement.close_to_paid_hours')
+    expect(paid).toHaveLength(3)
+    expect(paid[2].as_of).toEqual(new Date('2026-11-19T06:00:00Z'))
+    expect(paid[2].source_ref).toMatchObject({ read_at: '2026-11-19T06:00:00.000Z' })
+  })
+
   it('reports a lock wait that timed out (P2028) as a busy incident of that figure, and still writes the others; any other error stops the run', async () => {
     const { useCase, repository, rows } = build({}, FRESH)
     const real = repository.appendSuperseding
