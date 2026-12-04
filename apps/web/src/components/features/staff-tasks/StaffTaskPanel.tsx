@@ -10,9 +10,10 @@ import { SegmentedFilter } from '@/components/ui/SegmentedFilter'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import type { HandoverReasonCode } from '@/domain/agent/ports/StaffTaskRepository'
+import { OrphanTasksSection } from './OrphanTasksSection'
 import { ReassignDialog } from './ReassignDialog'
 import { TaskTextDialog } from './TaskTextDialog'
-import { formatDueDate, isOverdue, SOURCE_LINK_LABEL, sourceLabel, STATUS_LABEL } from './task-format'
+import { formatDueDate, isOverdue, sourceLabel, sourceLinkLabel, STATUS_LABEL } from './task-format'
 import styles from './staff-tasks.module.css'
 import type { StaffTaskItem, TaskStatus } from './types'
 
@@ -173,136 +174,141 @@ export function StaffTaskPanel({ role, viewerId, handoverEnabled = false }: {
   if (isManager) viewOptions.push({ value: 'accept', label: 'Chờ tôi nghiệm thu' })
 
   return (
-    <section className={kit.pn} aria-labelledby="staff-task-title">
-      <div className={kit.ph}>
-        <h2 id="staff-task-title">Việc cần làm</h2>
-      </div>
-      <div className={styles.filters}>
-        {isManager && view !== 'accept' && (
+    <>
+      <section className={kit.pn} aria-labelledby="staff-task-title">
+        <div className={kit.ph}>
+          <h2 id="staff-task-title">Việc cần làm</h2>
+        </div>
+        <div className={styles.filters}>
+          {isManager && view !== 'accept' && (
+            <SegmentedFilter
+              label="Phạm vi"
+              value={scope}
+              onChange={(v) => setScope(v as Scope)}
+              options={[{ value: 'mine', label: 'Của tôi' }, { value: 'all', label: 'Cả HTX' }]}
+            />
+          )}
           <SegmentedFilter
-            label="Phạm vi"
-            value={scope}
-            onChange={(v) => setScope(v as Scope)}
-            options={[{ value: 'mine', label: 'Của tôi' }, { value: 'all', label: 'Cả HTX' }]}
+            label="Trạng thái"
+            value={view}
+            onChange={(v) => setView(v as View)}
+            options={viewOptions}
+          />
+        </div>
+
+        {loadError && (
+          <div className={styles.stateBox}>
+            <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>
+            <Button variant="secondary" size="sm" onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
+          </div>
+        )}
+        {notice && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
+        <p role="status" className={styles.liveRegion}>{!loadError && tasks === null ? 'Đang tải việc...' : success}</p>
+        {!loadError && tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
+        {!loadError && tasks && tasks.length > 0 && (
+          <ul className={styles.rows}>
+            {tasks.map((task) => {
+              const busy = busyId === task.id
+              const own = task.assignee_ref === `user:${viewerId}`
+              const waiting = task.awaiting_acceptance === true
+              const accepting = view === 'accept'
+              const canSubmit = task.needs_acceptance === true && own && task.status === 'in_progress' && !waiting
+              return (
+                <li key={task.id} className={styles.row}>
+                  <div className={styles.rowMain}>
+                    <h3 className={styles.title}>{task.title_vi}</h3>
+                    {task.note_vi && <p className={styles.note}>{task.note_vi}</p>}
+                    {waiting && task.outcome_vi && <p className={styles.note}>Kết quả nộp: {task.outcome_vi}</p>}
+                    <div className={styles.meta}>
+                      <span className={styles.badge}>{sourceLabel(task.source_kind)}</span>
+                      <span className={isOverdue(task.due_date, task.status, today) ? styles.overdue : undefined}>
+                        Hạn {formatDueDate(task.due_date)}{isOverdue(task.due_date, task.status, today) ? ' (quá hạn)' : ''}
+                      </span>
+                      {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
+                      {accepting && <span>Người nộp: {task.assignee_name}</span>}
+                      {task.source_ref && <Link href={task.source_ref.href} className={`${styles.link} ${styles.metaLink}`}>{sourceLinkLabel(task.source_ref.kind)}</Link>}
+                      {task.conversation_href && task.source_ref?.kind !== 'conversation' && task.conversation_href !== task.source_ref?.href && (
+                        <Link href={task.conversation_href} className={`${styles.link} ${styles.metaLink}`}>Mở hội thoại</Link>
+                      )}
+                    </div>
+                    {scope === 'all' && !accepting && task.no_acceptor === true && (
+                      <p className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
+                    )}
+                    {scope === 'all' && !accepting && task.no_acceptor !== true && task.acceptance_degraded === true && (
+                      <p className={styles.note}>Đang do trưởng HTX nghiệm thu tạm: chưa có người phụ trách hoặc người dự phòng đang hoạt động.</p>
+                    )}
+                  </div>
+                  <div className={styles.rowSide}>
+                    <span className={`${styles.pill} ${PILL_CLASS[task.status]}`}>{STATUS_LABEL[task.status]}</span>
+                    {!accepting && waiting && <span className={styles.waiting}>Đã nộp, đang chờ nghiệm thu</span>}
+                    {accepting && !own && (
+                      <>
+                        <Button size="sm" isLoading={busy} onClick={() => act(task, 'accept')}>Nghiệm thu</Button>
+                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => setDialog({ kind: 'reject', task })}>Trả lại</Button>
+                      </>
+                    )}
+                    {!accepting && task.status === 'open' && own && (
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(task, 'start')}>Bắt đầu</Button>
+                    )}
+                    {!accepting && task.status !== 'done' && !task.needs_acceptance && (
+                      handoverEnabled
+                        ? <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'done', task })}>Xong</Button>
+                        : <Button size="sm" isLoading={busy} onClick={() => act(task, 'done')}>Xong</Button>
+                    )}
+                    {!accepting && canSubmit && (
+                      <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'submit', task })}>Nộp kết quả</Button>
+                    )}
+                    {!accepting && isManager && task.status !== 'done' && (
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => setReassigning(task)}>Giao lại</Button>
+                    )}
+                  </div>
+                  {rowError?.id === task.id && <p role="alert" className={`${styles.error} ${styles.rowError}`}>{rowError.message}</p>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {reassigning && (
+          <ReassignDialog
+            task={reassigning}
+            handoverEnabled={handoverEnabled}
+            onClose={() => setReassigning(null)}
+            onSubmit={(ref, reasonCode) => reassign(reassigning, ref, reasonCode)}
           />
         )}
-        <SegmentedFilter
-          label="Trạng thái"
-          value={view}
-          onChange={(v) => setView(v as View)}
-          options={viewOptions}
-        />
-      </div>
-
-      {loadError && (
-        <div className={styles.stateBox}>
-          <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>
-          <Button variant="secondary" size="sm" onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
-        </div>
-      )}
-      {notice && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
-      <p role="status" className={styles.liveRegion}>{!loadError && tasks === null ? 'Đang tải việc...' : success}</p>
-      {!loadError && tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
-      {!loadError && tasks && tasks.length > 0 && (
-        <ul className={styles.rows}>
-          {tasks.map((task) => {
-            const busy = busyId === task.id
-            const own = task.assignee_ref === `user:${viewerId}`
-            const waiting = task.awaiting_acceptance === true
-            const accepting = view === 'accept'
-            const canSubmit = task.needs_acceptance === true && own && task.status === 'in_progress' && !waiting
-            return (
-              <li key={task.id} className={styles.row}>
-                <div className={styles.rowMain}>
-                  <h3 className={styles.title}>{task.title_vi}</h3>
-                  {task.note_vi && <p className={styles.note}>{task.note_vi}</p>}
-                  {waiting && task.outcome_vi && <p className={styles.note}>Kết quả nộp: {task.outcome_vi}</p>}
-                  <div className={styles.meta}>
-                    <span className={styles.badge}>{sourceLabel(task.source_kind)}</span>
-                    <span className={isOverdue(task.due_date, task.status, today) ? styles.overdue : undefined}>
-                      Hạn {formatDueDate(task.due_date)}{isOverdue(task.due_date, task.status, today) ? ' (quá hạn)' : ''}
-                    </span>
-                    {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
-                    {accepting && <span>Người nộp: {task.assignee_name}</span>}
-                    {task.source_ref && <Link href={task.source_ref.href} className={styles.link}>{SOURCE_LINK_LABEL[task.source_ref.kind]}</Link>}
-                    {task.conversation_href && task.conversation_href !== task.source_ref?.href && <Link href={task.conversation_href} className={styles.link}>Mở hội thoại</Link>}
-                  </div>
-                  {scope === 'all' && !accepting && task.no_acceptor === true && (
-                    <p className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
-                  )}
-                  {scope === 'all' && !accepting && task.no_acceptor !== true && task.acceptance_degraded === true && (
-                    <p className={styles.note}>Đang do trưởng HTX nghiệm thu tạm: chưa có người phụ trách hoặc người dự phòng đang hoạt động.</p>
-                  )}
-                </div>
-                <div className={styles.rowSide}>
-                  <span className={`${styles.pill} ${PILL_CLASS[task.status]}`}>{STATUS_LABEL[task.status]}</span>
-                  {!accepting && waiting && <span className={styles.waiting}>Đã nộp, đang chờ nghiệm thu</span>}
-                  {accepting && !own && (
-                    <>
-                      <Button size="sm" isLoading={busy} onClick={() => act(task, 'accept')}>Nghiệm thu</Button>
-                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => setDialog({ kind: 'reject', task })}>Trả lại</Button>
-                    </>
-                  )}
-                  {!accepting && task.status === 'open' && own && (
-                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(task, 'start')}>Bắt đầu</Button>
-                  )}
-                  {!accepting && task.status !== 'done' && !task.needs_acceptance && (
-                    handoverEnabled
-                      ? <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'done', task })}>Xong</Button>
-                      : <Button size="sm" isLoading={busy} onClick={() => act(task, 'done')}>Xong</Button>
-                  )}
-                  {!accepting && canSubmit && (
-                    <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'submit', task })}>Nộp kết quả</Button>
-                  )}
-                  {!accepting && isManager && task.status !== 'done' && (
-                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => setReassigning(task)}>Giao lại</Button>
-                  )}
-                </div>
-                {rowError?.id === task.id && <p role="alert" className={`${styles.error} ${styles.rowError}`}>{rowError.message}</p>}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {reassigning && (
-        <ReassignDialog
-          task={reassigning}
-          handoverEnabled={handoverEnabled}
-          onClose={() => setReassigning(null)}
-          onSubmit={(ref, reasonCode) => reassign(reassigning, ref, reasonCode)}
-        />
-      )}
-      {dialog?.kind === 'done' && (
-        <TaskTextDialog
-          task={dialog.task}
-          title="Xong việc"
-          label="Kết quả"
-          submitLabel="Xong việc"
-          counter
-          onClose={() => setDialog(null)}
-          onSubmit={(text) => sendText(dialog.task, 'done', { outcome_vi: text })}
-        />
-      )}
-      {dialog?.kind === 'submit' && (
-        <TaskTextDialog
-          task={dialog.task}
-          title="Nộp kết quả"
-          label="Kết quả đối chiếu"
-          submitLabel="Nộp kết quả"
-          onClose={() => setDialog(null)}
-          onSubmit={(text) => sendText(dialog.task, 'submit', { outcome_vi: text })}
-        />
-      )}
-      {dialog?.kind === 'reject' && (
-        <TaskTextDialog
-          task={dialog.task}
-          title="Trả lại việc"
-          label="Lý do trả lại"
-          submitLabel="Trả lại việc"
-          onClose={() => setDialog(null)}
-          onSubmit={(text) => sendText(dialog.task, 'reject', { reason_vi: text })}
-        />
-      )}
-    </section>
+        {dialog?.kind === 'done' && (
+          <TaskTextDialog
+            task={dialog.task}
+            title="Xong việc"
+            label="Kết quả"
+            submitLabel="Xong việc"
+            counter
+            onClose={() => setDialog(null)}
+            onSubmit={(text) => sendText(dialog.task, 'done', { outcome_vi: text })}
+          />
+        )}
+        {dialog?.kind === 'submit' && (
+          <TaskTextDialog
+            task={dialog.task}
+            title="Nộp kết quả"
+            label="Kết quả đối chiếu"
+            submitLabel="Nộp kết quả"
+            onClose={() => setDialog(null)}
+            onSubmit={(text) => sendText(dialog.task, 'submit', { outcome_vi: text })}
+          />
+        )}
+        {dialog?.kind === 'reject' && (
+          <TaskTextDialog
+            task={dialog.task}
+            title="Trả lại việc"
+            label="Lý do trả lại"
+            submitLabel="Trả lại việc"
+            onClose={() => setDialog(null)}
+            onSubmit={(text) => sendText(dialog.task, 'reject', { reason_vi: text })}
+          />
+        )}
+      </section>
+      {isManager && handoverEnabled && <OrphanTasksSection onChanged={() => void refresh()} />}
+    </>
   )
 }

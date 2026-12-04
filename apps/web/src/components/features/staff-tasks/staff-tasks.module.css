@@ -19,6 +19,7 @@
 .overdue { color: var(--color-danger); font-weight: 700; }
 .link { color: var(--color-primary); font-weight: 600; text-decoration: none; }
 .link:hover { text-decoration: underline; }
+.metaLink { display: inline-flex; align-items: center; min-height: 44px; }
 .link:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; border-radius: 4px; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .pillOpen { background: var(--color-info-subtle); color: var(--color-info); }
@@ -46,6 +47,7 @@
 
 .filters select:focus-visible, .select:focus-visible, .stateBox button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .rowSide button:focus-visible, .dialogActions button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.bulkBar button:focus-visible, .choice input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 
 @media (max-width: 640px) {
   .rowSide { justify-content: flex-start; }

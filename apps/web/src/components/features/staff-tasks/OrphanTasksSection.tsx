@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import type { HandoverReasonCode } from '@/domain/agent/ports/StaffTaskRepository'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
-import { BulkReassignDialog } from './BulkReassignDialog'
+import { BulkReassignDialog, type BulkReport } from './BulkReassignDialog'
 import { ReassignDialog } from './ReassignDialog'
-import { formatDueDate, ORPHAN_REASON_LABEL } from './task-format'
+import { formatDueDate, notMovedLabel, ORPHAN_REASON_LABEL } from './task-format'
 import styles from './staff-tasks.module.css'
 import type { OrphanTaskItem } from './types'
 
@@ -30,13 +30,23 @@ function leftPeople(tasks: OrphanTaskItem[]): Person[] {
   return Array.from(byRef.values()).filter((p) => p.count >= 2)
 }
 
-/** Tasks nobody can move (manager only, switch on): read from `GET /api/staff-tasks/orphans`, re-read after every handover. */
-export function OrphanTasksSection() {
+/** The sentence for a bulk move: a status when something moved, an alert when nothing did (never "Đã giao 0 việc"). */
+function reportSentence(report: BulkReport): string {
+  if (report.moved === 0) return `Chưa giao được việc nào của ${report.fromName}.`
+  const remaining = report.remaining > 0 ? ` Còn ${report.remaining} việc chưa giao, bấm lại để giao tiếp.` : ''
+  return `Đã giao ${report.moved} việc của ${report.fromName} cho ${report.toName}.${remaining}`
+}
+
+/**
+ * Tasks nobody can move (manager only, switch on), read from `GET /api/staff-tasks/orphans`. The panel above passes `onChanged`: it is
+ * called after every handover so the manager's own list is read again too.
+ */
+export function OrphanTasksSection({ onChanged }: { onChanged: () => unknown }) {
   const [tasks, setTasks] = useState<OrphanTaskItem[] | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
   const [success, setSuccess] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [bulkReport, setBulkReport] = useState<BulkReport | null>(null)
   const [reassigning, setReassigning] = useState<OrphanTaskItem | null>(null)
   const [bulk, setBulk] = useState<Person | null>(null)
   const latest = useRef(0)
@@ -63,7 +73,7 @@ export function OrphanTasksSection() {
 
   async function reassignOne(task: OrphanTaskItem, assigneeRef: string, reasonCode?: HandoverReasonCode): Promise<string | null> {
     setSuccess('')
-    setActionError('')
+    setBulkReport(null)
     try {
       const response = await fetch(`/api/staff-tasks/${task.id}/reassign`, {
         method: 'POST',
@@ -77,10 +87,19 @@ export function OrphanTasksSection() {
       setReassigning(null)
       setSuccess('Đã giao lại việc.')
       await read()
+      onChanged()
       return null
     } catch {
       return ACTION_FAILED
     }
+  }
+
+  function bulkDone(report: BulkReport) {
+    setBulk(null)
+    setSuccess('')
+    setBulkReport(report)
+    read()
+    onChanged()
   }
 
   const people = tasks ? leftPeople(tasks) : []
@@ -92,7 +111,20 @@ export function OrphanTasksSection() {
       </div>
       <p className={styles.sectionText}>Việc của người đã rời HTX, và việc chờ nghiệm thu mà chưa ai nghiệm thu được. Giao lại để việc tiếp tục.</p>
       {success && <p role="status" className={styles.sectionText}>{success}</p>}
-      {actionError && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{actionError}</p>}
+      {bulkReport && bulkReport.moved === 0 && <p role="alert" className={`${styles.error} ${styles.sectionText}`}>{reportSentence(bulkReport)}</p>}
+      {bulkReport && bulkReport.moved > 0 && <p role="status" className={styles.sectionText}>{reportSentence(bulkReport)}</p>}
+      {bulkReport && bulkReport.notMoved.length > 0 && (
+        <ul className={styles.rows} aria-label="Việc chưa giao được">
+          {bulkReport.notMoved.map((item, index) => (
+            <li key={`${item.title_vi}-${index}`} className={styles.row}>
+              <div className={styles.rowMain}>
+                <h3 className={styles.title}>{item.title_vi}</h3>
+                <p className={styles.note}>{notMovedLabel(item.reason)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {loadError && (
         <div className={styles.stateBox}>
           <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>
@@ -141,12 +173,7 @@ export function OrphanTasksSection() {
           from={{ ref: bulk.ref, name: bulk.name }}
           count={bulk.count}
           onClose={() => setBulk(null)}
-          onDone={(summary) => {
-            setBulk(null)
-            setSuccess(summary)
-            setActionError('')
-            read()
-          }}
+          onDone={bulkDone}
         />
       )}
     </section>
