@@ -228,8 +228,10 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     const gate = new Promise<void>((resolve) => { release = resolve })
     let locked!: () => void
     const holding = new Promise<void>((resolve) => { locked = resolve })
+    let holderPid = 0
     const holder = prisma.$transaction(async (tx) => {
       await tx.$queryRawUnsafe('SELECT id FROM core.assessments WHERE id = $1 FOR UPDATE', assessmentId)
+      holderPid = (await tx.$queryRawUnsafe<{ pid: number }[]>('SELECT pg_backend_pid() AS pid'))[0].pid
       locked()
       await gate
     }, { timeout: 60_000, maxWait: 10_000 })
@@ -243,7 +245,9 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
       let waiting = 0
       for (let attempt = 0; attempt < 100 && waiting < 2; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 50))
-        const rows = await prisma.$queryRawUnsafe<{ n: number }[]>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+        // Only our two closes count: waiting on a lock held by OUR holder's backend, and running the close statement.
+        const rows = await prisma.$queryRawUnsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(pid)) AND query LIKE '%UPDATE core.assessments%' AND query LIKE '%status = ''published''%'`, holderPid)
         waiting = rows[0].n
       }
       if (waiting < 2) throw new Error(`the overlap was not reached: only ${waiting} backend(s) waited on the row lock after 5 s`)
