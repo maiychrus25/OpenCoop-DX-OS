@@ -38,7 +38,7 @@ export const NOTE_CONVERTED_MESSAGE = 'Ghi chú này đã chuyển thành việc
 /**
  * A person turns one of their own quick notes into a task for themselves (WP06-02). A kind of its own, so `staff.task.create` (medium risk, a
  * manager approves) and the policy stay as they are: this one is low risk, no money, no food safety, so the policy lets the sender approve it.
- * Only a person asks for it (`origins: ['user']`), no agent profile lists it, and `autonomy: 'never'` keeps the autopilot away. `execute` is the
+ * Only a person asks for it (`origins: ['user']`), no agent profile lists it, and `autonomy: 'never'` keeps the automatic runs away. `execute` is the
  * fence: it writes nothing unless the approver is the requester and the assignee.
  */
 export const staffTaskSelfAction: ActionDefinition<StaffTaskSelfPayload> = {

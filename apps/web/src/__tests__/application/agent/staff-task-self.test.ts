@@ -55,7 +55,7 @@ describe('staff.task.self: what the kind is', () => {
 
   it('is never eligible for the autopilot, even when the mode is on and the proposal looks harmless', () => {
     const candidate = { origin: 'user' as const, payload, evidence: { rows: [], sha256: evidenceDigest([]) }, policy: null }
-    expect(autoEligibility(candidate, staffTaskSelfAction, { unlockedKinds: ['staff.task.self'] }).eligible).toBe(false)
+    expect(autoEligibility(candidate, staffTaskSelfAction as never, { unlockedKinds: ['staff.task.self'] }).eligible).toBe(false)
   })
 
   it('refuses an agent-origin proposal at creation and stores nothing', async () => {
