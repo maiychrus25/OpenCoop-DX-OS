@@ -150,6 +150,9 @@ model HtxProfile {
   // WP16-03: the published metric values of the cooperative.
   metric_observations         MetricObservation[]
   dq_quarantine_items         DqQuarantineItem[]
+  // WP03-03: the HPDI-Mini self-assessments and their published snapshots.
+  assessments                 Assessment[]
+  assessment_snapshots        AssessmentSnapshot[]
 
   @@map("htx_profiles")
 
@@ -299,6 +302,64 @@ model DqQuarantineItem {
 
   @@index([htx_profile_id, status, detected_at(sort: Desc)])
   @@map("dq_quarantine_items")
+  @@schema("core")
+}
+
+// WP03-03: one HPDI-Mini self-assessment being collected, then published. The checks, the composite keys, the one-collecting-per-
+// cooperative index and the triggers (a published assessment never changes, no delete) are in the migration; Prisma does not model them.
+model Assessment {
+  id             String                @id @default(dbgenerated("(gen_random_uuid())::text"))
+  htx_profile_id String
+  htx_profile    HtxProfile            @relation(fields: [htx_profile_id], references: [id])
+  mode           String // mini (CHECK)
+  method_id      String // hpdi-mini@1.0.0 (CHECK)
+  status         String // collecting | published
+  responses      Json                  @default("{}")
+  row_version    Int                   @default(1)
+  created_by     String
+  created_at     DateTime              @default(now()) @db.Timestamptz(3)
+  updated_at     DateTime              @default(now()) @db.Timestamptz(3)
+  published_at   DateTime?             @db.Timestamptz(3)
+  snapshots      AssessmentSnapshot[] // at most one: assessment_id is unique
+
+  @@unique([id, htx_profile_id])
+  @@index([htx_profile_id, created_at(sort: Desc)])
+  @@map("assessments")
+  @@schema("core")
+}
+
+// The published, immutable result of an assessment. A correction is a new snapshot whose supersedes_id names the old one.
+model AssessmentSnapshot {
+  id              String               @id @default(dbgenerated("(gen_random_uuid())::text"))
+  htx_profile_id  String
+  htx_profile     HtxProfile           @relation(fields: [htx_profile_id], references: [id])
+  assessment_id   String               @unique
+  assessment      Assessment           @relation(fields: [assessment_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Cascade, map: "assessment_snapshots_assessment_fkey")
+  mode            String
+  mini_method_id  String
+  formula_method_id String
+  axis_method_id  String?
+  p_tenths        Int                  @db.SmallInt
+  d_tenths        Int                  @db.SmallInt
+  i_tenths        Int                  @db.SmallInt
+  h_tenths        Int                  @db.SmallInt
+  level           Int                  @db.SmallInt
+  answers         Json
+  responses       Json
+  respondent_count Int
+  input_hash      String
+  rounding_policy String               @default("half_up_1dp_h_residual")
+  data_status     String // real | synthetic
+  is_official     Boolean              @default(false)
+  assessed_at     DateTime             @db.Timestamptz(3)
+  published_by    String
+  supersedes_id   String?              @unique
+  supersedes      AssessmentSnapshot?  @relation("SnapshotSupersedes", fields: [supersedes_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Cascade, map: "assessment_snapshots_supersedes_fkey")
+  superseded_by   AssessmentSnapshot[] @relation("SnapshotSupersedes")
+  created_at      DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@unique([id, htx_profile_id])
+  @@map("assessment_snapshots")
   @@schema("core")
 }
 
