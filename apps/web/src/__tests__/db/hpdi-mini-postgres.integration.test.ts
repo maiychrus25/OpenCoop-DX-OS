@@ -212,7 +212,8 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     expect((await useCase.getState({ ...who, htxProfileId: other })).latest).toBeNull()
   })
 
-  // WP03-05. Turns red if the row lock or the status re-check is removed from the publish transaction (the loser would then not wait, or would write a second snapshot).
+  // WP03-05. Turns red if BOTH the `status = 'collecting'` and the `row_version` guards leave the close UPDATE (the loser then rewrites the published row and hits its trigger), if the loser's answer stops being ASSESSMENT_CLOSED, or if a second snapshot is written.
+  // It does NOT catch removing only one of those two guards: the other still makes the loser's UPDATE match nothing, so it is still answered closed.
   // The overlap is forced: a held FOR UPDATE makes both closes wait on the lock before either can commit.
   // Explicit 30 s timeout: the forced overlap needs two lock waits on CI, and the barrier's own 15 s deadline must fire before Jest's.
   it('two managers close the same round at once: exactly one snapshot, one winner, the other gets ASSESSMENT_CLOSED', async () => {
