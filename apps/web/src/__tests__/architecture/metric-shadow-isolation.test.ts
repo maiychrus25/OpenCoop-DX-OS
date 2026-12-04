@@ -42,7 +42,9 @@ const MANAGER_ROUTES = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/r
 const AGENT_ROUTE = 'app/api/internal/agent/metrics/snapshots/route.ts'
 // The data quality queue routes (WP17-02): they import the flag module only, check it first, and let each role in as the queue rules say.
 const DQ_ROUTES = ['app/api/data-quality/issues/route.ts', 'app/api/data-quality/issues/[id]/acknowledge/route.ts', 'app/api/data-quality/issues/[id]/resolve/route.ts']
-const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE, ...DQ_ROUTES]
+// The manager's queue page (WP17-02 screen): it imports the flag module and checks it before the tenant.
+const DQ_PAGE = 'app/manager/data-quality/issues/page.tsx'
+const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE, ...DQ_ROUTES, DQ_PAGE]
 
 /** Where an agent's or a goal's code lives, under `srcRoot` (and the Python agent under `platformAgent`): the files that must not name the on-time rate. */
 function agentFiles(srcRoot: string, platformAgent: string | null): string[] {
