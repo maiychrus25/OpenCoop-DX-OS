@@ -149,6 +149,7 @@ model HtxProfile {
   legal_holds                 LegalHold[]
   // WP16-03: the published metric values of the cooperative.
   metric_observations         MetricObservation[]
+  dq_quarantine_items         DqQuarantineItem[]
 
   @@map("htx_profiles")
 
@@ -269,6 +270,35 @@ model MetricObservation {
   @@unique([htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of], map: "metric_observations_key")
   @@index([htx_profile_id, metric_id, as_of])
   @@map("metric_observations")
+  @@schema("core")
+}
+
+// Data quality quarantine (WP17-01). One row per open data problem. A database trigger refuses delete, a change of identity and a
+// backward status move; the partial unique index `dq_quarantine_items_open_key` (one OPEN or ACKNOWLEDGED item per problem) exists only in SQL.
+model DqQuarantineItem {
+  id                 String     @id @default(uuid())
+  htx_profile_id     String
+  htx_profile        HtxProfile @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict)
+  rule_id            String // DQ-(COMP|FRESH|VAL)-NN
+  severity           String // P0_BLOCKER | P1_WARN | P2_INFO
+  source_table       String
+  source_record_id   String
+  data_status        String // real | synthetic | insufficient_evidence (DataProvenance)
+  status             String // OPEN | ACKNOWLEDGED | RESOLVED | DISMISSED, only forward
+  owner_role         String // manager | accountant | officer
+  exclude_from_kpi   Boolean // true exactly for a P0_BLOCKER that is OPEN or ACKNOWLEDGED (CHECK)
+  detail             Json?
+  detected_at        DateTime   @db.Timestamptz(3)
+  acknowledged_at    DateTime?  @db.Timestamptz(3)
+  acknowledged_by_id String?
+  resolved_at        DateTime?  @db.Timestamptz(3)
+  resolved_by_id     String?
+  resolution_note    String?
+  resolution_ref     String?
+  created_at         DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@index([htx_profile_id, status, detected_at(sort: Desc)])
+  @@map("dq_quarantine_items")
   @@schema("core")
 }
 
