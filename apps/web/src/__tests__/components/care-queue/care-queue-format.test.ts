@@ -105,6 +105,18 @@ describe('formatVnDateTime', () => {
     expect(formatVnDateTime('2026-12-03T17:30:00.000Z')).toBe('00:30 04/12/2026')
   })
 
+  test('the answer does not read the local zone: every local Date getter is made to return another day and hour', () => {
+    // This machine runs at +07, where a browser-local reading gives the same answer as Vietnam time, so the process zone cannot
+    // tell them apart (Jest does not pass a changed process.env.TZ to Date). The local getters are replaced instead.
+    const names = ['getHours', 'getMinutes', 'getDate', 'getDay', 'getMonth', 'getFullYear', 'getTimezoneOffset'] as const
+    const spies = names.map((name) => jest.spyOn(Date.prototype, name).mockReturnValue(3))
+    try {
+      expect(formatVnDateTime('2026-12-03T17:30:00.000Z')).toBe('00:30 04/12/2026')
+    } finally {
+      spies.forEach((spy) => spy.mockRestore())
+    }
+  })
+
   test('a value that is not a date is empty', () => {
     expect(formatVnDateTime('not a date')).toBe('')
   })
