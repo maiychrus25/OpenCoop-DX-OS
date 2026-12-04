@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { enabledMenuSwitches } from '@/lib/flags/menu-switches'
 import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
+import { menuFor, type Role } from '@/lib/navigation/role-menus'
 
 const ALL_FLAGS = [
   'DXOS_QUICK_NOTES',
@@ -40,31 +42,70 @@ describe('flagMenuEntriesFor', () => {
   it('exposes the flagged OS applications for manager when showcase flags are on', () => {
     for (const key of ALL_FLAGS) process.env[key] = '1'
     const hrefs = flagMenuEntriesFor('manager').map((entry) => entry.href)
+    // Notes, care queue, workflow runs, diagnostics and DX journey now come from Core's menuFor (see the describe below).
     expect(hrefs).toEqual([
-      '/manager/notes',
-      '/manager/care-queue',
-      '/manager/ai/workflow-runs',
       '/manager/data-quality',
       '/manager/data-quality/issues',
-      '/manager/diagnostics',
-      '/manager/dx-journey',
       '/manager/dashboard/dti-hpdi',
     ])
   })
 
-  it('scopes quick notes and care queue appropriately per role', () => {
+  it('adds nothing for the other roles: their switched rows come from menuFor', () => {
     process.env.DXOS_QUICK_NOTES = '1'
     process.env.DXOS_CARE_TICKETS = '1'
     process.env.DXOS_WORKFLOW_RUNS = '1'
     process.env.DXOS_SHOWCASE_MODE = '1'
 
-    expect(flagMenuEntriesFor('officer').map((e) => e.href)).toEqual([
-      '/officer/notes',
-      '/officer/care-queue',
-    ])
-    expect(flagMenuEntriesFor('accountant').map((e) => e.href)).toEqual([
-      '/accountant/notes',
-    ])
+    expect(flagMenuEntriesFor('officer')).toEqual([])
+    expect(flagMenuEntriesFor('accountant')).toEqual([])
     expect(flagMenuEntriesFor('farmer')).toEqual([])
+  })
+})
+
+// The owner's decision of 2026-12-05: the standard Core rows come from menuFor (Core 935b4f1c); flagMenuEntriesFor adds only
+// what Core does not supply, so a link is never shown twice.
+describe('the menu as the layouts build it', () => {
+  const ROLES: Role[] = ['manager', 'officer', 'accountant', 'farmer']
+  const STUDIO = '/manager/dashboard/dti-hpdi'
+  const combined = (role: Role) => [...menuFor(role, ['tea-core'], enabledMenuSwitches()), ...flagMenuEntriesFor(role)]
+  const prev: Record<string, string | undefined> = {}
+
+  beforeEach(() => {
+    for (const key of ALL_FLAGS) {
+      prev[key] = process.env[key]
+      delete process.env[key]
+    }
+  })
+
+  afterEach(() => {
+    for (const key of ALL_FLAGS) {
+      if (prev[key] === undefined) delete process.env[key]
+      else process.env[key] = prev[key]
+    }
+  })
+
+  it('holds no href twice for any role with every switch and showcase mode on', () => {
+    for (const key of ALL_FLAGS) process.env[key] = '1'
+    for (const role of ROLES) {
+      const hrefs = combined(role).map((entry) => entry.href)
+      expect(hrefs.filter((href, i) => hrefs.indexOf(href) !== i)).toEqual([])
+    }
+  })
+
+  it('shows the studio entry once for the manager with showcase mode on and never otherwise', () => {
+    process.env.DXOS_SHOWCASE_MODE = '1'
+    expect(combined('manager').filter((entry) => entry.href === STUDIO)).toHaveLength(1)
+    for (const role of ROLES.filter((r) => r !== 'manager')) {
+      expect(combined(role).some((entry) => entry.href === STUDIO)).toBe(false)
+    }
+    process.env.DXOS_SHOWCASE_MODE = '0'
+    expect(combined('manager').some((entry) => entry.href === STUDIO)).toBe(false)
+  })
+
+  it('equals menuFor(role, packs) with every switch and showcase mode off', () => {
+    for (const key of ALL_FLAGS) process.env[key] = '0'
+    for (const role of ROLES) {
+      expect(combined(role)).toEqual(menuFor(role, ['tea-core']))
+    }
   })
 })
