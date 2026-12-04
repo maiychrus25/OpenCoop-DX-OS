@@ -70,6 +70,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 39. **Các bài kiểm bố cục bằng Playwright của Wave 6 là bài chạy tay** trên một stack đang chạy (CI liệt kê bài theo đường dẫn và hiện không chạy bài bố cục nào, kể cả `appshell.spec.ts`). Hệ quả: chưa ai nhìn màn hình thật ở 390 và 1440, sáng và tối. Trước khi dựng nhánh ứng viên sẽ thêm một job CI riêng bật các công tắc Wave 6, chạy các bài bố cục và lưu ảnh chụp; cho tới lúc đó mục "kiểm hiển thị" của mọi lát màn hình là **chưa làm**.
 40. **Ghi chú thành việc (WP06-02): chỉ thành việc của chính người ghi.** `staff.task.create` có mức rủi ro `medium` nên theo chính sách hiện có người gửi không tự duyệt được; không sửa chính sách. Thêm đúng một loại hành động mới `staff.task.self` (rủi ro thấp, không tiền, không an toàn thực phẩm, chỉ do người dùng khởi tạo, người duyệt = người gửi = người nhận việc; tác tử và chế độ tự chạy không dùng được). Giao việc đó cho người khác là thao tác giao lại sẵn có của quản lý (có mã lý do). `proposal_id` của bảng việc giữ nguyên bắt buộc và duy nhất. Nếu sai: một người có thể tự tạo việc cho mình mà không ai duyệt (chỉ cho chính mình, không tiền).
 41. **"Chuẩn hoàn thành" của việc sinh từ ghi chú lưu vào cột `note_vi` sẵn có**, không thêm cột chữ tự do mới (cột mới đòi thay hai hàm kiểm toán lần thứ tư trong cùng wave). Máy chủ không tự chép nội dung ghi chú sang việc: người dùng xác nhận tiêu đề và chuẩn hoàn thành.
+42. **Tên người phụ trách trong hàng đợi chăm sóc (WP09-03):** quản lý thấy tên người phụ trách của mọi phiếu; cán bộ chỉ thấy tên ở phiếu của chính mình, phiếu khác để trống (mã người phụ trách mà danh sách vốn đã trả thì giữ nguyên). Lý do: danh bạ nhân sự hiện chỉ quản lý đọc được, chưa route nào cho cán bộ xem tên đồng nghiệp. Tra tên chờ tối đa 2 giây; danh bạ không trả lời thì tên để trống, danh sách vẫn trả. Nếu sai: cán bộ không thấy tên đồng nghiệp đang giữ phiếu; mở rộng chỉ là một dòng.
 
 ## 2. Câu hỏi cần PO quyết (đang dùng lựa chọn chặt hơn)
 
@@ -95,34 +96,36 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 18 | **WP06-02, ghi chú thành việc:** chấp nhận "chỉ thành việc của chính mình, tự duyệt theo luật rủi ro thấp sẵn có" (phán quyết 40)? Hay một ghi chú phải được giao thẳng cho người khác, và khi đó ai duyệt? | Chỉ cho chính mình; giao cho người khác bằng thao tác giao lại của quản lý. |
 | 19 | **Kiểm hiển thị màn hình Wave 6:** PO chấp nhận bằng chứng là ảnh chụp từ một job CI riêng (bật công tắc Wave 6), hay cần chạy trên stack của anh? | Sẽ dựng job CI riêng; chưa có ảnh nào. |
 
-## 3. Trạng thái lúc 20:51 ngày 2026-12-04
+## 3. Trạng thái lúc 21:14 ngày 2026-12-04
 
-- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. **Chưa PR lát nào được mở, chưa mã nào của Wave 6 được gộp, chưa lượt CI nào của Wave 6 chạy xong** (chín lượt đang chạy hoặc đang xếp hàng), nên chưa lát nào có kết quả trên Postgres thật.
-- Khảo sát: xong cả bốn làn (chỉ đọc).
-- **Bước quét bí mật đỏ ở mọi lượt CI** vì một dòng báo nhầm (phán quyết 29, câu hỏi 14). Các job khác chạy bình thường.
+- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. **Chưa PR lát nào được mở, chưa mã nào của Wave 6 được gộp.**
+- Ba lượt CI đã xong (ba dòng đầu bảng): 21 trên 22 job xanh, kể cả các bộ Postgres thật; job còn lại là bước quét bí mật, đỏ vì dòng báo nhầm đã biết (log ghi "leaks found: 1"). Mười một lượt khác đang chạy hoặc xếp hàng, nên các lát đó chưa có kết quả trên Postgres thật.
+- **Bước quét bí mật đỏ ở mọi lượt CI** (phán quyết 29, câu hỏi 14). Vì vậy chưa mở PR lát nào.
 - Mỗi lát: Sonnet viết (màn hình do Codex viết), người điều phối đọc diff, Opus duyệt độc lập, sửa theo vòng, duyệt lại phần sửa, rồi mới chạy CI trên đúng commit.
 
 | Làn | Lát | Nhánh | Đầu nhánh | Duyệt | CI |
 |---|---|---|---|---|---|
-| 3 | Chatbot từ chối khi không có ngữ cảnh | `fix/w6-chatbot-abstain-no-context` | `592af1b2` | đạt sau 1 vòng sửa | lượt 47341086205 chưa xong |
-| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | `2fe7aa8c` | đạt sau 1 vòng sửa | lượt 47343196527 chưa xong |
-| 3 | Ghim băm mô hình `general` | `feat/w6-disease-general-pin` | `ac601cc1` | đạt sau 2 vòng sửa | lượt 47343428946 chưa xong (pytest chưa từng chạy ở máy người viết) |
-| 1 | Sổ ghi chú nhanh | `feat/w6-notes-store` | `6329003b` | đạt sau 1 vòng sửa | lượt 47344013471 chưa xong |
-| 2 | Nhật ký lượt bị từ chối | `feat/w6-rejection-audit` | `f11dc62e` | đạt sau 1 vòng sửa | lượt 47344286180 chưa xong |
-| 1 | My Work: liên kết nguồn, lý do giao lại, kết quả | `feat/w6-mywork-evidence` | `be9e4e0c` | đạt sau 2 vòng sửa | lượt 47346477835 chưa xong |
-| 4 | Action Hub (đọc) | `feat/w6-action-hub-read` | `29f902f9` | đạt sau 2 vòng sửa | lượt 47346425124 chưa xong |
-| 2 | Khoan sâu hai tín hiệu bất thường | `feat/w6-anomaly-drilldown` | `734f3ed5` | đạt sau 2 vòng sửa | lượt 47346431709 chưa xong (câu SQL chưa từng chạy) |
-| 3 | Chặn xoá theo lệnh giữ | `feat/w6-hold-guard-delete-paths` | `413f1d73` | đạt sau 2 vòng sửa | lượt 47347415595 chưa xong |
-| 3 | Bộ đánh giá chatbot (38 ca, mô hình giả) | `test/w6-chatbot-eval-set` | `7a89bafe` | đang duyệt | chưa chạy |
-| 2 | Hồi quy U03–U06 và thử lại phiếu cân | `test/w6-tea-flow-regression` | `7dd9dfea` | đang duyệt | chưa chạy |
-| 4 | DX Journey (sổ lịch sử, luật, hai route) | `feat/w6-dx-journey-backend` | đang viết | chưa | chưa |
-| 4 | Màn hình Action Hub, khung HPDI-Mini / Vitality | `feat/w6-action-hub-screen` | đang viết (Codex) | chưa | chưa |
-| 3 | Sổ yêu cầu của chủ thể dữ liệu | `feat/w6-dsr-request-store` | đang viết | chưa | chưa |
+| 3 | Chatbot từ chối khi không có ngữ cảnh | `fix/w6-chatbot-abstain-no-context` | `592af1b2` | đạt sau 1 vòng sửa | lượt 47341086205 xong: chỉ bước quét bí mật đỏ (báo nhầm đã biết) |
+| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | `2fe7aa8c` | đạt sau 1 vòng sửa | lượt 47343196527 xong: chỉ bước quét bí mật đỏ (báo nhầm đã biết) |
+| 3 | Ghim băm mô hình `general` | `feat/w6-disease-general-pin` | `ac601cc1` | đạt sau 2 vòng sửa | lượt 47343428946 xong: chỉ bước quét bí mật đỏ (báo nhầm đã biết); job `Lint FastAPI` (có bước pytest của `disease-api`) xanh |
+| 1 | Sổ ghi chú nhanh | `feat/w6-notes-store` | `6329003b` | đạt sau 1 vòng sửa | lượt 47344013471 đang chạy |
+| 2 | Nhật ký lượt bị từ chối | `feat/w6-rejection-audit` | `f11dc62e` | đạt sau 1 vòng sửa | lượt 47344286180 đang chạy |
+| 1 | My Work: liên kết nguồn, lý do giao lại, kết quả | `feat/w6-mywork-evidence` | `be9e4e0c` | đạt sau 2 vòng sửa | lượt 47346477835 xếp hàng |
+| 4 | Action Hub (đọc) | `feat/w6-action-hub-read` | `29f902f9` | đạt sau 2 vòng sửa | lượt 47346425124 xếp hàng |
+| 2 | Khoan sâu hai tín hiệu bất thường | `feat/w6-anomaly-drilldown` | `734f3ed5` | đạt sau 2 vòng sửa | lượt 47346431709 xếp hàng (câu SQL chưa từng chạy) |
+| 3 | Chặn xoá theo lệnh giữ | `feat/w6-hold-guard-delete-paths` | `413f1d73` | đạt sau 2 vòng sửa | lượt 47347415595 xếp hàng |
+| 3 | Bộ đánh giá chatbot (38 ca, mô hình giả) | `test/w6-chatbot-eval-set` | `5dd65aa4` | đạt sau 1 vòng sửa và hai chỗ sửa câu chữ | lượt 47348740795 xếp hàng |
+| 2 | Hồi quy U03–U06 và thử lại phiếu cân | `test/w6-tea-flow-regression` | `ca3a9a58` | đạt sau 1 vòng sửa | lượt 47349028188 xếp hàng |
+| 3 | Sổ yêu cầu của chủ thể dữ liệu | `feat/w6-dsr-request-store` | `5346ccf8` | đạt sau 1 vòng sửa | lượt 47351172326 xếp hàng (migration và bộ kiểm bố cục cơ sở dữ liệu chưa từng chạy) |
+| 4 | DX Journey (sổ lịch sử, luật, hai route) | `feat/w6-dx-journey-backend` | `d49dd9a2` | đạt sau 2 vòng sửa | lượt 47351772542 xếp hàng (migration và bộ Postgres chưa từng chạy) |
+| 4 | Màn hình Action Hub, khung HPDI-Mini / Vitality (Codex) | `feat/w6-action-hub-screen` | `006857fc` | đạt sau 2 vòng sửa | lượt 47351542698 xếp hàng; chưa ai nhìn màn hình thật |
+| 1 | Hàng đợi chăm sóc (WP09-03) và luồng U07 | `feat/w6-care-queue-api` | `fff68ba1` | chưa đạt, đang sửa vòng 1 | chưa chạy |
+| 1 | Ghi chú thành việc (WP06-02) | `feat/w6-note-to-task` | đang viết | chưa | chưa |
 
-- Điểm còn mở trong các lát đã đạt (mức nhẹ, chưa sửa): độ dài câu kết quả của việc đếm theo đơn vị UTF-16 (chặt hơn cột); gửi `/stop` lần hai làm mất câu báo lỗi mới; thẻ huỷ liên kết trên web (Telegram, Zalo) chưa hiện câu thông báo giữ dữ liệu; câu trả lời dạng danh sách đánh số của chatbot bị mất số thứ tự (bộ đánh giá phát hiện, chưa sửa).
-- Chưa bắt đầu: ghi chú thành việc, bộ nối lịch, hàng đợi chăm sóc, liên kết SOP, test luồng U07 (làn 1); test hợp đồng tắt plugin U11, nối hành động cho bất thường (làn 2); chặn lời khuyên không an toàn (chờ câu hỏi 9), xuất theo phân loại, bộ test âm P0 (làn 3); các màn hình còn lại: DX Journey, My Work, hàng đợi chăm sóc, khoan sâu bất thường, ghi chú, kiểm a11y/390/tối (làn 4).
-- Thứ tự bắt buộc khi dựng nhánh ứng viên: ghi chú → My Work → DX Journey (cùng thay hai hàm kiểm toán); Action Hub đọc → màn hình; chatbot từ chối → bộ đánh giá; luồng chè + nhật ký từ chối → hồi quy.
-- Chỗ các lát chạm cùng tệp, phải gỡ khi dựng nhánh ứng viên: danh sách công tắc (manifest, tệp env mẫu, compose), dòng export của `scripts/db-integration.sh`, `pack-paths.test.ts`, bảng `telegram/coverage.ts`, các số chốt (`modelsIn('core')`, `moved_tables()`), hai hàm kiểm toán (phán quyết 32).
+- Điểm còn mở trong các lát đã đạt (mức nhẹ, chưa sửa): độ dài câu kết quả của việc đếm theo đơn vị UTF-16 (chặt hơn cột); gửi `/stop` lần hai làm mất câu báo lỗi mới; thẻ huỷ liên kết trên web (Telegram, Zalo) chưa hiện câu thông báo giữ dữ liệu; câu trả lời dạng danh sách đánh số của chatbot bị mất số thứ tự; bộ hồi quy luồng chè khôi phục biến môi trường ngoài khối `finally`.
+- Chưa bắt đầu: bộ nối lịch, liên kết SOP (làn 1); test hợp đồng tắt plugin U11 (chờ câu hỏi 1), nối hành động cho bất thường (làn 2); chặn lời khuyên không an toàn (chờ câu hỏi 9), xuất theo phân loại, bộ test âm P0 (làn 3); các màn hình còn lại: DX Journey, My Work, hàng đợi chăm sóc, khoan sâu bất thường, ghi chú, kiểm a11y/390/tối (làn 4); phần đọc của Action Hub trả tên mục tiêu (phán quyết 38); job CI chụp ảnh màn hình (phán quyết 39).
+- Thứ tự bắt buộc khi dựng nhánh ứng viên: ghi chú → My Work → {DX Journey, ghi chú thành việc} (cùng thay hai hàm kiểm toán hoặc cùng sửa bảng việc); Action Hub đọc → {màn hình, hàng đợi chăm sóc}; chatbot từ chối → bộ đánh giá; luồng chè + nhật ký từ chối → hồi quy; chặn xoá theo lệnh giữ phải vào cùng nhánh ứng viên với sổ yêu cầu (khoá `FOR SHARE` của sổ chỉ có tác dụng khi `placeHold` có khoá của lát kia).
+- Chỗ các lát chạm cùng tệp, phải gỡ khi dựng nhánh ứng viên: danh sách công tắc (manifest, tệp env mẫu, compose), dòng export của `scripts/db-integration.sh`, `pack-paths.test.ts`, bảng `telegram/coverage.ts`, các số chốt (`modelsIn('core')`, `moved_tables()`), danh sách `PARTIAL_INDEX_DROPS`, hai hàm kiểm toán (phán quyết 32).
 - Cần người thật, không làm được bằng mã: UAT U03–U06, U07, U08, U11, U13; thử nghiệm với người dùng chính của WP06-03; chữ ký Growth Gate của WP10-03; số đo độ trễ và chi phí trên mô hình thật.
 
 ## 4. Lỗ hổng đã biết, chưa xử lý
@@ -132,4 +135,5 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 - Chatbot, chế độ hợp tác xã: câu trả lời dạng danh sách đánh số bị mất số thứ tự (nội dung giữ nguyên); chưa sửa.
 - `BulletinView.tsx` dùng cùng nhãn nguồn `'Dữ liệu hệ thống'` cho bản tin; ngoài phạm vi WP20-02, chưa sửa.
 - Các đường xoá đang chạy hôm nay (xoá tin nhắn khi huỷ liên kết, dọn 90 ngày, dọn 7 ngày, xoá nhật ký, xoá thửa, xoá ảnh) chưa hỏi lệnh giữ pháp lý cho tới khi lát của phán quyết 20 được gộp và công tắc được bật.
+- Khoá `FOR SHARE` trên dòng hợp tác xã (sổ yêu cầu của chủ thể dữ liệu, và các đường xoá của lát chặn xoá theo lệnh giữ) có thể gặp khoá chết hiếm với một giao dịch khác ghi một dòng có kiểm toán rồi mới cập nhật `htx_profiles`: Postgres huỷ một bên, người gọi nhận 500 thay vì 409 hoặc 503; không có dữ liệu sai được ghi. Người duyệt phát hiện, chưa sửa.
 - Bộ phân loại của mô-đun xuất dùng tên `RESTRICTED`, phân loại tài liệu dùng `SECRET`; chưa thống nhất.
