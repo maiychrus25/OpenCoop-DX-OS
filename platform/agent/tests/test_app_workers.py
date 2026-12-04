@@ -224,7 +224,7 @@ def test_an_event_without_a_correlation_id_sends_the_event_id_only():
     dispatch_event_workers(gateway, [threshold_event(9)], gateway.apps)
 
     assert gateway.runs[0]["source_event_id"] == "9"
-    assert gateway.runs[0].get("correlation_id") is None
+    assert "correlation_id" not in gateway.runs[0]
 
 
 def test_a_run_of_a_scheduled_pass_sends_no_event_ids():
@@ -233,7 +233,7 @@ def test_a_run_of_a_scheduled_pass_sends_no_event_ids():
     run_app_workers(gateway, NOW, {})
 
     assert gateway.runs and gateway.runs[0]["trigger"] == "schedule"
-    assert gateway.runs[0].get("source_event_id") is None and gateway.runs[0].get("correlation_id") is None
+    assert "source_event_id" not in gateway.runs[0] and "correlation_id" not in gateway.runs[0]
 
 
 def test_a_threshold_event_goes_only_to_the_app_that_declares_the_asset_kind():
