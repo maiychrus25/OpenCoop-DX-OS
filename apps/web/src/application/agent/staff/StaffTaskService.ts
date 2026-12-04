@@ -374,7 +374,7 @@ function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
  * `staff.task.create` from the accountant (404), so the accountant gets neither.
  */
 function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['source_ref'] {
-  // A task made from a quick note: no notes page exists yet, and the proposal that made it is the owner's own bookkeeping, so there is no link.
+  // A task made from a quick note: there is no link back to the note yet, and the proposal that made it is the owner's own bookkeeping, so there is no link.
   if (t.sourceKind === NOTE_TASK_SOURCE_KIND) return null
   const encoded = t.subjectId ? encodeURIComponent(t.subjectId) : null
   if (role !== 'officer') {

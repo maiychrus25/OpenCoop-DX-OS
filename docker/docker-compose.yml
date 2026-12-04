@@ -216,7 +216,7 @@ services:
       DXOS_CARE_TICKETS: ${DXOS_CARE_TICKETS:-}
       # Personal quick notes (WP06-02): the four /api/workspace/notes routes. Off unless "1" or "true": they answer 404.
       DXOS_QUICK_NOTES: ${DXOS_QUICK_NOTES:-}
-      # DX Journey (WP10-02): the two /api/dx-journey routes. Off unless "1" or "true": they answer 404.
+      # DX Journey (WP10-02): the three /api/dx-journey routes. Off unless "1" or "true": they answer 404.
       DXOS_DX_JOURNEY: ${DXOS_DX_JOURNEY:-}
       # Action Hub (WP08-02): GET /api/action-hub, the role home read. Off unless "1" or "true": the route answers 404.
       DXOS_ACTION_HUB: ${DXOS_ACTION_HUB:-}
