@@ -377,7 +377,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
   }
 
   private async heldCodesWhenEnabled(): Promise<string[]> {
-    return isDataLifecycleEnabled() ? [...(await heldHtxCodes(prisma))] : []
+    return isDataLifecycleEnabled() ? Array.from(await heldHtxCodes(prisma)) : []
   }
 
   async countHeldMessagesForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
