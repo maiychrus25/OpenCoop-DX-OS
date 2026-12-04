@@ -45,7 +45,7 @@ describe('ActionHubPanel, whole-screen states', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Chưa tải được việc cần làm trước')
     readyWith(hub())
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
-    expect(await screen.findByRole('link', { name: 'Bắt đầu' })).toBeInTheDocument()
+    expect((await screen.findAllByRole('link', { name: 'Bắt đầu' }))[0]).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
@@ -151,14 +151,16 @@ describe('ActionHubPanel, the blocks', () => {
 
 describe('ActionHubPanel, the KPI cards', () => {
   test('a null value says so and never shows 0; the kind, decision, owner, time and link show', async () => {
-    readyWith(hub({ role: 'manager', kpis: [kpi({ id: 'a', value: null, dataStatus: 'insufficient_evidence', kind: 'leading', ownerRoleVi: null }), kpi({ id: 'b', value: '1235000', unit: 'VND', kind: 'lagging' })] }))
+    readyWith(hub({ role: 'manager', kpis: [kpi({ id: 'a', value: null, dataStatus: 'insufficient_evidence', kind: 'leading', ownerRoleVi: null }), kpi({ id: 'b', value: '1235000', unit: 'VND', kind: 'lagging', decisionVi: 'Cần chuẩn bị bao nhiêu tiền?', ownerRoleVi: 'Kế toán' })] }))
     render(<ActionHubPanel />)
     expect(await screen.findByText('Chưa có số liệu')).toBeInTheDocument()
     expect(screen.getByText('Chỉ số dẫn dắt')).toBeInTheDocument()
     expect(screen.getByText('Chỉ số kết quả')).toBeInTheDocument()
-    expect(screen.getByText('1.235.000 VND')).toBeInTheDocument()
+    expect(screen.getByText('1.235.000')).toBeInTheDocument()
+    expect(screen.getByText('VND')).toBeInTheDocument()
     expect(screen.getByText('Hôm nay thu mua nhiều hay ít hơn hôm qua?')).toBeInTheDocument()
-    expect(screen.getByText('Người phụ trách thu mua')).toBeInTheDocument()
+    expect(screen.getByText('Người chịu trách nhiệm: Kế toán')).toBeInTheDocument()
+    expect(screen.getAllByText(/^Người chịu trách nhiệm/)).toHaveLength(1)
     expect(screen.getAllByText(/^Cập nhật: \d{2}\/\d{2}\/\d{4}/)[0]).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: /Xem chi tiết/ })[0]).toHaveAttribute('href', '/manager/leaf-tickets')
   })
@@ -174,7 +176,7 @@ describe('ActionHubPanel, the KPI cards', () => {
   test('the officer answer has no money item and the screen adds none', async () => {
     readyWith(hub({ role: 'officer', kpis: [] }))
     const { container } = render(<ActionHubPanel />)
-    await screen.findByText('Gọi lại khách hỏi giá')
+    await screen.findAllByText('Gọi lại khách hỏi giá')
     expect(screen.queryByRole('heading', { name: 'Chỉ số chính' })).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/VND|đồng/)
   })
