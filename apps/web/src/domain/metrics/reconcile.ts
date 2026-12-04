@@ -26,6 +26,10 @@ export interface ReconcileRow {
   note: string | null
   state: MetricState
   data_status: DataProvenance
+  /** Only on the stored lines of the report: when the figure is as of, when it was read from the source, and its quality (provisional / approximate). */
+  as_of?: string | null
+  read_at?: string | null
+  quality?: Record<string, unknown> | null
 }
 
 const parse = (text: string) => {
@@ -52,7 +56,8 @@ export function reconcileRow(
   oldValue: string | null,
   reading: { state: MetricState; value: string | null; data_status: DataProvenance; detail: Record<string, unknown> | null },
   note: string | null = null,
+  stored?: { as_of: string | null; read_at: string | null; quality: Record<string, unknown> | null },
 ): ReconcileRow {
   const difference = comparison === 'independent' && oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
-  return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, note, state: reading.state, data_status: reading.data_status }
+  return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, note, state: reading.state, data_status: reading.data_status, ...(stored ?? {}) }
 }

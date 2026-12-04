@@ -3,6 +3,7 @@
 
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { reconcileRow, type ReconcileRow } from '@/domain/metrics/reconcile'
+import { ratioOf } from '@/domain/metrics/formulas'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import type { DirectorBoard } from '@/domain/board/views'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
@@ -32,6 +33,8 @@ export interface PeriodScreens {
   settlementTotalVnd(periodId: string): Promise<string | null>
   /** The purchases total of the season report for the days of the period (kg to one decimal, whole dong). */
   purchasesTotal(from: string, to: string): Promise<{ net_kg: string; amount_vnd: string } | null>
+  /** The HPDI "I" axis figure, pooled over the cooperative: decisions of a person in 30 days to now, and how many were not rejected. */
+  hpdiApproval(): Promise<{ approved: number; decided: number } | null>
 }
 
 export interface StoredComparison {
@@ -48,7 +51,11 @@ const STORED_FOR_PERIOD: { id: string; comparison: 'independent' | 'no_old_figur
   { id: 'settlement.period_total_vnd', comparison: 'independent' },
   { id: 'settlement.close_to_paid_hours', comparison: 'no_old_figure' },
   { id: 'settlement.line_first_pass_rate', comparison: 'no_old_figure' },
+  { id: 'ai.proposal_approval_rate', comparison: 'independent' },
 ]
+
+const PERIOD_TOTAL_NOTE = 'Cả hai phía cộng cùng các dòng đã lưu của kỳ (hai cách cộng), nên chênh lệch bằng 0 chỉ cho thấy hai cách cộng khớp nhau, không phải một kiểm tra độc lập.'
+const APPROVAL_NOTE = 'Hai định nghĩa: HPDI lấy quyết định của người trong 30 ngày đến lúc đọc (gộp cả hợp tác xã); chỉ số v1 lấy 28 ngày kết thúc lúc 00:00 ngày sau kỳ. Chênh lệch là do cửa sổ khác nhau, không phải lỗi.'
 
 /**
  * Input of the dual-run report the product owner reads (PO decision 2026-12-04, item 11): for one cooperative and one
@@ -114,12 +121,16 @@ export class ReconcileMetricsUseCase {
     const to = new Date(vnDayStart(period.date_to).getTime() + DAY_MS)
     // A screen that fails to load is a missing old figure, not a 0 and not a failed report.
     const orNull = <T>(label: string, read: () => Promise<T | null>) => read().catch((error) => { logger.error(`Dual run: the ${label} figure failed`, { error }); return null })
-    const [observations, settlementTotal, purchases] = await Promise.all([
+    const [observations, settlementTotal, purchases, hpdi] = await Promise.all([
       repository.forPeriod(htxProfileId, code, from, to),
       orNull('settlement total', () => screens.settlementTotalVnd(period.period_id)),
       orNull('purchases', () => screens.purchasesTotal(period.date_from, period.date_to)),
+      orNull('HPDI approval', () => screens.hpdiApproval()),
     ])
-    const oldFigure: Record<string, string | null> = { 'leaf.net_kg': purchases?.net_kg ?? null, 'leaf.amount_vnd': purchases?.amount_vnd ?? null, 'settlement.period_total_vnd': settlementTotal }
+    const hpdiRate = hpdi ? ratioOf(hpdi.approved, hpdi.decided) : null
+    const oldFigure: Record<string, string | null> = { 'leaf.net_kg': purchases?.net_kg ?? null, 'leaf.amount_vnd': purchases?.amount_vnd ?? null, 'settlement.period_total_vnd': settlementTotal,
+      'ai.proposal_approval_rate': hpdiRate && hpdiRate.state === 'ok' ? hpdiRate.value : null }
+    const notes: Record<string, string> = { 'settlement.period_total_vnd': PERIOD_TOTAL_NOTE, 'ai.proposal_approval_rate': APPROVAL_NOTE }
     return STORED_FOR_PERIOD.map(({ id, comparison }) => {
       const found = observations.find((o) => o.metric_id === id && o.version === 1)
       const old = comparison === 'independent' ? oldFigure[id] : null
@@ -127,7 +138,8 @@ export class ReconcileMetricsUseCase {
         return reconcileRow({ id, version: 1 }, comparison, old, { state: 'missing', value: null, data_status: 'insufficient_evidence', detail: null },
           'Chưa có quan sát đã ghi cho kỳ này: chạy bộ ghi quan sát cho đúng các ngày của kỳ trước khi đối soát.')
       }
-      return reconcileRow({ id, version: 1 }, comparison, old, { state: found.state, value: found.value, data_status: found.data_status, detail: found.detail })
+      return reconcileRow({ id, version: 1 }, comparison, old, { state: found.state, value: found.value, data_status: found.data_status, detail: found.detail }, notes[id] ?? null,
+        { as_of: found.as_of.toISOString(), read_at: found.read_at, quality: found.quality })
     })
   }
 }

@@ -48,6 +48,8 @@ describe('ReconcileMetricsUseCase', () => {
     openPayableInputs: async () => ({ closedUnpaidVnd: B(400000), households: [{ leafVnd: B(670000), advancesVnd: B(100000), outstandingVnd: B(30000) }] }),
     periodFacts: async () => null,
     periodsEnding: async () => [],
+    periodsClosedSince: async () => [],
+    agentEnabled: async () => true,
     humanDecisions: async () => ({ decided: 0, approved: 0 }),
     periodLines: jest.fn(async (_h: string, code: string) => (code === 'P1' ? { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: B(700000), paid_vnd: B(300000) } : null)),
   }
@@ -86,32 +88,41 @@ describe('ReconcileMetricsUseCase', () => {
 
   describe('the stored observations of the period against the screens', () => {
     const stored = (metric_id: string, value: string | null, extra: Partial<StoredMetricObservation> = {}): StoredMetricObservation =>
-      ({ metric_id, version: 1, scope_key: 'htx', as_of: NOW, state: value === null ? 'missing' : 'ok', value, data_status: value === null ? 'insufficient_evidence' : 'synthetic', detail: null, ...extra })
+      ({ id: `row-${metric_id}`, metric_id, version: 1, scope_key: 'htx', as_of: NOW, state: value === null ? 'missing' : 'ok', value, data_status: value === null ? 'insufficient_evidence' : 'synthetic', detail: null, quality: null, read_at: null, ...extra })
     const observations = [
-      stored('leaf.net_kg', '62'), // the database keeps no trailing zero of "62.0"
+      stored('leaf.net_kg', '62.0'), // the writer casts the text, so the stored scale is kept: "62.0" is read back as "62.0"
       stored('leaf.amount_vnd', '620000'),
       stored('ticket.void_rate', '0.1429'),
       stored('settlement.period_total_vnd', '700000', { scope_key: 'period:P1' }),
-      stored('settlement.close_to_paid_hours', '15.0', { scope_key: 'period:P1', detail: { p90: '22.2' } }),
+      stored('settlement.close_to_paid_hours', '15.0', { scope_key: 'period:P1', detail: { p90: '22.2' }, as_of: new Date('2026-11-16T03:00:00Z'), read_at: '2026-11-17T01:00:00.000Z', quality: { provisional: true, censored: 1 } }),
+      stored('ai.proposal_approval_rate', '0.6667'), // v1: 4 of 6 decisions of a person in the 28 days
     ]
     const forPeriod = jest.fn(async (..._args: unknown[]) => observations)
     const screens: PeriodScreens = {
       settlementTotalVnd: jest.fn(async () => '700000'),
       purchasesTotal: jest.fn(async () => ({ net_kg: '62.0', amount_vnd: '630000' })),
+      hpdiApproval: jest.fn(async () => ({ approved: 4, decided: 7 })), // legacy HPDI: 4 of 7 in 30 days
     }
-    const withStored = (over: Partial<PeriodScreens> = {}) => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW, { repository: { appendIfAbsent: async () => false, forPeriod }, screens: { ...screens, ...over } })
+    const withStored = (over: Partial<PeriodScreens> = {}) => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW, { repository: { append: async () => ({ added: false as const, stored_hash: '' }), newestFor: async () => null, forPeriod }, screens: { ...screens, ...over } })
 
-    it('lists the seven stored figures with the screen figure where one exists, and the difference of the independent ones', async () => {
+    it('lists the eight stored figures with the screen figure where one exists, and the difference of the independent ones', async () => {
       process.env.DXOS_METRIC_SHADOW = '1'
       const report = await withStored().execute(caller, 'P1', 'synthetic')
       const by = Object.fromEntries(report!.stored.map((r) => [r.metric_id, r]))
-      expect(Object.keys(by)).toEqual(['leaf.net_kg', 'leaf.amount_vnd', 'ticket.void_rate', 'period_closed_on_time_rate', 'settlement.period_total_vnd', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate'])
-      // Same kg at a different scale is a difference of zero; the money differs by 10.000 (old 630.000, stored 620.000).
-      expect(by['leaf.net_kg']).toMatchObject({ comparison: 'independent', old_value: '62.0', new_value: '62', difference: '0.0', data_status: 'synthetic' })
+      expect(Object.keys(by)).toEqual(['leaf.net_kg', 'leaf.amount_vnd', 'ticket.void_rate', 'period_closed_on_time_rate', 'settlement.period_total_vnd', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'ai.proposal_approval_rate'])
+      // The same kg is a difference of zero; the money differs by 10.000 (old 630.000, stored 620.000).
+      expect(by['leaf.net_kg']).toMatchObject({ comparison: 'independent', old_value: '62.0', new_value: '62.0', difference: '0.0', data_status: 'synthetic' })
       expect(by['leaf.amount_vnd']).toMatchObject({ comparison: 'independent', old_value: '630000', new_value: '620000', difference: '10000' })
       expect(by['settlement.period_total_vnd']).toMatchObject({ comparison: 'independent', old_value: '700000', new_value: '700000', difference: '0' })
       for (const id of ['ticket.void_rate', 'settlement.close_to_paid_hours']) expect(by[id]).toMatchObject({ comparison: 'no_old_figure', old_value: null, difference: null })
       expect(by['settlement.close_to_paid_hours']).toMatchObject({ new_value: '15.0', detail: { p90: '22.2' } })
+      // Each stored line says as of when it is, when it was read, and how good it is.
+      expect(by['settlement.close_to_paid_hours']).toMatchObject({ as_of: '2026-11-16T03:00:00.000Z', read_at: '2026-11-17T01:00:00.000Z', quality: { provisional: true, censored: 1 } })
+      // Two aggregations of the same stored rows: said so, so that a difference of 0 is not read as an independent check.
+      expect(by['settlement.period_total_vnd'].note).toMatch(/cùng các dòng đã lưu/)
+      // The approval rate: v1 (4 of 6) against the HPDI figure (4 of 7) is a difference, and the note names the two definitions.
+      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'independent', old_value: '0.5714', new_value: '0.6667', difference: '-0.0953' })
+      expect(by['ai.proposal_approval_rate'].note).toMatch(/30 ngày.*28 ngày/)
       // The first call asks for the period of this cooperative, by its code and exactly its days: 2026-11-01 00:00 VN to 2026-11-11 00:00 VN.
       expect(forPeriod).toHaveBeenCalledWith('htx-1', 'P1', new Date('2026-10-31T17:00:00Z'), new Date('2026-11-10T17:00:00Z'))
       expect(screens.settlementTotalVnd).toHaveBeenCalledWith('p-1')

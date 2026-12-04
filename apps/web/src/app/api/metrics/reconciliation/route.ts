@@ -18,8 +18,12 @@ import { PrismaMetricObservationRepository } from '@/infrastructure/db/metrics/P
 import { PrismaBoardSource } from '@/infrastructure/db/board/PrismaBoardSource'
 import { PrismaSettlementRepository } from '@/infrastructure/db/ledger/PrismaSettlementRepository'
 import { PrismaReportSource } from '@/infrastructure/db/report/PrismaReportSource'
+import { PrismaHpdiSource } from '@/infrastructure/db/hpdi/PrismaHpdiSource'
 
 export const dynamic = 'force-dynamic'
+
+/** A period code is a short label; a longer value cannot name a period and is refused before any query. */
+const MAX_PERIOD_CODE_LENGTH = 64
 
 /**
  * Shadow only (DXOS_METRIC_SHADOW): the dual-run report of one closed settlement period, as JSON for a person to read. It reads;
@@ -34,6 +38,7 @@ async function report(request: Request) {
   const period = params.get('period')
   const dataStatus = params.get('data_status')
   if (!period) throw new ValidationError('Cần mã kỳ quyết toán (period).', 'METRIC_PERIOD_REQUIRED')
+  if (period.length > MAX_PERIOD_CODE_LENGTH) throw new ValidationError('Mã kỳ quyết toán quá dài.')
   if (!isDataProvenance(dataStatus)) throw new ValidationError('Cần nêu dữ liệu là thật, tổng hợp hay chưa đủ bằng chứng.', 'METRIC_PROVENANCE_REQUIRED')
 
   const source = new PrismaMetricSource()
@@ -42,6 +47,10 @@ async function report(request: Request) {
     purchasesTotal: async (from, to) => {
       const total = (await new SeasonReportUseCase(new PrismaReportSource()).read(tenant.htxProfileId, from, to)).purchases?.total
       return total ? { net_kg: total.net_kg.toFixed(1), amount_vnd: total.amount_vnd } : null
+    },
+    hpdiApproval: async () => {
+      const raw = await new PrismaHpdiSource().load(tenant.htxProfileId, tenant.htxCode, new Date())
+      return { approved: raw.proposalsApproved30d, decided: raw.proposalsDecided30d }
     },
   }
   const useCase = new ReconcileMetricsUseCase(new MetricReader(source), source, new DirectorBoardUseCase(new PrismaBoardSource()), () => new Date(), { repository: new PrismaMetricObservationRepository(), screens })
