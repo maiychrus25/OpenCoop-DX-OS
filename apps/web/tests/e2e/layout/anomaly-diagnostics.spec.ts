@@ -38,9 +38,15 @@ const VIEWPORTS = [
 ]
 const SCHEMES = ['light', 'dark'] as const
 
-async function openScreen(page: Page) {
+const PEOPLE = { owner_role: 'accountant', assignees: [{ ref: 'u-1', name: 'Nguyễn Thị Lan' }, { ref: 'u-2', name: 'Trần Văn Mai' }] }
+const TASK = { proposal_status: 'executed', task: { id: 't-1', status: 'open', href: '/manager/tasks', assignee_name: 'Nguyễn Thị Lan' } }
+
+// Every path the page can call is routed: GET, /assignees and /actions. Later routes win, so the specific ones follow the general one.
+async function openScreen(page: Page, action: unknown = null) {
   await mockSessionCookie(page, 'manager')
-  await page.route('**/api/anomaly/drilldown**', (route) => route.fulfill({ json: { data: DRILLDOWN } }))
+  await page.route('**/api/anomaly/drilldown**', (route) => route.fulfill({ json: { data: { ...DRILLDOWN, action } } }))
+  await page.route('**/api/anomaly/drilldown/assignees**', (route) => route.fulfill({ json: { data: PEOPLE } }))
+  await page.route('**/api/anomaly/drilldown/actions', (route) => route.fulfill({ status: 200, json: { data: { hypothesis_id: DRILLDOWN.hypothesis_id, proposal: { id: 'p-1', status: 'executed' }, task: null } } }))
   await page.goto('/manager/diagnostics')
   await expect(page.getByRole('heading', { name: 'Phân tích chẩn đoán', level: 1 })).toBeVisible()
 }
@@ -56,6 +62,35 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: 'Tỷ lệ hủy phiếu cân', level: 2 })).toBeVisible()
         await expect(page.getByText('7,5%')).toBeVisible()
         await shootLayout(page, 'anomaly-diagnostics', 'result')
+        await expectNoOverflow(page)
+      })
+
+      test('the verification form fits the page and its controls are touchable', async ({ page }) => {
+        await openScreen(page)
+        await page.getByRole('button', { name: 'Xem' }).click()
+        await page.getByRole('button', { name: 'Mở việc kiểm chứng' }).click()
+        const select = page.getByLabel('Người phụ trách')
+        await expect(select).toBeVisible()
+        const submit = page.getByRole('button', { name: 'Giao việc' })
+        const cancel = page.getByRole('button', { name: 'Hủy' })
+        for (const control of [select, page.getByLabel('Hạn hoàn thành'), submit, cancel]) {
+          const box = await control.boundingBox()
+          expect(box).not.toBeNull()
+          expect(box!.x).toBeGreaterThanOrEqual(0)
+          expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.size.width)
+        }
+        for (const control of [select, submit, cancel]) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        await shootLayout(page, 'anomaly-verify', 'form')
+        await expectNoOverflow(page)
+      })
+
+      test('a task that already exists is shown without a form and fits the page', async ({ page }) => {
+        await openScreen(page, TASK)
+        await page.getByRole('button', { name: 'Xem' }).click()
+        await expect(page.getByText('Đã có việc kiểm chứng cho kỳ này.')).toBeVisible()
+        await expect(page.getByText('Người phụ trách: Nguyễn Thị Lan')).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Mở Việc của tôi' })).toBeVisible()
+        await shootLayout(page, 'anomaly-verify', 'task')
         await expectNoOverflow(page)
       })
 
