@@ -32,7 +32,7 @@ export interface MetricSource {
   agentEnabled(htxProfileId: string): Promise<boolean>
   /** Proposals a person decided in [from, to) (the end is not included), and how many of them were not rejected; autopilot and the human-request kinds are not counted. */
   humanDecisions(htxProfileId: string, from: Date, to: Date): Promise<{ decided: number; approved: number }>
-  /** Same set as `humanDecisions` and only proposals the agent made (`origin = 'agent'`): what a person asked for is never an AI proposal. */
+  /** Same set as `humanDecisions` and only proposals the agent made (the agent origin): what a person asked for is never an AI proposal. */
   agentDecisions(htxProfileId: string, from: Date, to: Date): Promise<{ decided: number; approved: number }>
   /** Agent proposals that reached execution in [from, to): `run` counts every one that ran, failed, went stale, expired or is waiting for its bookkeeping; `ok` only `executed_ok`. */
   agentExecutions(htxProfileId: string, from: Date, to: Date): Promise<{ run: number; ok: number }>

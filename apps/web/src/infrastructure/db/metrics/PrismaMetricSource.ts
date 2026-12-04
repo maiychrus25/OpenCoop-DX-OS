@@ -143,7 +143,7 @@ export class PrismaMetricSource implements MetricSource {
   async agentDecisions(htxProfileId: string, from: Date, to: Date) {
     const htxCode = await this.htxCode(htxProfileId)
     if (!htxCode) return { decided: 0, approved: 0 }
-    // `humanDecisions` plus `origin = 'agent'`: an assistant or MCP draft (`origin = 'user'`) is a person's request, not an AI proposal.
+    // `humanDecisions` restricted to the agent origin: an assistant or MCP draft (the user origin) is a person's request, not an AI proposal.
     const rows = await prisma.$queryRaw<{ decided: number; approved: number }[]>`
       SELECT count(*)::int AS decided, count(*) FILTER (WHERE status <> 'rejected')::int AS approved
       FROM platform.agent_proposals
