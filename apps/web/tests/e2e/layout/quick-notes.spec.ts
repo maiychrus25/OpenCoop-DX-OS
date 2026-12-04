@@ -60,8 +60,8 @@ for (const viewport of viewports) {
       await page.goto('/manager/notes')
       await expect(page.getByRole('heading', { name: 'Ghi chú nhanh' })).toBeVisible()
       await expect(page.getByText('Hỏi giá phân bón của đại lý ở Bảo Lộc')).toBeVisible()
-      await expectNoOverflow(page)
       await shootLayout(page, 'quick-notes', 'list')
+      await expectNoOverflow(page)
 
       // Keyboard only: Tab walks to the box, typing fills it, Ctrl+Enter saves, and the box is empty afterwards.
       const box = page.getByLabel('Ghi chú mới')
@@ -88,8 +88,8 @@ for (const viewport of viewports) {
       await page.keyboard.type('Đã có báo giá')
       await page.keyboard.press('Shift+Tab')
       await expect(dialog.getByLabel('Xong khi')).not.toBeFocused()
-      await expectNoOverflow(page)
       await shootLayout(page, 'quick-notes', 'to-task-dialog')
+      await expectNoOverflow(page)
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()
       await expect(opener).toBeFocused()

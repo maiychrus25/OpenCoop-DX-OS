@@ -71,8 +71,8 @@ for (const { name, viewport } of VIEWPORTS) {
       await page.goto('/manager/care-queue')
       await expect(page.getByRole('heading', { name: 'Phiếu chăm sóc', level: 1 })).toBeVisible()
       await expect(page.getByText('Khách #a1')).toBeVisible()
-      await expectNoOverflow(page)
       await shootLayout(page, 'care-queue', 'queue')
+      await expectNoOverflow(page)
       await context.close()
     })
   }

@@ -213,7 +213,8 @@ jobs:
   wave6-layout-screens:
     name: Wave 6 Layout Screens
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Install Chromium took 10 to 12 minutes on two runs on 2026-12-04, a red run retries each failing test twice, and a job cancelled by the timeout uploads no failure traces.
+    timeout-minutes: 45
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
     env:

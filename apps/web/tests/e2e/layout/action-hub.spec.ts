@@ -47,6 +47,7 @@ for (const size of sizes) {
 
       await expect(page.getByRole('heading', { name: 'Việc cần làm trước' })).toBeVisible()
       await expect(page.getByRole('alert').filter({ hasText: 'Chưa tải được mục này.' })).toBeVisible()
+      await shootLayout(page, 'action-hub', 'board')
       await expectNoOverflow(page)
 
       const firstTop = page.getByRole('list', { name: 'Danh sách việc ưu tiên' }).getByRole('link').first()
@@ -62,7 +63,6 @@ for (const size of sizes) {
       }
       expect(reached).toBe(true)
 
-      await shootLayout(page, 'action-hub', 'board')
       await context.close()
     })
   }

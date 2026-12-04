@@ -43,8 +43,8 @@ for (const viewport of viewports) {
       await expect(heading).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Quá hạn' })).toBeVisible()
       await expect(page.getByText('Gọi lại hộ chè Tuyết Mai', { exact: false })).toBeVisible()
-      await expectNoOverflow(page)
       await shootLayout(page, 'schedule-agenda', 'agenda')
+      await expectNoOverflow(page)
     })
   }
 }
