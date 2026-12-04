@@ -23,13 +23,13 @@ export function ReassignDialog({ task, onClose, onSubmit }: { task: StaffTaskIte
 
   useEffect(() => {
     let active = true
-    fetchJson<{ assignees: AssigneeOption[] }>('/api/staff-tasks/assignees')
+    fetchJson<{ assignees: AssigneeOption[] }>(`/api/staff-tasks/assignees?task_id=${encodeURIComponent(task.id)}`)
       .then((body) => active && setOptions(body.assignees.filter((a) => a.ref !== task.assignee_ref)))
       .catch(() => active && setLoadError(true))
     return () => {
       active = false
     }
-  }, [task.assignee_ref])
+  }, [task.id, task.assignee_ref])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -46,6 +46,7 @@ export function ReassignDialog({ task, onClose, onSubmit }: { task: StaffTaskIte
       <form className={styles.dialog} onSubmit={submit}>
         <p className={styles.hint}>{task.title_vi}</p>
         <p className={styles.hint}>Chỉ giao lại cho cán bộ có tài khoản web.</p>
+        {task.submitted_at && <p className={styles.warn}>Việc này đã nộp kết quả. Giao lại sẽ xoá phần đã nộp kết quả, người nhận cần nộp lại.</p>}
         {loadError && <p role="alert" className={styles.error}>{ASSIGNEES_FAILED}</p>}
         {!loadError && options === null && <p role="status" className={styles.hint}>Đang tải danh sách...</p>}
         {options && (
