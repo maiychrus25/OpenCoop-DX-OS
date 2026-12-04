@@ -128,6 +128,25 @@ maybe('metric registry contract on a real Postgres', () => {
     })
   })
 
+  describe('C3: the spelling of kg and VND through the real source', () => {
+    it('kg keeps one decimal and VND is a whole-dong string, from real tickets summed by the real source', async () => {
+      const { MetricReader } = require('@/application/metrics/MetricReader')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const grade = await prisma.leafGrade.create({ data: { htx_profile_id: htx, name: 'Búp 1', sort_order: 1 } })
+      const hh = await prisma.household.create({ data: { name: 'Hộ C3', phone: `0${run.slice(-9)}`, htx_profile_id: htx } })
+      const parcel = await prisma.parcel.create({ data: { parcel_code: `P-C3-${run}`, household_id: hh.id, crop_type: 'Chè', area_ha: 1, status: 'TENDING' } })
+      const ticket = (n: string, net: string, amount: number) => prisma.freshLeafTicket.create({ data: { htx_profile_id: htx, ticket_no: `${n}-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: at('2026-12-20T03:00:00Z'), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 1, amount_vnd: BigInt(amount), status: 'VALID', created_by_id: 'u1' } })
+      await ticket('c3a', '7.0', 70000)
+      await ticket('c3b', '3.0', 1805000)
+      const reader = new MetricReader(new PrismaMetricSource())
+      const day = { from: '2026-12-20', to: '2026-12-20' }
+      const kg = await reader.read({ htxProfileId: htx, role: 'manager' }, 'leaf.net_kg', 1, 'htx', day, at('2026-12-20T17:00:00Z'), 'synthetic')
+      const vnd = await reader.read({ htxProfileId: htx, role: 'manager' }, 'leaf.amount_vnd', 1, 'htx', day, at('2026-12-20T17:00:00Z'), 'synthetic')
+      expect(kg.value).toBe('10.0') // 7.0 + 3.0: the trailing zero is spelled
+      expect(vnd.value).toBe('1875000')
+    })
+  })
+
   describe('C7: the method version is locked in the table', () => {
     it('an observation for a version nobody defined is refused (the foreign key) and nothing is written', async () => {
       const count = async () => Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>('SELECT count(*) AS n FROM core.metric_observations WHERE htx_profile_id = $1', htx))[0].n)
@@ -136,10 +155,12 @@ maybe('metric registry contract on a real Postgres', () => {
       expect(await count()).toBe(before)
     })
 
-    it('a v2 row never replaces a v1 row: both stay, each under its own key, neither names the other (rolled back here)', async () => {
+    it('a v2 row sits beside a v1 row under its own key, and the v1 row is left as it was (rolled back here)', async () => {
       class Done extends Error {}
       const scope = `c7:both-${run}`
       await expect(prisma.$transaction(async (tx) => {
+        // Raw inserts, not the writer: a real v2 definition cannot be removed afterwards (the table is append-only) and would break the catalog
+        // equality of metrics-postgres, so the writer's own version filter (a v2 write never supersedes a v1 row) is covered there, not here.
         // A second definition is an INSERT (a definition never changes); the guard refuses only UPDATE and DELETE.
         await tx.$executeRawUnsafe(`INSERT INTO core.metric_definitions (metric_id, version, status, unit, window_kind, aggregation, formula_ref, source, owner_role, min_coverage, applicability, change_note, valid_from)
           SELECT metric_id, 2, 'active', unit, window_kind, aggregation, formula_ref, source, owner_role, min_coverage, applicability, 'contract test', valid_from FROM core.metric_definitions WHERE metric_id = 'leaf.net_kg' AND version = 1`)
