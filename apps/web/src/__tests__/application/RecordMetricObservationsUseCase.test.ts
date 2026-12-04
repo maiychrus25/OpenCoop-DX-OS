@@ -35,7 +35,7 @@ function source(over: Partial<MetricSource> = {}): MetricSource & { reads: strin
     closedUnpaidVnd: seen('closedUnpaidVnd', big(1000000)),
     openPayableInputs: seen('openPayableInputs', { closedUnpaidVnd: big(1000000), households: [{ leafVnd: big(300000), advancesVnd: big(0), outstandingVnd: big(0) }] }),
     periodLines: seen('periodLines', { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-15', total_vnd: big(1800000), paid_vnd: big(800000) }),
-    periodFacts: seen('periodFacts', { status: 'CLOSED' as const, closed_at: CLOSED_AT, lines: [line(PAID_AT, 500000), line(null)] }),
+    periodFacts: seen('periodFacts', { status: 'CLOSED' as const, closed_at: CLOSED_AT, next_period_closed: true, lines: [line(PAID_AT, 500000), line(null)] }),
     periodsEnding: seen('periodsEnding', [closing]),
     periodsClosedSince: seen('periodsClosedSince', [closing]),
     agentEnabled: seen('agentEnabled', true),
@@ -224,7 +224,7 @@ describe('RecordMetricObservationsUseCase', () => {
     // One line is still unpaid, so the figure is provisional.
     expect(first[0].quality).toMatchObject({ provisional: true })
     const firstSnapshot = JSON.stringify(first[0])
-    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, lines: [line(PAID_AT, 500000), line(new Date('2026-11-18T03:00:00Z'))] })
+    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, next_period_closed: true, lines: [line(PAID_AT, 500000), line(new Date('2026-11-18T03:00:00Z'))] })
     clock.now = new Date('2026-11-19T05:00:00Z')
     const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     const paid = find(rows, 'settlement.close_to_paid_hours', 'period:P1')
@@ -247,6 +247,17 @@ describe('RecordMetricObservationsUseCase', () => {
     await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     // The four settlement figures of period P1 go through it; the others use the plain append of the unique key.
     expect(superseding.mock.calls.map(([row]) => row.metric_id).sort()).toEqual(['northstar.settlement_line_ok_rate', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
+  })
+
+  it('marks a first-pass rate provisional while condition (c) is open (no later period closed), even when every line is paid', async () => {
+    const paid = (next: boolean) => ({ periodFacts: async () => ({ status: 'CLOSED' as const, closed_at: CLOSED_AT, next_period_closed: next, lines: [line(PAID_AT, 500000), line(PAID_AT)] }) })
+    const open = build(paid(false), FRESH)
+    await open.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(find(open.rows, 'settlement.line_first_pass_rate')[0].quality).toMatchObject({ provisional: true, adjustments_open: true })
+    expect(find(open.rows, 'settlement.close_to_paid_hours')[0].quality).not.toHaveProperty('provisional') // all lines paid: nothing censored
+    const closed = build(paid(true), FRESH)
+    await closed.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(find(closed.rows, 'settlement.line_first_pass_rate')[0].quality).not.toHaveProperty('provisional')
   })
 
   it('incident: the same key with other figures that no supersession explains is not written, and is listed with both hashes and warned', async () => {

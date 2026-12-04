@@ -607,7 +607,7 @@ maybe('metric registry on a real Postgres', () => {
       expect(by['settlement.close_to_paid_hours'].read_at).toEqual(expect.any(String))
       // The approval rate: v1 reads 3 of 4 decisions of a person in 28 days to the end of the period; HPDI reads 30 days to now (2026-11-28),
       // where it counts 2 of 4 (the 2026-12-01 rejection has no upper bound there). Two definitions: a difference, not an error.
-      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'independent', old_value: '0.5000', new_value: '0.7500', difference: '-0.2500', state: 'ok' })
+      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'different_window', old_value: '0.5000', new_value: '0.7500', difference: '-0.2500', state: 'ok' })
       expect(by['ai.proposal_approval_rate'].note).toMatch(/30 ngày.*28 ngày/)
       // The report of another cooperative's period is not found, and the Dashboard still gives what it gave before.
       await expect(withFlag(() => useCase.execute(caller(B.htx), A.period, 'synthetic'))).rejects.toBeInstanceOf(errors.NotFoundError)

@@ -44,5 +44,7 @@ export interface PeriodClosing {
 export interface PeriodFacts {
   status: 'DRAFT' | 'CLOSED'
   closed_at: Date | null
+  /** Whether a later period of the cooperative is closed: until then an ADJUSTMENT after this closing still counts against condition (c). */
+  next_period_closed: boolean
   lines: { leaf_net_kg: string; payable_vnd: bigint; paid_at: Date | null; voided_in_window: boolean; adjusted_after_close: boolean }[]
 }

@@ -28,7 +28,7 @@ function fakeSource(over: Partial<MetricSource> = {}): MetricSource & { calls: s
       ],
     }),
     periodLines: note('periodLines', { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: big(1800000), paid_vnd: big(800000) }),
-    periodFacts: note('periodFacts', { status: 'CLOSED' as const, closed_at: new Date('2026-11-16T03:00:00Z'), lines: [] as PeriodFacts['lines'] }),
+    periodFacts: note('periodFacts', { status: 'CLOSED' as const, closed_at: new Date('2026-11-16T03:00:00Z'), next_period_closed: true, lines: [] as PeriodFacts['lines'] }),
     periodsEnding: note('periodsEnding', [] as PeriodClosing[]),
     periodsClosedSince: note('periodsClosedSince', [] as PeriodClosing[]),
     agentEnabled: note('agentEnabled', true),
@@ -84,23 +84,29 @@ describe('MetricReader', () => {
     const read = (source: MetricSource, role: MetricRole, id: string, scope: string, period: { from: string; to: string } | null = null) => new MetricReader(source).read(as(role), id, 1, scope, period, AS_OF, 'synthetic')
 
     it('settlement.close_to_paid_hours gives the median in hours with the p90, the paid count and the censored lines', async () => {
-      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line(), line({ paid_at: new Date('2026-11-16T09:00:00Z') }), line({ paid_at: null })] }) })
+      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: true, lines: [line(), line({ paid_at: new Date('2026-11-16T09:00:00Z') }), line({ paid_at: null })] }) })
       expect(await read(source, 'accountant', 'settlement.close_to_paid_hours', 'period:P1')).toMatchObject({ state: 'ok', value: '15.0', detail: { p90: '22.2' }, quality: { paid_lines: 2, censored: 1 }, data_status: 'synthetic' })
     })
 
     it('settlement.close_to_paid_hours and line_first_pass_rate are missing for a draft period and for one with nothing paid or no leaf', async () => {
-      const draft = fakeSource({ periodFacts: async () => ({ status: 'DRAFT', closed_at: null, lines: [line()] }) })
+      const draft = fakeSource({ periodFacts: async () => ({ status: 'DRAFT', closed_at: null, next_period_closed: false, lines: [line()] }) })
       for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate']) {
         expect(await read(draft, 'manager', id, 'period:P2')).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence' })
       }
-      const unpaid = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line({ paid_at: null })] }) })
+      const unpaid = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: true, lines: [line({ paid_at: null })] }) })
       expect(await read(unpaid, 'manager', 'settlement.close_to_paid_hours', 'period:P1')).toMatchObject({ state: 'missing', value: null, quality: { censored: 1 } })
-      const noLeaf = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line({ leaf_net_kg: '0.0' })] }) })
+      const noLeaf = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: true, lines: [line({ leaf_net_kg: '0.0' })] }) })
       expect(await read(noLeaf, 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ state: 'missing', value: null })
     })
 
+    it('settlement.line_first_pass_rate says condition (c) is still open while no later period of the cooperative is closed', async () => {
+      const facts = (next: boolean) => fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: next, lines: [line()] }) })
+      expect(await read(facts(false), 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ quality: { adjustments_open: true } })
+      expect(await read(facts(true), 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ quality: { adjustments_open: false } })
+    })
+
     it('settlement.line_first_pass_rate gives passed over lines with the failed conditions', async () => {
-      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, lines: [line(), line({ voided_in_window: true }), line({ adjusted_after_close: true }), line({ paid_at: null })] }) })
+      const source = fakeSource({ periodFacts: async () => ({ status: 'CLOSED', closed_at: closedAt, next_period_closed: true, lines: [line(), line({ voided_in_window: true }), line({ adjusted_after_close: true }), line({ paid_at: null })] }) })
       expect(await read(source, 'manager', 'settlement.line_first_pass_rate', 'period:P1')).toMatchObject({ state: 'ok', value: '0.2500', numerator: '1', denominator: '4', detail: { failed_by: { b: 1, c: 1, d: 1 }, zero_payable_lines: 0 } })
     })
 

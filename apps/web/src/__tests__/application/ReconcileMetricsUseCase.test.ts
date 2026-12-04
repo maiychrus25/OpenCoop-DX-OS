@@ -121,8 +121,9 @@ describe('ReconcileMetricsUseCase', () => {
       // Two aggregations of the same stored rows: said so, so that a difference of 0 is not read as an independent check.
       expect(by['settlement.period_total_vnd'].note).toMatch(/cùng các dòng đã lưu/)
       // The approval rate: v1 (4 of 6) against the HPDI figure (4 of 7) is a difference, and the note names the two definitions.
-      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'independent', old_value: '0.5714', new_value: '0.6667', difference: '-0.0953' })
+      expect(by['ai.proposal_approval_rate']).toMatchObject({ comparison: 'different_window', old_value: '0.5714', new_value: '0.6667', difference: '-0.0953' })
       expect(by['ai.proposal_approval_rate'].note).toMatch(/30 ngày.*28 ngày/)
+      expect(by['ai.proposal_approval_rate'].note).toMatch(/lúc đọc báo cáo/) // the HPDI side is read at report time, not as of the period end
       // The first call asks for the period of this cooperative, by its code and exactly its days: 2026-11-01 00:00 VN to 2026-11-11 00:00 VN.
       expect(forPeriod).toHaveBeenCalledWith('htx-1', 'P1', new Date('2026-10-31T17:00:00Z'), new Date('2026-11-10T17:00:00Z'))
       expect(screens.settlementTotalVnd).toHaveBeenCalledWith('p-1')

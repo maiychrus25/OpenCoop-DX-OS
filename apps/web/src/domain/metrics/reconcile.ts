@@ -9,7 +9,7 @@ import type { DataProvenance } from '@/domain/shared/data-provenance'
  * `same_source`: both sides run the same query or function, so agreement proves nothing and no difference is given.
  * `no_old_figure`: the Dashboard has no such number.
  */
-export type ReconcileComparison = 'independent' | 'same_source' | 'no_old_figure'
+export type ReconcileComparison = 'independent' | 'different_window' | 'same_source' | 'no_old_figure'
 
 /** One line of the dual-run report: the number the Dashboard shows today, the registry's number, and how far apart they are. */
 export interface ReconcileRow {
@@ -18,7 +18,7 @@ export interface ReconcileRow {
   comparison: ReconcileComparison
   old_value: string | null
   new_value: string | null
-  /** `old_value - new_value`, exact; only an `independent` line with both values has one. */
+  /** `old_value - new_value`, exact; only an `independent` or `different_window` line with both values has one (the second also measures the time position of the two reads). */
   difference: string | null
   /** The parts of the registry's value, so a difference can be attributed. */
   detail: Record<string, unknown> | null
@@ -58,6 +58,6 @@ export function reconcileRow(
   note: string | null = null,
   stored?: { as_of: string | null; read_at: string | null; quality: Record<string, unknown> | null },
 ): ReconcileRow {
-  const difference = comparison === 'independent' && oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
+  const difference = (comparison === 'independent' || comparison === 'different_window') && oldValue !== null && reading.value !== null ? decimalDifference(oldValue, reading.value) : null
   return { metric_id: metric.id, version: metric.version, comparison, old_value: oldValue, new_value: reading.value, difference, detail: reading.detail, note, state: reading.state, data_status: reading.data_status, ...(stored ?? {}) }
 }

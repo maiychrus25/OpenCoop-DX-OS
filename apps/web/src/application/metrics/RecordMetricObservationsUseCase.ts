@@ -164,7 +164,7 @@ export class RecordMetricObservationsUseCase {
         skip(job, 'error')
         continue
       }
-      const provisional = Number(reading.quality.censored ?? 0) > 0 || Number(reading.quality.unpaid_lines ?? 0) > 0
+      const provisional = Number(reading.quality.censored ?? 0) > 0 || Number(reading.quality.unpaid_lines ?? 0) > 0 || reading.quality.adjustments_open === true
       const quality = { ...reading.quality, ...(provisional ? { provisional: true } : {}) }
       // shortcut: the hash covers the figures read, not the ids of the source rows; upgrade when the snapshot must prove its inputs.
       const hash = createHash('sha256').update(JSON.stringify([reading.metric_id, reading.version, reading.scope, reading.value, reading.numerator, reading.denominator, reading.detail, quality])).digest('hex')

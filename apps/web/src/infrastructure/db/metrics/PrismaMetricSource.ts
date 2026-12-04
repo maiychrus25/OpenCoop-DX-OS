@@ -73,7 +73,7 @@ export class PrismaMetricSource implements MetricSource {
       if (!period) return null
       const lines = await tx.memberSettlement.findMany({ where: { period_id: period.id }, select: { id: true, household_id: true, leaf_net_kg: true, payable_vnd: true, paid_at: true } })
       if (period.status !== 'CLOSED' || !period.closed_at) {
-        return { status: period.status, closed_at: period.closed_at, lines: lines.map((l) => ({ leaf_net_kg: l.leaf_net_kg.toString(), payable_vnd: l.payable_vnd, paid_at: l.paid_at, voided_in_window: false, adjusted_after_close: false })) }
+        return { status: period.status, closed_at: period.closed_at, next_period_closed: false, lines: lines.map((l) => ({ leaf_net_kg: l.leaf_net_kg.toString(), payable_vnd: l.payable_vnd, paid_at: l.paid_at, voided_in_window: false, adjusted_after_close: false })) }
       }
       const households = lines.map((l) => l.household_id)
       const dateFrom = dayString(period.date_from)
@@ -95,6 +95,7 @@ export class PrismaMetricSource implements MetricSource {
       return {
         status: period.status,
         closed_at: period.closed_at,
+        next_period_closed: next !== null,
         lines: lines.map((l) => ({ leaf_net_kg: l.leaf_net_kg.toString(), payable_vnd: l.payable_vnd, paid_at: l.paid_at, voided_in_window: voidedIn.has(l.household_id), adjusted_after_close: adjustedIn.has(l.household_id) })),
       }
     })

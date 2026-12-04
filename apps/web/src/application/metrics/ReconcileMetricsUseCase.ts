@@ -43,7 +43,7 @@ export interface StoredComparison {
 }
 
 /** The metrics a writer run stores for a period, and whether a screen shows the same figure today (`independent`) or not (`no_old_figure`). */
-const STORED_FOR_PERIOD: { id: string; comparison: 'independent' | 'no_old_figure' }[] = [
+const STORED_FOR_PERIOD: { id: string; comparison: 'independent' | 'different_window' | 'no_old_figure' }[] = [
   { id: 'leaf.net_kg', comparison: 'independent' },
   { id: 'leaf.amount_vnd', comparison: 'independent' },
   { id: 'ticket.void_rate', comparison: 'no_old_figure' },
@@ -51,11 +51,11 @@ const STORED_FOR_PERIOD: { id: string; comparison: 'independent' | 'no_old_figur
   { id: 'settlement.period_total_vnd', comparison: 'independent' },
   { id: 'settlement.close_to_paid_hours', comparison: 'no_old_figure' },
   { id: 'settlement.line_first_pass_rate', comparison: 'no_old_figure' },
-  { id: 'ai.proposal_approval_rate', comparison: 'independent' },
+  { id: 'ai.proposal_approval_rate', comparison: 'different_window' },
 ]
 
 const PERIOD_TOTAL_NOTE = 'Cả hai phía cộng cùng các dòng đã lưu của kỳ (hai cách cộng), nên chênh lệch bằng 0 chỉ cho thấy hai cách cộng khớp nhau, không phải một kiểm tra độc lập.'
-const APPROVAL_NOTE = 'Hai định nghĩa: HPDI lấy quyết định của người trong 30 ngày đến lúc đọc (gộp cả hợp tác xã); chỉ số v1 lấy 28 ngày kết thúc lúc 00:00 ngày sau kỳ. Chênh lệch là do cửa sổ khác nhau, không phải lỗi.'
+const APPROVAL_NOTE = 'Hai định nghĩa và hai thời điểm: HPDI lấy quyết định của người trong 30 ngày đến lúc đọc báo cáo (gộp cả hợp tác xã); chỉ số v1 lấy 28 ngày kết thúc lúc 00:00 ngày sau kỳ. Phía HPDI được đọc lúc đọc báo cáo, nên chênh lệch đo cả vị trí thời gian lẫn định nghĩa, không phải lỗi.'
 
 /**
  * Input of the dual-run report the product owner reads (PO decision 2026-12-04, item 11): for one cooperative and one
@@ -133,7 +133,7 @@ export class ReconcileMetricsUseCase {
     const notes: Record<string, string> = { 'settlement.period_total_vnd': PERIOD_TOTAL_NOTE, 'ai.proposal_approval_rate': APPROVAL_NOTE }
     return STORED_FOR_PERIOD.map(({ id, comparison }) => {
       const found = observations.find((o) => o.metric_id === id && o.version === 1)
-      const old = comparison === 'independent' ? oldFigure[id] : null
+      const old = comparison === 'no_old_figure' ? null : oldFigure[id]
       if (!found) {
         return reconcileRow({ id, version: 1 }, comparison, old, { state: 'missing', value: null, data_status: 'insufficient_evidence', detail: null },
           'Chưa có quan sát đã ghi cho kỳ này: chạy bộ ghi quan sát cho đúng các ngày của kỳ trước khi đối soát.')

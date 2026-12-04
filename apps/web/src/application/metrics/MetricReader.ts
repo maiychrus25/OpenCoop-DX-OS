@@ -113,7 +113,7 @@ export class MetricReader {
     if (!scope.startsWith('period:') || scope.length === 'period:'.length) throw new ValidationError('Chỉ số này đọc theo phạm vi "period:<mã kỳ>".', 'METRIC_SCOPE_UNSUPPORTED')
     const facts = await this.source.periodFacts(htxProfileId, scope.slice('period:'.length))
     if (!facts) throw new NotFoundError('Kỳ quyết toán không tồn tại.')
-    return { closed: facts.status === 'CLOSED' ? facts.closed_at : null, lines: facts.lines }
+    return { closed: facts.status === 'CLOSED' ? facts.closed_at : null, lines: facts.lines, nextPeriodClosed: facts.next_period_closed }
   }
 
   // Selected by id@version: a future version 2 never computes with the version 1 formula (it falls to the default and refuses).
@@ -166,7 +166,7 @@ export class MetricReader {
         if (!facts.closed) return missing('the period is not closed')
         const pass = firstPass(facts.lines)
         if (pass.ratio.state === 'missing') return missing('no line with leaf in the period')
-        return { state: 'ok', value: pass.ratio.value, numerator: String(pass.passed), denominator: String(pass.lines), detail: { failed_by: pass.failed_by, zero_payable_lines: pass.zero_payable_lines }, quality: { rows: pass.lines, unpaid_lines: facts.lines.filter((l) => l.payable_vnd > BigInt(0) && !l.paid_at).length } }
+        return { state: 'ok', value: pass.ratio.value, numerator: String(pass.passed), denominator: String(pass.lines), detail: { failed_by: pass.failed_by, zero_payable_lines: pass.zero_payable_lines }, quality: { rows: pass.lines, unpaid_lines: facts.lines.filter((l) => l.payable_vnd > BigInt(0) && !l.paid_at).length, adjustments_open: !facts.nextPeriodClosed } }
       }
       case 'period_closed_on_time_rate@1': {
         this.requireScope(scope, 'htx')
