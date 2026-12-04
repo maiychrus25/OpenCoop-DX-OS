@@ -20,7 +20,6 @@ jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
 jest.mock('@/lib/auth/core-token', () => ({ getCoreToken: jest.fn() }))
 jest.mock('@/lib/apps/feed-loader', () => ({ loadAppFeed: jest.fn() }))
-jest.mock('@/lib/workspace-demo', () => ({ isWorkspaceDemoEnabled: () => false }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({
   prisma: {
     household: { findFirst: jest.fn() },
@@ -123,5 +122,78 @@ describe('layouts hand the shell the open-work status', () => {
     ;(prisma.household.findFirst as jest.Mock).mockResolvedValue(null)
     render(await FarmerLayout({ children: <p>page</p> }))
     expect(mockShellProps.current?.badgeStatus).toEqual({})
+  })
+
+  test('farmer: a failed journal count marks every farmer source failed', async () => {
+    ;(auth as jest.Mock).mockResolvedValue(user('farmer'))
+    ;(prisma.journalEntry.count as jest.Mock).mockRejectedValue(new Error('db down'))
+    render(await FarmerLayout({ children: <p>page</p> }))
+    expect(mockShellProps.current?.badgeStatus).toEqual({
+      '/farmer/journal': 'failed',
+      '/farmer/diagnosis': 'failed',
+      '/farmer/notifications': 'failed',
+    })
+  })
+
+  test('farmer: a failed report count marks every farmer source failed', async () => {
+    ;(auth as jest.Mock).mockResolvedValue(user('farmer'))
+    ;(prisma.diseaseReport.count as jest.Mock).mockRejectedValue(new Error('db down'))
+    render(await FarmerLayout({ children: <p>page</p> }))
+    expect(mockShellProps.current?.badgeStatus).toEqual({
+      '/farmer/journal': 'failed',
+      '/farmer/diagnosis': 'failed',
+      '/farmer/notifications': 'failed',
+    })
+  })
+
+  test('farmer with no user id: no household lookup, no notification read, no status', async () => {
+    ;(auth as jest.Mock).mockResolvedValue({ user: { role: 'farmer', name: 'A', htxCode: 'TC' } })
+    render(await FarmerLayout({ children: <p>page</p> }))
+    expect(prisma.household.findFirst).not.toHaveBeenCalled()
+    expect(mockCountUnread).not.toHaveBeenCalled()
+    expect(mockShellProps.current?.badgeStatus).toEqual({})
+  })
+
+  test.each([
+    ['manager', ManagerLayout],
+    ['officer', OfficerLayout],
+  ])('%s with no user id gives no status at all', async (role, Layout) => {
+    ;(auth as jest.Mock).mockResolvedValue({ user: { role, name: 'A', htxCode: 'TC' } })
+    render(await Layout({ children: <p>page</p> }))
+    expect(mockShellProps.current?.badgeStatus).toBeUndefined()
+  })
+})
+
+describe('layouts pass the Spotlight switch from the server flag', () => {
+  const saved = process.env.DXOS_WORKSPACE_ENTITY_SEARCH
+
+  beforeEach(() => {
+    mockShellProps.current = null
+    mockOpenCountForUser.mockReset().mockResolvedValue(0)
+  })
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env.DXOS_WORKSPACE_ENTITY_SEARCH
+    else process.env.DXOS_WORKSPACE_ENTITY_SEARCH = saved
+  })
+
+  test.each([
+    ['manager', ManagerLayout],
+    ['officer', OfficerLayout],
+  ])('%s: the switch is off when the flag is unset', async (role, Layout) => {
+    delete process.env.DXOS_WORKSPACE_ENTITY_SEARCH
+    ;(auth as jest.Mock).mockResolvedValue(user(role))
+    render(await Layout({ children: <p>page</p> }))
+    expect(mockShellProps.current).toMatchObject({ entitySearch: false })
+  })
+
+  test.each([
+    ['manager', ManagerLayout],
+    ['officer', OfficerLayout],
+  ])('%s: the switch is on for 1 or true', async (role, Layout) => {
+    process.env.DXOS_WORKSPACE_ENTITY_SEARCH = ' TRUE '
+    ;(auth as jest.Mock).mockResolvedValue(user(role))
+    render(await Layout({ children: <p>page</p> }))
+    expect(mockShellProps.current).toMatchObject({ entitySearch: true })
   })
 })

@@ -103,4 +103,89 @@ describe('WorkspaceShell home: open work is known', () => {
     renderManager(navFor('manager'), bothAnswered, true)
     expect(screen.queryByText(SENTENCE)).toBeNull()
   })
+
+  it('a failed status for a route the menu does not list still shows the error line, never the sentence', () => {
+    renderManager(navFor('manager'), { '/manager/not-in-menu': 'failed', '/manager/ai': 'answered', '/manager/tasks': 'answered' })
+    expect(within(homeRegion()).getByRole('status')).toHaveTextContent(FAILED_LINE)
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+  })
+
+  it('an answered status for a route the menu does not list blocks the sentence (its count cannot be read)', () => {
+    renderManager(navFor('manager'), { '/manager/not-in-menu': 'answered', '/manager/ai': 'answered', '/manager/tasks': 'answered' })
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+    expect(screen.queryByText(FAILED_LINE)).toBeNull()
+  })
+})
+
+describe('WorkspaceShell home: the other roles', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true, writable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true })
+  })
+
+  it('officer: every source answered at zero shows the sentence; a failed source shows the error line', () => {
+    mockPathname = '/officer/dashboard'
+    const { unmount } = render(
+      <WorkspaceShell role="officer" userName="Ca Kỹ Thuật" userId="user-officer-open-work" navItems={navFor('officer')} htxName={HTX}
+        badgeStatus={{ '/officer/ai': 'answered', '/officer/tasks': 'answered' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByText(SENTENCE)).toBeInTheDocument()
+    unmount()
+
+    render(
+      <WorkspaceShell role="officer" userName="Ca Kỹ Thuật" userId="user-officer-open-work" navItems={navFor('officer')} htxName={HTX}
+        badgeStatus={{ '/officer/ai': 'answered', '/officer/tasks': 'failed' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByRole('status')).toHaveTextContent(FAILED_LINE)
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+  })
+
+  it('farmer: answered sources at zero show the sentence; a failed notification read shows the error line, not the sentence', () => {
+    mockPathname = '/farmer/dashboard'
+    const { unmount } = render(
+      <WorkspaceShell role="farmer" userName="Ca Xã Viên" userId="user-farmer-open-work" navItems={navFor('farmer')} htxName={HTX}
+        badgeStatus={{ '/farmer/journal': 'answered', '/farmer/diagnosis': 'answered', '/farmer/notifications': 'answered' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByText(SENTENCE)).toBeInTheDocument()
+    unmount()
+
+    render(
+      <WorkspaceShell role="farmer" userName="Ca Xã Viên" userId="user-farmer-open-work" navItems={navFor('farmer')} htxName={HTX}
+        badgeStatus={{ '/farmer/journal': 'answered', '/farmer/diagnosis': 'answered', '/farmer/notifications': 'failed' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByRole('status')).toHaveTextContent(FAILED_LINE)
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+  })
+
+  it('farmer: a failed journal or report count shows the error line and never the sentence', () => {
+    mockPathname = '/farmer/dashboard'
+    render(
+      <WorkspaceShell role="farmer" userName="Ca Xã Viên" userId="user-farmer-open-work" navItems={navFor('farmer')} htxName={HTX}
+        badgeStatus={{ '/farmer/journal': 'failed', '/farmer/diagnosis': 'failed', '/farmer/notifications': 'failed' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByRole('status')).toHaveTextContent(FAILED_LINE)
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+  })
+
+  it('accountant: no status from the layout shows neither the sentence nor the error line', () => {
+    mockPathname = '/accountant/dashboard'
+    render(
+      <WorkspaceShell role="accountant" userName="Ca Kế Toán" userId="user-accountant-open-work" navItems={navFor('accountant')} htxName={HTX}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(screen.queryByText(SENTENCE)).toBeNull()
+    expect(screen.queryByText(FAILED_LINE)).toBeNull()
+  })
 })
