@@ -469,7 +469,7 @@ Chế độ tắt mặc định cho mỗi HTX. Khi trưởng HTX bật, đề xu
 
 **Tick:** mỗi lần tối đa 20 việc và tổng ngân sách 8 giây (mốc không bắt đầu thêm việc mới, không phải giới hạn thời gian thực: việc đang chạy được làm xong; agent chờ tick tối đa 30 giây). Việc chưa tới được trả lại (`run_claimed_at = NULL`, giữ `run_at`) để tick sau chạy, không việc nào chạy hai lần. Một chính sách chặn trả việc về cho người; một kiểm tra của app không trả lời thì giữ `run_at` và tick sau thử lại.
 
-**Giới hạn ngày:** tối đa 50 lần tự chạy mỗi ngày (HTX đặt thấp hơn được), và tối đa 2 tin tự động tới mỗi nông hộ mỗi ngày; tin gửi nông hộ do tự chạy kết thúc bằng `(Tin do AI của HTX gửi)`.
+**Giới hạn ngày:** tối đa 50 lần tự chạy mỗi ngày (HTX đặt thấp hơn được), và tối đa 2 tin tự động tới mỗi nông hộ mỗi ngày; tin gửi nông hộ do tự chạy kết thúc bằng `(Tin do AI của HTX gửi)`. Trong một tick, một lần nhận việc (claim) không bao giờ lấy nhiều dòng hơn phần giới hạn ngày còn lại; điều này được ghim bằng một test trên Postgres thật (`agent-negative-postgres.integration.test.ts`).
 
 **Bốn phanh** dừng chế độ ngay khi:
 - từ 3 lần tự chạy thất bại (`failed` hoặc `stale`) trong 1 giờ (`brake_failures`);
