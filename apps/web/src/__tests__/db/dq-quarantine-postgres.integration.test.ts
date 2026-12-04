@@ -196,6 +196,31 @@ maybe('data quality quarantine on a real Postgres', () => {
     expect(page2.items.map((i) => i.id)).not.toContain(page1.items[1].id)
   })
 
+  it('finds open items by the prefix of their record id, of the caller\'s cooperative only, and a % or _ is not a wildcard', async () => {
+    const at = (tail: string) => `leaf.net_kg@1|${tail}`
+    const filed = async (htx: string, id: string, over: Partial<import('@/domain/data-quality/ports/DataQualityIssueRepository').NewDataQualityIssue> = {}) => (await repo.file(issue(htx, { source_table: 'pfx.table', source_record_id: `${id}-${run}`, ...over }))).id
+    const a1 = await filed(A.htx, at('htx|1'))
+    const a2 = await filed(A.htx, at('htx|2'), { rule_id: 'DQ-VAL-07' })
+    await filed(A.htx, at('htx2|1'))
+    await filed(B.htx, at('htx|1'))
+    const underscore = await filed(A.htx, at('h_x|1'))
+    await filed(A.htx, at('hox|1'))
+    const percent = await filed(A.htx, at('50%|1'))
+    await filed(A.htx, at('500|1'))
+    const acknowledged = await filed(A.htx, at('htx|3'))
+    await repo.acknowledge(A.htx, acknowledged, 'u-ack')
+    const closed = await filed(A.htx, at('htx|4'))
+    await repo.resolve(A.htx, closed, 'u-res', 'RESOLVED', 'closed before the lookup', null)
+    const found = async (htx: string, prefix: string) => (await repo.openWithPrefix(htx, 'pfx.table', prefix)).map((i) => i.id).sort()
+    expect(await found(A.htx, 'leaf.net_kg@1|htx|')).toEqual([a1, a2, acknowledged].sort())
+    expect(await found(B.htx, 'leaf.net_kg@1|htx|')).toHaveLength(1)
+    expect(await found(A.htx, 'leaf.net_kg@1|h_x|')).toEqual([underscore])
+    expect(await found(A.htx, 'leaf.net_kg@1|50%|')).toEqual([percent])
+    expect(await found(A.htx, 'leaf.net_kg@1|h%')).toEqual([])
+    expect(await found(A.htx, 'other.table@1|')).toEqual([])
+    expect((await repo.openWithPrefix(A.htx, 'pfx.table', 'leaf.net_kg@1|htx|')).every((i) => i.source_record_id.startsWith('leaf.net_kg@1|htx|'))).toBe(true)
+  })
+
   describe('rollback', () => {
     it('the migration header says exactly the rollback SQL the test runs', () => {
       const header = fs.readFileSync(MIGRATION, 'utf8').split('\nBEGIN;\n')[0]

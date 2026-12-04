@@ -151,6 +151,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // The metric registry's shadow routes (WP16-03): manager-only, behind DXOS_METRIC_SHADOW, a person's tool, not a chat action.
     'GET /api/metrics/reconciliation',
     'POST /api/metrics/snapshots',
+    // The published-figure read door (WP17-03): behind the same flag, for a person's screen, not a chat action.
+    'GET /api/metrics/figures',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',

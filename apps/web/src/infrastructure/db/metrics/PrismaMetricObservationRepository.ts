@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import type { MetricDefinitionRow, MetricFigureRepository, PublishedMetricObservation } from '@/domain/metrics/ports/MetricFigureRepository'
 import { MetricFigureBusyError, type AppendResult, type MetricObservationRepository, type NewMetricObservation, type StoredMetricObservation, type SupersedeResult } from '@/domain/metrics/ports/MetricObservationRepository'
 
 type Client = Pick<typeof prisma, '$queryRaw'>
@@ -23,8 +25,8 @@ export const isLockTimeout = (error: unknown) => {
 
 const json = (value: unknown) => (value === null ? null : JSON.stringify(value))
 
-/** Inserts and reads `core.metric_observations`. The table refuses UPDATE and DELETE by its own trigger; nothing here tries. */
-export class PrismaMetricObservationRepository implements MetricObservationRepository {
+/** Inserts and reads `core.metric_observations`. The table refuses UPDATE and DELETE by its own trigger; nothing here tries. The read doors use the `MetricFigureRepository` half. */
+export class PrismaMetricObservationRepository implements MetricObservationRepository, MetricFigureRepository {
   append(row: NewMetricObservation): Promise<AppendResult> {
     return insert(prisma, row)
   }
@@ -68,6 +70,37 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
       }
       return next.added ? { kind: 'superseded' as const, previous_id: newest[0].id } : { kind: 'changed' as const, stored_hash: next.stored_hash }
     }, TX_OPTIONS)
+  }
+
+  latest(htxProfileId: string, metricId: string, version: number, scopeKey: string | null, windowDays: number | null) {
+    const scope = scopeKey === null ? Prisma.sql`o.scope_key LIKE 'period:%'` : Prisma.sql`o.scope_key = ${scopeKey}`
+    const window = windowDays === null ? Prisma.sql`TRUE` : Prisma.sql`EXTRACT(EPOCH FROM (o.period_to - o.period_from)) = ${windowDays * 86400}::numeric`
+    return prisma.$queryRaw<PublishedMetricObservation[]>`
+      SELECT o.id, o.metric_id, o.version, o.scope_key, o.as_of, o.state, o.value::text AS value, o.numerator::text AS numerator, o.denominator::text AS denominator,
+        o.data_status, o.detail, o.quality, o.source_ref->>'read_at' AS read_at, o.period_from, o.period_to, o.source_hash, o.published_by, o.supersedes_id, o.created_at
+      FROM core.metric_observations o
+      WHERE o.htx_profile_id = ${htxProfileId} AND o.metric_id = ${metricId} AND o.version = ${version} AND ${scope} AND ${window}
+        AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)
+      ORDER BY o.period_to DESC, o.as_of DESC, o.created_at DESC
+      LIMIT 1`.then((rows) => rows[0] ?? null)
+  }
+
+  chain(htxProfileId: string, id: string, limit: number) {
+    return prisma.$queryRaw<{ id: string; as_of: Date; source_hash: string; created_at: Date }[]>`
+      WITH RECURSIVE c AS (
+        SELECT o.id, o.as_of, o.source_hash, o.created_at, o.supersedes_id, 1 AS depth
+        FROM core.metric_observations o WHERE o.id = ${id} AND o.htx_profile_id = ${htxProfileId}
+        UNION ALL
+        SELECT p.id, p.as_of, p.source_hash, p.created_at, p.supersedes_id, c.depth + 1
+        FROM core.metric_observations p JOIN c ON p.id = c.supersedes_id WHERE p.htx_profile_id = ${htxProfileId} AND c.depth < ${limit}
+      )
+      SELECT id, as_of, source_hash, created_at FROM c ORDER BY depth LIMIT ${limit}`
+  }
+
+  definition(metricId: string, version: number) {
+    return prisma.$queryRaw<MetricDefinitionRow[]>`
+      SELECT metric_id, version, window_kind, aggregation, formula_ref, source, change_note, status
+      FROM core.metric_definitions WHERE metric_id = ${metricId} AND version = ${version}`.then((rows) => rows[0] ?? null)
   }
 
   forPeriod(htxProfileId: string, code: string, from: Date, to: Date) {

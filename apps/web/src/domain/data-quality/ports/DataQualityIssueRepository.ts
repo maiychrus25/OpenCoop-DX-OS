@@ -22,6 +22,10 @@ export interface OpenIssue {
   severity: string
 }
 
+export interface OpenIssueAt extends OpenIssue {
+  source_record_id: string
+}
+
 export interface DataQualityIssue extends OpenIssue {
   htx_profile_id: string
   source_table: string
@@ -52,6 +56,8 @@ export interface DataQualityIssueRepository {
   file(issue: NewDataQualityIssue): Promise<{ filed: boolean; id: string }>
   /** The OPEN and ACKNOWLEDGED items of the given source records (any rule). */
   openFor(htxProfileId: string, sourceTable: string, recordIds: readonly string[]): Promise<OpenIssue[]>
+  /** The OPEN and ACKNOWLEDGED items of the cooperative whose `source_record_id` starts with `prefix` (a plain prefix: no character of it is a wildcard). */
+  openWithPrefix(htxProfileId: string, sourceTable: string, prefix: string): Promise<OpenIssueAt[]>
   /** Newest first; `roles` limits the owner roles the caller may see; `status` null means every status. */
   list(htxProfileId: string, roles: readonly DqOwnerRole[], status: DqStatus | null, limit: number, cursor: string | null): Promise<DataQualityPage>
   /** OPEN to ACKNOWLEDGED. Null when the item is not the cooperative's or is not OPEN. */
