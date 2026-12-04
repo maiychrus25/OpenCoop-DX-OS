@@ -19,7 +19,8 @@ describe('percentText and comparisonSentence', () => {
   test('the comparison is in plain words and in percentage points', () => {
     expect(comparisonSentence(0.075, 0.05)).toBe('Khoảng này cao hơn 2,5 điểm phần trăm so với khoảng trước.')
     expect(comparisonSentence(0.05, 0.075)).toBe('Khoảng này thấp hơn 2,5 điểm phần trăm so với khoảng trước.')
-    expect(comparisonSentence(0.05, 0.05)).toBe('Khoảng này bằng khoảng trước.')
+    expect(comparisonSentence(0.05, 0.05)).toBe('Hai khoảng có tỷ lệ như nhau khi làm tròn đến một chữ số thập phân.')
+    expect(comparisonSentence(0.0501, 0.05)).toBe('Hai khoảng có tỷ lệ như nhau khi làm tròn đến một chữ số thập phân.')
   })
 
   test('the counts of each signal are written with their own noun', () => {

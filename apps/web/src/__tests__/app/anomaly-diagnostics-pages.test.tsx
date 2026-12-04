@@ -55,7 +55,7 @@ describe.each([
     mockFlag.mockReturnValue(true)
     mockTenant.mockResolvedValue(tenantWith(role))
     render(await Page())
-    expect(panelProps).toEqual([{ signals }])
+    expect(panelProps).toEqual([{ signals, role }])
   })
 
   test('with the switch on and another role the page redirects to unauthorized', async () => {
