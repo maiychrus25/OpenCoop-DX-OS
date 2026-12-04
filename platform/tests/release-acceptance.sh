@@ -267,10 +267,11 @@ probe_w3_25() {
   W325_UID=""; W325_NAME="$name"
   trap 'w325_cleanup' EXIT
 
+  # The 5 s sleeps below keep kcadm's input open after the password: an end of input right after it can hang kcadm (issue #254).
   # Configure kcadm credentials via container environment variables (no secret value in docker compose exec args).
   # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD expand inside the container
   if ! $COMPOSE exec -T -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD keycloak sh -c \
-    'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' >/dev/null; then
+    '{ printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD"; sleep 5; } | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' >/dev/null; then
     bad "W3-25 kcadm config credentials"; return
   fi
   ok "W3-25 kcadm config credentials"
@@ -279,7 +280,7 @@ probe_w3_25() {
   if ! $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$name" -s enabled=true >/dev/null; then
     bad "W3-25 kcadm create platform_admin user"; return
   fi
-  if ! printf '%s\n%s\n' "$password" "$password" | $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$name" >/dev/null; then
+  if ! { printf '%s\n%s\n' "$password" "$password"; sleep 5; } | $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$name" >/dev/null; then
     bad "W3-25 kcadm set-password via stdin"; return
   fi
   if ! $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername "$name" --rolename platform_admin >/dev/null; then
