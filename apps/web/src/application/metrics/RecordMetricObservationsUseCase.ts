@@ -30,9 +30,9 @@ export interface RecordResult {
   existing: number
   /** Rows added because the source changed after the first row (a settlement line paid later): they name the row they replace. */
   superseded: { metric_id: string; scope_key: string; previous_id: string }[]
-  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. `reason: busy`: the lock wait of the figure timed out, so it was not written this run. */
-  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string; reason?: 'busy' }[]
-  /** Not stored: `error` (the source failed, so a later run can try again), `not_due`, `too_late`, or a refusal of the reader. */
+  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. */
+  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string }[]
+  /** Not stored: `error` (the source failed, so a later run can try again), `busy` (the lock wait of the figure ran out; the next run repairs it), `not_due`, `too_late`, or a refusal of the reader. */
   not_stored: { metric_id: string; scope: string; reason: string }[]
 }
 
@@ -151,6 +151,9 @@ export class RecordMetricObservationsUseCase {
     for (const job of jobs) {
       if (job.notBefore && now.getTime() < job.notBefore.getTime()) { skip(job, 'not_due'); continue }
       if (job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > INSTANT_MAX_LAG_MS) { skip(job, 'too_late'); continue }
+      // A supersedable figure is stamped with the clock just before its own read, not the run's start: a slow run that reads a fresher source is not dropped.
+      // Taken before the read, so it is an upper bound on what the run could have seen: two runs can still invert inside that gap until the next run.
+      const readAt = job.supersedable ? this.now() : now
       let reading
       try {
         reading = await this.reader.read(caller, job.entry.id, job.entry.version, job.scope, job.period, job.readAsOf, provenance)
@@ -173,7 +176,7 @@ export class RecordMetricObservationsUseCase {
         period_from: job.rowFrom, period_to: job.rowTo, as_of: job.rowAsOf, published_by: publishedBy,
         value: reading.value, numerator: reading.numerator, denominator: reading.denominator, state: reading.state, data_status: reading.data_status,
         detail: reading.detail, quality,
-        source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: now.toISOString() },
+        source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: readAt.toISOString() },
         source_hash: hash, supersedes_id: null as string | null,
       }
       const changed = (stored: string) => {
@@ -184,11 +187,11 @@ export class RecordMetricObservationsUseCase {
         // The source may have changed after the first row (a line paid): a new row as of this read names the one it replaces.
         let outcome
         try {
-          outcome = await this.repository.appendSuperseding(row, now)
+          outcome = await this.repository.appendSuperseding(row, readAt)
         } catch (error) {
-          // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's incident, not the run's: the others are still written and the next run repairs it.
+          // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's `not_stored` entry, not the run's incident: the others are still written and the next run repairs it.
           if (!(error instanceof MetricFigureBusyError) && (error as { code?: string }).code !== 'P2028') throw error
-          result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: '', new_hash: hash, reason: 'busy' })
+          skip(job, 'busy')
           logger.warn('Metric figure busy: lock wait timed out, not written', { metric: row.metric_id, scope: row.scope_key })
           continue
         }

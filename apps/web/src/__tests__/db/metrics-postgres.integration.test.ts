@@ -575,7 +575,7 @@ maybe('metric registry on a real Postgres', () => {
       // The real lock_timeout: a holder keeps the lock of the period total until the writer has settled. The wait is cut by Postgres after 5 s
       // (SET LOCAL lock_timeout, SQLSTATE 55P03): the repository must turn that into the busy error, not a rejection of the whole run.
       // Expected, by hand: the run reads 9 figures, all already stored with the same sources. The period total cannot take its lock, so it is
-      // `changed` with reason busy and stored_hash ''; the other 8 are `existing`. Nothing is inserted or superseded.
+      // `not_stored` with reason busy (and not `changed`); the other 8 are `existing`. Nothing is inserted or superseded.
       const totalRows = (await stored('settlement.period_total_vnd')).length
       let busyRun!: Result
       await prisma.$transaction(async (tx) => {
@@ -584,7 +584,11 @@ maybe('metric registry on a real Postgres', () => {
         busyRun = await Promise.race([go(NOW), guard])
       }, { timeout: 15_000, maxWait: 5_000 })
       expect(busyRun).toMatchObject({ inserted: 0, existing: 8, superseded: [] })
-      expect(busyRun.changed).toEqual([{ metric_id: 'settlement.period_total_vnd', scope_key: `period:${code}`, stored_hash: '', new_hash: expect.stringMatching(/^[0-9a-f]{64}$/), reason: 'busy' }])
+      expect(busyRun.changed).toEqual([])
+      // Complete, not a filter: a run at NOW also leaves the two instants out as too_late (scope htx, as in step 2), beside the busy figure.
+      expect(busyRun.not_stored.map((n) => `${n.metric_id}:${n.scope}:${n.reason}`).sort()).toEqual([
+        'payable.closed_unpaid_vnd:htx:too_late', 'payable.open_total_vnd:htx:too_late', `settlement.period_total_vnd:period:${code}:busy`,
+      ])
       expect(await stored('settlement.period_total_vnd')).toHaveLength(totalRows)
       // Released: the next run is back to the full count.
       expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
