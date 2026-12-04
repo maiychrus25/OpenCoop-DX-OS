@@ -132,11 +132,12 @@ const APP_META_MAP: Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconNam
   )
 
 /** True when `page` is the catalogue route itself or a page under it (a household or lot detail). */
-// A page with a dot segment (/./, /../, a trailing /. or /..) or an encoded dot is refused: it could leave the route, so no window opens.
-function isRoutePage(routeHref: string, page: string | undefined): boolean {
+// A page that could leave its route is refused, so no window opens: a dot segment (/./, /../, a trailing /. or /..), an encoded dot,
+// a backslash (browsers read it as a slash), or a tab, CR or LF (the URL parser strips them, so ". ." can become "..").
+export function isRoutePage(routeHref: string, page: string | undefined): boolean {
   if (page === undefined) return false
   if (page !== routeHref && !page.startsWith(`${routeHref}/`)) return false
-  return !/(^|\/)\.\.?(\/|$)/.test(page) && !/%2e/i.test(page)
+  return !/(^|\/)\.\.?(\/|$)/.test(page) && !/%2e/i.test(page) && !/[\\\t\r\n]|%5c|%09|%0a|%0d/i.test(page)
 }
 
 function getRoleLabel(role: string): string {
