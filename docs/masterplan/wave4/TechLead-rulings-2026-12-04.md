@@ -278,10 +278,10 @@ Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc ph
 
 **Tài liệu và `para seed`**
 
-29. `para seed` bỏ qua hẳn các mẫu thuộc vùng Archives. Lý do: máy chủ tạo tài liệu vùng Archives ở trạng thái đã lưu trữ và từ chối công bố (`409 DOCUMENT_ARCHIVED`), nên không có đường nào đưa chúng về "đã công bố / Nội bộ" mà không nới rào. **Khác mục 13 của PO** ở đúng điểm này: các mẫu Archives vẫn là tệp phẳng (xem câu hỏi 40).
+29. `para seed` bỏ qua hẳn các mẫu thuộc vùng Archives. Lý do: máy chủ tạo tài liệu vùng Archives ở trạng thái đã lưu trữ và từ chối công bố (`409 DOCUMENT_ARCHIVED`), nên không có đường nào đưa chúng về "đã công bố / Nội bộ" mà không nới rào. **Khác mục 13 của PO** ở đúng điểm này: các mẫu Archives vẫn là tệp phẳng (xem câu hỏi 42).
 30. Mẫu đã có trong danh mục mà mức không phải Nội bộ: seed từ chối trước mọi lệnh ghi. Mẫu đã công bố mà sau đó có người đổi mức: seed không làm gì và in một dòng nêu mức hiện tại.
 31. UI vòng đời tài liệu chỉ được gộp **sau hoặc cùng** làn giai đoạn B. Câu mô tả giai đoạn B trên màn hình ("chỉ đọc danh mục, không đọc tệp phẳng") chỉ đúng khi làn đó đã vào.
-32. Hộp thoại "Đóng dự án" phải nói đúng điều máy chủ làm: mọi tài liệu của dự án đều bị lưu trữ, kể cả tài liệu chọn "Yêu cầu hủy" (lựa chọn này chỉ ghi thêm một sự kiện kiểm toán). Sau khi lưu trữ, cán bộ không còn thấy, trợ lý và trang chứng nhận không còn đọc. Tech Lead đã đọc `closeSpace` để xác nhận (xem câu hỏi 42).
+32. Hộp thoại "Đóng dự án" phải nói đúng điều máy chủ làm: mọi tài liệu của dự án đều bị lưu trữ, kể cả tài liệu chọn "Yêu cầu hủy" (lựa chọn này chỉ ghi thêm một sự kiện kiểm toán). Sau khi lưu trữ, cán bộ không còn thấy, trợ lý và trang chứng nhận không còn đọc. Tech Lead đã đọc `closeSpace` để xác nhận (xem câu hỏi 43).
 33. Kiểm tra dung lượng và loại tệp phía trình duyệt ở UI vòng đời: **dừng, chưa làm**. Hai hằng số nằm trong module máy chủ có dùng `crypto` của Node; việc chuyển chúng sang module dùng chung đã bị lớp kiểm soát quyền của phiên làm việc từ chối, Tech Lead không làm thay và không tìm đường vòng. Trong lúc chờ PO (câu hỏi 41), màn hình nói thật khi kho từ chối tệp và không nêu con số nào nó không đọc được từ máy chủ.
 
 **Việc và tiền**
