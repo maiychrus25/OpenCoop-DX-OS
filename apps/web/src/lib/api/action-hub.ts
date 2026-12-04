@@ -12,6 +12,7 @@ import { isDemoInstallation } from '@/lib/flags/two-person-money'
 import { staffTaskService } from '@/lib/api/staff-tasks'
 import type { Tenant } from '@/lib/api/tenant'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
+import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 
 /** The hub's readers, each the existing one: the staff task service, the proposal list, the care ticket list and the director board. */
 export function actionHubSources(): ActionHubSources {
@@ -46,6 +47,7 @@ export function actionHubSources(): ActionHubSources {
       return { tickets, more: breached.nextCursor !== null || warning.nextCursor !== null }
     },
     board: (caller, now) => loadDirectorBoard(caller.htxProfileId, now, caller.role as 'manager' | 'accountant'),
+    adoptedPlan: (htxCode, season) => new PrismaStrategyPlanRepository().adoptedFor(htxCode, season),
     careEnabled: isCareTicketsEnabled,
     demo: isDemoInstallation,
   }
