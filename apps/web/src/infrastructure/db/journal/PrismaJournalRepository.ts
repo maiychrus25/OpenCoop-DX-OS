@@ -187,8 +187,11 @@ export class PrismaJournalRepository implements JournalPort {
       where.parcel = { ...(where.parcel as object | undefined), household: { htx_profile_id: filters.htx_profile_id } }
     }
 
+    if (filters.blocking_after) where.activities = { some: { safe_harvest_date: { gt: filters.blocking_after } } }
+
     const page = filters.page ?? 1
     const limit = filters.limit ?? 20
+    const paging = filters.blocking_after ? {} : { skip: (page - 1) * limit, take: limit }
 
     const [entries, total] = await Promise.all([
       prisma.journalEntry.findMany({
@@ -204,8 +207,7 @@ export class PrismaJournalRepository implements JournalPort {
           },
         },
         orderBy: { entry_date: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
+        ...paging,
       }),
       prisma.journalEntry.count({ where }),
     ])

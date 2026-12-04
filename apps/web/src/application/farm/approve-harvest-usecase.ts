@@ -28,8 +28,9 @@ export class ApproveHarvestUseCase {
 
     // Residue stays in the plant whatever the flush: every spraying of the parcel still inside its withdrawal blocks.
     // Drafts and rejected entries do not count; pending and change-requested ones do.
-    const { entries } = await this.journalPort.findAll({ parcel_id: parcelId, limit: 100 })
-    const maxSafeDate = openParcelBlock(entries, new Date())
+    const asOf = new Date()
+    const { entries } = await this.journalPort.findAll({ parcel_id: parcelId, blocking_after: asOf })
+    const maxSafeDate = openParcelBlock(entries, asOf)
     if (maxSafeDate) {
       throw new DomainError(`Chưa qua thời gian cách ly. An toàn thu hoạch từ ngày ${maxSafeDate.toLocaleDateString('vi-VN')}`)
     }
