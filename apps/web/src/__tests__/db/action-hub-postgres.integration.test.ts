@@ -104,7 +104,7 @@ maybe('the Action Hub on a real Postgres', () => {
     const created = await new PrismaProposalRepository().create({
       htxCode: a, runId: null, agent: 'assistant', kind: 'settlement.payout', payload: {}, reasonVi: 'Chi tiền kỳ quyết toán',
       evidence: { rows: [], sha256: 'e' }, confidence: null, risk: 'high', origin: 'user', requestedBy: 'acc-1', requestedByName: 'Kế toán 1', requestedByRole: 'accountant',
-      dedupeKey: `payout:${PREFIX}`, subjects: [], expiresAt: new Date(Date.now() + 3600_000),
+      dedupeKey: 'po-a4', subjects: [], expiresAt: new Date(Date.now() + 3600_000),
     })
     const items = async (c: HubCaller) => (await hub.execute(c, NOW)).blocks.find((x) => x.key === 'proposals_to_decide')!.items.map((i) => [i.id, i.action])
     expect(await items(caller(a, 'acc-1', 'accountant'))).toEqual([[created.id, 'wait_for_approval']])
