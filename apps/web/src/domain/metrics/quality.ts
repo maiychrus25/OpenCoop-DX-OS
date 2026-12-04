@@ -51,7 +51,7 @@ export function classifyFigure(row: StoredMetricObservation | null, def: MetricC
   const common = {
     ...base,
     data_status: row.data_status,
-    coverage: { rows: typeof q.rows === 'number' ? q.rows : null, denominator: text(q.denominator) },
+    coverage: { rows: typeof q.rows === 'number' ? q.rows : null, denominator: text(row.denominator) ?? text(q.denominator) },
     provisional,
     reason: text(q.reason) ?? text(q.error),
   }
