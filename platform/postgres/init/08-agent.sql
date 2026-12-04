@@ -623,3 +623,28 @@ CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON pla
 ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS care_ticket_id uuid NULL REFERENCES platform.care_tickets(id);
 CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_open_per_care_ticket ON platform.staff_tasks (care_ticket_id)
   WHERE status <> 'done' AND care_ticket_id IS NOT NULL;
+
+-- WP19-02 S2: trace columns (same statements as migration 20261204073000_agent_registry_correlation_and_outcomes).
+DO $$
+BEGIN
+  IF to_regclass('platform.agent_runs') IS NOT NULL AND to_regclass('platform.agent_proposals') IS NOT NULL THEN
+    -- The id is added without a default (no table rewrite) and the default is set after: old rows stay NULL, new rows get an id.
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS correlation_id uuid NULL;
+    ALTER TABLE platform.agent_runs ALTER COLUMN correlation_id SET DEFAULT gen_random_uuid();
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS profile_version text NULL CHECK (char_length(profile_version) <= 80);
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS source_event_id text NULL CHECK (char_length(source_event_id) <= 64);
+    CREATE INDEX IF NOT EXISTS agent_runs_correlation ON platform.agent_runs (correlation_id);
+
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS correlation_id uuid NULL;
+    ALTER TABLE platform.agent_proposals ALTER COLUMN correlation_id SET DEFAULT gen_random_uuid();
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS profile_version text NULL CHECK (char_length(profile_version) <= 80);
+    -- The three status columns below are written by later slices (execution, outcome, error); nothing writes them yet.
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS execution_status text NULL
+      CHECK (execution_status IN ('running', 'executed_ok', 'exec_failed', 'rejected_by_human', 'policy_blocked', 'stale', 'expired', 'skipped_budget', 'skipped_no_data', 'handoff_to_human', 'bookkeeping_pending'));
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS outcome_status text NULL
+      CHECK (outcome_status IN ('pending_observation', 'verified_achieved', 'verified_partial', 'verified_no_effect', 'rework_required', 'adverse_event', 'unmeasured'));
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS error_category text NULL
+      CHECK (error_category IN ('budget_exhausted_or_unpriced', 'external_llm_disabled', 'provider_unavailable_or_timeout', 'policy_or_rbac_blocked', 'evidence_stale_or_invalid', 'execution_domain_error', 'bookkeeping_or_infra_error'));
+    CREATE INDEX IF NOT EXISTS agent_proposals_correlation ON platform.agent_proposals (correlation_id);
+  END IF;
+END $$;

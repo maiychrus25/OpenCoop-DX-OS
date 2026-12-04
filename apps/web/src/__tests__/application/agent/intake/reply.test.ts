@@ -5,6 +5,7 @@
 import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 import { ProposalReplyNotifier } from '@/application/agent/intake/ProposalReplyNotifier'
 import { REPLY_TEXT } from '@/application/agent/intake/reply-text'
+import { POLICY_VERSION } from '@/application/agent/policy'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { Proposal } from '@/domain/agent/proposal'
 
@@ -112,8 +113,10 @@ describe('DecideProposalUseCase replies and the requester', () => {
   })
 
   it('an auto-run says nothing', async () => {
-    const { outcome, replies } = run({ channel: 'autopilot' })
-    await outcome
+    // The current version, so the autopilot guard lets it through and it really runs.
+    const policy = { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION }
+    const { outcome, replies } = run({ channel: 'autopilot', proposal: { policy } })
+    expect((await outcome).outcome).toBe('executed')
     expect(replies.notify).not.toHaveBeenCalled()
   })
 

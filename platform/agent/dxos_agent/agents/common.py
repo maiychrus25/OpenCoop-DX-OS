@@ -85,14 +85,17 @@ def submit_rule_run(
     skip_statuses: Sequence[int] = (),
     trigger: str = "schedule",
     max_new: int | None = None,
+    source_event_id: str | None = None,
+    correlation_id: str | None = None,
 ) -> RuleRun | None:
     """Submit proposals as one run; no proposals means no run row and no request, as A1 does for an empty queue.
 
-    `trigger` is "event" for a run an outbox event started. `max_new` stops the run once that many proposals were newly created (deduped and refused ones do not count). A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
+    `trigger` is "event" for a run an outbox event started; `source_event_id` (and `correlation_id`, when the event carries one) then tie the run to that event. `max_new` stops the run once that many proposals were newly created (deduped and refused ones do not count). A proposal the web answers with one of `skip_statuses` is logged and counted as refused; the others go on.
     """
     if not proposals:
         return None
     input_hash = sha256_hex(canonical_json(sorted(item.evidence["sha256"] for item in proposals)))
+    event_ids = {key: value for key, value in (("source_event_id", source_event_id), ("correlation_id", correlation_id)) if value is not None}
     run_id = gateway.start_run(
         agent=agent,
         trigger=trigger,
@@ -100,6 +103,7 @@ def submit_rule_run(
         model=RULES_MODEL,
         prompt_version=RULES_PROMPT_VERSION,
         input_hash=input_hash,
+        **event_ids,
     )
     submitted = 0
     deduped = 0

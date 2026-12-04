@@ -7,25 +7,35 @@ import type {
   FinishAgentRunInput,
   StartAgentRunInput,
 } from '@/domain/agent/ports/AgentRunRepository'
+import { ValidationError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /** Persistence adapter for `platform.agent_runs` scoped by `htx_code`. */
 export class PrismaAgentRunRepository implements AgentRunRepository {
-  async start(input: StartAgentRunInput): Promise<{ id: string }> {
+  async start(input: StartAgentRunInput): Promise<{ id: string; correlationId: string }> {
     const actor = `agent:${input.agent}`
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
-      const rows = await tx.$queryRaw<{ id: string }[]>`
+      const correlationId = input.correlationId ?? null
+      // The cooperative is the token's. A given id is taken only if a run or proposal of the SAME cooperative already carries it:
+      // an unknown id and another cooperative's id fail alike, so the answer reveals nothing about other cooperatives.
+      const rows = await tx.$queryRaw<{ id: string; correlation_id: string }[]>`
         INSERT INTO platform.agent_runs (
-          htx_code, agent, trigger, provider, model, prompt_version, input_hash
-        ) VALUES (
+          htx_code, agent, trigger, provider, model, prompt_version, input_hash, correlation_id, profile_version, source_event_id
+        )
+        SELECT
           ${input.htxCode}, ${input.agent}, ${input.trigger},
           ${input.provider ?? null}, ${input.model ?? null},
-          ${input.promptVersion ?? null}, ${input.inputHash ?? null}
+          ${input.promptVersion ?? null}, ${input.inputHash ?? null},
+          COALESCE(${correlationId}::uuid, gen_random_uuid()), ${input.profileVersion ?? null}, ${input.sourceEventId ?? null}
+        WHERE ${correlationId}::uuid IS NULL OR (
+          EXISTS (SELECT 1 FROM platform.agent_runs WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
+          OR EXISTS (SELECT 1 FROM platform.agent_proposals WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
         )
-        RETURNING id::text AS id
+        RETURNING id::text AS id, correlation_id::text AS correlation_id
       `
-      return { id: rows[0].id }
+      if (rows.length === 0) throw new ValidationError('INVALID_CORRELATION_ID')
+      return { id: rows[0].id, correlationId: rows[0].correlation_id }
     })
   }
 

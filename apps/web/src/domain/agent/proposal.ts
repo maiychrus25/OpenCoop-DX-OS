@@ -71,4 +71,7 @@ export interface Proposal {
   requestedByRole?: 'farmer' | 'officer' | 'manager' | 'accountant' | null
   replyChannel?: 'telegram' | 'zalo' | null
   sourceRef?: string | null
+  /** The id that ties the run, the proposal, its decision and its execution together; NULL on rows from before Wave 5. */
+  correlationId?: string | null
+  profileVersion?: string | null
 }

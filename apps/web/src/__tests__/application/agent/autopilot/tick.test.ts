@@ -10,6 +10,7 @@ jest.mock('@/infrastructure/db/repositories/prisma-app-store-repository', () => 
 jest.mock('@/application/appbuilder/install-check', () => ({ assertInstallable: jest.fn(async () => undefined), assertRemovable: jest.fn() }))
 jest.mock('@/application/apps/app-store.usecase', () => ({ AppStoreUseCase: jest.fn(() => ({ requestChange: jest.fn(async () => 'PENDING') })) }))
 
+import { POLICY_VERSION } from '@/application/agent/policy'
 import { notificationInternalAction } from '@/application/agent/actions/notification-internal.action'
 import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 import { RunAutopilotTickUseCase, type RunAutopilotTickDeps } from '@/application/agent/autopilot/RunAutopilotTickUseCase'
@@ -129,6 +130,8 @@ function makeProposal(over: Partial<Proposal> = {}): Proposal {
     status: 'proposed',
     origin: 'agent',
     requestedBy: null,
+    // Judged under the current rule set; autopilot refuses a proposal stored under any other.
+    policy: { verdicts: [], evaluated_at: NOW.toISOString(), digest: 'd', policy_version: POLICY_VERSION },
     dedupeKey: 'k',
     createdAt: new Date(NOW.getTime() - 3_600_000),
     expiresAt: new Date(NOW.getTime() + 3_600_000),

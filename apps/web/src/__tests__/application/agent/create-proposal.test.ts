@@ -4,6 +4,7 @@
 
 import { ACTION_CATALOG, ensureAppActions } from '@/application/agent/action-catalog'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { POLICY_VERSION } from '@/application/agent/policy'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import { ValidationError } from '@/domain/errors'
@@ -244,6 +245,24 @@ describe('CreateProposalUseCase (spec tests 3 & 7)', () => {
     test('an agent still proposes the kinds of its own profile', async () => {
       const useCase = new CreateProposalUseCase(repo, loaders)
       await expect(useCase.execute({ ...base, agent: 'journal-review', kind: 'journal.approve', origin: 'agent' })).resolves.toEqual({ id: 'prop-1' })
+    })
+  })
+
+  describe('trace fields of a new proposal', () => {
+    const base = { htxCode: 'TC', payload: { entry_ids: ['entry-1'] }, reasonVi: 'Test', evidence: validEvidence }
+
+    test('an agent proposal stores the policy version and the profile version from the registry', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await useCase.execute({ ...base, agent: 'journal-review', kind: 'journal.approve', origin: 'agent' })
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ profileVersion: 'journal-review@1', policy: expect.objectContaining({ policy_version: POLICY_VERSION }) })
+      )
+    })
+
+    test('a user draft stores the policy version but no agent profile', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await useCase.execute({ ...base, agent: 'assistant', kind: 'journal.approve', origin: 'user', requestedBy: 'u1', requesterRole: 'manager' })
+      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ profileVersion: null, policy: expect.objectContaining({ policy_version: POLICY_VERSION }) }))
     })
   })
 })

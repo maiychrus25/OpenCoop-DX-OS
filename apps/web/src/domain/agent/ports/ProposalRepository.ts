@@ -28,6 +28,8 @@ export interface CreateProposalRecord {
   requestedByRole?: Proposal['requestedByRole']
   sourceRef?: string | null
   replyChannel?: Proposal['replyChannel']
+  /** `<agent>@<version>` from the registry, set by the web (never taken from the caller); agent proposals only. */
+  profileVersion?: string | null
 }
 
 export interface ProposalFilter {
@@ -49,6 +51,9 @@ export interface PolicyAudit {
   rules: PolicyRule[]
   digest: string
   verdicts?: PolicyVerdict[]
+  /** The rule set of this evaluation, and the one the proposal was created under (null when it has none). */
+  version?: string
+  created_version?: string | null
 }
 
 export interface ProposalDecisionRecord {

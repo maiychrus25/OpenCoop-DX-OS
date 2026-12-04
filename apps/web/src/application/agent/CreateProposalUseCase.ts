@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidence'
-import { mayPropose } from '@/domain/agent/agent-registry'
+import { agentProfile, mayPropose, profileRef } from '@/domain/agent/agent-registry'
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
@@ -10,7 +10,7 @@ import { PolicyBlockedError, PolicyCheckUnavailableError, ValidationError } from
 import type { Tenant } from '@/lib/api/tenant'
 import { ensureAppActions, ensureAppActionsFresh, getAction, type StarterRole } from './action-catalog'
 import { appActorCheck } from './app-actions/default-app-actions'
-import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type StoredPolicy } from './policy'
+import { evaluateProposalPolicy, policyDigest, POLICY_VERSION, type PolicyDeps, type StoredPolicy } from './policy'
 import { EVIDENCE_LOADERS, type EvidenceLoaders } from './actions/journal-evidence'
 import { autoEligibility, shadowEligibility, windowFor } from './autopilot/eligibility'
 
@@ -36,6 +36,11 @@ export interface CreateProposalInput {
   sourceRef?: string | null
   replyChannel?: 'telegram' | 'zalo' | null
   now?: Date
+}
+
+function profileRefOf(agent: string): string | null {
+  const profile = agentProfile(agent)
+  return profile ? profileRef(profile) : null
 }
 
 export class CreateProposalUseCase {
@@ -158,6 +163,8 @@ export class CreateProposalUseCase {
       requestedByRole: input.requesterRole ?? null,
       sourceRef: input.sourceRef ?? null,
       replyChannel: input.replyChannel ?? null,
+      // From the registry, never from the caller.
+      profileVersion: input.origin === 'agent' ? profileRefOf(input.agent) : null,
     })
   }
 
@@ -185,7 +192,7 @@ export class CreateProposalUseCase {
     const blocks = result.verdicts.filter((v) => v.outcome === 'block')
     if (blocks.length > 0) throw new PolicyBlockedError(blocks.map(({ rule, reason_vi }) => ({ rule, reason_vi })))
     if (result.checkUnavailable) throw new PolicyCheckUnavailableError()
-    return { verdicts: result.verdicts, evaluated_at: now.toISOString(), digest: policyDigest(result.verdicts) }
+    return { verdicts: result.verdicts, evaluated_at: now.toISOString(), digest: policyDigest(result.verdicts), policy_version: POLICY_VERSION }
   }
 
   /** When the tick may run this proposal: only while the mode is on and the proposal is eligible. A failed read means no window. */
