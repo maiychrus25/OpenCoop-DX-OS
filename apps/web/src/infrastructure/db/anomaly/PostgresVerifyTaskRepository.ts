@@ -26,6 +26,7 @@ export type VerifyTaskOutcome = { outcome: 'created' | 'exists'; taskId: string 
 export interface VerifyActionRow {
   proposalId: string
   proposalStatus: string
+  proposalExpiresAt: Date
   task: { id: string; status: string; assigneeName: string } | null
 }
 
@@ -59,8 +60,8 @@ export class PostgresVerifyTaskRepository {
 
   /** The task of the hypothesis, else its latest proposal; one query, bound to the cooperative. Null when neither exists. */
   async find(htxCode: string, hypothesisId: string): Promise<VerifyActionRow | null> {
-    const rows = await prisma.$queryRaw<{ proposal_id: string; proposal_status: string; task_id: string | null; task_status: string | null; assignee_name: string | null }[]>`
-      SELECT p.id::text AS proposal_id, p.status AS proposal_status, t.id::text AS task_id, t.status AS task_status, t.assignee_name
+    const rows = await prisma.$queryRaw<{ proposal_id: string; proposal_status: string; expires_at: Date; task_id: string | null; task_status: string | null; assignee_name: string | null }[]>`
+      SELECT p.id::text AS proposal_id, p.status AS proposal_status, p.expires_at, t.id::text AS task_id, t.status AS task_status, t.assignee_name
       FROM platform.agent_proposals p
       LEFT JOIN platform.staff_tasks t ON t.proposal_id = p.id AND t.htx_code = p.htx_code AND t.source_kind = ${VERIFY_TASK_SOURCE_KIND}
       WHERE p.htx_code = ${htxCode} AND p.kind = ${VERIFY_TASK_KIND} AND p.subject_ids @> ARRAY[${hypothesisId}]::text[]
@@ -72,6 +73,7 @@ export class PostgresVerifyTaskRepository {
     return {
       proposalId: row.proposal_id,
       proposalStatus: row.proposal_status,
+      proposalExpiresAt: row.expires_at,
       task: row.task_id ? { id: row.task_id, status: row.task_status ?? 'open', assigneeName: row.assignee_name ?? '' } : null,
     }
   }

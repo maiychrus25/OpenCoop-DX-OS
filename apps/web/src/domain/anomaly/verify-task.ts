@@ -33,3 +33,7 @@ export function isDueDayAllowed(day: string, today: string): boolean {
   const ms = (d: string) => Date.parse(`${d}T00:00:00Z`)
   return day >= today && ms(day) - ms(today) <= MAX_DUE_DAYS_AHEAD * 86_400_000
 }
+
+/** Whether a stored proposal still waits for a decision: `proposed` or `approved`, and a `proposed` one only until its expiry (the store expires it lazily, so the stored status alone is not enough). */
+export const isProposalWaiting = (row: { proposalStatus: string; proposalExpiresAt: Date }, now: Date): boolean =>
+  row.proposalStatus === 'approved' || (row.proposalStatus === 'proposed' && row.proposalExpiresAt.getTime() > now.getTime())
