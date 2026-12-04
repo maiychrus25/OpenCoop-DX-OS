@@ -33,8 +33,10 @@ async function get(request: Request) {
     cursor: query.cursor,
   })
   const demo = isDemoInstallation()
-  const names = result.items.some((t) => t.ownerUserId) ? await careOwnerNames(tenant.htxCode) : new Map<string, string>()
-  const items = result.items.map((t) => ({ ...t, dataStatus: rowProvenance(demo, t.dataStatus), ownerName: (t.ownerUserId && names.get(t.ownerUserId)) || null }))
+  // Names come from the manager-only directory: an officer gets only their own, and nothing is asked when no ticket needs a name.
+  const named = (t: { ownerUserId: string | null }) => t.ownerUserId !== null && (tenant.role === 'manager' || t.ownerUserId === tenant.userId)
+  const names = result.items.some(named) ? await careOwnerNames(tenant.htxCode, { id: tenant.userId, role: tenant.role }) : new Map<string, string>()
+  const items = result.items.map((t) => ({ ...t, dataStatus: rowProvenance(demo, t.dataStatus), ownerName: (named(t) && names.get(t.ownerUserId as string)) || null }))
   return NextResponse.json({ data: { ...result, items } })
 }
 

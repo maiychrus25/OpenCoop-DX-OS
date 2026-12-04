@@ -207,9 +207,10 @@ describe('summary', () => {
   const group = (topic: string | null, n: number, over: Record<string, unknown> = {}) => ({ topic, n, synthetic: false, unknown: false, ...over })
 
   it('counts per topic including none, and per clock state with the shared SLA rules', async () => {
+    // late2 is answered five minutes after it opens, so its response clock is `met` whatever hour the suite runs in; late and late2 opened 20 days ago, far past 16 working hours.
     queryRaw
       .mockResolvedValueOnce([group('complaint', 2), group(null, 1)])
-      .mockResolvedValueOnce([row({ id: 'late', opened_at: ago(24 * 20) }), row({ id: 'fresh', opened_at: new Date() }), row({ id: 'late2', opened_at: ago(24 * 20), first_response_at: ago(24 * 19) })])
+      .mockResolvedValueOnce([row({ id: 'late', opened_at: ago(24 * 20) }), row({ id: 'fresh', opened_at: new Date() }), row({ id: 'late2', opened_at: ago(24 * 20), first_response_at: new Date(ago(24 * 20).getTime() + 5 * 60_000) })])
     const out = await ops.summary('TC')
     expect(out.open).toBe(3)
     expect(out.byTopic).toMatchObject({ complaint: 2, none: 1, health: 0 })
