@@ -13,7 +13,7 @@ import { vnDayOf } from '@/domain/shared/local-day'
 import { AnomalyDrilldownUseCase } from '@/application/anomaly/AnomalyDrilldownUseCase'
 import { PrismaAnomalySource } from '@/infrastructure/db/anomaly/PrismaAnomalySource'
 import { PostgresVerifyTaskRepository } from '@/infrastructure/db/anomaly/PostgresVerifyTaskRepository'
-import { hypothesisIdOf } from '@/domain/anomaly/verify-task'
+import { hypothesisIdOf, isProposalWaiting } from '@/domain/anomaly/verify-task'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,7 +42,8 @@ async function drilldown(request: Request) {
   // The verification task of this hypothesis, if a manager opened one (one extra query, bound to the cooperative); only a hypothesis with enough evidence can have one.
   if (!('hypothesis_id' in result)) return NextResponse.json({ data: result })
   const row = result.state === 'ok' ? await new PostgresVerifyTaskRepository().find(tenant.htxCode, hypothesisIdOf(signal, window)) : null
-  const action = row && {
+  // An overdue `proposed` row with no task is not waiting any more, so it is no action.
+  const action = row && (row.task || isProposalWaiting(row, new Date())) && {
     proposal_status: row.proposalStatus,
     task: row.task && {
       id: row.task.id,
@@ -52,7 +53,7 @@ async function drilldown(request: Request) {
       ...(tenant.role === 'manager' && { assignee_name: row.task.assigneeName }),
     },
   }
-  return NextResponse.json({ data: { ...result, action: action ?? null } })
+  return NextResponse.json({ data: { ...result, action: action || null } })
 }
 
 export const GET = withErrorHandler(drilldown)

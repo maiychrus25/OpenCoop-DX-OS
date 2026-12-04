@@ -19,7 +19,7 @@ const hypothesisOf = (numerator: number, denominator: number) =>
     signal: 'ticket.void_rate', htxProfileId: 'h1', window: { from: '2026-11-20', to: '2026-12-03' }, dataStatus: 'real',
     current: { numerator, denominator }, baseline: { numerator: 4, denominator: 100 }, drivers: [], evidence: { table: 'app_tea.fresh_leaf_tickets', ids: [] },
   })
-const row = (over: Partial<VerifyActionRow> = {}): VerifyActionRow => ({ proposalId: 'prop-1', proposalStatus: 'executed', task: { id: 'task-1', status: 'open', assigneeName: 'Hoa' }, ...over })
+const row = (over: Partial<VerifyActionRow> = {}): VerifyActionRow => ({ proposalId: 'prop-1', proposalStatus: 'executed', proposalExpiresAt: new Date('2026-12-05T06:00:00Z'), task: { id: 'task-1', status: 'open', assigneeName: 'Hoa' }, ...over })
 
 function setup(reads: (VerifyActionRow | null)[] = [null, row()]) {
   const queue = [...reads]
@@ -137,6 +137,19 @@ describe('VerifyTaskUseCase', () => {
     const { deps, useCase } = setup([row({ proposalStatus: 'proposed', task: null })])
     expect(await useCase.execute(tenant, input)).toMatchObject({ created: false, proposal: { status: 'proposed' }, task: null })
     expect(deps.create.execute).not.toHaveBeenCalled()
+  })
+
+  it('a proposed row is waiting until its expiry and not a moment longer (fixed clock on each side)', async () => {
+    const stuck = (expires: string) => row({ proposalStatus: 'proposed', proposalExpiresAt: new Date(expires), task: null })
+    const before = setup([stuck('2026-12-05T05:00:00.001Z')])
+    expect(await before.useCase.execute(tenant, input)).toMatchObject({ created: false, task: null })
+    expect(before.deps.create.execute).not.toHaveBeenCalled()
+    // At the expiry instant and after it the row waits for nothing: the request goes on to create, which expires it, and makes the task.
+    for (const at of ['2026-12-05T05:00:00.000Z', '2026-12-05T04:00:00Z']) {
+      const after = setup([stuck(at), row()])
+      expect(await after.useCase.execute(tenant, input)).toMatchObject({ created: true, task: { id: 'task-1' } })
+      expect(after.deps.create.execute).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('a rejected earlier proposal with no task does not block a new try', async () => {

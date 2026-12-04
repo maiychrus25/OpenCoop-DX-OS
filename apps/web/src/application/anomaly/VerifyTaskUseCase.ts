@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import { ANOMALY_SIGNALS, validateWindow, type AnomalySignal } from '@/domain/anomaly/drilldown'
 import { ConflictError, UnprocessableError } from '@/domain/errors'
-import { ASSIGNEE_ROLE_MESSAGE, hypothesisIdOf, isDueDayAllowed, THIN_EVIDENCE_MESSAGE, VERIFY_TASK_KIND } from '@/domain/anomaly/verify-task'
+import { ASSIGNEE_ROLE_MESSAGE, hypothesisIdOf, isProposalWaiting, isDueDayAllowed, THIN_EVIDENCE_MESSAGE, VERIFY_TASK_KIND } from '@/domain/anomaly/verify-task'
 import { vnDayOf } from '@/domain/shared/local-day'
 import type { VerifyActionRow } from '@/infrastructure/db/anomaly/PostgresVerifyTaskRepository'
 import type { Tenant } from '@/lib/api/tenant'
@@ -56,7 +56,6 @@ export interface VerifyTaskDeps {
 
 const WAIT_STEPS = 10
 const WAIT_MS = 300
-const WAITING = ['proposed', 'approved']
 
 /**
  * A manager opens one verification task for one anomaly hypothesis (WP18-02), through the proposal machinery: a user-origin proposal of kind
@@ -77,7 +76,8 @@ export class VerifyTaskUseCase {
     // Never from thin evidence: not a tea cooperative, too few rows, or nothing to verify.
     if (hypothesis.state !== 'ok' || hypothesis.verification_action === null) throw new UnprocessableError('ANOMALY_THIN_EVIDENCE', THIN_EVIDENCE_MESSAGE)
     const existing = await this.deps.actions.find(tenant.htxCode, hypothesisId)
-    if (existing && (existing.task || WAITING.includes(existing.proposalStatus))) return this.answer(hypothesisId, existing, false)
+    // An overdue `proposed` row waits for nothing: the request goes on to `create`, which expires it the existing way.
+    if (existing && (existing.task || isProposalWaiting(existing, new Date()))) return this.answer(hypothesisId, existing, false)
     if (!(await this.deps.holdsRole(tenant.htxCode, input.assignee_ref, hypothesis.verification_action.owner_role))) {
       throw new UnprocessableError('ANOMALY_ASSIGNEE_ROLE', ASSIGNEE_ROLE_MESSAGE)
     }

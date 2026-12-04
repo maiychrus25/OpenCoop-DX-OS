@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { requireTenant } from '@/lib/api/tenant'
+import { buildHypothesis } from '@/domain/anomaly/drilldown'
 import { GET } from '@/app/api/anomaly/drilldown/route'
 
 const voidRate = jest.fn()
@@ -79,16 +80,19 @@ describe('GET /api/anomaly/drilldown', () => {
   })
 
   describe('the verification task of the hypothesis (WP18-02)', () => {
-    const ROW = { proposalId: 'prop-1', proposalStatus: 'executed', task: { id: 'task-1', status: 'open', assigneeName: 'Lan' } }
+    const ROW = { proposalId: 'prop-1', proposalStatus: 'executed', proposalExpiresAt: new Date('2026-12-05T06:00:00Z'), task: { id: 'task-1', status: 'open', assigneeName: 'Lan' } }
 
     it('is null when none exists, and every other field is the answer the read always gave', async () => {
       signIn('manager')
       const { data } = await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()
-      const { action, ...rest } = data
-      expect(action).toBeNull()
-      findAction.mockClear()
-      // The same answer with the extra read stubbed away is the old answer: nothing but `action` is added.
-      expect(Object.keys(rest)).toEqual(['hypothesis_id', 'kpi_id', 'method_version', 'htx_profile_id', 'state', 'data_status', 'claim_level', 'observed', 'correlated_drivers', 'confounders', 'evidence_refs', 'verification_action'])
+      // The answer the read gave before the action existed, built by the domain function from the same counts, value by value.
+      const base = buildHypothesis({
+        signal: 'ticket.void_rate', htxProfileId: 'htx-tc', window: { from: '2026-11-20', to: '2026-12-03' }, dataStatus: 'real',
+        current: { numerator: 6, denominator: 50 }, baseline: { numerator: 4, denominator: 100 },
+        drivers: [{ dimension: 'void_reason', value: 'Nhập nhầm', current: { numerator: 6, denominator: 50 }, baseline: { numerator: 4, denominator: 100 } }],
+        evidence: { table: 'app_tea.fresh_leaf_tickets', ids: ['t1'] },
+      })
+      expect(data).toEqual({ ...base, action: null })
     })
 
     it('reads once, for this cooperative and this hypothesis, and gives the task and its page to the role asking', async () => {
@@ -110,9 +114,17 @@ describe('GET /api/anomaly/drilldown', () => {
     })
 
     it('answers a proposal still waiting with no task', async () => {
-      findAction.mockResolvedValue({ proposalId: 'prop-1', proposalStatus: 'proposed', task: null })
+      findAction.mockResolvedValue({ proposalId: 'prop-1', proposalStatus: 'proposed', proposalExpiresAt: new Date('2026-12-05T06:00:00Z'), task: null })
       signIn('manager')
       expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action).toEqual({ proposal_status: 'proposed', task: null })
+    })
+
+    it('shows a proposed row as waiting only until its expiry (fixed clock on each side); an overdue one is no action', async () => {
+      signIn('manager')
+      findAction.mockResolvedValue({ proposalId: 'p', proposalStatus: 'proposed', proposalExpiresAt: new Date('2026-12-04T05:00:00.001Z'), task: null })
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action).toEqual({ proposal_status: 'proposed', task: null })
+      findAction.mockResolvedValue({ proposalId: 'p', proposalStatus: 'proposed', proposalExpiresAt: new Date('2026-12-04T05:00:00.000Z'), task: null })
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action).toBeNull()
     })
 
     it('runs no extra read for a hypothesis without enough evidence, and adds nothing to not_applicable', async () => {
