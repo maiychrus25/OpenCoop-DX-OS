@@ -548,6 +548,63 @@ maybe('staff tasks on a real Postgres', () => {
           expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([])
         }
       })
+
+      // WP05-04: the reason code is the only evidence of a handover in the audit log; the outcome is the evidence of a completion.
+      describe('evidence on handover and completion (WP05-04)', () => {
+        const members = [
+          { ref: 'user:a9', name: 'Kế toán mới', role: 'accountant' as const },
+          { ref: 'user:m1', name: 'Trưởng', role: 'manager' as const },
+        ]
+        const service = () => {
+          const { StaffTaskService } = require('@/application/agent/staff/StaffTaskService')
+          const directory = { usersStrict: async () => members, usersStrictWithRoles: async (_htx: string, roles: string[]) => members.filter((m) => roles.includes(m.role)) }
+          return new StaffTaskService(tasks, directory, { resolve: async () => ({ userIds: ['m1'], degraded: false }) })
+        }
+        const manager = { userId: 'm1', role: 'manager' as const, htxCode: HTX }
+
+        it('one reassignment writes its reason code in the same event and no free text; without a reason the event is as before', async () => {
+          const ref = `rsn${++seq}`
+          const a = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          const b = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          await tasks.reassign(HTX, a, TO, 'user:m1', 'workload')
+          await tasks.reassign(HTX, b, TO, 'user:m1')
+          expect(await eventsOf(a, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: a, reason_code: 'workload' } }])
+          expect(await eventsOf(b, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: b } }])
+        })
+
+        it('a bulk handover writes one event per task, each with the reason code', async () => {
+          const ref = `blk${++seq}`
+          const ids = [(await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id, await submittedTask(ref)]
+          const moved = await tasks.reassignMany(HTX, ref, ids, TO, 'user:m1', 'left_cooperative')
+          expect(moved).toHaveLength(2)
+          for (const id of ids) expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id, reason_code: 'left_cooperative' } }])
+        })
+
+        it('done with an outcome stores it; done without one keeps what the column held', async () => {
+          const ref = `out${++seq}`
+          const withOutcome = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          const without = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+          expect(await tasks.transition(HTX, withOutcome, 'done', `user:${ref}`, ref, 'Đã đối chiếu xong')).toMatchObject({ status: 'done', outcomeVi: 'Đã đối chiếu xong' })
+          expect(await tasks.transition(HTX, without, 'done', `user:${ref}`, ref)).toMatchObject({ status: 'done', outcomeVi: null })
+        })
+
+        it('no orphan after a handover: a non-member is refused with 0 rows changed, and a bulk handover leaves nothing with the leaver', async () => {
+          const ref = `leave${++seq}`
+          // pilot step S7: an accountant holds it, a manager accepts it
+          const ids = [(await makeStepTask({ assigneeRef: ref })).id, (await makeStepTask({ assigneeRef: ref })).id, await submittedTask(ref)]
+          await expect(service().reassign(manager, ids[0], 'user:ghost', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          await expect(service().reassignBulk(manager, `user:${ref}`, 'user:ghost', 'absence')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          for (const id of ids) expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: ref })
+          const result = await service().reassignBulk(manager, `user:${ref}`, 'user:a9', 'left_cooperative')
+          expect(result.not_moved).toEqual([])
+          expect(await tasks.listUnfinishedUserTasks(HTX, ref)).toEqual([])
+          for (const id of ids) expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'a9' })
+          // a person who may not hold the step is refused too, with the task left where it was
+          const again = (await makeStepTask({ assigneeRef: ref })).id
+          await expect(service().reassign(manager, again, 'user:o9', 'role_change')).rejects.toMatchObject({ code: 'INVALID_ASSIGNEE' })
+          expect(await tasks.find(HTX, again)).toMatchObject({ assigneeRef: ref })
+        })
+      })
     })
 
     it('the trigger refuses an assignee change while the task is submitted, whoever writes it', async () => {
