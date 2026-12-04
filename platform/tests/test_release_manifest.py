@@ -296,9 +296,9 @@ def test_workflow_writes_the_manifest_in_the_acceptance_job_only():
     steps = jobs["acceptance"]["steps"]
     write = [x for x in steps if "scripts/release-manifest.sh" in x.get("run", "")]
     assert len(write) == 1 and write[0]["if"] == "always()"
-    # The money step-up probe runs after the manifest so that the manifest records the default flags; nothing else may sit between.
+    # The money step-up probe and the document classification probe (with its fixture) run after the manifest so that the manifest records the default flags; nothing else may sit between.
     between = [x.get("name") for x in steps[steps.index(write[0]) + 1 : next(i for i, x in enumerate(steps) if x.get("name") == "Collect compose logs")]]
-    assert between == ["Browser probes (release project, money step-up)"]
+    assert between == ["Browser probes (release project, money step-up)", "Load the document classification lot fixture", "Browser probes (release project, document classification)"]
     assert "exit 1" in write[0]["run"] and "::error::" in write[0]["run"] and "mv " in write[0]["run"]
     scrub = next(x for x in steps if x.get("id") == "scrub")
     assert "release-manifest.json" in scrub["run"]
