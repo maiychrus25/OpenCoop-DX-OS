@@ -13,6 +13,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 
@@ -69,6 +70,7 @@ for (const { name, viewport } of VIEWPORTS) {
       const page = await context.newPage()
       await mockCareApi(page, [])
       await page.goto('/manager/care-queue')
+      await setFullInterfaceScale(page)
       await expect(page.getByRole('heading', { name: 'Phiếu chăm sóc', level: 1 })).toBeVisible()
       await expect(page.getByText('Khách #a1')).toBeVisible()
       await shootLayout(page, 'care-queue', 'queue')
@@ -85,6 +87,7 @@ test('the pause dialog can be operated from the keyboard and closes with focus b
   const posted: { body?: unknown }[] = []
   await mockCareApi(page, posted)
   await page.goto('/manager/care-queue')
+  await setFullInterfaceScale(page)
   await expect(page.getByText('Khách #a1')).toBeVisible()
 
   await page.getByRole('button', { name: 'Tạm dừng' }).focus()

@@ -8,6 +8,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 
@@ -67,6 +68,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await mockStaffApi(page, handovers)
 
       await page.goto('/manager/tasks')
+      await setFullInterfaceScale(page)
       await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
       await shootLayout(page, 'staff-task-handover', 'list')
       await expectNoOverflow(page)
