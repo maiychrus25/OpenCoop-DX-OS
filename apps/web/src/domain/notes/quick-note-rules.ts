@@ -27,10 +27,13 @@ export function isTriageState(value: unknown): value is TriageState {
   return typeof value === 'string' && (TRIAGE_STATES as readonly string[]).includes(value)
 }
 
+/** Characters as Postgres char_length counts them (code points), not UTF-16 units: an emoji is one. */
+const chars = (text: string): number => Array.from(text).length
+
 /** The trimmed text, 1 to CONTENT_MAX characters. */
 export function normalizeContent(raw: string): string {
   const text = raw.trim()
-  if (text.length < 1 || text.length > CONTENT_MAX) throw new ValidationError(`Ghi chú phải có từ 1 đến ${CONTENT_MAX} ký tự.`)
+  if (chars(text) < 1 || chars(text) > CONTENT_MAX) throw new ValidationError(`Ghi chú phải có từ 1 đến ${CONTENT_MAX} ký tự.`)
   return text
 }
 
@@ -38,7 +41,7 @@ export function normalizeContent(raw: string): string {
 export function normalizeTags(raw: string[]): string[] {
   const tags = raw.map((tag) => tag.trim())
   if (tags.length > TAGS_MAX) throw new ValidationError(`Tối đa ${TAGS_MAX} nhãn.`)
-  if (tags.some((tag) => tag.length < 1 || tag.length > TAG_MAX)) throw new ValidationError(`Mỗi nhãn phải có từ 1 đến ${TAG_MAX} ký tự.`)
+  if (tags.some((tag) => chars(tag) < 1 || chars(tag) > TAG_MAX)) throw new ValidationError(`Mỗi nhãn phải có từ 1 đến ${TAG_MAX} ký tự.`)
   return tags
 }
 
