@@ -26,7 +26,7 @@ import { ChatEngine, PHOTO_MAX_BYTES, type IncomingPhoto, type ProposalMessage }
 import { ChatUserResolver } from './chat/ChatUserResolver'
 import { commandOf } from './chat/router'
 import type { BulletinSpeech } from './chat/speech'
-import { keptForHoldNotice } from '@/application/agent/session/held-messages-notice'
+import { keptNotice } from '@/application/agent/session/held-messages-notice'
 import type { ChatAction, ChatTool, ChatUser, PhotoStore } from './chat/types'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 import { autopilotStatusText, proposalResultText, TELEGRAM_BUTTON, TELEGRAM_TEXT, type AutopilotStatusFigures } from './messages'
@@ -94,7 +94,7 @@ export interface ChatServices {
   warmApps?: () => Promise<void>
   photoIntake?: (user: ChatUser) => Promise<boolean>
   /** Optional centralized chat session memory & rolling summary service (v2.5 Wave 1). */
-  sessions?: Pick<ChatSessionService, 'recordUserTurnAndBuildContext'> & Partial<Pick<ChatSessionService, 'endFlow' | 'eraseForUser' | 'heldMessageCount'>>
+  sessions?: Pick<ChatSessionService, 'recordUserTurnAndBuildContext'> & Partial<Pick<ChatSessionService, 'endFlow' | 'eraseForUser'>>
 }
 
 /** The daily campaign's reads, its approve-all and drop, and its message for `/chiendich` (M7, contract C6). */
@@ -361,8 +361,11 @@ export class TelegramUpdateHandler {
   private async unlinkUser(telegramUserId: string, chatId: number): Promise<UpdateResponse> {
     await this.chat.discard(telegramUserId)
     const removed = await this.deps.repo.unlinkUser({ telegramUserId })
-    await this.deps.chat.sessions?.eraseForUser?.('telegram', { externalUserId: telegramUserId }).catch((err: unknown) => logger.error('Telegram: could not erase the chat messages of an unlinked member', { err }))
-    const kept = await keptForHoldNotice(this.deps.chat.sessions, 'telegram', { externalUserId: telegramUserId })
+    const erased = await this.deps.chat.sessions?.eraseForUser?.('telegram', { externalUserId: telegramUserId }).catch((err: unknown) => {
+      logger.error('Telegram: could not erase the chat messages of an unlinked member', { err })
+      return null
+    })
+    const kept = keptNotice(erased)
     return { replies: [reply(chatId, removed ? (kept ? `${TELEGRAM_TEXT.unlinked} ${kept}` : TELEGRAM_TEXT.unlinked) : TELEGRAM_TEXT.notLinked)] }
   }
 

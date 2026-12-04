@@ -15,7 +15,7 @@ import {
   type SummaryParts,
   UnsummarizedSessionSlice,
 } from '@/domain/agent/chat-session'
-import type { ChatSessionRepository } from '@/domain/agent/ports/ChatSessionRepository'
+import type { ChatSessionRepository, EraseResult } from '@/domain/agent/ports/ChatSessionRepository'
 import { ConflictError, NotFoundError, ValidationError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
 
@@ -212,13 +212,8 @@ export class ChatSessionService {
   }
 
   /** The user unlinked Telegram or Zalo: their raw messages go, their summaries stay. */
-  eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+  eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<EraseResult> {
     return this.repo.eraseForUser(channel, who)
-  }
-
-  /** After an unlink: how many of the user's messages stayed because of a legal hold (0 with the data lifecycle switch off). */
-  heldMessageCount(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
-    return this.repo.countHeldMessagesForUser(channel, who)
   }
 
   listPendingSummaries(htxCode: string, limit = DEFAULT_SUMMARY_BATCH_LIMIT): Promise<UnsummarizedSessionSlice[]> {
