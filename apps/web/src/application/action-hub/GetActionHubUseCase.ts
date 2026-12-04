@@ -102,7 +102,7 @@ export class GetActionHubUseCase {
     let labels: Map<string, string>
     try {
       const plan = await this.sources.adoptedPlan(caller.htxCode, seasonOfDay(vnDayOf(now)))
-      labels = new Map((plan?.goals ?? []).map((g) => [g.key as string, g.label_vi]))
+      labels = new Map((plan?.goals ?? []).map((g) => [g.key, g.label_vi]))
     } catch (error) {
       logger.error('Action hub goal names failed', { error })
       return blocks

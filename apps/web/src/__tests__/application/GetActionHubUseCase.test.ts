@@ -296,6 +296,12 @@ describe('GetActionHubUseCase: goal name (goalLabelVi)', () => {
     expect((s.adoptedPlan as jest.Mock).mock.calls.map((c) => c[1])).toEqual(['2026-Q1', '2026-Q2'])
   })
 
+  it('a goal whose label is empty gives null, not an empty name', async () => {
+    const empty = { goals: [{ key: 'g_a', label_vi: '' }] } as unknown as StrategyPlan
+    const hub = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => empty) }), caller('manager'))
+    expect(labels(hub).a).toBeNull()
+  })
+
   it('no adopted plan gives null labels', async () => {
     const hub = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => null) }), caller('manager'))
     expect(labels(hub)).toEqual({ a: null, x: null, n: null })
@@ -315,10 +321,12 @@ describe('GetActionHubUseCase: goal name (goalLabelVi)', () => {
   })
 
   it('a failed plan read gives null labels and one log line; the rest equals the healthy answer without labels', async () => {
+    jest.mocked(logger.error).mockClear()
     const failed = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => { throw new Error('db down') }) }), caller('manager'))
     const healthy = await run(mineWithGoal({ adoptedPlan: jest.fn(async () => null) }), caller('manager'))
     expect(failed).toEqual(healthy)
     expect(labels(failed)).toEqual({ a: null, x: null, n: null })
     expect(logger.error).toHaveBeenCalledWith('Action hub goal names failed', { error: expect.any(Error) })
+    expect(logger.error).toHaveBeenCalledTimes(1)
   })
 })
