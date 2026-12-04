@@ -4,7 +4,7 @@
 import type { HpdiMiniAssessmentRepository } from '@/domain/hpdi/ports/HpdiMiniAssessmentRepository'
 import { HPDI_MINI_SELF_ASSESSMENT_LABEL_VI, HPDI_MINI_WARNING_VI } from '@/domain/hpdi/hpdi-mini'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
-import { UnprocessableError } from '@/domain/errors'
+import { PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
 import { seasonOfDay } from '@/domain/agent/strategy'
 import { vnDayOf } from '@/domain/shared/local-day'
 import {
@@ -194,7 +194,8 @@ export class DxJourneyService {
     const task = quickWin ? await this.deps.readers.task(htxCode, quickWin.nextActionTaskId) : null
 
     // A name is a courtesy: a person who is no longer active, or a directory that cannot be asked, gives null and never fails the read.
-    const names = await this.activeNames(htxCode)
+    const named = [quickWin?.ownerUserId, quickWin?.backupUserId, pain?.sponsorUserId].filter((id): id is string => !!id)
+    const names = named.length > 0 ? await this.activeNames(htxCode) : new Map<string, string>()
     const nameOf = (id: string | null | undefined) => (id ? (names.get(id) ?? null) : null)
 
     const blockers: string[] = []
@@ -240,8 +241,9 @@ export class DxJourneyService {
     try {
       const users = await this.deps.directory.usersStrictWithRoles(htxCode, ['manager', 'officer', 'accountant'])
       return new Map(users.map((u) => [parseAssigneeRef(u.ref).ref, u.name]))
-    } catch {
-      return new Map()
+    } catch (error) {
+      if (error instanceof PolicyCheckUnavailableError) return new Map()
+      throw error
     }
   }
 
