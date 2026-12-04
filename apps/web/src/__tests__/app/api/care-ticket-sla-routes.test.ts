@@ -4,15 +4,17 @@
 
 import { GET as list } from '@/app/api/care/tickets/route'
 import { GET as stats } from '@/app/api/care/tickets/stats/route'
+import { GET as summary } from '@/app/api/care/tickets/summary/route'
 import { POST as pause } from '@/app/api/care/tickets/[id]/pause/route'
 import { POST as resume } from '@/app/api/care/tickets/[id]/resume/route'
 import { POST as reopen } from '@/app/api/care/tickets/[id]/reopen/route'
 import { ConflictError, NotFoundError, UnprocessableError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 
-const ops = { pause: jest.fn(), resume: jest.fn(), reopen: jest.fn(), list: jest.fn(), stats: jest.fn() }
+const ops = { pause: jest.fn(), resume: jest.fn(), reopen: jest.fn(), list: jest.fn(), stats: jest.fn(), summary: jest.fn() }
+const ownerNames = jest.fn()
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
-jest.mock('@/application/care/care-services', () => ({ careTicketOps: () => ops }))
+jest.mock('@/application/care/care-services', () => ({ careTicketOps: () => ops, careOwnerNames: (...a: unknown[]) => ownerNames(...a) }))
 
 const ID = '3f2b1c2e-8a5d-4c1b-9d57-0c8e8b0a1f11'
 const ctx = { params: Promise.resolve({ id: ID }) }
@@ -24,6 +26,7 @@ const as = (role: string) => (requireTenant as jest.Mock).mockResolvedValue({ us
 const routes: [string, () => Promise<Response>][] = [
   ['list', () => list(get(), none)],
   ['stats', () => stats(get('?from=2026-12-01&to=2026-12-08'), none)],
+  ['summary', () => summary(get(), none)],
   ['pause', () => pause(post({ reason_code: 'waiting_customer' }), ctx)],
   ['resume', () => resume(post(), ctx)],
   ['reopen', () => reopen(post({ reason_code: 'not_resolved' }), ctx)],
@@ -94,22 +97,84 @@ describe('pause, resume, reopen', () => {
 })
 
 describe('list and stats', () => {
-  it.each(['1', undefined])('the list items carry no dataStatus key, as before the Action Hub (DXOS_ACTION_HUB %p)', async (hub) => {
-    if (hub === undefined) delete process.env.DXOS_ACTION_HUB
-    else process.env.DXOS_ACTION_HUB = hub
-    ops.list.mockResolvedValue({ items: [{ id: 't1', sessionId: 's1', status: 'open', dataStatus: 'synthetic' }], nextCursor: null })
+  const item = (over: Record<string, unknown> = {}) => ({ id: 't1', sessionId: 's1', status: 'open', ownerUserId: null, dataStatus: null, ...over })
+
+  it.each([
+    [undefined, 'real', 'real'],
+    [undefined, null, 'insufficient_evidence'],
+    [undefined, 'synthetic', 'synthetic'],
+    ['1', 'real', 'synthetic'],
+  ])('dataStatus: DXOS_DEMO_REALM %p, stored %p gives %p', async (demo, stored, expected) => {
+    if (demo === undefined) delete process.env.DXOS_DEMO_REALM
+    else process.env.DXOS_DEMO_REALM = demo
+    ops.list.mockResolvedValue({ items: [item({ dataStatus: stored })], nextCursor: null })
     const body = await (await list(get(), none)).json()
-    expect(body).toEqual({ data: { items: [{ id: 't1', sessionId: 's1', status: 'open' }], nextCursor: null } })
-    expect('dataStatus' in body.data.items[0]).toBe(false)
-    delete process.env.DXOS_ACTION_HUB
+    delete process.env.DXOS_DEMO_REALM
+    expect(body.data.items[0].dataStatus).toBe(expected)
+  })
+
+  it('ownerName comes from the cooperative directory, null for no owner, a departed owner or an unreachable directory', async () => {
+    ops.list.mockResolvedValue({ items: [item({ id: 'a', ownerUserId: 'u1' }), item({ id: 'b', ownerUserId: 'gone' }), item({ id: 'c' })], nextCursor: null })
+    ownerNames.mockResolvedValue(new Map([['u1', 'Lan']]))
+    const body = await (await list(get(), none)).json()
+    expect(body.data.items.map((i: { ownerName: string | null }) => i.ownerName)).toEqual(['Lan', null, null])
+    expect(ownerNames).toHaveBeenCalledWith('TC', { id: 'u1', role: 'manager' })
+    ownerNames.mockClear()
+    ops.list.mockResolvedValue({ items: [item()], nextCursor: null })
+    await list(get(), none)
+    expect(ownerNames).not.toHaveBeenCalled()
+  })
+
+  it('an officer gets ownerName only for tickets they own; the others are null and the owner id is unchanged', async () => {
+    as('officer')
+    ops.list.mockResolvedValue({ items: [item({ id: 'a', ownerUserId: 'u1' }), item({ id: 'b', ownerUserId: 'u2' })], nextCursor: null })
+    ownerNames.mockResolvedValue(new Map([['u1', 'Lan'], ['u2', 'Mai']]))
+    const items = (await (await list(get(), none)).json()).data.items
+    expect(items.map((i: { ownerName: string | null }) => i.ownerName)).toEqual(['Lan', null])
+    expect(items.map((i: { ownerUserId: string }) => i.ownerUserId)).toEqual(['u1', 'u2'])
+    expect(ownerNames).toHaveBeenCalledWith('TC', { id: 'u1', role: 'officer' })
+    ownerNames.mockClear()
+    ops.list.mockResolvedValue({ items: [item({ ownerUserId: 'u2' })], nextCursor: null })
+    expect((await (await list(get(), none)).json()).data.items[0].ownerName).toBeNull()
+    expect(ownerNames).not.toHaveBeenCalled() // nobody of this page is theirs: the directory is not asked
+  })
+
+  it('a missing name stays null (the directory gave none)', async () => {
+    ops.list.mockResolvedValue({ items: [item({ ownerUserId: 'u1' })], nextCursor: null })
+    ownerNames.mockResolvedValue(new Map())
+    expect((await (await list(get(), none)).json()).data.items[0].ownerName).toBeNull()
+  })
+
+  it('topic and owner=me reach the service; the caller id is the token user, a bad topic or owner is 400', async () => {
+    ops.list.mockResolvedValue({ items: [], nextCursor: null })
+    await list(get('?topic=complaint&owner=me'), none)
+    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: undefined, topic: 'complaint', ownerUserId: 'u1', cursor: 0 })
+    await list(get('?topic=none'), none)
+    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: undefined, topic: 'none', ownerUserId: undefined, cursor: 0 })
+    for (const q of ['?topic=sales', '?topic=', '?owner=u2']) expect((await list(get(q), none)).status).toBe(400)
+  })
+
+  it('the role is checked before the query string is read', async () => {
+    as('farmer')
+    expect((await list(get('?topic=bad'), none)).status).toBe(403)
+    expect((await summary(get('?x=1'), none)).status).toBe(403)
+  })
+
+  it('summary answers the counts and marks a demo installation synthetic', async () => {
+    ops.summary.mockResolvedValue({ open: 2, partial: false, dataStatus: 'real' })
+    expect(await (await summary(get(), none)).json()).toEqual({ data: { open: 2, partial: false, dataStatus: 'real' } })
+    expect(ops.summary).toHaveBeenCalledWith('TC')
+    process.env.DXOS_DEMO_REALM = '1'
+    expect((await (await summary(get(), none)).json()).data.dataStatus).toBe('synthetic')
+    delete process.env.DXOS_DEMO_REALM
   })
 
   it('list defaults to open tickets from the start, and a sla filter forces open', async () => {
     ops.list.mockResolvedValue({ items: [], nextCursor: null })
     await list(get(), none)
-    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: undefined, cursor: 0 })
+    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: undefined, topic: undefined, ownerUserId: undefined, cursor: 0 })
     await list(get('?status=closed&sla=breached&cursor=50'), none)
-    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: 'breached', cursor: 50 })
+    expect(ops.list).toHaveBeenLastCalledWith('TC', { status: 'open', sla: 'breached', topic: undefined, ownerUserId: undefined, cursor: 50 })
     expect((await list(get('?sla=late'), none)).status).toBe(400)
   })
 

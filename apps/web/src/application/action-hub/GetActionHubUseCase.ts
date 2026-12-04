@@ -4,7 +4,7 @@
 import { BLOCK_ITEM_LIMIT, isOverdue, orderBlockItems, pickTop, type BlockKey, type HubBlock, type HubItem } from '@/domain/action-hub/action-hub'
 import { buildKpiCards, type KpiCard } from '@/domain/action-hub/kpi-cards'
 import type { DirectorBoard } from '@/domain/board/views'
-import type { DataProvenance } from '@/domain/shared/data-provenance'
+import { rowProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { seasonOfDay, type StrategyPlan } from '@/domain/agent/strategy'
 import { vnDayOf } from '@/application/agent/campaign/vn-day'
@@ -139,7 +139,7 @@ export class GetActionHubUseCase {
     const action = scope === 'accept' ? 'accept_task' : t.awaiting_acceptance ? 'wait_for_acceptance' : t.status === 'open' ? 'start_task' : t.needs_acceptance ? 'submit_task' : 'complete_task'
     return {
       id: t.id, kind: 'task', titleVi: t.title_vi, dueDate: t.due_date, overdue: isOverdue(t.due_date, now), ownerVi: t.assignee_name || null, goalKey: t.goal_key, goalLabelVi: null,
-      href: t.subject_href ?? t.conversation_href ?? `/${caller.role}/tasks`, action, dataStatus: this.sources.demo() ? 'synthetic' : (t.data_status ?? 'insufficient_evidence'), createdAt: t.created_at,
+      href: t.subject_href ?? t.conversation_href ?? `/${caller.role}/tasks`, action, dataStatus: rowProvenance(this.sources.demo(), t.data_status), createdAt: t.created_at,
     }
   }
 
@@ -161,7 +161,7 @@ export class GetActionHubUseCase {
       .map((t) => ({
         id: t.id, kind: 'care_ticket' as const, titleVi: t.level === 'breached' ? 'Phiếu chăm sóc khách đã quá hạn xử lý' : 'Phiếu chăm sóc khách sắp quá hạn xử lý',
         dueDate: null, overdue: t.level === 'breached', ownerVi: null, goalKey: null, goalLabelVi: null, href: conversationPath(caller.role as 'manager' | 'officer', t.sessionId),
-        action: 'open_conversation' as const, dataStatus: this.sources.demo() ? ('synthetic' as const) : (t.dataStatus ?? ('insufficient_evidence' as const)), createdAt: t.openedAt.toISOString(),
+        action: 'open_conversation' as const, dataStatus: rowProvenance(this.sources.demo(), t.dataStatus), createdAt: t.openedAt.toISOString(),
       }))
   }
 }

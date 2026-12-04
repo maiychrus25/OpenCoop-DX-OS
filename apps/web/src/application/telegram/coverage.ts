@@ -226,6 +226,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // Care tickets (WP09-02): the staff screen only; behind DXOS_CARE_TICKETS.
     'GET /api/care/tickets',
     'GET /api/care/tickets/stats',
+    'GET /api/care/tickets/summary',
     'POST /api/care/tickets/[id]/pause',
     'POST /api/care/tickets/[id]/resume',
     'POST /api/care/tickets/[id]/reopen',
