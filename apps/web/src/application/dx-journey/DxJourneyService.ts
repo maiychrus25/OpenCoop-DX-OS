@@ -14,6 +14,7 @@ import {
   checkSnapshotFresh,
   checkStageOrder,
   evaluateGrowthGate,
+  isNextActionCandidate,
   positionFor,
   type GrowthGateResult,
   type JourneyDecision,
@@ -65,6 +66,8 @@ export interface JourneyReaders {
   /** The goals of the plan adopted for `season` (the current one); null when there is none. */
   adoptedGoals(htxCode: string, season: string): Promise<{ key: string; labelVi: string }[] | null>
   task(htxCode: string, id: string): Promise<JourneyTask | null>
+  /** Unfinished tasks of the cooperative tied to one of `goalKeys`, by due date then creation, at most `limit`. A superset is fine: the service filters with the write's own rule. */
+  openTasksOfGoals(htxCode: string, goalKeys: readonly string[], limit: number): Promise<JourneyTask[]>
 }
 
 /** Where the evidence behind the P (process) and D (data) axes comes from. */
@@ -83,6 +86,7 @@ export class MissingJourneyEvidenceSource implements JourneyEvidenceSource {
 }
 
 export const EARLIER_RECORDS_MAX = 50
+export const CHOICE_TASKS_MAX = 200
 
 const GATE_CLOSED_VI =
   'Chưa có bằng chứng đo được cho quy trình và dữ liệu nên chưa mở rộng được. Hãy ghi quyết định "giữ lại" hoặc "dừng".'
@@ -94,6 +98,14 @@ type Deps = {
   directory: Pick<StaffAssigneeDirectory, 'usersStrictWithRoles'>
   evidence: JourneyEvidenceSource
   now?: () => Date
+}
+
+/** What the quick-win step accepts today: the people (owner, backup and sponsor are the same set), the goals of the adopted plan, and the tasks that may be the next action. */
+export type JourneyChoices = {
+  people: { userId: string; name: string | null; role: string }[]
+  goals: { key: string; labelVi: string }[] | null
+  tasks: { id: string; titleVi: string; assigneeName: string; status: JourneyTask['status']; goalKey: string }[]
+  tasksPartial: boolean
 }
 
 export type JourneyRecordView = JourneyRecord | (JourneyRecord & { assessmentLabelVi: string; warningVi: string; isOfficialScore: false })
@@ -181,6 +193,21 @@ export class DxJourneyService {
     }
   }
 
+  /** Read only. Uses the readers and the rules `append` validates with, so the lists cannot offer what the write refuses. */
+  async choices(viewer: JourneyViewer): Promise<JourneyChoices> {
+    const { htxCode } = viewer
+    const users = await this.activeUsers(htxCode)
+    const goals = await this.deps.readers.adoptedGoals(htxCode, this.season())
+    const candidates = goals ? await this.deps.readers.openTasksOfGoals(htxCode, goals.map((g) => g.key), CHOICE_TASKS_MAX + 1) : []
+    const accepted = candidates.filter((t) => t.goalKey !== null && isNextActionCandidate(t, t.goalKey))
+    return {
+      people: users.map((u) => ({ userId: parseAssigneeRef(u.ref).ref, name: u.name?.trim() ? u.name : null, role: u.role })),
+      goals,
+      tasks: accepted.slice(0, CHOICE_TASKS_MAX).map((t) => ({ id: t.id, titleVi: t.titleVi, assigneeName: t.assigneeName, status: t.status, goalKey: t.goalKey! })),
+      tasksPartial: accepted.length > CHOICE_TASKS_MAX,
+    }
+  }
+
   async overview(viewer: JourneyViewer): Promise<JourneyOverview> {
     const { htxCode } = viewer
     const cycle = await this.deps.store.currentCycle(htxCode)
@@ -251,9 +278,12 @@ export class DxJourneyService {
     return seasonOfDay(vnDayOf(this.now()))
   }
 
+  private activeUsers(htxCode: string) {
+    return this.deps.directory.usersStrictWithRoles(htxCode, ['manager', 'officer', 'accountant'])
+  }
+
   private async activeUserIds(htxCode: string): Promise<string[]> {
-    const users = await this.deps.directory.usersStrictWithRoles(htxCode, ['manager', 'officer', 'accountant'])
-    return users.map((u) => parseAssigneeRef(u.ref).ref)
+    return (await this.activeUsers(htxCode)).map((u) => parseAssigneeRef(u.ref).ref)
   }
 
   private assert(refusal: Refusal | null): void {
