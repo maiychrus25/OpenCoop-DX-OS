@@ -48,7 +48,7 @@ export const SPIKE_FACTOR = 3
 /** Days before the last 24 hours that make the daily mean. */
 export const SPIKE_BASELINE_DAYS = 7
 
-/** Provisional (product owner to confirm): the baseline needs measured spending on at least this many distinct Vietnam days of its seven. */
+/** Provisional (product owner to confirm): the baseline (the 7 x 24 hours before the last 24 hours, which can touch eight Vietnam calendar days) needs measured spending on at least this many distinct Vietnam days. */
 export const SPIKE_MIN_BASELINE_DAYS = 3
 /** Provisional (product owner to confirm): the last 24 hours must cost at least this many USD to be called a spike. */
 export const SPIKE_MIN_USD = 0.5

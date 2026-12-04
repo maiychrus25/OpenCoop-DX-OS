@@ -82,7 +82,7 @@ describe('TelegramNotifier budget alerts', () => {
     await new TelegramNotifier({ repo: withUnknown as never, proposals: { findById: jest.fn() }, now: () => new Date() }).queueSpikeAlert('TC', '2026-11-15', 4, 0.5, DAY_START, { last24h: 2, baseline: 1 })
     const [rows, audit] = withUnknown.enqueue.mock.calls[0]
     expect(rows[0].text).toContain('ít nhất 4.00 USD')
-    expect(rows[0].text).toContain('mức trung bình ít nhất 0.50 USD/ngày')
+    expect(rows[0].text).toContain('Trong 24 giờ qua đã dùng ít nhất 4.00 USD, hơn 3 lần mức trung bình đo được (0.50 USD/ngày) của 7 ngày trước đó. Có 3 lượt chạy')
     expect(rows[0].text).toContain('Có 3 lượt chạy trả phí chưa biết chi phí (2 trong 24 giờ qua, 1 trong 7 ngày trước đó)')
     expect(audit.details).toMatchObject({ unknown_cost_runs_last_24h: 2, unknown_cost_runs_baseline: 1 })
 

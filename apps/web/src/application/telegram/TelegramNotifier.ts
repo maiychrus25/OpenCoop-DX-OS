@@ -568,7 +568,7 @@ export class TelegramNotifier {
     // A figure is never shown as complete when runs of unknown cost are missing from it.
     const detail =
       unknown > 0
-        ? `Trong 24 giờ qua đã dùng ít nhất ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ít nhất ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó. ` +
+        ? `Trong 24 giờ qua đã dùng ít nhất ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình đo được (${dailyMean.toFixed(2)} USD/ngày) của 7 ngày trước đó. ` +
           `Có ${unknown} lượt chạy trả phí chưa biết chi phí (${unknownRuns.last24h} trong 24 giờ qua, ${unknownRuns.baseline} trong 7 ngày trước đó) nên số thật có thể cao hơn.`
         : `Trong 24 giờ qua đã dùng ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó.`
     const audit = {
