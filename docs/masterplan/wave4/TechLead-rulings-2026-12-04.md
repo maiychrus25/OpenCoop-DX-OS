@@ -357,3 +357,13 @@ Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói côn
     - issue #280 còn mở: probe mới chỉ là một trong các điểm của nó, và probe chưa có trên `main`;
     - giới hạn 45 phút của Mini-app Smoke (job cần 36–42 phút) và lỗi #254 chưa được sửa;
     - chưa có gì được duyệt để vào `main` hay production.
+
+### 5.9. Ứng viên thứ ba của Wave 4 (11:02)
+
+58. Sau khi PO nhận báo cáo của ứng viên thứ hai, Tech Lead cho làm các việc nhỏ đã ghi ở phán quyết 55 và 57, gộp vào một ứng viên:
+    - **Giới hạn thời gian của CI** (PR #299; repo UI: PR #5): Platform Smoke 45 → 60 phút, Browser Smoke (Store & Apps) 40 → 60, Mini-app Smoke 45 → 60. Thời gian đo ngày 2026-12-04 lần lượt là 36, 29–38 và 35–42 phút; hai job sau đã từng bị huỷ ở giới hạn khi mọi bước test đã qua. Không bước test, assertion hay điều kiện nào đổi; một job treo vẫn bị huỷ, muộn hơn 15–20 phút.
+    - **Việc và tiền** (PR #300, chỉ test): test giao lại hàng loạt thứ nhất đưa cả việc của người khác vào danh sách id và khẳng định nó không bị chuyển, không có sự kiện.
+    - **Sổ chỉ số M1** (PR #301): mốc thay thế của một chỉ số theo kỳ là đồng hồ ngay trước lần đọc chỉ số đó, không còn là lúc lượt chạy bắt đầu. Khe còn lại (giữa lúc lấy mốc và lúc đọc, cỡ mili giây) được chấp nhận và ghi trong chú thích mã.
+    - **Sổ chỉ số M3** (PR #301): chỉ số "busy" nằm trong `not_stored` với lý do `busy`; `changed` chỉ còn chênh lệch băm thật và bỏ trường `reason`. **Đây là thay đổi hình dạng câu trả lời của hai route chạy bóng**; nơi đọc duy nhất là công việc hằng ngày của agent, đổi cùng commit. Cái giá nếu sai: một công cụ ngoài kho mã đang đọc `changed[].reason` sẽ không còn thấy "busy"; Tech Lead không biết công cụ nào như vậy, và route mới vào nhánh tích hợp sáng nay.
+59. Reviewer gốc của sổ chỉ số duyệt mã của M1 và M3 và bắt được một assertion sai trong test Postgres trước khi CI chạy (bước "busy" so `not_stored` với một mục, trong khi lượt chạy đó còn hai mục `too_late`). Đã sửa thành danh sách đủ ba mục, không dùng bộ lọc. Bản sửa này (`b612ba08`), dòng tài liệu `2dbcf5a5` và thay đổi test của việc và tiền (`7c3341b6`) do Tech Lead đọc, chưa qua reviewer lần nữa.
+60. Commit ứng viên thứ ba là `c00f98df` = `1309a864` cộng ba nhánh trên (ba commit gộp, không xung đột). `integrate/wave4-candidate` đã ở `c00f98df`; CI Quality Gate 47263392845 và Release Acceptance 47263398193 đang chạy trên commit này. `integrate/wave4` vẫn ở `1309a864` cho tới khi cả hai xanh.
