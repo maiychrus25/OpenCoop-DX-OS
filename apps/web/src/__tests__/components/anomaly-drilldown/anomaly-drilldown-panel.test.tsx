@@ -412,7 +412,7 @@ describe('the ok state', () => {
     expectNoForbiddenWords()
   })
 
-  test('the verification block describes the action with no button and no link', async () => {
+  test('the verification block of a manager with no task shows the description and the open button, and no link', async () => {
     fetchMock.mockResolvedValueOnce(ok(ticketOk()))
     render(<AnomalyDrilldownPanel signals={BOTH} role="manager" />)
     pressView()
@@ -420,9 +420,9 @@ describe('the ok state', () => {
     const heading = screen.getByRole('heading', { name: 'Gợi ý việc kiểm chứng' })
     const block = heading.closest('section') as HTMLElement
     expect(within(block).getByText('Đối chiếu 3 phiếu hủy với sổ cân tay và xác nhận thao tác người cân')).toBeInTheDocument()
-    expect(within(block).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(block).getByRole('button', { name: 'Mở việc kiểm chứng' })).toBeInTheDocument()
     expect(within(block).queryByRole('link')).not.toBeInTheDocument()
-    expect(within(block).getByText(/màn hình này không tạo việc/)).toBeInTheDocument()
+    expect(block.textContent).not.toMatch(/không tạo việc/)
   })
 })
 
