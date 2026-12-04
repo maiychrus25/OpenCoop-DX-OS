@@ -40,7 +40,7 @@ jest.mock('@/lib/board/hpdi-data', () => ({ loadHpdiMaturity: jest.fn().mockReso
 jest.mock('@/lib/board/hpdi-mini-data', () => ({ loadHpdiMiniCard: jest.fn() }))
 jest.mock('@/app/officer/dashboard/overview-query', () => ({ loadOverview: jest.fn() }))
 jest.mock('@/lib/apps/dashboard-loader', () => ({ loadDashboardCards: jest.fn() }))
-jest.mock('@/components/features/action-hub/ActionHubPanel', () => ({ ActionHubPanel: () => <p data-testid="action-hub-panel">hub</p> }))
+jest.mock('@/components/features/action-hub/ActionHubPanel', () => ({ ActionHubPanel: ({ kpiRow }: { kpiRow?: boolean }) => <p data-testid="action-hub-panel" data-kpi-row={String(kpiRow ?? false)}>hub</p> }))
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({
   NoticesAndWeather: ({ role }: { role?: string }) => <p>notices and weather for {role ?? 'manager'}</p>,
   RainAlert: () => null,
@@ -257,3 +257,41 @@ describe('accountant dashboard, cooperative without a pack (zero-app)', () => {
     expect(loadDirectorBoard).not.toHaveBeenCalled()
   })
 })
+
+describe('the KPI row of the loading skeleton, by page', () => {
+  const setup = (role: string, packs: string[]) => {
+    (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role, name: 'Ai', htxCode: 'ST' } })
+    tenant(role, packs)
+    seedProfile(packs)
+    setFlags({ hub: true, hpdi: false })
+  }
+
+  test('manager and accountant cooperatives with a tea pack draw the KPI row', async () => {
+    setup('manager', TEA)
+    const manager = render(await ManagerDashboard())
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'true')
+    manager.unmount()
+    setup('accountant', TEA)
+    render(await AccountantDashboard())
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'true')
+  })
+
+  test('the officer page and the zero-app pages do not draw it', async () => {
+    setup('officer', TEA)
+    const officer = render(await OfficerDashboard({}))
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'false')
+    officer.unmount()
+    setup('manager', [])
+    const manager = render(await ManagerDashboard())
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'false')
+    manager.unmount()
+    setup('officer', [])
+    const officerNeutral = render(await OfficerDashboard({}))
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'false')
+    officerNeutral.unmount()
+    setup('accountant', [])
+    render(await AccountantDashboard())
+    expect(screen.getByTestId(HUB)).toHaveAttribute('data-kpi-row', 'false')
+  })
+})
+

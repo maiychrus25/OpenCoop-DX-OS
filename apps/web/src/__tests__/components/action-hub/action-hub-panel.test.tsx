@@ -36,6 +36,8 @@ describe('ActionHubPanel, whole-screen states', () => {
     render(<ActionHubPanel />)
     expect(screen.getByRole('heading', { name: 'Việc cần làm trước' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Đang tải việc cần làm trước...')
+    expect(screen.getByRole('status').closest('[aria-busy="true"]')).toBeNull()
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
     expect(fetchMock).toHaveBeenCalledWith('/api/action-hub')
   })
 
@@ -230,7 +232,7 @@ describe('ActionHubPanel, order, links and retry', () => {
     fireEvent.click(within(proposals).getByRole('button', { name: 'Thử lại' }))
     expect(screen.getAllByText('Gọi lại khách hỏi giá').length).toBeGreaterThan(0)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Việc cần làm trước' }).closest('section')).toHaveAttribute('aria-busy', 'true')
+    expect(document.querySelector('[aria-busy="true"]')).toHaveTextContent('Gọi lại khách hỏi giá')
   })
 
   test('when the retried answer arrives, focus moves to the heading', async () => {
@@ -241,6 +243,32 @@ describe('ActionHubPanel, order, links and retry', () => {
     fireEvent.click(retry)
     await screen.findAllByRole('link', { name: 'Bắt đầu' })
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Việc cần làm trước' })).toHaveFocus())
+  })
+})
+
+describe('ActionHubPanel, skeleton shape and a failed block retry', () => {
+  test('the loading skeleton draws the KPI row only when the page shows KPI cards', () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined))
+    const { unmount } = render(<ActionHubPanel kpiRow />)
+    expect(screen.getByTestId('action-hub-kpi-skeleton')).toBeInTheDocument()
+    unmount()
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined))
+    render(<ActionHubPanel kpiRow={false} />)
+    expect(screen.queryByTestId('action-hub-kpi-skeleton')).not.toBeInTheDocument()
+  })
+
+  test('a failed block retry keeps the loaded hub, names the failure once in that block, and leaves the retry reachable', async () => {
+    readyWith(hub({ top: [item()], blocks: [block('tasks_mine', 'ok', [item()]), block('proposals_to_decide', 'error')] }))
+    render(<ActionHubPanel />)
+    const proposals = (await screen.findByRole('heading', { name: 'Đề xuất chờ quyết định' })).closest('section') as HTMLElement
+    fetchMock.mockResolvedValueOnce(reply(500, {}))
+    fireEvent.click(within(proposals).getByRole('button', { name: 'Thử lại' }))
+    expect(await within(proposals).findByText('Chưa tải lại được mục này. Vui lòng thử lại sau.')).toBeInTheDocument()
+    expect(within(proposals).getAllByRole('alert')).toHaveLength(1)
+    expect(within(proposals).getByRole('button', { name: 'Thử lại' })).toBeEnabled()
+    expect(screen.queryByText('Chưa tải được việc cần làm trước. Vui lòng thử lại.')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Gọi lại khách hỏi giá').length).toBeGreaterThan(0)
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull()
   })
 })
 
