@@ -41,6 +41,8 @@ export function isRealDay(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value
 }
 
+/** The subject each scheduled op writes (`WorkflowCoreService.run`). */
+const SCHEDULE_SUBJECTS: Record<string, string> = { 'care.daily_digest': 'digest', 'care.demand_signals': 'demand' }
 const EVENT_SUBJECT_RE = /^event:([1-9][0-9]{0,14})$/
 
 /** The outbox event a run answers: the stored id, or (a row written before the ledger has none) the id in its `event:<n>` subject. */
@@ -53,12 +55,14 @@ export function eventIdOf(run: { eventId: number | null; subject: string }): num
 /**
  * `outbox:<event id>` for a run an outbox event caused, `schedule:<op>:<day>` for a scheduled one. Derived, never stored (the outbox has no such
  * column). An event op whose event cannot be told (an old row with an odd subject) gets `run:<op>:<day>:<subject>`, which matches only itself,
- * never the key day of the event ops that is shared by every old run.
+ * never the key day of the event ops that is shared by every old run. The same holds for a scheduled op whose old row has another subject.
  */
 export function correlationIdOf(run: { eventId: number | null; op: string; day: string; subject: string }): string {
   const eventId = eventIdOf(run)
   if (eventId !== null) return `outbox:${eventId}`
-  return (EVENT_OPS as readonly string[]).includes(run.op) ? `run:${run.op}:${run.day}:${run.subject}` : `schedule:${run.op}:${run.day}`
+  // A scheduled run has the one subject its op uses; an old row with any other subject would share the `schedule:` id with the real run, so it gets the row form too.
+  const scheduled = (SCHEDULED_OPS as readonly string[]).includes(run.op) && run.subject === SCHEDULE_SUBJECTS[run.op]
+  return scheduled ? `schedule:${run.op}:${run.day}` : `run:${run.op}:${run.day}:${run.subject}`
 }
 
 export type ParsedCorrelation =
@@ -72,5 +76,5 @@ export function parseCorrelationId(value: string): ParsedCorrelation | null {
   const schedule = /^schedule:([a-z_.]{1,60}):(\d{4}-\d{2}-\d{2})$/.exec(value)
   if (schedule) return (SCHEDULED_OPS as readonly string[]).includes(schedule[1]) && isRealDay(schedule[2]) ? { kind: 'schedule', op: schedule[1], day: schedule[2] } : null
   const row = /^run:([a-z_.]{1,60}):(\d{4}-\d{2}-\d{2}):(.{1,200})$/.exec(value)
-  return row && (EVENT_OPS as readonly string[]).includes(row[1]) && isRealDay(row[2]) ? { kind: 'row', op: row[1], day: row[2], subject: row[3] } : null
+  return row && ([...EVENT_OPS, ...SCHEDULED_OPS] as readonly string[]).includes(row[1]) && isRealDay(row[2]) ? { kind: 'row', op: row[1], day: row[2], subject: row[3] } : null
 }

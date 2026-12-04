@@ -38,10 +38,16 @@ describe('the correlation id', () => {
     expect(parseCorrelationId(odd)).toEqual({ kind: 'row', op: 'care.handoff_notify', day: '2000-01-01', subject: 'weird subject' })
     expect(correlationIdOf({ eventId: null, op: 'care.handoff_notify', day: '2000-01-01', subject: 'weird other' })).not.toBe(odd)
   })
+  test('an old scheduled row with another subject gets the row form, so its id matches only that row', () => {
+    const odd = correlationIdOf({ eventId: null, op: 'care.daily_digest', day: '2020-01-01', subject: 'old-digest' })
+    expect(odd).toBe('run:care.daily_digest:2020-01-01:old-digest')
+    expect(parseCorrelationId(odd)).toEqual({ kind: 'row', op: 'care.daily_digest', day: '2020-01-01', subject: 'old-digest' })
+    expect(correlationIdOf({ eventId: null, op: 'care.demand_signals', day: '2020-01-06', subject: 'demand' })).toBe('schedule:care.demand_signals:2020-01-06')
+  })
   test('parses the three forms and nothing else', () => {
     expect(parseCorrelationId('outbox:41')).toEqual({ kind: 'outbox', eventId: 41 })
     expect(parseCorrelationId('schedule:care.daily_digest:2026-12-03')).toEqual({ kind: 'schedule', op: 'care.daily_digest', day: '2026-12-03' })
-    for (const bad of ['outbox:0', 'outbox:-1', 'outbox:1x', 'outbox:99999999999999999999', 'schedule:x', 'x', '', 'schedule:care.nudge_staff:2026-12-03', 'run:care.daily_digest:2026-12-03:s']) expect(parseCorrelationId(bad)).toBeNull()
+    for (const bad of ['outbox:0', 'outbox:-1', 'outbox:1x', 'outbox:99999999999999999999', 'schedule:x', 'x', '', 'schedule:care.nudge_staff:2026-12-03', 'run:care.feedback_asked:2026-12-03:s', 'run:care.daily_digest:2026-02-30:s']) expect(parseCorrelationId(bad)).toBeNull()
   })
   test('a schedule day that does not exist is refused here, so the answer is a 400 and never a database error', () => {
     for (const day of ['2026-02-30', '2026-13-45', '2026-00-10', '2025-02-29']) expect(parseCorrelationId(`schedule:care.daily_digest:${day}`)).toBeNull()

@@ -160,6 +160,9 @@ maybe('the workflow run read and triage store on a real Postgres', () => {
     // The scheduled run this test traces is its own row, not one an earlier test happened to leave.
     await prisma.$executeRawUnsafe(`INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day, app_id) VALUES ('care.daily_digest', '${HTX}', 'digest', '2020-02-02', 'wf-api-app')`)
     expect(await store.trace(HTX, { kind: 'schedule', op: 'care.daily_digest', day: '2020-02-02' })).toMatchObject({ trigger: null, deliveries: [] })
+    await prisma.$executeRawUnsafe(`INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day) VALUES ('care.daily_digest', '${HTX}', 'old-digest', '2020-03-03')`)
+    expect(await store.trace(HTX, { kind: 'row', op: 'care.daily_digest', day: '2020-03-03', subject: 'old-digest' })).toMatchObject({ runs: [{ correlationId: 'run:care.daily_digest:2020-03-03:old-digest' }] }) // the old scheduled row traces to itself only
+    expect(await store.trace(OTHER, { kind: 'row', op: 'care.daily_digest', day: '2020-03-03', subject: 'old-digest' })).toBeNull()
     expect(await store.trace(HTX, { kind: 'row', op: 'care.nudge_staff', day: '2000-01-01', subject: `event:${eventId}` })).toMatchObject({ runs: [expect.anything()] })
   })
 

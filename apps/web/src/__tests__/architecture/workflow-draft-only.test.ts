@@ -18,7 +18,22 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-const NEAR = /\/workflows(\/|['"`])[^;\n]{0,120}\/(activate|deactivate|publish)\b/i
+// The union of every form the check has ever caught. Never narrow it: add a form here and a row to the self-test below.
+const FORMS: Record<string, RegExp> = {
+  // Contiguous: '/workflows/activate', '/workflows/bulk-activate', '/workflows/7/deactivate' (no slash needed before the verb).
+  contiguous: /\/workflows\/[^\s'"`]*(activate|publish)/i,
+  restPath: /\/rest\/workflows/i,
+  apiV1Path: /\/api\/v1\/workflows/i,
+  // Built by concatenation on one line: '/workflows/' + id + '/activate'.
+  concatenatedOneLine: /\/workflows(\/|['"`])[^;\n]{0,120}\/(activate|deactivate|publish)\b/i,
+  // The same concatenation split over two lines (this code base writes no semicolons, so one line break is allowed and no more).
+  concatenatedTwoLines: /\/workflows(\/|['"`])[^\n]{0,120}\n[^\n]{0,120}\/(activate|deactivate|publish)\b/i,
+  // The n8n command line: import:workflow or update:workflow with an activation flag.
+  commandLine: /\b(import|update|publish):workflow\b[^\n]*--(active|activate|publish)\b/i,
+}
+const catches = (text: string) => Object.values(FORMS).some((re) => re.test(text))
+/** The content check as it stood at 85d080d0 (one line, a slash before the verb): kept to show which rows only the union catches. */
+const AT_85D080D0 = /\/workflows(\/|['"`])[^;\n]{0,120}\/(activate|deactivate|publish)\b/i
 
 describe('workflows stay drafts', () => {
   test('no API route imports, publishes or activates an n8n workflow', () => {
@@ -30,24 +45,38 @@ describe('workflows stay drafts', () => {
 
   test('no source calls the n8n REST workflows endpoint to activate, publish or import', () => {
     const sources = walk(SRC).filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes(`${path.sep}__tests__${path.sep}`))
-    const offending = sources.filter((f) => {
-      const text = fs.readFileSync(f, 'utf-8')
-      // A URL may be built by concatenation ('/workflows/' + id + '/activate'): a workflows path piece and an activate or publish path piece in one statement.
-      return NEAR.test(text) || /\/rest\/workflows/i.test(text) || /\/api\/v1\/workflows/i.test(text)
-    })
+    const offending = sources.filter((f) => catches(fs.readFileSync(f, 'utf-8')))
     expect(offending.map((f) => path.relative(SRC, f))).toEqual([])
   })
 
-  test('the check itself catches a URL built by concatenation and a verb-first route name (a self-test of the patterns)', () => {
-    const catches = (text: string) => NEAR.test(text)
-    expect(catches(`fetch(base + '/workflows/' + id + '/activate')`)).toBe(true)
-    expect(catches('`${base}/workflows/${id}/activate`')).toBe(true)
-    expect(catches("post('/workflows' + id + '/publish')")).toBe(true)
-    expect(catches("manifest.workflows.filter(w => w.on)")).toBe(false)
-    for (const name of ['app/api/import-workflow/route.ts', 'app/api/update-workflow/route.ts', 'app/api/workflow-publish/route.ts', 'app/api/workflows/activate/route.ts']) {
-      expect(/workflow.*(publish|import|activate|update)|(publish|import|activate|update).*workflow/i.test(name)).toBe(true)
+  test('the check catches every form, and the rows only the union catches would pass the narrower check of 85d080d0', () => {
+    const rows: [string, boolean][] = [
+      // [row, caught by the narrower 85d080d0 pattern]
+      ["fetch(base + '/workflows/' + id + '/activate')", true],
+      ['`${base}/workflows/${id}/activate`', true],
+      ["post('/workflows' + id + '/publish')", true],
+      ["post(base + '/workflows/7/deactivate')", true],
+      ["post(base + '/workflows/activate')", false],
+      ["post(base + '/workflows/bulk-activate')", false],
+      ["const url = base + '/workflows/' + id\n  + '/activate'", false],
+      ['const url = `${base}/workflows/${id}`\n  + "/publish"', false],
+      ['n8n import:workflow --input=draft.json --active=true', false],
+      ['n8n update:workflow --id=3 --active=true', false],
+      ["fetch('http://n8n/rest/workflows')", false],
+    ]
+    for (const [row, atReview] of rows) {
+      expect({ row, caught: catches(row) }).toEqual({ row, caught: true })
+      expect({ row, narrower: AT_85D080D0.test(row) }).toEqual({ row, narrower: atReview })
     }
-    expect(/workflow.*(publish|import|activate|update)|(publish|import|activate|update).*workflow/i.test('app/api/workflow-runs/[id]/triage/route.ts')).toBe(false)
+    for (const text of ['manifest.workflows.filter(w => w.on)', 'const workflows = apps.flatMap((a) => a.workflows)', "'GET /api/workflow-runs/workflows'", 'n8n import:workflow --input=draft.json']) {
+      expect({ text, caught: catches(text) }).toEqual({ text, caught: false })
+    }
+  })
+
+  test('the route-name check catches a verb-first and a verb-last route and not the run routes', () => {
+    const named = (name: string) => /workflow.*(publish|import|activate|update)|(publish|import|activate|update).*workflow/i.test(name)
+    for (const name of ['app/api/import-workflow/route.ts', 'app/api/update-workflow/route.ts', 'app/api/workflow-publish/route.ts', 'app/api/workflows/activate/route.ts']) expect(named(name)).toBe(true)
+    expect(named('app/api/workflow-runs/[id]/triage/route.ts')).toBe(false)
   })
 
   test('the run routes only read manifests: the workflow-runs API names no n8n host and no write to workflows', () => {

@@ -102,7 +102,7 @@ export class PostgresWorkflowRunStore {
     if (correlation.kind === 'schedule') {
       const rows = await prisma.$queryRaw<RunRow[]>`
         SELECT ${RUN_COLUMNS} FROM platform.workflow_core_runs
-        WHERE htx_code = ${htxCode} AND op = ${correlation.op} AND op <> ${FEEDBACK_ASKED_OP} AND day = ${correlation.day}::date AND event_id IS NULL AND subject = ANY(ARRAY['digest', 'demand'])
+        WHERE htx_code = ${htxCode} AND op = ${correlation.op} AND op <> ${FEEDBACK_ASKED_OP} AND day = ${correlation.day}::date AND event_id IS NULL AND subject = ${correlation.op === 'care.daily_digest' ? 'digest' : 'demand'}
         ORDER BY created_at DESC LIMIT ${RUN_PAGE_SIZE}`
       return rows.length === 0 ? null : { trigger: null, deliveries: [], runs: rows.map(toView) }
     }
