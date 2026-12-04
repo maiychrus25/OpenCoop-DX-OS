@@ -78,4 +78,14 @@ describe('the level of a document', () => {
     const users = sourceFiles(SRC).map(rel).filter((file) => /\bdocumentLabel\.|\bdocument_labels\b/.test(code(file)))
     expect(users.filter((file) => !allowed.includes(file))).toEqual([])
   })
+
+  // PO decision 2026-12-04: from phase B the assistant reads the document lifecycle only. The flat tree is walked in one place, behind the phase A test,
+  // and the phase count is the only other reader of the labels (it counts what phase A reads, to show it as leaving).
+  test('the assistant walks the flat tree only in phase A, and no RAG code reads a flat file through the labels in phase B or C', () => {
+    const chatbot = fs.readFileSync(path.join(SRC, 'application/chatbot/ChatbotUseCase.ts'), 'utf8')
+    expect(chatbot).toMatch(/const folders = phase === 'A' \? await Promise\.all\(.*collectFiles/)
+    expect(chatbot.match(/this\.collectFiles\(/g)).toHaveLength(2) // the call above and the recursion
+    const ragService = fs.readFileSync(path.join(SRC, 'application/document/document-rag.service.ts'), 'utf8')
+    expect(ragService).not.toMatch(/loadDocumentLabels|loadLabels|documentLabel/)
+  })
 })

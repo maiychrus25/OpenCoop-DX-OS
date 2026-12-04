@@ -50,7 +50,7 @@ export class DocumentRagService {
    * What a phase change does, for a manager and the cooperative's own model, measured through `reads` (the approving transaction at approval).
    * On a step that adds reading scope the level of every document that would enter, read again through `reads`, must still be PUBLIC or
    * INTERNAL: that includes those the request named, so a document raised after the request blocks the approval. A step that only removes
-   * scope is never refused. The labelled flat files that enter are counted from the same read, so they are exactly those labelled PUBLIC or INTERNAL.
+   * scope is never refused. The flat files that phase A reads (and B and C do not) are counted from the same read; the step A to B shows them as leaving.
    */
   private async differenceFor(from: RagPhase, to: RagPhase, reads: RagMeasureReads, requested: RagDifference | null): Promise<RagDifference> {
     const rows = await reads.catalog()

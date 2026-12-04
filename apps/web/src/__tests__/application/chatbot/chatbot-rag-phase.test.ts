@@ -86,10 +86,10 @@ describe('the assistant reads by phase', () => {
     expect(prompt).toContain('open.md')
     expect(prompt).toContain('labelled.md')
     expect(prompt).not.toMatch(/unlabelled\.md|Quy trình/)
-    expect(logger.info).toHaveBeenCalledWith('RAG shadow: phase B compared with phase A', { phase: 'A', old_set: 2, new_set: 3, would_enter: 1, would_leave: 0 })
+    expect(logger.info).toHaveBeenCalledWith('RAG shadow: phase B compared with phase A', { phase: 'A', old_set: 2, new_set: 1, would_enter: 1, would_leave: 2 })
   })
 
-  test('phase B: the effective versions of the catalogue and the labelled flat files, with the version in the citation; an adopted flat file once', async () => {
+  test('phase B: the effective versions of the catalogue only, with the version in the citation; no flat file, labelled or adopted', async () => {
     objects[`${R}flat.md`] = TEXT
     objects[`${R}adopted.md`] = TEXT
     objects[`${R}nolabel.md`] = TEXT
@@ -100,9 +100,40 @@ describe('the assistant reads by phase', () => {
     await managed('Chưa phân loại', undefined)
     const { prompt, store } = await ask('manager', 'B', { [`${R}flat.md`]: 'PUBLIC', [`${R}adopted.md`]: 'PUBLIC' })
     expect(prompt).toContain('[Tài liệu: Quy trình sao chè (bản 2)]')
-    expect(prompt).toContain('flat.md')
-    expect(prompt).not.toMatch(/adopted\.md|nolabel\.md|Bản nháp|Mật|Chưa phân loại/)
-    expect(store.getDocumentContent.mock.calls.map(([key]) => key).every((key: string) => !key.includes('Bản nháp'))).toBe(true)
+    expect(prompt).not.toMatch(/flat\.md|adopted\.md|nolabel\.md|Bản nháp|Mật|Chưa phân loại/)
+    expect(store.listDocuments).not.toHaveBeenCalled()
+    expect(store.getDocumentContent.mock.calls.map(([key]) => key).every((key: string) => key.includes('_store/') && !key.includes('Bản nháp'))).toBe(true)
+  })
+
+  test('a labelled PUBLIC flat file that was not adopted is read in phase A and not in B or C; once adopted and published it is read in B and C through its copy', async () => {
+    objects[`${R}guide.md`] = 'Thời gian cách ly thuốc: tệp phẳng.'
+    for (const [phase, flat] of [['A', true], ['B', false], ['C', false]] as const) {
+      phases.changes = []
+      create.mockClear()
+      const { prompt } = await ask('manager', phase, { [`${R}guide.md`]: 'PUBLIC' })
+      expect([phase, prompt.includes('guide.md')]).toEqual([phase, flat])
+    }
+    phases.adopted.set(`${R}guide.md`, 'PUBLIC')
+    await managed('guide', 'PUBLIC', { text: 'Thời gian cách ly thuốc: bản đã công bố.' })
+    for (const phase of ['B', 'C'] as const) {
+      phases.changes = []
+      create.mockClear()
+      const { prompt } = await ask('manager', phase, { [`${R}guide.md`]: 'PUBLIC' })
+      expect([phase, prompt.includes('[Tài liệu: guide (bản 1)]'), prompt.includes('guide.md')]).toEqual([phase, true, false])
+    }
+  })
+
+  test('a SECRET or CONFIDENTIAL document is never read, in any phase', async () => {
+    await managed('Mật', 'SECRET')
+    await managed('Kín', 'CONFIDENTIAL')
+    objects[`${R}secret.md`] = TEXT
+    objects[`${R}confidential.md`] = TEXT
+    for (const phase of ['A', 'B', 'C'] as const) {
+      phases.changes = []
+      create.mockClear()
+      const { prompt } = await ask('manager', phase, { [`${R}secret.md`]: 'SECRET', [`${R}confidential.md`]: 'CONFIDENTIAL' })
+      expect([phase, /Mật|Kín|secret\.md|confidential\.md/.test(prompt)]).toEqual([phase, false])
+    }
   })
 
   test('phase C: the catalogue only, the flat tree is not even listed', async () => {
@@ -125,7 +156,8 @@ describe('the assistant reads by phase', () => {
       const { prompt } = await ask('accountant', phase, { [`${R}internal.md`]: 'INTERNAL', [`${R}public.md`]: 'PUBLIC' })
       expect([phase, /Nội bộ|internal\.md/.test(prompt)]).toEqual([phase, false])
       if (phase !== 'A') expect(prompt).toContain('Công khai')
-      if (phase !== 'C') expect(prompt).toContain('public.md')
+      if (phase === 'A') expect(prompt).toContain('public.md')
+      else expect(prompt).not.toContain('public.md')
     }
   })
 
@@ -152,7 +184,7 @@ describe('the outside model', () => {
     }
   })
 
-  test('with it on, the outside model reads PUBLIC alone, from the catalogue and from the flat files', async () => {
+  test('with it on, the outside model reads PUBLIC alone, from the catalogue in phase B and from the flat files in phase A', async () => {
     process.env.DXOS_EXTERNAL_LLM = 'true'
     objects[`${R}public.md`] = TEXT
     objects[`${R}internal.md`] = TEXT
@@ -161,8 +193,12 @@ describe('the outside model', () => {
     const { prompt } = await ask('manager', 'B', { [`${R}public.md`]: 'PUBLIC', [`${R}internal.md`]: 'INTERNAL' })
     expect(openaiCtor).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://api.groq.com/openai/v1' }))
     expect(prompt).toContain('Công khai (bản 1)')
-    expect(prompt).toContain('public.md')
-    expect(prompt).not.toMatch(/Nội bộ|internal\.md/)
+    expect(prompt).not.toMatch(/Nội bộ|internal\.md|public\.md/)
+    phases.changes = []
+    create.mockClear()
+    const phaseA = (await ask('manager', 'A', { [`${R}public.md`]: 'PUBLIC', [`${R}internal.md`]: 'INTERNAL' })).prompt
+    expect(phaseA).toContain('public.md')
+    expect(phaseA).not.toMatch(/Nội bộ|internal\.md|Công khai/)
   })
 
   test('a document that opted out of the assistant is never read, in any phase', async () => {

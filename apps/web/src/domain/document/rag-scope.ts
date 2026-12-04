@@ -4,7 +4,7 @@
 import { DOCUMENT_LEVELS, type DocumentLevel } from '@/domain/document/document-classification'
 import { isDocumentStaff, type DocumentZone } from '@/domain/document/document-lifecycle'
 
-/** A: the flat files, as before. B: the catalogue and the labelled flat files that are not adopted. C: the catalogue only. */
+/** A: the flat files, as before the lifecycle. B and C: the catalogue only (published, effective versions); a flat file enters only by being adopted into a document and published. */
 export const RAG_PHASES = ['A', 'B', 'C'] as const
 export type RagPhase = (typeof RAG_PHASES)[number]
 
@@ -61,24 +61,27 @@ export interface RagDifference {
   legacy_files_leaving: number
 }
 
-/** The difference of a step, from the managed documents in scope (for the cooperative's own model, manager reading) and the count of labelled flat files. */
-export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagDifferenceEntry[], legacyLabelledFiles: number): RagDifference {
+/**
+ * The difference of a step, from the managed documents in scope (for the cooperative's own model, manager reading) and the count of flat
+ * files that phase A reads. Those files leave on A to B and come back on B to A; B and C never read a flat file.
+ */
+export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagDifferenceEntry[], flatFilesReadInA: number): RagDifference {
   const managedReadIn = (phase: RagPhase) => phase !== 'A'
-  const legacyReadIn = (phase: RagPhase) => phase !== 'C'
+  const legacyReadIn = (phase: RagPhase) => phase === 'A'
   const sorted = (entries: RagDifferenceEntry[]) => [...entries].sort((a, b) => a.id.localeCompare(b.id))
   return {
     from,
     to,
     entering: !managedReadIn(from) && managedReadIn(to) ? sorted(managedInScope) : [],
     leaving: managedReadIn(from) && !managedReadIn(to) ? sorted(managedInScope) : [],
-    legacy_files_entering: !legacyReadIn(from) && legacyReadIn(to) ? legacyLabelledFiles : 0,
-    legacy_files_leaving: legacyReadIn(from) && !legacyReadIn(to) ? legacyLabelledFiles : 0,
+    legacy_files_entering: !legacyReadIn(from) && legacyReadIn(to) ? flatFilesReadInA : 0,
+    legacy_files_leaving: legacyReadIn(from) && !legacyReadIn(to) ? flatFilesReadInA : 0,
   }
 }
 
-/** A step ADDS reading scope when it opens the catalogue (A to B) or brings the labelled flat files back (C to B); B to A and B to C only remove. */
+/** Only A to B ADDS managed documents to the reading scope. B to C removes nothing and adds nothing (both read the catalogue only); B to A is the rollback to the flat reading that phase A always had, and C to B changes nothing. */
 export function addsReadingScope(from: RagPhase, to: RagPhase): boolean {
-  return (from === 'A' && to === 'B') || (from === 'C' && to === 'B')
+  return from === 'A' && to === 'B'
 }
 
 /**

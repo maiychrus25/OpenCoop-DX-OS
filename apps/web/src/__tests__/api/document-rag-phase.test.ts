@@ -104,7 +104,7 @@ describe('changing the phase', () => {
     const difference = asked.body!.data.difference
     expect(difference.entering.map((e: { id: string }) => e.id).sort()).toEqual([internal.id, open.id].sort())
     expect(difference.entering.every((e: { level: string }) => ['PUBLIC', 'INTERNAL'].includes(e.level))).toBe(true)
-    expect(difference).toMatchObject({ leaving: [], legacy_files_entering: 0, legacy_files_leaving: 0 })
+    expect(difference).toMatchObject({ leaving: [], legacy_files_entering: 0, legacy_files_leaving: 4 })
   })
 
   test('only one step: A to C is refused, and so is a request to the phase it already is in', async () => {
@@ -161,15 +161,19 @@ describe('changing the phase', () => {
     expect(phases.changes.map((c) => `${c.fromPhase}${c.toPhase}`)).toEqual(['AB', 'BC', 'CB', 'BA'])
   })
 
-  test('the legacy flat files are counted when the step takes them out', async () => {
+  test('the flat files that phase A reads are counted when the step takes them out, and when it brings them back', async () => {
     phases.labelledFlatFiles = 6
-    for (const to of ['B', 'C']) {
+    const seen: Record<string, unknown> = {}
+    for (const to of ['B', 'C', 'B', 'A']) {
       asUser('manager', 'mgr-1')
       const asked = await request(to)
       asUser('manager', 'mgr-2')
-      const done = await approve(asked.body!.data.id)
-      if (to === 'C') expect(done.body!.data.difference).toMatchObject({ legacy_files_leaving: 6, entering: [], leaving: [] })
+      seen[`${to}${Object.keys(seen).length}`] = (await approve(asked.body!.data.id)).body!.data.difference
     }
+    expect(seen.B0).toMatchObject({ legacy_files_leaving: 6, legacy_files_entering: 0 })
+    expect(seen.C1).toMatchObject({ legacy_files_leaving: 0, legacy_files_entering: 0, entering: [], leaving: [] })
+    expect(seen.B2).toMatchObject({ legacy_files_leaving: 0, legacy_files_entering: 0 })
+    expect(seen.A3).toMatchObject({ legacy_files_entering: 6, legacy_files_leaving: 0 })
   })
 
   test('a request that went stale (the phase moved) is refused at approval', async () => {
