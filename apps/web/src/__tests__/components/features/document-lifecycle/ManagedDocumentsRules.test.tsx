@@ -381,6 +381,59 @@ describe('the new-document dialog says which stage failed (N2, S1, S3)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }))
     await waitFor(() => expect(net.callsTo('GET /api/documents/d1/history')).toHaveLength(reads + 1))
   })
+
+  test.each([['UPLOAD_MISSING', 409], ['FILE_TOO_LARGE', 422]])('%s on the first complete leaves the retry state at once (leave retry)', async (code, status) => {
+    const { net } = setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({ 'POST /api/documents/d7/versions/v1/complete': apiError(status, code, 'x') }),
+    })
+    const dialog = await fillNewDocument()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('Bản nháp đã tạo nhưng tệp chưa lên kho')
+    expect(alert).not.toHaveTextContent('bấm lại để hoàn tất')
+    expect(within(dialog).queryByRole('button', { name: 'Hoàn tất tải lên' })).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Tạo bản nháp' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
+    await waitFor(() => expect(net.callsTo('POST /api/documents/d7/versions')).toHaveLength(2))
+    expect(net.callsTo('POST /api/documents/create')).toHaveLength(1)
+  })
+
+  test('UPLOAD_MISSING on a complete-only retry leaves the retry state too (leave retry)', async () => {
+    let completeTries = 0
+    const { net } = setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({
+        'POST /api/documents/d7/versions/v1/complete': () => {
+          completeTries += 1
+          return completeTries === 1 ? apiError(500, 'INTERNAL_ERROR', 'x') : apiError(409, 'UPLOAD_MISSING', 'x')
+        },
+      }),
+    })
+    const dialog = await fillNewDocument()
+    await within(dialog).findByRole('alert')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hoàn tất tải lên' }))
+    // Wait for the new text itself: the call count can settle before React shows the alert.
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Bản nháp đã tạo nhưng tệp chưa lên kho'))
+    expect(completeTries).toBe(2)
+    expect(within(dialog).getByRole('alert')).not.toHaveTextContent('bấm lại để hoàn tất')
+    expect(within(dialog).getByRole('button', { name: 'Tạo bản nháp' })).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
+    await waitFor(() => expect(net.callsTo('POST /api/documents/d7/versions')).toHaveLength(2))
+    expect(net.callsTo('POST /api/documents/create')).toHaveLength(1)
+  })
+
+  test('a 500 on the complete call keeps the retry state (unchanged from round 3)', async () => {
+    setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({ 'POST /api/documents/d7/versions/v1/complete': apiError(500, 'INTERNAL_ERROR', 'x') }),
+    })
+    const dialog = await fillNewDocument()
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.')
+    expect(within(dialog).getByRole('button', { name: 'Hoàn tất tải lên' })).toBeInTheDocument()
+  })
 })
 
 describe('the managed rows (S2, m1, m2, m3, m4)', () => {

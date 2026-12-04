@@ -12,6 +12,9 @@ import { errorMessage, STORE_REFUSED, ZONE_LABEL } from './lifecycle-copy'
 
 const FILE_NAME_MAX = 255
 const ZONES: DocumentZone[] = ['PROJECTS', 'AREAS', 'RESOURCES']
+/** Complete answers that no retry of the complete call can fix (completeVersion: the object is missing, or too large). */
+const NEVER_COMPLETES = ['UPLOAD_MISSING', 'FILE_TOO_LARGE']
+const DRAFT_LEFT = 'Bản nháp đã tạo nhưng tệp chưa lên kho; bản nháp trống vẫn nằm trong lịch sử, để yên hoặc tải tệp khác lên để tạo bản mới.'
 
 interface UploadDialogProps {
   /** Given: a new version of this document. Absent: a new document (title and zone are asked, or fixed by `space`). */
@@ -43,6 +46,13 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
   const heading = document ? `Tải bản mới lên: ${document.title}` : space ? `Tạo tài liệu trong ${space.name}` : 'Tạo tài liệu mới'
   const effectiveZone = space ? space.zone : zone
 
+  // A complete answer that no retry can fix ends the retry state: the next press runs the normal flow with a new version.
+  const leaveCompleteOnly = (err: unknown) => {
+    storedRef.current = null
+    setCompleteOnly(false)
+    setError(`${errorMessage(err)} ${DRAFT_LEFT}`)
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!file) return
@@ -65,7 +75,8 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
         setCompleteOnly(false)
         onDone(stored.documentId)
       } catch (err) {
-        setError(`${errorMessage(err)} Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.`)
+        if (err instanceof LifecycleError && NEVER_COMPLETES.includes(err.code)) leaveCompleteOnly(err)
+        else setError(`${errorMessage(err)} Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.`)
       } finally {
         setBusy(false)
       }
@@ -100,7 +111,9 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
       } else if (stage === 'upload') {
         // Only a 4xx answer is the store refusing the file; anything else (5xx, no answer) keeps the generic text (R4).
         const refused = err instanceof LifecycleError && err.status >= 400 && err.status <= 499
-        setError(`${refused ? STORE_REFUSED : errorMessage(err)} Bản nháp đã tạo nhưng tệp chưa lên kho; bản nháp trống vẫn nằm trong lịch sử, để yên hoặc tải tệp khác lên để tạo bản mới.`)
+        setError(`${refused ? STORE_REFUSED : errorMessage(err)} ${DRAFT_LEFT}`)
+      } else if (err instanceof LifecycleError && NEVER_COMPLETES.includes(err.code)) {
+        leaveCompleteOnly(err)
       } else {
         setCompleteOnly(true)
         setError(`${errorMessage(err)} Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.`)
