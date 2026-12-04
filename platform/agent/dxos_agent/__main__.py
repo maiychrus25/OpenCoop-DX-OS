@@ -20,7 +20,8 @@ from .agents.assistant import run_assistant_once
 from .agents.customer_care import run_care_once
 from .agents.digest import DigestSchedule, run_digest
 from .agents.metric_snapshots import run_metric_snapshots
-from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once, run_workflow_run_retry
+from .agents.session_summarizer import run_care_idle_scan, run_session_retention, run_session_summaries_once
+from .agents.workflow_run_retry import run_workflow_run_retry
 from .agents.journal_review import (
     AGENT_NAME as JOURNAL_REVIEW_AGENT,
     fetch_pending_entries,

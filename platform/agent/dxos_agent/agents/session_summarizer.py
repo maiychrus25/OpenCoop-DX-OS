@@ -212,15 +212,6 @@ def run_session_retention(gateway: CoreGatewayClient, schedule: DailySchedule, n
     return deleted
 
 
-def run_workflow_run_retry(gateway: CoreGatewayClient, schedule: IntervalSchedule, now: datetime) -> int:
-    """Every 5 minutes the web retries this cooperative's due workflow runs; returns how many it picked (0 when the switch is off)."""
-    if not schedule.is_due(now):
-        return 0
-    res = gateway.retry_workflow_runs()
-    schedule.record(now)  # a 404 (switch off) is a quiet answer, so it is recorded; a failure raises and is retried
-    return int((res or {}).get("picked", 0))
-
-
 def run_care_idle_scan(gateway: CoreGatewayClient, schedule: IntervalSchedule, now: datetime) -> int:
     """Every 15 minutes the web notes the customer sessions of this cooperative that wait 4 hours or more; returns how many."""
     if not schedule.is_due(now):
