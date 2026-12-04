@@ -125,7 +125,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
     const k = keyOf()
     // The statement of the build before the ledger: only the key columns.
     await prisma.$executeRaw`INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day) VALUES (${k.op}, ${k.htxCode}, ${k.subject}, ${k.day}::date)`
-    expect(await row(k)).toMatchObject({ status: 'done', attempts: 1, effects_done: 0 })
+    expect(await row(k)).toMatchObject({ status: 'done', attempts: 1, failures: 0, effects_done: 0 })
     expect(await store.claim(k, meta)).toBeNull()
     const marker = { op: consts.FEEDBACK_ASKED_OP, htxCode: k.htxCode, subject: `sess-${run}`, day: '2000-01-01' }
     expect(await store.claimMarker(marker)).toBe(true)

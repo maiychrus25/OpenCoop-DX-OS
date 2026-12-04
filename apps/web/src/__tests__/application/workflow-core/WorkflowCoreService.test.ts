@@ -58,7 +58,7 @@ class FakeStore implements WorkflowCoreStore {
       return { attempt: 1, effectsDone: 0 }
     }
     if (['skipped', 'limited', 'failed'].includes(found.status) || (found.status === 'running' && !found.leaseActive)) {
-      Object.assign(found, { status: 'running', attempts: found.attempts + 1, leaseActive: true })
+      Object.assign(found, { status: 'running', attempts: found.attempts + 1, leaseActive: true, reason: undefined, errorCode: undefined })
       return { attempt: found.attempts, effectsDone: found.effectsDone }
     }
     return null
