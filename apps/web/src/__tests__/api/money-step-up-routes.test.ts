@@ -134,9 +134,9 @@ describe('the switch off: a non-staff caller gets the answers the base gave', ()
   })
 
   it.each([
-    ['ledger/adjustments', 403, 'ledger'],
-    ['leaf-tickets/[id]/void', 403, 'ticket'],
-    ['input-advances/[id]/void', 403, 'advance'],
+    ['ledger/adjustments', 403],
+    ['leaf-tickets/[id]/void', 403],
+    ['input-advances/[id]/void', 403],
   ] as const)('%s: a farmer gets 403 from its own role check, not a sign-in prompt, and nothing is written', async (name, status) => {
     asRole('farmer')
     const res = await ROUTES[name].call()
