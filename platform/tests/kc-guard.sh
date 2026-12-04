@@ -74,7 +74,7 @@ kcg_report() { # sub-command, seconds, where the call's stdout goes
 
 # shellcheck disable=SC2086  # $COMPOSE is a command with flags, split on purpose
 kc_guard() {
-  local eflags=() secs="${KC_GUARD_SECONDS:-120}" sub pid rc=0 i out1
+  local eflags=() secs="${KC_GUARD_SECONDS:-120}" sub pid rc=0 i out1 me
   while [ "${1:-}" = -e ]; do eflags+=(-e "$2"); shift 2; done
   sub="$(kcg_sub "$*")" || sub=""
   # Evidence runs only: KC_GUARD_FORCE_HANG=<sub-command> replaces that call by a sleep inside the container.
@@ -85,7 +85,8 @@ kc_guard() {
   pid=$!
   for ((i = 0; i < secs * 10; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   if ! kill -0 "$pid" 2>/dev/null; then wait "$pid" || rc=$?; return "$rc"; fi
-  out1="$(readlink "/proc/${BASHPID:-$$}/fd/1" 2>/dev/null)" || out1=""
+  me="${BASHPID:-$$}" # taken here: inside $( ) BASHPID is the subshell, whose fd 1 is the capture pipe
+  out1="$(readlink "/proc/$me/fd/1" 2>/dev/null)" || out1=""
   kcg_report "$sub" "$SECONDS" "$out1" >&2 || true
   echo "::error::kcadm did not finish in $secs s (issue #254): ${sub:-unknown}" >&2
   kill -TERM "$pid" 2>/dev/null || true
