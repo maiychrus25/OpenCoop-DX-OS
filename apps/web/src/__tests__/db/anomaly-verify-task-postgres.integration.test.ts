@@ -83,7 +83,8 @@ maybe('a manager opens a verification task from an anomaly hypothesis on a real 
   })
   beforeEach(() => {
     mockMembers.mockReset()
-    mockMembers.mockResolvedValue([{ kind: 'user', ref: 'user:acc-1', name: 'Kế toán Hoa', role: 'accountant' }])
+    const people = [{ kind: 'user', ref: 'user:acc-1', name: 'Kế toán Hoa', role: 'accountant' }, { kind: 'user', ref: 'user:off-1', name: 'Cán bộ Minh', role: 'officer' }]
+    mockMembers.mockImplementation(async (_htx: string, roles: string[]) => people.filter((p) => roles.includes(p.role)))
   })
   afterAll(async () => {
     const like = `AV%${CODE_SUFFIX}`
@@ -113,20 +114,42 @@ maybe('a manager opens a verification task from an anomaly hypothesis on a real 
     expect(mockMembers).toHaveBeenCalledWith(c.code, ['accountant'])
   })
 
-  it('no row, event or proposal holds a void reason or a master name', async () => {
+  it('with both signals run, no row, event or proposal holds a void reason or a master name', async () => {
     const c = await newCoop()
     await tickets(c, 18, 2)
-    await prisma.processingBatch.create({
-      data: { htx_profile_id: c.id, batch_code: `AV-B-${run}-${c.code}`, processed_on: new Date('2026-11-22T00:00:00Z'), status: 'FINISHED', out_of_band: true, master_name: PRIVATE_MASTER, created_by_id: 'u1' },
-    })
-    await open(tenantOf(c))
+    // Five finished out-of-band batches in the window: the minimum sample of the second signal, each carrying a master's name.
+    for (let i = 0; i < 5; i++) {
+      await prisma.processingBatch.create({
+        data: { htx_profile_id: c.id, batch_code: `AV-B-${run}-${c.code}-${i}`, processed_on: new Date('2026-11-22T00:00:00Z'), status: 'FINISHED', out_of_band: true, master_name: PRIVATE_MASTER, created_by_id: 'u1' },
+      })
+    }
+    const voidAnswer = await open(tenantOf(c))
+    const bandAnswer = await open(tenantOf(c), { signal: 'batch.out_of_band_rate', assignee_ref: 'user:off-1' })
+    expect(voidAnswer.created).toBe(true)
+    expect(bandAnswer.created).toBe(true)
     const proposals = await proposalRows(c.code)
     const tasks = await taskRows(c.code)
+    expect(tasks.map((t) => t.source_id).sort()).toEqual([`batch.out_of_band_rate:${WINDOW.from}..${WINDOW.to}`, HYPOTHESIS_ID])
     const events = (await Promise.all([...proposals.map((p) => p.id), ...tasks.map((r) => r.id as string)].map(eventsOf))).flat()
     expect(events.length).toBeGreaterThan(0)
     const everything = JSON.stringify({ proposals, tasks, events })
     expect(everything).not.toContain(PRIVATE_REASON)
     expect(everything).not.toContain(PRIVATE_MASTER)
+  })
+
+  it('an overdue proposed row does not block the hypothesis: a new request expires it and makes the task', async () => {
+    const c = await newCoop()
+    await tickets(c, 18, 2)
+    // A proposal left behind between create and decide (a crash): proposed, and past its expiry.
+    await prisma.$executeRaw`
+      INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, origin, requested_by, dedupe_key, expires_at, subject_ids, correlation_id, created_at)
+      VALUES (${c.code}, 'assistant', 'staff.task.verify', '{}'::jsonb, 'x', '{"rows":[],"sha256":"x"}'::jsonb, 'low', 'user', 'manager-1',
+              ${`staff.task.verify:${JSON.stringify([HYPOTHESIS_ID])}`}, now() - interval '2 hours', ARRAY[${HYPOTHESIS_ID}]::text[], gen_random_uuid(), now() - interval '3 hours')`
+    expect(await actions.find(c.code, HYPOTHESIS_ID)).toMatchObject({ proposalStatus: 'proposed', task: null })
+    const answer = await open(tenantOf(c))
+    expect(answer).toMatchObject({ created: true, task: { status: 'open' } })
+    expect(await taskRows(c.code)).toHaveLength(1)
+    expect((await proposalRows(c.code)).map((p) => p.status).sort()).toEqual(['executed', 'expired'])
   })
 
   it('19 tickets create nothing: no proposal, no task', async () => {
