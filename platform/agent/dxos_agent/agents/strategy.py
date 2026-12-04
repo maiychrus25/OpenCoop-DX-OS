@@ -17,7 +17,7 @@ from typing import Any, Mapping, Sequence
 from ..client import CoreGatewayClient, GatewayHTTPError
 from ..evidence import sha256_hex
 from ..fence import fenced_json
-from ..providers.base import LLMMessage, LLMProvider
+from ..providers.base import LLMMessage, LLMProvider, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER, vn_day
 
@@ -206,7 +206,7 @@ def run_strategy(gateway: CoreGatewayClient, now: datetime, providers: Sequence[
     try:
         res = gateway.post_strategy_plan(body)
     except Exception as exc:
-        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], **usage)
+        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], error_category=error_category_for(exc), **usage)
         if isinstance(exc, GatewayHTTPError) and exc.status_code in REFUSAL_STATUSES:
             return StrategyOutcome(status="refused", run_id=run_id, plan_id=None)
         raise  # 401, 403, 5xx and network errors: the next cycle retries

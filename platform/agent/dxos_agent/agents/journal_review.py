@@ -17,7 +17,7 @@ from ..evidence import (
     journal_entry_evidence_row,
     sha256_hex,
 )
-from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError
+from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, error_category_for
 from ..providers.pricing import estimate_cost_usd
 
 log = logging.getLogger("dxos_agent")
@@ -380,7 +380,7 @@ class _LlmUsage:
     model: str
     tokens_in: int = 0
     tokens_out: int = 0
-    cost_estimate_usd: float = 0.0
+    cost_estimate_usd: float | None = 0.0
 
 
 def _external_requests(chain: Sequence[LLMProvider]) -> int:
@@ -443,7 +443,7 @@ def run_journal_review(
         input_hash=pending_evidence_hash(entries),
     )
 
-    def finish(status: str, error: str | None = None) -> None:
+    def finish(status: str, error: str | None = None, error_category: str | None = None) -> None:
         gateway.finish_run(
             run_id,
             status=status,
@@ -451,6 +451,7 @@ def run_journal_review(
             tokens_out=usage.tokens_out,
             cost_estimate_usd=usage.cost_estimate_usd,
             error=error,
+            error_category=error_category,
             provider=usage.provider,
             model=usage.model,
             external_calls=_external_requests(chain) - external_before,
@@ -562,5 +563,5 @@ def run_journal_review(
             used_llm=used_llm,
         )
     except Exception as exc:
-        finish("failed", error=str(exc)[:1000])
+        finish("failed", error=str(exc)[:1000], error_category=error_category_for(exc))
         raise

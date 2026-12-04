@@ -211,13 +211,15 @@ class CoreGatewayClient:
         status: str,
         tokens_in: int = 0,
         tokens_out: int = 0,
-        cost_estimate_usd: float = 0.0,
+        cost_estimate_usd: float | None = 0.0,
         error: str | None = None,
         provider: str | None = None,
         model: str | None = None,
         external_calls: int = 0,
+        error_category: str | None = None,
     ) -> None:
-        """Complete an active agent run record with the provider that produced its output (contract C2)."""
+        """Complete an active agent run record with the provider that produced its output (contract C2).
+        `cost_estimate_usd=None` is sent as null: a paid call with no known price is `unknown`, never 0."""
         self._request_json(
             "PATCH",
             f"/api/internal/agent/runs/{run_id}",
@@ -230,6 +232,7 @@ class CoreGatewayClient:
                 "provider": provider,
                 "model": model,
                 "error": error,
+                "error_category": error_category,
             },
         )
 
