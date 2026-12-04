@@ -47,6 +47,7 @@ const setup = (over: { now?: Date; snapshotAt?: Date | null; goals?: { key: stri
   const readers: JourneyReaders = {
     adoptedGoals: async (_htx, season) => { state.seasons.push(season); return state.goals },
     task: async (_htx, id) => (state.task && id === TASK ? { id, titleVi: 'Chốt sổ nhật ký', assigneeName: 'An', ...state.task } : null),
+    openTasksOfGoals: async () => [],
   }
   const svc = new DxJourneyService({
     store,

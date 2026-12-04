@@ -85,6 +85,11 @@ export type QuickWinFacts = {
   task: { status: 'open' | 'in_progress' | 'done'; goalKey: string | null } | null
 }
 
+/** The one rule for the next action: an unfinished task tied to the chosen goal. The write and the list of choices both use it. */
+export function isNextActionCandidate(task: { status: 'open' | 'in_progress' | 'done'; goalKey: string | null } | null, goalKey: string): boolean {
+  return !!task && task.status !== 'done' && task.goalKey === goalKey
+}
+
 /** Rule 3: exactly one owner, one goal, one next action, each checked against the cooperative's own records. */
 export function checkQuickWinFacts(f: QuickWinFacts): Refusal | null {
   if (!f.activeUserIds.includes(f.ownerUserId)) return refuse('OWNER_NOT_ELIGIBLE', 'Người phụ trách phải là trưởng HTX, cán bộ hoặc kế toán đang hoạt động của HTX.')
@@ -93,7 +98,7 @@ export function checkQuickWinFacts(f: QuickWinFacts): Refusal | null {
     if (!f.activeUserIds.includes(f.backupUserId)) return refuse('BACKUP_NOT_ELIGIBLE', 'Người dự phòng phải là trưởng HTX, cán bộ hoặc kế toán đang hoạt động của HTX.')
   }
   if (!f.adoptedGoalKeys?.includes(f.goalKey)) return refuse('GOAL_NOT_ADOPTED', 'Mục tiêu phải nằm trong kế hoạch mùa vụ HTX đã thông qua.')
-  if (!f.task || f.task.status === 'done' || f.task.goalKey !== f.goalKey) {
+  if (!isNextActionCandidate(f.task, f.goalKey)) {
     return refuse('NEXT_ACTION_INVALID', 'Việc tiếp theo phải là một việc của HTX chưa xong và gắn đúng mục tiêu đã chọn.')
   }
   return null
