@@ -5,7 +5,7 @@ import { AUDITED_REFUSAL_CODES, buildRejectionDetails, rejectionOpOf } from '@/d
 
 describe('rejection audit rules', () => {
   it('audits exactly the eight refusal codes', () => {
-    expect([...AUDITED_REFUSAL_CODES].sort()).toEqual([
+    expect(Array.from(AUDITED_REFUSAL_CODES).sort()).toEqual([
       'ALREADY_PAID', 'DEVIATION_NOTE_REQUIRED', 'LOT_STOCK_SHORT', 'PARCEL_IN_WITHDRAWAL',
       'PERIOD_CHANGED', 'STOCK_CHANGED', 'TICKET_SETTLED', 'WITHDRAWAL_NOT_PASSED',
     ])
