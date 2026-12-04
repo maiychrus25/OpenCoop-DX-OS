@@ -28,6 +28,7 @@ Giữ nguyên cho chatbot, bản tin, hỏi đáp và nhận diện bệnh:
 **Enforcement trong code:**
 - Ollama system prompt PHẢI chứa quy tắc chỉ tổng hợp sự thật có trích dẫn nguồn (xem ARCHITECTURE-SPINE §7.4)
 - Response từ `/api/chatbot` và `/api/bulletin` PHẢI chứa `sources` array
+- Chatbot `market` và `technical` không có ngữ cảnh truy xuất (không dòng thị trường hay tỷ giá, không đoạn tài liệu nào khớp) thì KHÔNG gọi mô hình: trả câu cố định, `sources: []`, và lưu như một câu trả lời thường. `market`: "Tôi không có dữ liệu cập nhật cho câu hỏi này."; `technical`: "Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này." Truy xuất lỗi (ném ngoại lệ) không phải "không có dữ liệu": trả lỗi "Chưa đọc được dữ liệu, vui lòng thử lại sau." và cũng không gọi mô hình. Dòng `done` không bao giờ mang nguồn bịa (không còn nhãn "Dữ liệu hệ thống"): chỉ nguồn thật hoặc `[]`. Chế độ `cooperative` giữ nguyên.
 - FastAPI `/predict` KHÔNG trả về treatment recommendation — chỉ `disease_name` + `confidence`
 - Mọi đề xuất hành động đi qua danh mục hành động và bước duyệt trong `apps/web`, được ghi vào `audit.events` (xem [ADR 0003](./adr/0003-agentic-layer.md) và đặc tả `docs/specs/2026-11-23-agentic-layer-design.md`)
 
