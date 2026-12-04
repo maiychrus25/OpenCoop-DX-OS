@@ -67,19 +67,38 @@ it('adds, edits and unlinks a node and restores the draft only for the same acco
   expect(screen.getByLabelText('Tên workflow')).toHaveValue('')
 })
 
-it('shows the draft-only notice before the controls, empty and filled, and no button suggests running or publishing', async () => {
-  // Turns red when the notice text changes, moves below the controls, or a button is named to run or publish the draft.
+it('shows the draft-only notice before the controls, empty and filled, and no control suggests running or publishing', async () => {
+  // Turns red when the notice text changes or moves below the controls, or when a button, link, switch, checkbox or menu item is named to run, enable, publish or install the draft, both before and after the draft can be exported ("Tải JSON" enabled).
   const notice = 'Bản nháp: chỉ lưu trên trình duyệt này, không chạy trên hệ thống. Muốn chạy thật phải đóng gói vào mini-app và cài lại.'
+  const runWords = /chạy|run|publish|xuất bản|kích hoạt|activate|deploy|triển khai|phát hành|gửi|send|bật|cài|nạp/i
+  // Exact accessible names only; an entry must be a navigation link of AgentNavigation that runs nothing.
+  const exemptNames = [
+    'Tự động hóa và cài đặt', // link of the AI section navigation to the settings page
+  ]
+  const expectNoRunControl = () => {
+    const matches: string[] = []
+    for (const role of ['button', 'link', 'switch', 'checkbox', 'menuitem'] as const) {
+      for (const control of screen.queryAllByRole(role)) {
+        const name = (control.getAttribute('aria-label') ?? control.textContent ?? '').replace(/\s+/g, ' ').trim()
+        if (runWords.test(name) && !exemptNames.some((exempt) => exempt === name)) matches.push(`${role}: ${name}`)
+      }
+    }
+    expect(matches).toEqual([])
+  }
   const user = userEvent.setup()
   const view = render(await ManagerWorkflowsPage())
   const banner = screen.getByText(notice)
   expect(banner.compareDocumentPosition(screen.getByLabelText('ID mini-app')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expectNoRunControl()
   await user.type(screen.getByLabelText('ID mini-app'), 'tea-shop')
   await user.type(screen.getByLabelText('Tên workflow'), 'draft-care')
   await user.click(screen.getByRole('button', { name: 'Webhook' }))
+  await user.click(screen.getByRole('button', { name: 'Chờ' }))
+  await user.click(within(screen.getByRole('region', { name: 'Sơ đồ các bước' })).getByRole('button', { name: /Webhook/ }))
+  await user.selectOptions(screen.getByLabelText('Nối đến'), '2. Chờ')
+  await user.click(screen.getByRole('button', { name: 'Nối bước' }))
+  expect(screen.getByRole('button', { name: 'Tải JSON' })).toBeEnabled()
   expect(screen.getByText(notice)).toBeInTheDocument()
-  for (const button of screen.getAllByRole('button')) {
-    expect(button).not.toHaveAccessibleName(/chạy|run|publish|xuất bản|kích hoạt|activate|deploy|triển khai|phát hành|gửi|send/i)
-  }
+  expectNoRunControl()
   view.unmount()
 })
