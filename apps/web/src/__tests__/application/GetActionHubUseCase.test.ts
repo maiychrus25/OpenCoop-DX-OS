@@ -16,7 +16,7 @@ const caller = (role: HubCaller['role'], over: Partial<HubCaller> = {}): HubCall
 const task = (id: string, over: Partial<StaffTaskView> = {}): StaffTaskView => ({
   id, title_vi: `Việc ${id}`, note_vi: null, due_date: '2026-12-10', status: 'open', assignee_ref: 'user:u-1', assignee_name: 'An', source_kind: 'manual', source_session_id: null,
   conversation_href: null, created_at: '2026-12-01T00:00:00.000Z', done_at: null, step_code: null, step_title_vi: null, standard_vi: null, subject_kind: null, subject_id: null,
-  subject_href: null, goal_key: null, outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, data_status: null, no_acceptor: null, acceptance_degraded: null, ...over,
+  subject_href: null, goal_key: null, outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, data_status: null, no_acceptor: null, acceptance_degraded: null, source_ref: null, priority: null, ...over,
 })
 const proposal = (id: string, over: Partial<HubProposal> = {}): HubProposal => ({ id, titleVi: `Đề xuất ${id}`, createdAt: new Date('2026-12-02T00:00:00Z'), canDecide: true, money: false, ownRequest: false, ...over })
 const board = (over: Partial<DirectorBoard> = {}): DirectorBoard => ({
