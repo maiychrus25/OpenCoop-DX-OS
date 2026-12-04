@@ -56,16 +56,19 @@ const USERS = [
   { ref: 'user:u1', name: 'An', role: 'manager' },
   { ref: 'user:u2', name: 'Bình', role: 'officer' },
   { ref: 'user:u3', name: '', role: 'accountant' },
+  // Not one of the three roles: the directory returns it only when asked for it, which the journey never does.
+  { ref: 'user:u4', name: 'Dũng', role: 'farmer' },
 ]
-const PEOPLE_UNIVERSE = ['u1', 'u2', 'u3', 'u9']
+const PEOPLE_UNIVERSE = ['u1', 'u2', 'u3', 'u4', 'u9']
 
-const build = (over: { goals?: { key: string; labelVi: string }[] | null; tasks?: Stored[]; directoryError?: Error; max?: number } = {}) => {
+const build = (over: { goals?: { key: string; labelVi: string }[] | null; tasks?: Stored[]; directoryError?: Error; now?: Date } = {}) => {
   const store = new FakeStore()
   const calls = { goals: [] as unknown[][], list: [] as unknown[][], one: [] as unknown[][], directory: [] as unknown[][] }
   const tasks = over.tasks ?? UNIVERSE
   const goals = over.goals === undefined ? [{ key: GOAL_A, labelVi: 'Mục tiêu A' }, { key: GOAL_B, labelVi: 'Mục tiêu B' }] : over.goals
   const readers: JourneyReaders = {
-    adoptedGoals: async (...args) => { calls.goals.push(args); return goals },
+    // The adopted plan exists for the season of the injected clock only.
+    adoptedGoals: async (...args) => { calls.goals.push(args); return args[1] === '2026-Q4' ? goals : null },
     task: async (...args) => { calls.one.push(args); return tasks.find((t) => t.htxCode === args[0] && t.id === args[1]) ?? null },
     // Same shape as the SQL: the cooperative, an unfinished task, one of the named goals, due day then id, at most `limit` rows.
     openTasksOfGoals: async (...args) => {
@@ -79,14 +82,14 @@ const build = (over: { goals?: { key: string; labelVi: string }[] | null; tasks?
     readers,
     snapshots: { latestSnapshot: async () => ({ id: 's1', assessedAt: new Date('2026-11-20T00:00:00Z'), dataStatus: 'real', miniMethodId: 'hpdi-mini@1.0.0', formulaMethodId: 'hpdi-formula@1.0.0' } as never) },
     directory: {
-      usersStrictWithRoles: async (...args: unknown[]) => {
-        calls.directory.push(args)
+      usersStrictWithRoles: async (htx: string, roles: readonly string[]) => {
+        calls.directory.push([htx, roles])
         if (over.directoryError) throw over.directoryError
-        return args[0] === 'TC' ? (USERS as never) : []
+        return (htx === 'TC' ? USERS.filter((u) => roles.includes(u.role)) : []) as never
       },
     },
     evidence: new MissingJourneyEvidenceSource(),
-    now: () => NOW,
+    now: () => over.now ?? NOW,
   })
   return { svc, calls, store }
 }
@@ -155,6 +158,19 @@ describe('choices: what the write accepts, and nothing else', () => {
         if (!offered && goals?.some((g) => g.key === goalKey)) expect(refusal).toBe('NEXT_ACTION_INVALID')
       }
     }
+  })
+
+  it('offers no goal when the clock is in a season without a plan, and the write refuses the goal of the other season', async () => {
+    expect((await build().svc.choices(viewer)).goals).not.toBeNull()
+    const july = build({ now: new Date('2026-07-01T00:00:00Z') })
+    expect((await july.svc.choices(viewer)).goals).toBeNull()
+    await july.svc.record(viewer, { stage: 'assessment' })
+    await july.svc.record(viewer, {
+      stage: 'pain', painVi: 'Chốt kỳ chậm', metricNameVi: 'Số ngày', metricUnit: 'ngày', metricWindowDays: 30, metricSourceVi: 'Sổ kế toán',
+      baselineValue: 12, dataStatus: 'real', stopCriteriaVi: 'Dừng nếu không giảm', sponsorUserId: 'u2',
+    })
+    const refused = await july.svc.record(viewer, { stage: 'quick_win', ownerUserId: 'u1', backupUserId: null, goalKey: GOAL_A, nextActionTaskId: 't_open' }).then(() => null, (e: UnprocessableError) => e.code)
+    expect(refused).toBe('GOAL_NOT_ADOPTED')
   })
 
   it('answers goals null and no task while no plan is adopted for the season, and the write refuses with GOAL_NOT_ADOPTED', async () => {
