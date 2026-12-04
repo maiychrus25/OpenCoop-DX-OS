@@ -56,6 +56,15 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 29. Thẻ HPDI chè cũ chỉ đổi tên khi công tắc `DXOS_HPDI_ASSESSMENT` bật. Test "100/100" của WP03-01 không bị đụng.
 30. Mã xung đột trả ra ngoài là mã của kho lưu: `ASSESSMENT_COLLECTING` (bắt đầu lần hai) và `ASSESSMENT_SUPERSEDED` (thua khi hai người cùng chốt), đều 409. Kho lưu tự đóng băng các câu trả lời từ dòng đã lưu; nơi gọi không truyền bản sao của mình.
 
+### 1.5. Bổ sung sau 12:17 (ra trong lúc review các lát)
+
+31. **Làn 2 — mã bản ghi của sự cố chất lượng dữ liệu mang cả kỳ đo:** `<metric_id>@<phiên bản>|<phạm vi>|<từ>/<đến>`, do một hàm duy nhất `metricRecordId` sinh ra; bộ ghi và cửa đọc đều gọi hàm đó. Lý do: nếu mã không có kỳ đo thì một sự cố đang mở của hôm nay nuốt mất sự cố của các ngày khác, và cửa đọc sẽ gắn cờ cho mọi ngày của chỉ số đó. Cái giá nếu sai: nhiều mục hơn trong hàng đợi.
+32. **Làn 4 — CSV của kết quả đã quá 90 ngày** vẫn giữ các con số (đây là hồ sơ xuất ra, không phải thẻ hiển thị), nhưng ô "Nguồn dữ liệu" ghi nhãn "chưa đủ bằng chứng" kèm "(đã quá 90 ngày)". Thẻ trên màn hình vẫn ẩn số như phán quyết 27.
+33. **Làn 4 — chốt khi chưa có câu trả lời nào được lưu** thì từ chối: `409 ASSESSMENT_NO_RESPONSE`, không phát hành gì.
+34. **Làn 1 — chạy lại một việc theo lịch phải hỏi lại "HTX còn bật chăm sóc không"** tại lúc chạy lại; nếu đã tắt thì lượt đó kết thúc là "bỏ qua" (`care_off`) và không gửi gì. Lượt mới theo lịch không đổi. Chạy lại bản tin ngày kết thúc là "bỏ qua" (`replay_window_unavailable`) vì không dựng lại được số liệu của ngày cũ; chạy lại tín hiệu nhu cầu tuần thì đọc đúng 7 ngày kết thúc ở ngày được chạy lại.
+35. **Thứ tự phát hành của Wave 5:** web phát hành trước hoặc cùng lúc với ảnh agent. Web cũ trả `400` cho lượt chạy tên `session-summarizer`, và chưa có route `retry-due` mà job quét chạy lại của agent gọi.
+36. **Làn 1 — xử lý tay một lượt chạy không nhận chữ tự do.** Kế hoạch có trường ghi chú `note_vi`; bỏ. Thân yêu cầu là hành động (`retry` hoặc `dismiss`) và một mã lý do trong danh sách cố định (`fixed_upstream`, `not_needed`, `duplicate`, `other`). Sự kiện audit chỉ mang mã và định danh. Lý do: không sự kiện audit nào trong mã hiện nay mang chữ do người gõ, và quản lý có thể gõ tên khách vào ghi chú. Cái giá nếu sai: nếu PO muốn ghi chú tự do thì phải thêm một cột riêng có quyền đọc hẹp. `retry` cho đúng một lần thử nữa; hai người bấm cùng lúc thì một người được, một người nhận 409.
+
 ## 2. Câu hỏi cần PO quyết (đang dùng giá trị tạm)
 
 | # | Câu hỏi | Giá trị tạm đang dùng |
@@ -67,26 +76,33 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 5 | "360" cho HPDI-Mini có đúng ý PO không (phán quyết 26) | Như phán quyết 26 |
 | 6 | Màn hình Wave 5 ở Core thay vì repo UI (phán quyết 1) | Như phán quyết 1 |
 
-## 3. Trạng thái lúc 12:17 ngày 2026-12-04
+## 3. Trạng thái lúc 12:36 ngày 2026-12-04
 
-**Chưa lát nào được gộp vào `integrate/wave5`. Chưa có ứng viên, chưa có cổng. Chưa có màn hình nào.**
+**Chưa lát nào được gộp vào `integrate/wave5`. Chưa có ứng viên, chưa có cổng. Chưa có màn hình nào được người nhìn.** Một PR đã mở nghĩa là: reviewer độc lập đã duyệt và bộ test Postgres thật xanh trên đúng commit đó; các bài smoke cả hệ thống chỉ chạy ở ứng viên.
 
 | Làn | Lát | Nhánh | Review | Postgres thật |
 |---|---|---|---|---|
-| 1 | BE-1 sổ lượt chạy | `feat/w5-workflow-run-ledger` `c3b76b16` | Duyệt sau một vòng sửa | Xanh ở bản trước `a1483aa6`; bản mới đang chạy |
-| 1 | BE-2 bộ quét chạy lại | `feat/w5-workflow-retry-sweeper` | Đang làm | Chưa |
-| 2 | S1 test hợp đồng sổ chỉ số | `test/w5-metric-registry-contract` `331977fb` | Duyệt sau hai vòng sửa | Đang chạy |
+| 1 | BE-1 sổ lượt chạy | `feat/w5-workflow-run-ledger` `c3b76b16` (PR #304) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 413 test |
+| 1 | BE-2 bộ quét chạy lại | `feat/w5-workflow-retry-sweeper` `8e25b51f` | Duyệt sau một vòng sửa | Đang chạy |
+| 1 | BE-3 API xem và xử lý lượt chạy | `feat/w5-workflow-runs-api` | Đang làm | Chưa |
+| 1 | BE-6 vòng đời phiếu chăm sóc | `feat/w5-care-ticket-lifecycle` | Đang làm | Chưa |
+| 2 | S1 test hợp đồng sổ chỉ số | `test/w5-metric-registry-contract` `331977fb` (PR #305) | Duyệt sau hai vòng sửa | Xanh: 38 bộ, 420 test |
 | 2 | S2 bảng cách ly và miền DQ | `feat/w5-dq-schema-and-domain` `121196fa` (PR #302) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 419 test |
-| 2 | S3 bộ ghi tạo sự cố DQ | `feat/w5-dq-writer-wiring` `0b09e52b` | Đang review | Đang chạy |
-| 3 | S1 sổ đăng ký agent và danh sách được phép | `feat/w5-agent-registry-and-allowlist` `63bfb069` | Đang review | Đang chạy (CI đầy đủ) |
-| 4 | BE-1 lưu trữ HPDI-Mini | `feat/w5-hpdi-mini-core` `a80379c2` | Duyệt sau một vòng sửa | Bản trước đỏ 3 test đúng như reviewer chỉ; bản sửa đang chạy |
-| 4 | BE-2 use case, 5 route, CSV | cùng nhánh | Đang làm | Chưa |
+| 2 | S3 bộ ghi tạo sự cố DQ | `feat/w5-dq-writer-wiring` `f2d38776` | Duyệt sau một vòng sửa | Đang chờ máy chạy |
+| 2 | S4 cửa đọc chỉ số, huy hiệu, nguồn gốc | `feat/w5-metric-read-doors` | Đang làm | Chưa |
+| 2 | S5 API hàng đợi xử lý sự cố DQ | `feat/w5-dq-remediation-queue` | Đang làm | Chưa |
+| 3 | S1 sổ đăng ký agent và danh sách được phép | `feat/w5-agent-registry-and-allowlist` `0571fb45` | Duyệt sau một vòng sửa | Đang chạy (CI đầy đủ, vì lát này sửa ba kịch bản smoke) |
+| 3 | S2 mã tương quan và phiên bản chính sách | `feat/w5-agent-correlation-and-policy-version` | Đang làm | Chưa |
+| 4 | BE-1 lưu trữ, BE-2 use case + 5 route + CSV, bộ test QA | `feat/w5-hpdi-mini-core` `9efef97e` | Duyệt (BE-1 và BE-2 mỗi lát một vòng sửa; bộ test QA duyệt ngay) | Đang chạy. Lần chạy gần nhất có kết quả (`a80379c2`) là 412/413: một test viết sai mẫu thông báo lỗi, sản phẩm từ chối đúng; đã sửa test, chưa có kết quả mới |
+| 4 | FE-1 thẻ HPDI-Mini và radar | `feat/w5-hpdi-mini-card` | Đang làm (Codex; sẽ review chặt) | Chưa |
 
-Chưa bắt đầu: làn 1 BE-3 (API xem lượt chạy), QA-4 (15 kịch bản hỗn loạn), màn hình lượt chạy, BE-6 và BE-7 (phiếu chăm sóc); làn 2 S4, S5 và hai màn hình; làn 3 S2–S7; làn 4 ba lát giao diện.
+Chưa bắt đầu: làn 1 QA-4 (15 kịch bản hỗn loạn), màn hình lượt chạy, BE-7 (lịch SLA, CSAT); làn 2 hai màn hình; làn 3 S3–S7; làn 4 FE-2 (trình trả lời và bảng 360) và phần e2e.
 
 ## 4. Lỗ hổng đã biết, chưa xử lý
 
 - **Bảng của giám đốc và sổ chỉ số lệch nhau trên cùng dữ liệu mẫu:** bảng ra 1.845.000 đ phải trả, sổ ra 1.875.000 đ. Test hợp đồng C12 ghim con số của bảng và ghi rõ chỗ lệch; nguyên nhân chưa được điều tra. Đây là đúng loại việc mà nguyên tắc "chạy bóng ít nhất một kỳ rồi PO duyệt đối soát" sinh ra để bắt.
 - **Không test nào phủ bộ lọc phiên bản của bộ ghi chỉ số** (`PrismaMetricObservationRepository.ts:53`): bảng định nghĩa chỉ số không cho xoá, nên không tạo được một định nghĩa v2 thật trong test mà không làm hỏng test khác.
-- Nhánh `publish` trả `ASSESSMENT_SUPERSEDED` của HPDI-Mini chưa có test; đã giao trong lát BE-2.
-- `replayDay` của sổ lượt chạy hiện chỉ đổi khoá, chưa đổi cửa sổ dữ liệu; chưa nơi nào dùng. Đã giao trong lát BE-2 của làn 1 (phán quyết 10).
+- Nhánh `publish` trả `ASSESSMENT_SUPERSEDED` của HPDI-Mini nay có test đơn vị (`hpdi-mini-repository-conflict.test.ts`); **chưa** có test hai người cùng chốt trên Postgres thật.
+- `replayDay` của sổ lượt chạy: đã xử lý ở lát BE-2 (phán quyết 34). Còn lại một điểm nhỏ: plugin đặt lịch tín hiệu nhu cầu vào ngày khác Thứ Hai thì cửa sổ chạy lại vẫn kết thúc ở Thứ Hai của tuần đó.
+- Bộ test "64 tổ hợp" của HPDI-Mini đi qua use case với kho giả không có lượt đánh giá đang thu, nên bỏ qua bước kiểm "đã có câu trả lời"; con số không phụ thuộc bước đó và đã có một test riêng cho đường thật. Reviewer xếp mức nhỏ; chưa sửa.
+- Route xuất CSV của HPDI-Mini trả 404 cho HTX khác mới được chứng minh ở tầng kho lưu trên Postgres thật và ở tầng route bằng kho giả; chưa có test đi qua cả hai.
