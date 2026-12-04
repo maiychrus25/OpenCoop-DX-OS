@@ -107,3 +107,6 @@ export interface UnsummarizedSessionSlice {
   toTurn: number
   turns: { turnIndex: number; role: ChatMessageRole; content: string }[]
 }
+
+/** The label staff see for a customer conversation ("Khách #xxxx" from the session id): never the channel id or a phone number. One rule for the conversations list and the care queue. */
+export const customerLabelOf = (sessionId: string): string => `Khách #${sessionId.replace(/-/g, '').slice(0, 4)}`
