@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { changedAt, isContentValid, isTagValid, refusalMessage } from '@/components/features/quick-notes/quick-notes-format'
+import { VIETNAM_TIME_FORMAT, changedAt, isContentValid, isTagValid, refusalMessage } from '@/components/features/quick-notes/quick-notes-format'
 
 /**
  * The browser's own zone must never decide a Vietnam answer. Setting the process zone does not work inside this Jest worker,
@@ -13,6 +13,20 @@ function forbidBrowserZone() {
     jest.spyOn(Date.prototype, name as keyof Date).mockImplementation(() => {
       throw new Error(`browser zone read: ${name}`)
     })
+  }
+}
+
+/** Formatters built without a time zone take one far from Vietnam: a browser-zone reading gives another answer here, on any machine. */
+function browserZoneIntl(): () => void {
+  const RealFormat = Intl.DateTimeFormat
+  class BrowserZoneFormat extends RealFormat {
+    constructor(locales?: string | string[], options?: Intl.DateTimeFormatOptions) {
+      super(locales, options?.timeZone ? options : { ...options, timeZone: 'America/Los_Angeles' })
+    }
+  }
+  Intl.DateTimeFormat = BrowserZoneFormat as typeof Intl.DateTimeFormat
+  return () => {
+    Intl.DateTimeFormat = RealFormat
   }
 }
 
@@ -61,6 +75,20 @@ describe('limits as the contract counts them', () => {
 describe('times', () => {
   beforeEach(() => forbidBrowserZone())
   afterEach(() => jest.restoreAllMocks())
+
+  test('the Vietnam time formatter names its zone', () => {
+    // The runtime may report the alias: Asia/Saigon is the same zone (UTC+7, Vietnam).
+    expect(['Asia/Ho_Chi_Minh', 'Asia/Saigon']).toContain(VIETNAM_TIME_FORMAT.resolvedOptions().timeZone)
+  })
+
+  test('the card time stays Vietnam time when the default zone of new formatters is far from Vietnam', () => {
+    const restore = browserZoneIntl()
+    try {
+      expect(changedAt('2026-12-03T17:30:00Z')).toBe('00:30 04/12/2026')
+    } finally {
+      restore()
+    }
+  })
 
   test('a change is shown in Vietnam time whatever the browser zone is', () => {
     // 17:30 UTC is 00:30 the next day in Vietnam (UTC+7).
