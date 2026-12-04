@@ -205,6 +205,82 @@ jobs:
         env:
           AUTH_SECRET: "ci-dummy-secret-key-for-test-only"
 
+  # ─── Wave 6 layout screens: the eight layout specs with the Wave 6 switches on, and their screenshots ───
+  # No platform stack and no Keycloak: a throwaway Postgres (built and seeded by scripts/db-integration.sh --keep-up, the way the
+  # Database Integration Tests job builds it) behind the Playwright dev server. The specs forge the session and mock the API.
+  # The switches are on for this job only, on a throwaway database; no default, example file or release manifest changes.
+  # The screenshots are for a person to look at: a green job does not say the screens look right.
+  wave6-layout-screens:
+    name: Wave 6 Layout Screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [lint, changes]
+    if: needs.changes.outputs.stack == 'true'
+    env:
+      DXOS_ACTION_HUB: '1'
+      DXOS_STAFF_TASK_HANDOVER: '1'
+      DXOS_QUICK_NOTES: '1'
+      DXOS_DX_JOURNEY: '1'
+      DXOS_CARE_TICKETS: '1'
+      DXOS_ANOMALY_DRILLDOWN: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Generate Prisma Client
+        working-directory: apps/web
+        env:
+          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
+        run: npx prisma generate
+      # Init scripts, migrations, init scripts, base seed; the container stays up until the runner is discarded.
+      - name: Start Database
+        run: |
+          bash scripts/db-integration.sh --keep-up "$RUNNER_TEMP/database-url"
+          echo "::add-mask::$(cat "$RUNNER_TEMP/database-url")"
+          echo "DATABASE_URL=$(cat "$RUNNER_TEMP/database-url")" >> "$GITHUB_ENV"
+      - name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      # One run for all eight: Playwright empties test-results at the start of a run, which would delete the screenshots of an earlier step.
+      # The dev server comes from playwright.config.ts (port 3100); it reads the switches above and DATABASE_URL.
+      - name: Layout Specs
+        working-directory: apps/web
+        run: >
+          npx playwright test
+          tests/e2e/layout/action-hub.spec.ts
+          tests/e2e/layout/staff-task-handover.spec.ts
+          tests/e2e/layout/schedule-agenda.spec.ts
+          tests/e2e/layout/quick-notes.spec.ts
+          tests/e2e/layout/dx-journey.spec.ts
+          tests/e2e/layout/conversation-close-proof.spec.ts
+          tests/e2e/layout/care-queue.spec.ts
+          tests/e2e/layout/anomaly-diagnostics.spec.ts
+          --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      - name: Upload Layout Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w6-layout-screens
+          path: apps/web/test-results/w6-layout/
+          if-no-files-found: ignore
+          retention-days: 14
+      # Traces hold the page, its requests and the forged session of a throwaway CI database.
+      - name: Upload Layout Failure Results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w6-layout-failure-results
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ─── Stage 3: Story 0.1 browser smoke (depends on lint) ─────────────
   e2e-story-0-1:
     name: Story 0.1 Browser Smoke
