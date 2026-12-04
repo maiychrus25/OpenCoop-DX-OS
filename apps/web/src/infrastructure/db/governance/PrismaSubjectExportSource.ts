@@ -11,7 +11,7 @@ const tooLarge = () => new UnprocessableError('EXPORT_TOO_LARGE', 'Dữ liệu c
 
 /**
  * The household's own row, its leaf tickets and its input advances, with their real fields: the export module decides what leaves,
- * this class filters nothing. The cooperative and the subject are both in the WHERE clause of every query, so another cooperative's
+ * this class filters nothing, except that it never loads the full bank account number (WP22-03: SECRET). The cooperative and the subject are both in the WHERE clause of every query, so another cooperative's
  * household id gives no rows (never an error that says it exists). One row more than the cap is read, to tell "at the cap" from "above".
  */
 export class PrismaSubjectExportSource implements SubjectExportSource {
@@ -30,7 +30,7 @@ export class PrismaSubjectExportSource implements SubjectExportSource {
     const iso = (value: Date | null): ExportFieldValue => (value === null ? null : value.toISOString())
     return [
       ...households.map((h): TenantExportRecord => ({
-        id: h.id, htxProfileId: htxId, dataset: 'household', phone: h.phone, bankAccount: h.bank_account,
+        id: h.id, htxProfileId: htxId, dataset: 'household', phone: h.phone,
         fields: { name: h.name, address: h.address, bank_bin: h.bank_bin, bank_account_name: h.bank_account_name, created_at: iso(h.created_at) },
       })),
       ...tickets.map((t): TenantExportRecord => ({

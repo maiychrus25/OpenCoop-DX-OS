@@ -27,6 +27,14 @@ describe('PrismaSubjectExportSource', () => {
     expect(inputAdvance.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { htx_profile_id: 'htx-a', household_id: 'hh-1' }, take: 5001 }))
   })
 
+  it('never puts the full bank account number into a record', async () => {
+    const { prisma, household } = fake({ tickets: 0, advances: 0 })
+    household.findMany.mockResolvedValue([{ id: 'hh-1', name: 'N', phone: '0900000001', address: null, bank_bin: '970415', bank_account: '5550001234', bank_account_name: 'N', created_at: new Date('2026-01-01T00:00:00Z') }])
+    const out = await new PrismaSubjectExportSource(prisma).loadHousehold({ htxId: 'htx-a', subjectId: 'hh-1' })
+    expect(out[0].bankAccount).toBeUndefined()
+    expect(JSON.stringify(out)).not.toContain('5550001234')
+  })
+
   it('a subject with no rows gives an empty list, not an error', async () => {
     const { prisma } = fake({ tickets: 0, advances: 0, households: 0 })
     await expect(new PrismaSubjectExportSource(prisma).loadHousehold({ htxId: 'htx-a', subjectId: 'other' })).resolves.toEqual([])
