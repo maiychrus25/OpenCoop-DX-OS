@@ -17,7 +17,7 @@ async function postInternalImprovement(request: Request) {
   const result = await new CreateImprovementUseCase({
     improvements: new PrismaImprovementRepository(),
     proposals: new PrismaProposalRepository(),
-    runOwned: (htxCode, runId) => new PrismaAgentRunRepository().existsForHtx(htxCode, runId),
+    runOwned: (htxCode, runId, agent) => new PrismaAgentRunRepository().existsForHtx(htxCode, runId, agent),
   }).execute(caller.htxCode, body)
 
   if (result.deduped) return NextResponse.json({ data: { deduped: true } }, { status: 200 })

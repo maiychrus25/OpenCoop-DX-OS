@@ -151,6 +151,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // The metric registry's shadow routes (WP16-03): manager-only, behind DXOS_METRIC_SHADOW, a person's tool, not a chat action.
     'GET /api/metrics/reconciliation',
     'POST /api/metrics/snapshots',
+    // The published-figure read door (WP17-03): behind the same flag, for a person's screen, not a chat action.
+    'GET /api/metrics/figures',
+    // The data quality queue (WP17-02): staff close items with a typed note, behind DXOS_METRIC_SHADOW; a screen task, not a chat action.
+    'GET /api/data-quality/issues',
+    'POST /api/data-quality/issues/[id]/acknowledge',
+    'POST /api/data-quality/issues/[id]/resolve',
     // The HPDI-Mini self-assessment (WP03-03): a web wizard behind DXOS_HPDI_ASSESSMENT, not a chat action.
     'GET /api/assessments/hpdi-mini',
     'POST /api/assessments/hpdi-mini',
@@ -215,6 +221,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/agent/conversations/[id]/release',
     'POST /api/agent/conversations/[id]/close',
     'POST /api/agent/conversations/[id]/messages',
+    // Care tickets (WP09-02): the staff screen only; behind DXOS_CARE_TICKETS.
+    'GET /api/care/tickets',
+    'GET /api/care/tickets/stats',
+    'POST /api/care/tickets/[id]/pause',
+    'POST /api/care/tickets/[id]/resume',
+    'POST /api/care/tickets/[id]/reopen',
     'GET /api/agent/settings/care',
     'PUT /api/agent/settings/care',
     // Staff tasks (Việc của tôi): the web screen; the staff app and the agent's own proposals are the other ways in.
@@ -232,6 +244,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'PUT /api/step-owners/[stepCode]',
   ],
   none: [
+    // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.
+    'GET /api/workflow-runs',
+    'GET /api/workflow-runs/trace',
+    'GET /api/workflow-runs/workflows',
+    'GET /api/workflow-runs/metrics',
+    'POST /api/workflow-runs/[id]/triage',
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.
     'GET /api/journal/review-status',
     'GET /api/auth/[...nextauth]',

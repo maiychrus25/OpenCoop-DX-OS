@@ -12,6 +12,12 @@ export interface StartAgentRunInput {
   model?: string | null
   promptVersion?: string | null
   inputHash?: string | null
+  /** A uuid that came from an event; used only if no other cooperative's run or proposal already carries it. */
+  correlationId?: string | null
+  /** The outbox event that started the run. */
+  sourceEventId?: string | null
+  /** `<agent>@<version>` from the registry; set by the web, never by the agent. */
+  profileVersion?: string | null
 }
 
 export interface FinishAgentRunInput {
@@ -27,9 +33,10 @@ export interface FinishAgentRunInput {
 }
 
 export interface AgentRunRepository {
-  start(input: StartAgentRunInput): Promise<{ id: string }>
+  start(input: StartAgentRunInput): Promise<{ id: string; correlationId: string }>
   finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<boolean>
-  existsForHtx(htxCode: string, id: string): Promise<boolean>
+  /** With `agent`, the run must also have been recorded under that agent name. */
+  existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean>
   /** Sum of the estimated cost of the cooperative's runs started in [start, end). */
   spentBetween(htxCode: string, start: Date, end: Date): Promise<number>
 }

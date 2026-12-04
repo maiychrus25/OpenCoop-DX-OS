@@ -15,7 +15,7 @@ async function exportCsv(_request: Request, context: unknown) {
   const tenant = await requireTenant()
   requireRole(tenant, 'manager')
   const { who, useCase } = hpdiMiniContext(tenant)
-  const { csv, filename } = hpdiMiniCsv(await useCase.snapshotForExport(who, await paramOf(context)))
+  const { csv, filename } = hpdiMiniCsv(await useCase.snapshotForExport(who, await paramOf(context)), new Date())
   return new NextResponse(`﻿${csv}`, {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${filename}"` },
   })

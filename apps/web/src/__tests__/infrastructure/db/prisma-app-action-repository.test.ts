@@ -38,4 +38,11 @@ describe('PrismaAppActionRepository.listAgentApps', () => {
     expect(text).toContain("a.manifest ->> 'pack' = ANY(h.enabled_packs)")
     expect(text).toContain('h.htx_code = p.htx_code')
   })
+
+  test('expireOrphaned writes execution_status expired with the status', async () => {
+    const tx = { $executeRaw: jest.fn().mockResolvedValue(1), $queryRaw: jest.fn().mockResolvedValue([]) }
+    transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run(tx))
+    await new PrismaAppActionRepository().expireOrphaned()
+    expect((tx.$queryRaw.mock.calls[0][0] as string[]).join('?')).toContain("SET status = 'expired', execution_status = 'expired'")
+  })
 })

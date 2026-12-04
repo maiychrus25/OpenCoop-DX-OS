@@ -177,18 +177,18 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
       amount(500)
       const ok = setup(kind)
       await ok.decide(tenantOf('A'), 'web', REASON)
-      expect(ok.repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.objectContaining({ demo: true }))
+      expect(ok.repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.anything(), expect.objectContaining({ demo: true }))
       const bad = setup(kind)
       bad.execute.mockRejectedValueOnce(new (jest.requireActual('@/domain/errors').ConflictError)('X', 'không ghi được'))
       expect((await bad.decide(tenantOf('A'), 'web', REASON)).outcome).toBe('failed')
-      expect(bad.repo.markFailed).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.objectContaining({ demo: true }))
+      expect(bad.repo.markFailed).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), expect.objectContaining({ demo: true }), 'execution_domain_error')
     })
 
     it('an ordinary approval by another manager does not carry it, even with the demo switches on', async () => {
       enable(...SWITCHES)
       const { repo, decide } = setup(kind)
       await decide(tenantOf('B'))
-      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
+      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
     })
 
     it('an emergency self-approval does not carry it', async () => {
@@ -197,7 +197,7 @@ describe.each(KINDS)('%s: the demo self-approval', (kind) => {
       amount(500)
       const { repo, decide } = setup(kind)
       expect((await decide(tenantOf('A'), 'web', REASON)).outcome).toBe('executed')
-      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
+      expect(repo.markExecuted).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.anything(), expect.not.objectContaining({ demo: expect.anything() }))
     })
   })
 })

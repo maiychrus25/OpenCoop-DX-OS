@@ -13,6 +13,7 @@ import { MetricReader } from '@/application/metrics/MetricReader'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
 import { PrismaMetricSource } from '@/infrastructure/db/metrics/PrismaMetricSource'
 import { PrismaMetricObservationRepository } from '@/infrastructure/db/metrics/PrismaMetricObservationRepository'
+import { PrismaDataQualityIssueRepository } from '@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 
 export const dynamic = 'force-dynamic'
@@ -31,8 +32,8 @@ async function postSnapshots(request: Request) {
   const htx = await new PrismaHtxProfileRepository().findByCode(caller.htxCode)
   if (!htx) throw new NotFoundError()
   const source = new PrismaMetricSource()
-  const useCase = new RecordMetricObservationsUseCase(new MetricReader(source), source, new PrismaMetricObservationRepository())
-  const result = await useCase.executeDaily({ htxProfileId: htx.id, role: 'manager' }, body.data_status as 'real' | 'synthetic' | 'insufficient_evidence', 'scheduler')
+  const useCase = new RecordMetricObservationsUseCase(new MetricReader(source), source, new PrismaMetricObservationRepository(), undefined, new PrismaDataQualityIssueRepository())
+  const result = await useCase.executeDaily({ htxProfileId: htx.id, role: 'manager', packs: htx.enabledPacks }, body.data_status as 'real' | 'synthetic' | 'insufficient_evidence', 'scheduler')
   if (!result) throw new NotFoundError()
   return NextResponse.json({ data: result })
 }

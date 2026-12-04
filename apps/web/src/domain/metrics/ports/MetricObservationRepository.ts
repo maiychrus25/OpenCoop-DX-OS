@@ -36,6 +36,8 @@ export interface StoredMetricObservation {
   state: MetricState
   /** The decimal text the database holds, with the scale it was stored at; null unless the state is `ok`. */
   value: string | null
+  /** Present when the reader selects it (the read doors do; `forPeriod` does not). */
+  denominator?: string | null
   data_status: DataProvenance
   detail: Record<string, unknown> | null
   quality: Record<string, unknown> | null

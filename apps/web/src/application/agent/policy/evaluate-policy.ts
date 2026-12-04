@@ -3,6 +3,9 @@
 
 import type { PolicyDeps, PolicyInput, PolicyResult, PolicyVerdict } from './types'
 
+/** Bump this when a rule file (this one, eligibility.ts or batch-eligibility.ts) changes: autopilot runs only proposals stored under the current version. */
+export const POLICY_VERSION = 'policy@1'
+
 const allow = (rule: PolicyVerdict['rule'], reason_vi: string): PolicyVerdict => ({ rule, outcome: 'allow', reason_vi })
 
 function primitives(payload: Record<string, unknown>): Record<string, string | number | boolean> {

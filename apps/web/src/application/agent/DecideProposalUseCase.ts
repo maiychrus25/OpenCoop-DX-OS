@@ -2,17 +2,18 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { CampaignRepository } from '@/domain/agent/ports/CampaignRepository'
-import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
+import type { ExecutionAuditMeta, ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { ImprovementRepository, ImprovementSettlement } from '@/domain/agent/ports/ImprovementRepository'
 import type { DecisionChannel, Proposal, ProposalStatus } from '@/domain/agent/proposal'
 import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
+import { logger } from '@/lib/logger'
 import { isMoneyStepUpEnabled } from '@/lib/api/recent-auth'
 import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
-import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
+import { evaluateProposalPolicy, policyDigest, POLICY_VERSION, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
 import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emergency-self-approval'
 import { demoSelfApproval, type DemoSelfApproval } from './policy/demo-self-approval'
 
@@ -21,6 +22,7 @@ export const EMERGENCY_NOTE_PREFIX = 'Tự duyệt khẩn cấp: '
 /** Starts the decision note of a request its own requester approved under the demo exception. */
 export const DEMO_NOTE_PREFIX = 'Tự duyệt (bản demo): '
 const STEP_UP_TELEGRAM_VI = 'Duyệt tiền cần đăng nhập lại gần đây. Vui lòng duyệt trên web.'
+const RECORD_DELAYS_MS = [0, 250, 1000]
 const GENERIC_EXECUTION_FAILURE = 'Không thể thực hiện đề xuất. Vui lòng thử lại sau.'
 
 export interface DecideProposalInput {
@@ -49,7 +51,7 @@ export class DecideProposalUseCase {
   constructor(
     private readonly repo: Pick<
       ProposalRepository,
-      'findById' | 'claim' | 'markRejected' | 'markStale' | 'markExpired' | 'markExecuted' | 'markFailed'
+      'findById' | 'claim' | 'markRejected' | 'markStale' | 'markExpired' | 'markExecuted' | 'markFailed' | 'markBookkeepingPending'
     >,
     private readonly loaders?: EvidenceLoaders,
     private readonly runExecute?: (
@@ -68,7 +70,9 @@ export class DecideProposalUseCase {
     /** Tells the sender of a user draft how it ended; never called for an auto-run. */
     private readonly replies?: Pick<ProposalReplyNotifier, 'notify'>,
     /** The step-up of the channel (the web route's `requireRecentAuth`); an approval of a human money request calls it before the claim. */
-    private readonly stepUp?: () => Promise<void>
+    private readonly stepUp?: () => Promise<void>,
+    /** Waits between the tries that record an execution; tests inject one that waits for nothing. */
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   ) {}
 
   async execute(input: DecideProposalInput): Promise<DecideProposalOutcome> {
@@ -173,6 +177,11 @@ export class DecideProposalUseCase {
     if (input.channel === 'autopilot' && (definition.risk !== 'low' || definition.money || definition.foodSafety || definition.autonomy !== 'auto' ||
         proposal.policy?.verdicts.some((v) => v.outcome === 'require_human'))) {
       return { outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Việc này cần người duyệt, không tự chạy.' }] }
+    }
+
+    // The rules changed since this proposal was judged (or it was made before versions existed): a person decides it, with a fresh evaluation below.
+    if (input.channel === 'autopilot' && proposal.policy?.policy_version !== POLICY_VERSION) {
+      return { outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Bộ luật đã đổi, cần người duyệt.' }] }
     }
 
     // An auto-run acts as the agent, on behalf of the manager who enabled the mode.
@@ -297,6 +306,8 @@ export class DecideProposalUseCase {
     const policyAudit = {
       rules: Array.from(new Set(policy.verdicts.map((v) => v.rule))) as PolicyRule[],
       digest: policyDigest(policy.verdicts),
+      version: POLICY_VERSION,
+      created_version: proposal.policy?.policy_version ?? null,
       // Money keeps the full verdicts and reasons in the approval audit (G1).
       ...(definition.money && { verdicts: policy.verdicts }),
     }
@@ -348,24 +359,43 @@ export class DecideProposalUseCase {
       const executor = this.runExecute ?? ((def, payload, approver, ctx) => def.execute(payload, approver, ctx))
       // A user draft tells the app who asked for it; an agent proposal has no requester to name.
       const requestedBy = this.requesterOf(proposal)
-      result = await executor(definition, parsedPayload.data, input.tenant, { requestedBy, proposalId: proposal.id })
+      result = await executor(definition, parsedPayload.data, input.tenant, { requestedBy, proposalId: proposal.id, ...(proposal.correlationId && { correlationId: proposal.correlationId }) })
     } catch (err) {
       // Domain errors are meant for the user; anything else is logged and shown as a generic message.
       const message = err instanceof DomainError ? err.message : GENERIC_EXECUTION_FAILURE
       if (!(err instanceof DomainError)) {
         console.error('[DecideProposal] execution failed for proposal', proposal.id, err)
       }
-      await this.repo.markFailed(proposal.id, message, audit)
+      await this.repo.markFailed(input.tenant.htxCode, proposal.id, message, audit, err instanceof DomainError ? 'execution_domain_error' : 'bookkeeping_or_infra_error')
       return { outcome: 'failed', error: message }
     }
 
-    // The journal change is already committed; a bookkeeping error must not turn it into a failure answer.
-    try {
-      await this.repo.markExecuted(proposal.id, result, audit)
-    } catch (err) {
-      console.error('[DecideProposal] could not record execution of proposal', proposal.id, err)
-    }
+    // The action has run. Only the record of it is retried, never the action; the answer stays `executed` whatever happens to the record.
+    await this.recordExecution(input.tenant.htxCode, proposal, result, audit)
     return { outcome: 'executed', result }
+  }
+
+  /** Three tries (after 0, 250 and 1000 ms) to write "executed"; then the row is marked `bookkeeping_pending` so it is never swept up as failed. */
+  private async recordExecution(htxCode: string, proposal: Proposal, result: Record<string, unknown>, audit: ExecutionAuditMeta): Promise<void> {
+    for (const delay of RECORD_DELAYS_MS) {
+      if (delay > 0) await this.sleep(delay)
+      try {
+        if (!(await this.repo.markExecuted(htxCode, proposal.id, result, audit))) {
+          // The update matched no approved row of this cooperative: an earlier try may have recorded it (its reply lost), or something else changed the row. Ids only.
+          logger.error('agent.proposal.execution_record_matched_no_row', { htxCode, proposalId: proposal.id })
+        }
+        return
+      } catch (err) {
+        console.error('[DecideProposal] could not record execution of proposal', proposal.id, err)
+      }
+    }
+    try {
+      await this.repo.markBookkeepingPending(htxCode, proposal.id, result)
+    } catch (err) {
+      console.error('[DecideProposal] could not mark proposal bookkeeping_pending', proposal.id, err)
+    }
+    // Ids only: never the payload or the result.
+    logger.error('agent.proposal.bookkeeping_lost', { proposalId: proposal.id, correlationId: proposal.correlationId })
   }
 
   private requesterOf(proposal: Proposal): ExecuteContext['requestedBy'] {

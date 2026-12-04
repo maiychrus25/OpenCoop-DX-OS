@@ -219,4 +219,80 @@ describe('Internal agent API routes', () => {
     )
     expect(foreignRun.status).toBe(400)
   })
+
+  describe('POST /api/internal/agent/proposals run rules', () => {
+    const body = (extra: Record<string, unknown> = {}) => ({
+      agent: 'bulletin',
+      kind: 'bulletin.publish',
+      payload: {},
+      reason_vi: 'Bản tin',
+      evidence: { rows: [], sha256: 'root' },
+      ...extra,
+    })
+    const call = (b: unknown) => postProposal(new Request('http://web/api/internal/agent/proposals', { method: 'POST', body: JSON.stringify(b) }), undefined)
+
+    test('run_id is required', async () => {
+      const res = await call(body())
+      expect(res.status).toBe(400)
+      expect(createProposalExecuteMock).not.toHaveBeenCalled()
+      expect(existsForHtxMock).not.toHaveBeenCalled()
+    })
+
+    test('a run of another agent is refused', async () => {
+      existsForHtxMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      const res = await call(body({ run_id: RUN_UUID }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('RUN_AGENT_MISMATCH')
+      expect(existsForHtxMock).toHaveBeenLastCalledWith('TC', RUN_UUID, 'bulletin')
+      expect(createProposalExecuteMock).not.toHaveBeenCalled()
+    })
+
+    test('a run of another cooperative is still INVALID_RUN_ID', async () => {
+      existsForHtxMock.mockResolvedValueOnce(false)
+      const res = await call(body({ run_id: RUN_UUID }))
+      expect((await res.json()).error.message).toBe('INVALID_RUN_ID')
+    })
+
+    test('a kind outside the allowlist answers 400 AGENT_KIND_NOT_ALLOWED and stores nothing', async () => {
+      createProposalExecuteMock.mockRejectedValueOnce(new ValidationError('AGENT_KIND_NOT_ALLOWED'))
+      const res = await call(body({ run_id: RUN_UUID, kind: 'miniapp.install' }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('AGENT_KIND_NOT_ALLOWED')
+    })
+  })
+
+  describe('POST /api/internal/agent/runs trace fields', () => {
+    const call = (b: unknown) => postRun(new Request('http://web/api/internal/agent/runs', { method: 'POST', body: JSON.stringify(b) }), undefined)
+    const EVENT_CORRELATION = '00000000-0000-4000-8000-0000000000c1'
+
+    test('answers id and correlation_id, forwards the event ids, and sets the profile version from the registry', async () => {
+      startRunMock.mockResolvedValueOnce({ id: RUN_UUID, correlationId: EVENT_CORRELATION })
+      const res = await call({ agent: 'field-watch', trigger: 'event', correlation_id: EVENT_CORRELATION, source_event_id: 'evt-1', profile_version: 'field-watch@99' })
+      expect(res.status).toBe(201)
+      expect(await res.json()).toEqual({ data: { id: RUN_UUID, correlation_id: EVENT_CORRELATION } })
+      expect(startRunMock).toHaveBeenCalledWith(
+        expect.objectContaining({ htxCode: 'TC', correlationId: EVENT_CORRELATION, sourceEventId: 'evt-1', profileVersion: 'field-watch@1' })
+      )
+    })
+
+    test('a run without ids lets the database give the correlation id', async () => {
+      startRunMock.mockResolvedValueOnce({ id: RUN_UUID, correlationId: EVENT_CORRELATION })
+      await call({ agent: 'bulletin', trigger: 'schedule' })
+      expect(startRunMock).toHaveBeenCalledWith(expect.objectContaining({ correlationId: null, sourceEventId: null, profileVersion: 'bulletin@1' }))
+    })
+
+    test('a correlation_id that is not a uuid is refused', async () => {
+      expect((await call({ agent: 'bulletin', trigger: 'schedule', correlation_id: 'abc' })).status).toBe(400)
+      expect(startRunMock).not.toHaveBeenCalled()
+    })
+
+    test('an id the token cooperative does not carry answers 400 INVALID_CORRELATION_ID', async () => {
+      // The repository refuses unknown and foreign ids alike (the Postgres suite compares them); here the route maps that refusal.
+      startRunMock.mockRejectedValueOnce(new ValidationError('INVALID_CORRELATION_ID'))
+      const res = await call({ agent: 'bulletin', trigger: 'event', correlation_id: EVENT_CORRELATION })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('INVALID_CORRELATION_ID')
+      expect(startRunMock).toHaveBeenCalledWith(expect.objectContaining({ htxCode: 'TC' }))
+    })
+  })
 })

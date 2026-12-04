@@ -66,12 +66,6 @@ beforeEach(() => {
   jest.clearAllMocks()
   Object.values(repo).forEach((fn) => fn.mockReset())
   process.env.DXOS_HPDI_ASSESSMENT = '1'
-  repo.findCollecting.mockResolvedValue(null)
-  repo.latestSnapshot.mockResolvedValue(null)
-  repo.startCollecting.mockResolvedValue({ id: 'a1', rowVersion: 1 })
-  repo.putResponse.mockResolvedValue({ rowVersion: 2 })
-  repo.publish.mockResolvedValue(snapshotRow)
-  repo.snapshotById.mockResolvedValue(snapshotRow)
 })
 afterAll(() => { if (before === undefined) delete process.env.DXOS_HPDI_ASSESSMENT; else process.env.DXOS_HPDI_ASSESSMENT = before })
 
@@ -85,6 +79,15 @@ const cooperativeSeen: Record<Route, () => unknown> = {
 }
 
 describe('HPDI-Mini role by route matrix (switch on)', () => {
+  beforeEach(() => {
+    repo.findCollecting.mockResolvedValue(null)
+    repo.latestSnapshot.mockResolvedValue(null)
+    repo.startCollecting.mockResolvedValue({ id: 'a1', rowVersion: 1 })
+    repo.putResponse.mockResolvedValue({ rowVersion: 2 })
+    repo.publish.mockResolvedValue(snapshotRow)
+    repo.snapshotById.mockResolvedValue(snapshotRow)
+  })
+
   // Turns red if any route's requireRole list changes, or an error stops carrying its code; an allowed cell also turns red if the cooperative is taken from the address or body instead of the session.
   describe.each(ROLES)('%s', (role) => {
     it.each(ROUTES)('%s', async (route) => {
@@ -104,6 +107,15 @@ describe('HPDI-Mini role by route matrix (switch on)', () => {
 })
 
 describe('HPDI-Mini switch off', () => {
+  beforeEach(() => {
+    repo.findCollecting.mockResolvedValue(null)
+    repo.latestSnapshot.mockResolvedValue(null)
+    repo.startCollecting.mockResolvedValue({ id: 'a1', rowVersion: 1 })
+    repo.putResponse.mockResolvedValue({ rowVersion: 2 })
+    repo.publish.mockResolvedValue(snapshotRow)
+    repo.snapshotById.mockResolvedValue(snapshotRow)
+  })
+
   // Turns red if any route reads the session before the switch, or answers anything but the same 404.
   it.each([['unset', undefined], ['0', '0'], ['empty', ''], ['false', 'false']])('switch %s: every role, every route 404 NOT_FOUND, session never read', async (_name, value) => {
     if (value === undefined) delete process.env.DXOS_HPDI_ASSESSMENT
@@ -119,5 +131,70 @@ describe('HPDI-Mini switch off', () => {
     expect(requireTenant).not.toHaveBeenCalled()
     expect(auth).not.toHaveBeenCalled()
     noRepoCalls()
+  })
+})
+
+// Older matrix, kept as written on the core branch: status only, with a collecting round and a latest snapshot in the store.
+const olderSnapshotRow = {
+  id: 's1', htxProfileId: 'htx-tc', assessmentId: 'a1', miniMethodId: 'hpdi-mini@1.0.0', formulaMethodId: 'hpdi-formula@1.0.0', roundingPolicy: 'half_up_1dp_h_residual', isOfficial: false,
+  pTenths: 200, dTenths: 100, iTenths: 100, hTenths: 600, level: 2, answers: { P: 20, D: 10, I: 10 }, responses: {}, respondentCount: 0, inputHash: 'a'.repeat(64),
+  dataStatus: 'synthetic', assessedAt: new Date(), publishedBy: 'm', supersedesId: null, createdAt: new Date(),
+}
+const olderCollecting = {
+  id: 'a1', htxProfileId: 'htx-tc', status: 'collecting', rowVersion: 1, createdBy: 'm', createdAt: new Date(), updatedAt: new Date(), publishedAt: null,
+  responses: { m: { userId: 'm', role: 'manager', answers: { P: 10, D: 10, I: 10 }, answeredAt: '2026-12-03T00:00:00.000Z' } },
+}
+const OLDER_ANSWERS = { P: 10, D: 10, I: 10 }
+const olderReq = (method: string, body?: unknown) => new Request('http://x/api/assessments/hpdi-mini', { method, body: body === undefined ? undefined : JSON.stringify(body) })
+const OLDER_ROUTES: Record<string, () => Promise<Response>> = {
+  'GET state': () => state.GET(olderReq('GET'), {}),
+  'POST start': () => state.POST(olderReq('POST', {}), {}),
+  'PUT response': () => response.PUT(olderReq('PUT', OLDER_ANSWERS), ctx),
+  'POST submit': () => submit.POST(olderReq('POST', { ...OLDER_ANSWERS, rowVersion: 1 }), ctx),
+  'GET export': () => exportRoute.GET(olderReq('GET'), ctx),
+}
+// Expected status per route for each role (the success status, or 403).
+const OLDER_MATRIX: Record<string, Record<string, number>> = {
+  manager: { 'GET state': 200, 'POST start': 201, 'PUT response': 200, 'POST submit': 201, 'GET export': 200 },
+  officer: { 'GET state': 200, 'POST start': 403, 'PUT response': 200, 'POST submit': 403, 'GET export': 403 },
+  accountant: { 'GET state': 200, 'POST start': 403, 'PUT response': 200, 'POST submit': 403, 'GET export': 403 },
+  farmer: { 'GET state': 403, 'POST start': 403, 'PUT response': 403, 'POST submit': 403, 'GET export': 403 },
+}
+const olderSignIn = (role: string) => (requireTenant as jest.Mock).mockResolvedValue({ userId: `${role}-1`, role, htxCode: 'TC', htxProfileId: 'htx-tc' })
+
+describe('HPDI-Mini older matrix (status only, collecting round in the store)', () => {
+  beforeEach(() => {
+    repo.findCollecting.mockResolvedValue(olderCollecting)
+    repo.latestSnapshot.mockResolvedValue(olderSnapshotRow)
+    repo.startCollecting.mockResolvedValue({ id: 'a1', rowVersion: 1 })
+    repo.putResponse.mockResolvedValue({ rowVersion: 2 })
+    repo.publish.mockResolvedValue(olderSnapshotRow)
+    repo.snapshotById.mockResolvedValue(olderSnapshotRow)
+  })
+
+  const cases = Object.entries(OLDER_MATRIX).flatMap(([role, routes]) => Object.entries(routes).map(([route, status]) => [role, route, status] as const))
+  it.each(cases)('%s on %s -> %i', async (role, route, status) => {
+    olderSignIn(role)
+    expect((await OLDER_ROUTES[route]()).status).toBe(status)
+  })
+
+  it('a refused role never reaches the repository', async () => {
+    for (const [role, routes] of Object.entries(OLDER_MATRIX)) {
+      for (const [route, status] of Object.entries(routes)) {
+        if (status !== 403) continue
+        olderSignIn(role)
+        await OLDER_ROUTES[route]()
+      }
+    }
+    Object.values(repo).forEach((fn) => expect(fn).not.toHaveBeenCalled())
+  })
+
+  it('with the switch off every role gets 404 on every route', async () => {
+    delete process.env.DXOS_HPDI_ASSESSMENT
+    for (const role of Object.keys(OLDER_MATRIX)) {
+      olderSignIn(role)
+      for (const route of Object.keys(OLDER_ROUTES)) expect((await OLDER_ROUTES[route]()).status).toBe(404)
+    }
+    Object.values(repo).forEach((fn) => expect(fn).not.toHaveBeenCalled())
   })
 })

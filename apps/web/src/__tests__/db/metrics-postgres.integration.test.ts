@@ -706,6 +706,209 @@ maybe('metric registry on a real Postgres', () => {
     })
   })
 
+  describe('the writer files data quality issues and traces a supersede (WP17-02, first part)', () => {
+    const DAYS = { from: '2026-11-01', to: '2026-11-10' }
+    const FIRST_RUN = new Date('2026-11-11T05:00:00Z')
+    const co = async (tag: string, offset: number) => {
+      const htx = await prisma.htxProfile.create({ data: { name: `HTX dq ${tag}`, address: 'x', crop_types: [], htx_code: `D${tag}${run.slice(-5)}` } })
+      const grade = await prisma.leafGrade.create({ data: { htx_profile_id: htx.id, name: 'Búp 1', sort_order: 1 } })
+      const phone = `01${String((Number(run.slice(-8)) + offset) % 100000000).padStart(8, '0')}`
+      const hh = await prisma.household.create({ data: { name: `Hộ ${tag}`, phone, htx_profile_id: htx.id } })
+      const parcel = await prisma.parcel.create({ data: { parcel_code: `P-D${tag}-${run}`, household_id: hh.id, crop_type: 'Chè', area_ha: 1, status: 'TENDING' } })
+      const period = await prisma.settlementPeriod.create({ data: { htx_profile_id: htx.id, code: `DQ-${tag}-${run}`, date_from: at('2026-11-01T00:00:00Z'), date_to: at('2026-11-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-11-11T03:00:00Z') } })
+      const line = await prisma.memberSettlement.create({ data: { period_id: period.id, household_id: hh.id, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(100000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(100000), debt_out_vnd: BigInt(0), paid_at: null } })
+      const ticket = (n: string, net: string) => prisma.freshLeafTicket.create({ data: { htx_profile_id: htx.id, ticket_no: `${n}-${tag}-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: at('2026-11-05T03:00:00Z'), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(Number(net) * 10000), status: 'VALID', created_by_id: 'u1' } })
+      return { htx: htx.id, line: line.id, ticket }
+    }
+    const go = async (htx: string, now: Date) => {
+      const { RecordMetricObservationsUseCase } = require('@/application/metrics/RecordMetricObservationsUseCase')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const { PrismaDataQualityIssueRepository } = require('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository')
+      const source = new PrismaMetricSource()
+      const useCase = new RecordMetricObservationsUseCase(reader, source, new PrismaMetricObservationRepository(), () => now, new PrismaDataQualityIssueRepository())
+      const before = process.env.DXOS_METRIC_SHADOW
+      process.env.DXOS_METRIC_SHADOW = '1'
+      try { return await useCase.execute(caller(htx), DAYS, 'synthetic', 'manager:d1') as import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult }
+      finally { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before }
+    }
+    const rowsOf = (htx: string, id: string) => prisma.$queryRawUnsafe<{ id: string; supersedes_id: string | null; whole: string }[]>(
+      'SELECT o.id, o.supersedes_id, row_to_json(o)::text AS whole FROM core.metric_observations o WHERE o.htx_profile_id = $1 AND o.metric_id = $2 ORDER BY o.as_of', htx, id)
+
+    it('a superseding row writes one metric.observation.superseded audit event, the first row is byte-identical', async () => {
+      const d = await co('S', 2)
+      await go(d.htx, FIRST_RUN)
+      const metric = 'settlement.close_to_paid_hours'
+      const [first] = await rowsOf(d.htx, metric)
+      const events = (id: string) => prisma.$queryRaw<{ new_data: { previous_id: string; metric_id: string; old_hash: string; new_hash: string; scope_key: string } }[]>`SELECT new_data FROM audit.events WHERE op = 'metric.observation.superseded' AND row_id = ${id}`
+      expect(await events(first.id)).toEqual([])
+      await prisma.memberSettlement.update({ where: { id: d.line }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
+      const result = await go(d.htx, new Date('2026-11-13T05:00:00Z'))
+      expect(result.superseded.map((x) => x.metric_id).sort()).toEqual(['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
+      const stored = await rowsOf(d.htx, metric)
+      expect(stored).toHaveLength(2)
+      expect(stored[0].whole).toBe(first.whole)
+      const written = await events(stored[1].id)
+      expect(written).toHaveLength(1)
+      expect(written[0].new_data).toMatchObject({ previous_id: first.id, metric_id: metric, scope_key: `period:DQ-S-${run}` })
+      expect(written[0].new_data.old_hash).not.toBe(written[0].new_data.new_hash)
+      // Running the same thing again supersedes nothing and writes no further event.
+      const again = await go(d.htx, new Date('2026-11-13T06:00:00Z'))
+      expect(again.superseded).toEqual([])
+      expect(await events(stored[1].id)).toHaveLength(1)
+    })
+
+    it('replaying the same window twice files no second issue', async () => {
+      const d = await co('R', 3)
+      await d.ticket('t1', '30.0')
+      await go(d.htx, FIRST_RUN)
+      await d.ticket('t2', '5.0') // the figure of the stored key moves: the same key now holds other figures
+      const second = await go(d.htx, FIRST_RUN)
+      expect(second.changed.map((c) => c.metric_id)).toContain('leaf.net_kg')
+      expect(second.issues_filed).toEqual(expect.arrayContaining([{ rule_id: 'DQ-VAL-07', metric_id: 'leaf.net_kg', scope: 'htx' }]))
+      const count = async () => Number((await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM core.dq_quarantine_items WHERE htx_profile_id = ${d.htx} AND rule_id = 'DQ-VAL-07'`)[0].n)
+      const filed = await count()
+      expect(filed).toBe(second.issues_filed.length)
+      const third = await go(d.htx, FIRST_RUN)
+      expect(third.changed.length).toBe(second.changed.length)
+      expect(third.issues_filed).toEqual([])
+      expect(await count()).toBe(filed)
+      const [item] = await prisma.$queryRaw<{ status: string; source_table: string; exclude_from_kpi: boolean; detail: { stored_hash: string; new_hash: string } }[]>`SELECT status, source_table, exclude_from_kpi, detail FROM core.dq_quarantine_items WHERE htx_profile_id = ${d.htx} AND source_record_id = 'leaf.net_kg@1|htx|2026-10-31T17:00:00.000Z/2026-11-10T17:00:00.000Z'`
+      expect(item).toMatchObject({ status: 'OPEN', source_table: 'core.metric_observations', exclude_from_kpi: true })
+      expect(item.detail.stored_hash).not.toBe(item.detail.new_hash)
+      // The stored figure was not corrected: still one row, with the first figure.
+      const rows = await rowsOf(d.htx, 'leaf.net_kg')
+      expect(rows).toHaveLength(1)
+    })
+  })
+
+  describe('the read doors on real tables (WP17-03)', () => {
+    const DAY_ONLY = { from: '2026-11-10', to: '2026-11-10' }
+    const RUN_AT = new Date('2026-11-11T05:00:00Z')
+    const coop = async (tag: string, offset: number) => {
+      const htx = await prisma.htxProfile.create({ data: { name: `HTX rd ${tag}`, address: 'x', crop_types: [], htx_code: `R${tag}${run.slice(-5)}` } })
+      const grade = await prisma.leafGrade.create({ data: { htx_profile_id: htx.id, name: 'Búp 1', sort_order: 1 } })
+      const phone = `01${String((Number(run.slice(-8)) + offset) % 100000000).padStart(8, '0')}`
+      const hh = await prisma.household.create({ data: { name: `Hộ ${tag}`, phone, htx_profile_id: htx.id } })
+      const parcel = await prisma.parcel.create({ data: { parcel_code: `P-R${tag}-${run}`, household_id: hh.id, crop_type: 'Chè', area_ha: 1, status: 'TENDING' } })
+      const code = `RD-${tag}-${run}`
+      const period = await prisma.settlementPeriod.create({ data: { htx_profile_id: htx.id, code, date_from: at('2026-11-01T00:00:00Z'), date_to: at('2026-11-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-11-11T03:00:00Z') } })
+      const line = await prisma.memberSettlement.create({ data: { period_id: period.id, household_id: hh.id, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(100000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(100000), debt_out_vnd: BigInt(0), paid_at: null } })
+      // Weighed inside the day the writer runs over (2026-11-10 in Vietnam: [11-09 17:00Z, 11-10 17:00Z)), or the figure would read 0.
+      const ticket = (n: string, net: string) => prisma.freshLeafTicket.create({ data: { htx_profile_id: htx.id, ticket_no: `${n}-${tag}-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: at('2026-11-10T03:00:00Z'), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(Number(net) * 10000), status: 'VALID', created_by_id: 'u1' } })
+      return { htx: htx.id, hh: hh.id, code: htx.htx_code, period: code, line: line.id, ticket }
+    }
+    const write = async (htx: string, now: Date, day = DAY_ONLY) => {
+      const { RecordMetricObservationsUseCase } = require('@/application/metrics/RecordMetricObservationsUseCase')
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const { PrismaDataQualityIssueRepository } = require('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository')
+      const source = new PrismaMetricSource()
+      const useCase = new RecordMetricObservationsUseCase(reader, source, new PrismaMetricObservationRepository(), () => now, new PrismaDataQualityIssueRepository())
+      const before = process.env.DXOS_METRIC_SHADOW
+      process.env.DXOS_METRIC_SHADOW = '1'
+      try { return await useCase.execute(caller(htx), day, 'synthetic', 'manager:r1') as import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult }
+      finally { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before }
+    }
+    const doors = (now: Date = RUN_AT) => {
+      const { ReadMetricFigureUseCase } = require('@/application/metrics/ReadMetricFigureUseCase')
+      const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
+      const { PrismaDataQualityIssueRepository } = require('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository')
+      return new ReadMetricFigureUseCase(new PrismaMetricObservationRepository(), new PrismaDataQualityIssueRepository(), () => now) as import('@/application/metrics/ReadMetricFigureUseCase').ReadMetricFigureUseCase
+    }
+    const HTX_SCOPE = (metric_id: string) => ({ metric_id, version: 1, scope: 'htx' })
+
+    it("both read doors find another cooperative's figure as absent and never return its rows", async () => {
+      const x = await coop('X', 4)
+      const y = await coop('Y', 5)
+      await x.ticket('x1', '30.0')
+      await write(x.htx, RUN_AT)
+      const mine = await doors().one(caller(x.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(mine).toMatchObject({ published: true, value: '30.0' })
+      // The other cooperative's own scope is missing (never X's value); X's period is 404 for Y; the list never holds X's figure.
+      const theirs = await doors().one(caller(y.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(theirs).toMatchObject({ published: false, value: null, state: 'missing', observation_id: null })
+      await expect(doors().one(caller(y.htx), { metric_id: 'settlement.period_total_vnd', version: 1, scope: `period:${x.period}` }, 'manager')).rejects.toBeInstanceOf(errors.NotFoundError)
+      await expect(doors().one(caller(y.htx), { metric_id: 'settlement.period_total_vnd', version: 1, scope: `period:${x.period}` }, 'agent')).rejects.toBeInstanceOf(errors.ForbiddenError)
+      const list = await doors().list(caller(y.htx))
+      expect(list.every((f) => f.observation_id === null || f.observation_id !== mine.observation_id)).toBe(true)
+      expect(JSON.stringify(list)).not.toContain(x.htx)
+    })
+
+    it('on one fixture the manager door and the agent door return the same figure and badge (the lineage differs only in published_by)', async () => {
+      const x = await coop('U', 6)
+      await prisma.$executeRawUnsafe(`INSERT INTO platform.agent_settings (htx_code, agent, enabled) VALUES ($1, 'metrics-test', true) ON CONFLICT DO NOTHING`, x.code)
+      await write(x.htx, RUN_AT)
+      const q = HTX_SCOPE('ai.proposal_approval_rate')
+      const manager = await doors().one(caller(x.htx), q, 'manager')
+      const agent = await doors().one(caller(x.htx), q, 'agent')
+      expect(manager.published).toBe(true)
+      const { lineage: ml, ...mRest } = manager
+      const { lineage: al, ...aRest } = agent
+      expect(aRest).toEqual(mRest)
+      expect(ml!.published_by).toBe('manager:r1')
+      expect(al!.published_by).toBe('manager')
+      expect({ ...al, published_by: null }).toEqual({ ...ml, published_by: null })
+    })
+
+    it('replay: the writer run twice, the source changed, then the badge still reads the first snapshot\'s value and source_hash; a settlement figure shows the superseding row with a chain of 2', async () => {
+      const x = await coop('P', 7)
+      await x.ticket('p1', '30.0')
+      await write(x.htx, RUN_AT)
+      const first = await doors().one(caller(x.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(first).toMatchObject({ value: '30.0', published: true })
+      expect(first.badge).toMatchObject({ quality_status: 'ok', open_issues: [] })
+      await x.ticket('p2', '5.0')
+      const second = await write(x.htx, RUN_AT)
+      expect(second.changed.map((c) => c.metric_id)).toContain('leaf.net_kg')
+      const again = await doors().one(caller(x.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(again).toMatchObject({ value: '30.0', observation_id: first.observation_id })
+      expect(again.lineage!.source_hash).toBe(first.lineage!.source_hash)
+      expect(again.badge.level).toBe('bad')
+      expect(again.badge.open_issues).toMatchObject([{ rule_id: 'DQ-VAL-07', severity: 'P0_BLOCKER' }])
+      // The settlement figure: paid later, so the newest row supersedes the first and the chain holds both.
+      await prisma.memberSettlement.update({ where: { id: x.line }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
+      await write(x.htx, new Date('2026-11-13T05:00:00Z'))
+      const paid = await doors(new Date('2026-11-13T06:00:00Z')).one(caller(x.htx), { metric_id: 'settlement.close_to_paid_hours', version: 1, scope: `period:${x.period}` }, 'manager')
+      expect(paid).toMatchObject({ state: 'ok', value: '24.0', published: true })
+      expect(paid.lineage!.chain).toHaveLength(2)
+      expect(paid.lineage!.chain[0].id).toBe(paid.observation_id)
+    })
+    it('the list takes the newest period, not the one re-read last: an older period superseded later does not win', async () => {
+      const x = await coop('O', 8)
+      const oldCode = `RD-OLD-${run}`
+      const oldPeriod = await prisma.settlementPeriod.create({ data: { htx_profile_id: x.htx, code: oldCode, date_from: at('2026-10-01T00:00:00Z'), date_to: at('2026-10-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-10-11T03:00:00Z') } })
+      const oldLine = await prisma.memberSettlement.create({ data: { period_id: oldPeriod.id, household_id: x.hh, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(50000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(50000), debt_out_vnd: BigInt(0), paid_at: null } })
+      const OLD_DAY = { from: '2026-10-10', to: '2026-10-10' }
+      await write(x.htx, new Date('2026-10-12T05:00:00Z'), OLD_DAY)
+      await write(x.htx, RUN_AT)
+      // The old period's line is paid late: its figures get a superseding row stamped with this much later read time.
+      await prisma.memberSettlement.update({ where: { id: oldLine.id }, data: { paid_at: at('2026-10-12T03:00:00Z') } })
+      const late = await write(x.htx, new Date('2026-11-14T05:00:00Z'), OLD_DAY)
+      expect(late.superseded.map((n) => n.metric_id)).toContain('settlement.period_total_vnd')
+      const total = (await doors(new Date('2026-11-14T06:00:00Z')).list(caller(x.htx))).find((f) => f.metric_id === 'settlement.period_total_vnd')!
+      expect(total.scope).toBe(`period:${x.period}`)
+      // The older period still reads as itself, with its chain of two.
+      const old = await doors(new Date('2026-11-14T06:00:00Z')).one(caller(x.htx), { metric_id: 'settlement.period_total_vnd', version: 1, scope: `period:${oldCode}` }, 'manager')
+      expect(old.lineage!.chain).toHaveLength(2)
+    })
+
+    it('a source failure that stored no row flags the figure of its cooperative only, found by the prefix of its record id', async () => {
+      const { PrismaDataQualityIssueRepository } = require('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository')
+      const { metricRecordId } = require('@/domain/metrics/quality')
+      const x = await coop('F', 9)
+      const y = await coop('G', 10)
+      const issues = new PrismaDataQualityIssueRepository()
+      const day = [new Date('2026-11-09T17:00:00Z'), new Date('2026-11-10T17:00:00Z')]
+      await issues.file({ htx_profile_id: x.htx, rule_id: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner_role: 'manager', source_table: 'core.metric_observations', source_record_id: metricRecordId('leaf.net_kg', 1, 'htx', day[0], day[1]), data_status: 'synthetic', detail: null })
+      const seen = await doors().one(caller(x.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(seen).toMatchObject({ published: false, state: 'missing' })
+      expect(seen.badge).toMatchObject({ level: 'bad', open_issues: [{ rule_id: 'DQ-VAL-06' }] })
+      expect((await doors().one(caller(y.htx), HTX_SCOPE('leaf.net_kg'), 'manager')).badge.open_issues).toEqual([])
+    })
+
+  })
+
   describe('reading never writes', () => {
     it('inserts no observation, however many metrics are read', async () => {
       const before = await countObservations()

@@ -74,6 +74,11 @@ export class HpdiMiniAssessmentUseCase {
 
   /** The manager's answers are the result; the stored responses are frozen by the repository next to them (no average). */
   async submit(who: HpdiMiniCaller, assessmentId: string, answers: HpdiMiniAnswers, rowVersion: number): Promise<HpdiMiniResultView> {
+    // A result "declared by 0 people" must not exist: nothing is published while no response is stored.
+    const collecting = await this.repo.findCollecting(who.htxProfileId)
+    if (collecting?.id === assessmentId && Object.keys(collecting.responses).length === 0) {
+      throw new ConflictError('ASSESSMENT_NO_RESPONSE', 'No one has answered yet; collect at least one answer before publishing.')
+    }
     const now = this.now()
     const mini = computeHpdiMini({ ...answers, recordedAt: now, asOf: now })
     const result = await this.repo.publish(who.htxProfileId, assessmentId, rowVersion, {

@@ -24,7 +24,7 @@ function body(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function build(overrides: { insert?: { id: string } | null; createdSince?: boolean; proposalId?: string | null; runOwned?: boolean; settings?: unknown } = {}) {
+function build(overrides: { insert?: { id: string } | null; createdSince?: boolean; proposalId?: string | null; runOwned?: boolean; otherAgentRun?: boolean; settings?: unknown } = {}) {
   const improvements = {
     insertIfNew: jest.fn().mockResolvedValue(overrides.insert === undefined ? { id: '00000000-0000-4000-8000-0000000000a1' } : overrides.insert),
     remove: jest.fn().mockResolvedValue(undefined),
@@ -38,7 +38,7 @@ function build(overrides: { insert?: { id: string } | null; createdSince?: boole
     agent_settings: jest.fn(async () => (overrides.settings === undefined ? settingsValues : overrides.settings)),
     improvements: jest.fn(async () => ({ id: '00000000-0000-4000-8000-0000000000a1', kind: 'process', title_vi: 'Quy trình', rationale_vi: 'r', metric_key: 'm', template: null })),
   }
-  const runOwned = jest.fn().mockResolvedValue(overrides.runOwned ?? true)
+  const runOwned = jest.fn(async (_htx: string, _run: string, agent?: string) => (overrides.otherAgentRun ? agent === undefined : overrides.runOwned ?? true))
   const uc = new CreateImprovementUseCase({ improvements, proposals, loaders, runOwned } as never)
   return { uc, improvements, proposals, loaders, runOwned }
 }
@@ -97,6 +97,14 @@ describe('POST /api/internal/agent/improvements (contract C5)', () => {
     const runId = '00000000-0000-4000-8000-0000000000aa'
     await expect(uc.execute('TC', createImprovementSchema.parse(body({ run_id: runId })))).rejects.toThrow(ValidationError)
     expect(runOwned).toHaveBeenCalledWith('TC', runId)
+    expect(improvements.insertIfNew).not.toHaveBeenCalled()
+  })
+
+  it('a run recorded under another agent is refused before anything is stored', async () => {
+    const { uc, improvements, runOwned } = build({ otherAgentRun: true })
+    const runId = '00000000-0000-4000-8000-0000000000aa'
+    await expect(uc.execute('TC', createImprovementSchema.parse(body({ run_id: runId })))).rejects.toThrow('RUN_AGENT_MISMATCH')
+    expect(runOwned).toHaveBeenLastCalledWith('TC', runId, 'improvement')
     expect(improvements.insertIfNew).not.toHaveBeenCalled()
   })
 })

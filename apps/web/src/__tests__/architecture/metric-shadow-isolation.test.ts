@@ -40,7 +40,15 @@ const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith
 // The only files outside the registry that may import it: the two manager-only routes and the agent's daily route, all behind the shadow flag. Nothing else, ever.
 const MANAGER_ROUTES = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
 const AGENT_ROUTE = 'app/api/internal/agent/metrics/snapshots/route.ts'
-const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE]
+// The data quality queue routes (WP17-02): they import the flag module only, check it first, and let each role in as the queue rules say.
+const DQ_ROUTES = ['app/api/data-quality/issues/route.ts', 'app/api/data-quality/issues/[id]/acknowledge/route.ts', 'app/api/data-quality/issues/[id]/resolve/route.ts']
+const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE, ...DQ_ROUTES]
+// WP17-03 read doors (any of the three human roles for people, the agent token for the agent): the flag first, then the session or the token.
+const READ_ROUTE = 'app/api/metrics/figures/route.ts'
+const AGENT_READ_ROUTE = 'app/api/internal/agent/metrics/figures/route.ts'
+// Wave 5 F1: the manager-only data-quality page reads the registry through the same use case; no menu or board links to it.
+const DATA_QUALITY_PAGE = 'app/manager/data-quality/page.tsx'
+const READ_ENTRY_POINTS = [READ_ROUTE, AGENT_READ_ROUTE, DATA_QUALITY_PAGE]
 
 /** Where an agent's or a goal's code lives, under `srcRoot` (and the Python agent under `platformAgent`): the files that must not name the on-time rate. */
 function agentFiles(srcRoot: string, platformAgent: string | null): string[] {
@@ -69,11 +77,11 @@ describe('the metric registry stays beside the Dashboard and A10', () => {
     .filter((file) => importsRegistry(file, fs.readFileSync(path.join(SRC, file), 'utf8')))
 
   it('is imported by nothing outside its own modules but the three shadow routes, by alias, relative path, require or dynamic import', () => {
-    expect(outsideImporters().filter((file) => !ENTRY_POINTS.includes(file))).toEqual([])
+    expect(outsideImporters().filter((file) => !ENTRY_POINTS.includes(file) && !READ_ENTRY_POINTS.includes(file))).toEqual([])
   })
 
   it('has the shadow routes in place, behind the flag: the manager ones for managers only, the agent one for the agent token only', () => {
-    expect(outsideImporters().sort()).toEqual([...ENTRY_POINTS].sort())
+    expect(outsideImporters().sort()).toEqual([...ENTRY_POINTS, ...READ_ENTRY_POINTS].sort())
     for (const route of MANAGER_ROUTES) {
       const text = fs.readFileSync(path.join(SRC, route), 'utf8')
       expect(text).toContain('isMetricShadowEnabled()')
@@ -88,6 +96,33 @@ describe('the metric registry stays beside the Dashboard and A10', () => {
     // The cooperative comes from the token alone.
     expect(agent).toContain('findByCode(caller.htxCode)')
     expect(agent).not.toMatch(/body\.(htx|htxCode|htx_code|htx_profile_id)/)
+  })
+
+  it('has the two read doors behind the flag: the flag before the session or the token, the cooperative from the session or the token, and the one use case', () => {
+    const people = fs.readFileSync(path.join(SRC, READ_ROUTE), 'utf8')
+    expect(people.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+    expect(people.indexOf('isMetricShadowEnabled()')).toBeLessThan(people.indexOf('requireTenant()'))
+    expect(people).toContain("requireRole(tenant, 'manager', 'accountant', 'officer')")
+    expect(people).toContain('tenant.htxProfileId')
+    const agent = fs.readFileSync(path.join(SRC, AGENT_READ_ROUTE), 'utf8')
+    expect(agent.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+    expect(agent.indexOf('isMetricShadowEnabled()')).toBeLessThan(agent.indexOf('requireAgentCaller(request)'))
+    expect(agent).toContain('findByCode(caller.htxCode)')
+    expect(agent).toContain("'agent'")
+    for (const text of [people, agent]) {
+      expect(text).toContain('new ReadMetricFigureUseCase(')
+      expect(text).not.toMatch(/params\.get\('(htx|htxCode|htx_code|htx_profile_id)'\)/)
+    }
+  })
+
+  it('has the data quality routes check the flag before the session, and take the cooperative from the session alone', () => {
+    for (const route of DQ_ROUTES) {
+      const text = fs.readFileSync(path.join(SRC, route), 'utf8')
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeLessThan(text.indexOf('requireTenant()'))
+      expect(text).toContain('tenant.htxProfileId')
+      expect(text).not.toMatch(/searchParams\.get\(['"](htx|htx_code|htx_profile_id)|body\.(htx|htxCode|htx_code|htx_profile_id)/)
+    }
   })
 
   // PO decision 2026-12-04, item 8: K = 3 days and a baseline first. The metric must not be a goal or an agent's input yet.

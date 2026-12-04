@@ -16,7 +16,7 @@ export const shrimpApp: AgentAppRecord = {
         name: 'record_feeding',
         title_vi: 'Ghi cho ăn',
         risk: 'medium',
-        approver_roles: ['manager'],
+        approver_roles: ['manager'], money: false,
         origins: ['agent', 'user'],
         starters: ['farmer', 'officer'],
         path: '/agent/actions/record-feeding',

@@ -46,7 +46,7 @@ export type IntakeHints = { examplesVi: string[]; fields: Record<string, { descr
 /** Who asked for a draft (actor v2): taken from the proposal row and sent to the app in the Requested-By headers. */
 export type RequestedBy = { sub: string; name: string; role: StarterRole; at: string }
 /** `proposalId` is the proposal being executed (an action that writes a row of its own keys it by this). */
-export type ExecuteContext = { requestedBy: RequestedBy | null; proposalId?: string }
+export type ExecuteContext = { requestedBy: RequestedBy | null; proposalId?: string; /** Passed for tracing; actions do not use it. */ correlationId?: string }
 
 export interface ActionStalenessContext {
   htxCode: string
