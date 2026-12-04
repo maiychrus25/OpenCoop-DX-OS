@@ -26,7 +26,11 @@ const ASSISTANT = {
   id: 'assistant', title: 'Trợ lý OpenCoop', short: 'Trợ lý', category: 'Trò chuyện trong OS', tone: 'blue', icon: 'chat',
 } as const
 
-const BUILTIN_APPS = CORE_WORKSPACE_APPS.flatMap(app => app.id === 'home' ? [app, OPEN_TEA, ASSISTANT] : [app])
+const DX_STUDIO = {
+  id: 'dx-studio', title: 'Chuyển đổi số & DTI', short: 'DTI · HPDI', category: 'Đo lường & lộ trình CĐS', tone: 'blue', icon: 'sliders',
+} as const
+
+const BUILTIN_APPS = CORE_WORKSPACE_APPS.flatMap(app => app.id === 'home' ? [app, DX_STUDIO, OPEN_TEA, ASSISTANT] : [app])
 const CORE_AREA_APPS: Record<string, string | undefined> = {
   chat: 'assistant',
   assistant: 'assistant',
@@ -35,6 +39,11 @@ const CORE_AREA_APPS: Record<string, string | undefined> = {
   households: 'members',
   ai: 'agent',
   conversations: 'agent',
+  'care-queue': 'agent',
+  notes: 'notes',
+  'dx-journey': 'dx-studio',
+  'data-quality': 'dx-studio',
+  diagnostics: 'dx-studio',
   'app-store': 'store',
 }
 
@@ -45,7 +54,13 @@ export function workspaceAppCatalog(items: NavItem[], demo = false): WorkspaceCa
   for (const item of items) {
     const [, , area, pluginId] = item.href.split('/')
     const plugin = area === 'apps' && pluginId
-    const id = plugin ? `plugin:${pluginId}` : item.pack === 'tea-core' ? 'opentea' : CORE_AREA_APPS[area] ?? 'home'
+    const id = plugin
+      ? `plugin:${pluginId}`
+      : area === 'dashboard' && pluginId === 'dti-hpdi'
+        ? 'dx-studio'
+        : item.pack === 'tea-core'
+          ? 'opentea'
+          : CORE_AREA_APPS[area] ?? 'home'
     let app = apps.get(id)
     if (!app) {
       const title = item.appName || pluginId
@@ -55,9 +70,10 @@ export function workspaceAppCatalog(items: NavItem[], demo = false): WorkspaceCa
     app.routes.push(item)
   }
 
-  // Local utilities stay available; sample windows open only in the demo, where the role has no server menu.
+  // Local utilities stay available when Postgres quick-notes flag is off; sample windows open only in demo without server menu.
   for (const app of CORE_WORKSPACE_APPS) {
-    if (app.id === 'notes' || (demo && items.length === 0)) apps.get(app.id)!.windowId = app.id
+    const hasServerRoutes = (apps.get(app.id)?.routes.length ?? 0) > 0
+    if ((app.id === 'notes' && !hasServerRoutes) || (demo && items.length === 0)) apps.get(app.id)!.windowId = app.id
   }
   const catalog = Array.from(apps.values())
   for (const app of catalog) {

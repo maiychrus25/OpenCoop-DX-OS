@@ -12,6 +12,7 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/Pri
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
 import { openTaskBadge } from '@/lib/navigation/open-task-badge'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
@@ -38,7 +39,7 @@ export default async function OfficerLayout({ children }: { children: React.Reac
     : undefined
 
   const navItems = [
-    ...toNavItems(menuFor('officer', packs), { '/officer/ai': openProposals, '/officer/tasks': openTasks.count }),
+    ...toNavItems([...menuFor('officer', packs), ...flagMenuEntriesFor('officer')], { '/officer/ai': openProposals, '/officer/tasks': openTasks.count }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'officer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 

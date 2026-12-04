@@ -18,6 +18,7 @@ import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
 import { isActionHubEnabled } from '@/lib/flags/action-hub'
+import { isShowcaseModeEnabled } from '@/lib/flags/showcase-mode'
 import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
 import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
@@ -95,6 +96,7 @@ export default async function ManagerDashboard() {
   const today = new Date()
   const hpdiMiniOn = isHpdiAssessmentEnabled()
   const actionHubOn = isActionHubEnabled()
+  const dtiStudioHref = isShowcaseModeEnabled() ? '/manager/dashboard/dti-hpdi' : undefined
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -127,7 +129,7 @@ export default async function ManagerDashboard() {
       loadOrganizationVitality(htxCode, htxName),
       hpdiMiniOn ? loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined,
     ])
-    return <CoreDashboard role="manager" userName={session.user.name || 'Giám đốc'} htxName={htxName} cards={cards} vitalityData={vitalityData} hpdiMini={hpdiMini} actionHubOn={actionHubOn} />
+    return <CoreDashboard role="manager" userName={session.user.name || 'Giám đốc'} htxName={htxName} cards={cards} vitalityData={vitalityData} hpdiMini={hpdiMini} actionHubOn={actionHubOn} dtiStudioHref={dtiStudioHref} />
   }
 
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
@@ -190,7 +192,7 @@ export default async function ManagerDashboard() {
               <HpdiMaturityCard hpdi={hpdi} interactive legacyNamed={hpdiMiniOn} />
               {hpdiMini !== undefined
                 ? (actionHubOn
-                    ? <HpdiVitalityFrame state={hpdiMini} vitality={vitality} />
+                    ? <HpdiVitalityFrame state={hpdiMini} vitality={vitality} dtiStudioHref={dtiStudioHref} />
                     : (
                       <>
                         <HpdiMiniCard state={hpdiMini} />

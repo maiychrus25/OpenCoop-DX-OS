@@ -101,6 +101,8 @@ export interface WorkspaceShellProps {
   demo?: boolean
   /** Workspace Spotlight search for members, parcels and lots; the server decides (DXOS_WORKSPACE_ENTITY_SEARCH). */
   entitySearch?: boolean
+  /** Optional System Bar pill shortcut to the 3-lens DTI · HPDI · Vitality studio. */
+  hpdiPill?: { label: string; href: string }
 }
 
 type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'profile' | 'help' | null
@@ -271,6 +273,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   htxName,
   demo = false,
   entitySearch = false,
+  hpdiPill,
 }) => {
   const pathname = usePathname()
   // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage. A session without
@@ -778,10 +781,32 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     return app ? [app] : []
   }), ...runningApps]
 
-  // A page under a catalogue route (a household or lot detail) opens in that route's app window.
+  const ownerAppForPathname = useMemo(() => {
+    if (!pathname) return null
+    const ranked = launcherApps
+      .map((candidate) => {
+        const bestLen = candidate.routes
+          .filter((route) => isRoutePage(route.href, pathname))
+          .reduce((max, route) => Math.max(max, route.href.length), -1)
+        return { id: candidate.id, bestLen }
+      })
+      .filter((entry) => entry.bestLen >= 0)
+      .sort((a, b) => b.bestLen - a.bestLen)
+    return ranked[0]?.id ?? null
+  }, [launcherApps, pathname])
+
+  // A page under a catalogue route (a household or lot detail) opens in that route's app window, preferring longest matching prefix.
   const openCatalogRoute = useCallback((href: string) => {
     const under = (route: NavItem) => isRoutePage(route.href, href)
-    const app = launcherApps.find(candidate => candidate.routes.some(under))
+    const app = launcherApps
+      .map((candidate) => {
+        const bestLen = candidate.routes
+          .filter(under)
+          .reduce((max, route) => Math.max(max, route.href.length), -1)
+        return { candidate, bestLen }
+      })
+      .filter((entry) => entry.bestLen >= 0)
+      .sort((a, b) => b.bestLen - a.bestLen)[0]?.candidate
     if (!app) return
     if (overlay === 'launcher') closeOverlay()
     if (href === pathname && subRouteTitle) {
@@ -789,9 +814,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       return
     }
     const id = `app:${app.id}` as const
+    const bestRoute = [...app.routes].filter(under).sort((a, b) => b.href.length - a.href.length)[0]
     const title = app.id === 'opentea' || app.id === 'assistant' || app.id.startsWith('plugin:')
       ? app.title
-      : (app.routes.find(item => item.href === href) ?? app.routes.find(under))!.label
+      : bestRoute!.label
     setPrefs(prev => {
       const existing = prev.windows.find(win => win.id === id)
       const z = Math.max(10, ...prev.windows.map(win => win.z)) + 1
@@ -824,7 +850,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const windowForApp = (app: WorkspaceCatalogApp): WorkspaceWindowId | null => {
     const frameId = `app:${app.id}` as const
     if (openWindowIds.has(frameId)) return frameId
-    const id = app.windowId ?? (app.routes.some(({ href }) => pathname === href || pathname?.startsWith(href + '/')) ? 'route' : null)
+    const id = app.windowId ?? (ownerAppForPathname === app.id ? 'route' : null)
     return id && openWindowIds.has(id) ? id : null
   }
 
@@ -1041,6 +1067,23 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           ) : (
             <Link href={`/${role}/dashboard`} className={styles.dashboardShortcut} aria-label={dashboardShortcutLabel}>
               {role === 'manager' ? 'H·P·D·I' : 'Tổng quan'}
+            </Link>
+          )
+        )}
+
+        {hpdiPill && (
+          pathname === hpdiPill.href ? (
+            <button
+              type="button"
+              className={styles.dashboardShortcut}
+              aria-label={hpdiPill.label}
+              onClick={() => openCatalogRoute(hpdiPill.href)}
+            >
+              {hpdiPill.label}
+            </button>
+          ) : (
+            <Link href={hpdiPill.href} className={styles.dashboardShortcut} aria-label={hpdiPill.label}>
+              {hpdiPill.label}
             </Link>
           )
         )}

@@ -149,6 +149,7 @@ export function CoreDashboard({
   vitalityData = null,
   hpdiMini,
   actionHubOn = false,
+  dtiStudioHref,
 }: {
   role: Role
   userName: string
@@ -157,6 +158,7 @@ export function CoreDashboard({
   vitalityData?: VitalityOverview | VitalityUnavailable | null
   hpdiMini?: HpdiMiniStateView | null
   actionHubOn?: boolean
+  dtiStudioHref?: string
 }) {
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
@@ -193,7 +195,7 @@ export function CoreDashboard({
       </section>
 
       {hpdiMini !== undefined && (actionHubOn
-        ? <HpdiVitalityFrame state={hpdiMini} vitality={role === 'manager' ? vitalityData : undefined} />
+        ? <HpdiVitalityFrame state={hpdiMini} vitality={role === 'manager' ? vitalityData : undefined} dtiStudioHref={dtiStudioHref} />
         : <HpdiMiniCard state={hpdiMini} />)}
 
       {role === 'manager' && vitalityData && !(actionHubOn && hpdiMini !== undefined) && (
