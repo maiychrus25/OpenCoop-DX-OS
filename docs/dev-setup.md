@@ -70,7 +70,9 @@ Cờ chỉ có tác dụng khi `DXOS_DEPLOYMENT` đúng là `dev` hoặc `demo`;
 
 ### Công tắc `DXOS_WORKSPACE_ENTITY_SEARCH`
 
-`DXOS_WORKSPACE_ENTITY_SEARCH` (trong `docker/.env.local`, mẫu ở `docker/.env.local.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để Spotlight của Workspace tìm thành viên, thửa đất và lô cho quản lý và cán bộ (qua `/api/search`, có phân quyền riêng). Khi tắt, Spotlight như trước: không gọi `/api/search`, không có mục thành viên và lô. Cờ đọc ở phía server (`isWorkspaceEntitySearchEnabled()` trong `lib/workspace-demo.ts`) và được truyền xuống shell; cũng như cờ trình diễn, đổi giá trị chỉ cần tạo lại container `web`. Hợp tác xã không có gói `tea-core` không có mục nào để tìm, nên Spotlight không gửi yêu cầu.
+`DXOS_WORKSPACE_ENTITY_SEARCH` (trong `docker/.env.local`, mẫu ở `docker/.env.local.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để Spotlight của Workspace tìm thành viên, thửa đất và lô cho quản lý và cán bộ (qua `/api/search`, có phân quyền riêng). Khi tắt, Spotlight như trước: không gọi `/api/search`, không có mục thành viên và lô. Cờ đọc ở phía server (`isWorkspaceEntitySearchEnabled()` trong `lib/workspace-demo.ts`) và được truyền xuống shell; cũng như cờ trình diễn, đổi giá trị chỉ cần tạo lại container `web`. Hợp tác xã không có gói `tea-core` vẫn có thành viên, nhưng route `/api/search` trả về rỗng khi thiếu gói này, nên Spotlight không gửi yêu cầu và không hiện mục nào (tránh hiển thị "không tìm thấy" giả). Cờ tắt thì Spotlight như trước, với một khác biệt: câu "Không thấy ứng dụng hoặc thao tác phù hợp." nay nằm trong vùng thông báo (`role="status"`) dưới danh sách, cho mọi vai trò, thay vì trong danh sách. Đây là sửa về khả năng tiếp cận, Tech Lead đã chấp nhận; nội dung và kiểu chữ không đổi.
+
+Khi bật cờ trong môi trường e2e, hai bộ chọn tìm ô nhập Spotlight theo tên chính xác `Tìm ứng dụng hoặc thao tác` (`apps/web/tests/e2e/workspace/support.ts`, `release-workspace-demo-off.spec.ts`) cần được cập nhật theo tên mới `Tìm ứng dụng, thành viên, thửa đất hoặc lô`. Hiện chưa có e2e nào bao phủ trường hợp bật cờ; CI để cờ tắt nên các bộ chọn cũ vẫn đúng.
 
 ### Việc còn lại đã biết
 
