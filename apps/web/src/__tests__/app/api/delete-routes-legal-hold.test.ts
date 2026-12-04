@@ -13,18 +13,29 @@ const holdFindFirst = jest.fn()
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn(async () => ({ userId: 'u1', htxCode: 'TC', htxProfileId: 'p-1' })) }))
 jest.mock('@/lib/api/tenant-guard', () => ({ TenantGuard: jest.fn(() => ({ journalEntry: jest.fn(), parcel: jest.fn() })) }))
-jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { legalHold: { findFirst: (...a: unknown[]) => holdFindFirst(...a) } } }))
+jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
+// The repositories check the hold in their own transaction; here a fake transaction stands in, with the real check.
+const checkHold = async (hold?: { htxId: string }) => {
+  const { lockAndAssertNotHeld } = jest.requireActual('@/infrastructure/db/governance/held-cooperatives')
+  await lockAndAssertNotHeld({ $queryRaw: async () => [], legalHold: { findFirst: (...a: unknown[]) => holdFindFirst(...a) } }, hold, 'hh-1')
+}
 jest.mock('@/infrastructure/db/journal/PrismaJournalRepository', () => ({
   PrismaJournalRepository: jest.fn(() => ({
     findById: async () => ({ id: 'e1', household_id: 'hh-1', status: 'DRAFT' }),
-    delete: (...a: unknown[]) => journalDelete(...a),
+    delete: async (id: string, hold?: { htxId: string }) => {
+      await checkHold(hold)
+      return journalDelete(id)
+    },
   })),
 }))
 jest.mock('@/infrastructure/db/farm/PrismaParcelRepository', () => ({
   PrismaParcelRepository: jest.fn(() => ({
     findById: async () => ({ id: 'pc1', household_id: 'hh-1' }),
     countActiveLotLinks: async () => 0,
-    delete: (...a: unknown[]) => parcelDelete(...a),
+    delete: async (id: string, hold?: { htxId: string }) => {
+      await checkHold(hold)
+      return parcelDelete(id)
+    },
   })),
 }))
 jest.mock('@/infrastructure/db/farm/PrismaHouseholdRepository', () => ({
@@ -58,7 +69,8 @@ describe.each([
     holdFindFirst.mockResolvedValue({ id: 'h1' })
     const res = await handler(req, ctx)
     expect(res.status).toBe(409)
-    expect((await res.json()).error.code).toBe('LEGAL_HOLD_ACTIVE')
+    const body = await res.json()
+    expect(body.error).toEqual({ code: 'LEGAL_HOLD_ACTIVE', message: 'Dữ liệu này đang bị phong tỏa pháp lý nên chưa thể xóa.' })
     expect(del).not.toHaveBeenCalled()
   })
 

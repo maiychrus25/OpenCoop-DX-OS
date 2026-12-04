@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { PhotoStore } from '@/application/telegram/chat/types'
-import { heldHtxCodes } from '@/infrastructure/db/governance/held-cooperatives'
+import { ifNotHeld } from '@/infrastructure/db/governance/held-cooperatives'
 import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
 import { logger } from '@/lib/logger'
 import { MinioDocumentAdapter } from './minio-document.adapter'
@@ -14,7 +14,7 @@ const COOPERATIVE_OF_KEY = /^para\/([^/]+)\//
 export class TelegramPhotoStore implements PhotoStore {
   constructor(
     private readonly storage: MinioDocumentAdapter = new MinioDocumentAdapter(),
-    private readonly heldCodes: typeof heldHtxCodes = heldHtxCodes,
+    private readonly guard: typeof ifNotHeld = ifNotHeld,
   ) {}
 
   put(key: string, bytes: Buffer, mimeType: 'image/jpeg' | 'image/png'): Promise<void> {
@@ -37,15 +37,19 @@ export class TelegramPhotoStore implements PhotoStore {
         logger.info('Photo kept: its owner cooperative cannot be resolved from the key while the data lifecycle switch is on', { key })
         return
       }
+      let removing = false
       try {
-        if ((await this.heldCodes(undefined, [htxCode])).has(htxCode)) {
-          logger.info('Photo kept: its cooperative is under a legal hold', { key, htxCode })
-          return
-        }
+        // The cooperative stays locked FOR SHARE while the object goes, so a hold placed at the same moment waits for it.
+        const ran = await this.guard(htxCode, () => {
+          removing = true
+          return this.storage.deleteDocument(key)
+        })
+        if (!ran) logger.info('Photo kept: its cooperative is under a legal hold', { key, htxCode })
       } catch (err) {
+        if (removing) throw err // the object store failed: as before, the caller decides
         logger.error('Photo kept: the legal hold lookup failed', { key, err })
-        return
       }
+      return
     }
     return this.storage.deleteDocument(key)
   }

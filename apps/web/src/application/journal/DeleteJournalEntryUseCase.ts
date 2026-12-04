@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { JournalPort } from '@/domain/journal/ports/JournalPort'
-import { assertDeleteAllowed, type DeleteHold } from '@/application/governance/delete-hold-guard'
+import type { DeleteHold } from '@/domain/governance/legal-hold'
 import { NotFoundError, DomainError, ForbiddenError } from '@/domain/errors'
 
 export class DeleteJournalEntryUseCase {
@@ -19,7 +19,7 @@ export class DeleteJournalEntryUseCase {
     if (existing.status !== 'DRAFT' && existing.status !== 'PENDING_APPROVAL') {
       throw new DomainError('Only draft/pending entries can be deleted')
     }
-    await assertDeleteAllowed(this.hold, existing.household_id)
-    return this.journalPort.delete(id)
+    // The hold is checked by the repository in the delete's own transaction.
+    return this.hold ? this.journalPort.delete(id, this.hold) : this.journalPort.delete(id)
   }
 }
