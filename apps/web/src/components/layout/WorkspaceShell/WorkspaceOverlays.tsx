@@ -10,6 +10,7 @@ import { ArrowLeft, LogOut, UserCircle } from 'lucide-react'
 import { signOutAction } from '@/app/actions/signout-action'
 import { RoleSwitcher } from '@/components/layout/RoleSwitcher'
 import { isHumanRole, type HumanRole } from '@/lib/auth/roles'
+import { resultUrl } from '@/components/ui/GlobalSearch/GlobalSearch'
 import {
   applyPalette,
   applyTheme,
@@ -365,14 +366,66 @@ export const LauncherModal: React.FC<LauncherModalProps> = ({
 interface SpotlightModalProps {
   open: boolean
   commands: CommandEntry[]
+  /** Manager and officer also search members and lots on the server; other roles get the commands only. */
+  searchRole?: 'manager' | 'officer'
+  /** Opens a result's page in its Workspace app window. */
+  onOpenResult?: (href: string) => void
   onClose: () => void
 }
 
-export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, onClose }) => {
+interface EntityResult {
+  type: string
+  id: string
+  title: string
+  subtitle?: string
+}
+
+type EntitySearch =
+  | { query: string; status: 'loading' }
+  | { query: string; status: 'error' }
+  | { query: string; status: 'ready'; items: EntityResult[] }
+
+const ENTITY_KIND: Record<string, { label: string; icon: WorkspaceIconName; tone: ToneName }> = {
+  HOUSEHOLD: { label: 'Thành viên', icon: 'users', tone: 'coral' },
+  PARCEL: { label: 'Thửa đất', icon: 'leaf', tone: 'green' },
+  LOT: { label: 'Lô', icon: 'building', tone: 'amber' },
+}
+
+export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, searchRole, onOpenResult, onClose }) => {
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const [isComposing, setIsComposing] = useState(false)
+  const [entitySearch, setEntitySearch] = useState<EntitySearch | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const trimmedQuery = query.trim()
+  const searchActive = Boolean(open && searchRole && trimmedQuery.length >= 2)
+
+  // Same debounce and minimum length as the global search; a stale answer is dropped when the query changes.
+  useEffect(() => {
+    if (!searchActive) {
+      setEntitySearch(null)
+      return
+    }
+    setEntitySearch({ query: trimmedQuery, status: 'loading' })
+    const controller = new AbortController()
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}`, { signal: controller.signal })
+        if (!res.ok) throw new Error(`HTTP error: ${res.status}`)
+        const json = await res.json()
+        if (controller.signal.aborted) return
+        // Rendered as the server answers it: the server already scopes results to the viewer's cooperative.
+        setEntitySearch({ query: trimmedQuery, status: 'ready', items: Array.isArray(json?.data) ? json.data : [] })
+      } catch {
+        if (controller.signal.aborted) return
+        setEntitySearch({ query: trimmedQuery, status: 'error' })
+      }
+    }, 300)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [searchActive, trimmedQuery])
 
   useEffect(() => {
     if (!open) {
@@ -396,20 +449,69 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
 
   if (!open) return null
 
+  // Only a result for the current query is shown; the answer to an older query waits for its own.
+  const entityView = searchActive && entitySearch?.query === trimmedQuery ? entitySearch : null
+  const entityEntries: CommandEntry[] = entityView?.status === 'ready' && searchRole
+    ? entityView.items.map((item) => {
+      const kind = ENTITY_KIND[item.type] ?? { label: 'Khác', icon: 'file' as const, tone: 'slate' as const }
+      return {
+        id: `entity:${item.type}:${item.id}`,
+        title: item.title,
+        sub: item.subtitle ?? '',
+        icon: kind.icon,
+        tone: kind.tone,
+        hint: kind.label,
+        onSelect: () => onOpenResult?.(resultUrl(searchRole, item)),
+      }
+    })
+    : []
+  const options = [...filtered, ...entityEntries]
+  const searchOn = Boolean(searchRole)
+  const statusMessage = entityView?.status === 'loading' ? 'Đang tìm kiếm...'
+    : entityView?.status === 'error' ? 'Lỗi kết nối. Không thể tìm kiếm lúc này.'
+      : entityView?.status === 'ready' && entityEntries.length === 0 ? `Không tìm thấy kết quả nào cho "${trimmedQuery}"`
+        : filtered.length === 0 && !entityView ? 'Không thấy ứng dụng hoặc thao tác phù hợp.'
+          : null
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (isComposing || event.nativeEvent.isComposing) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActiveIndex((prev) => (filtered.length ? (prev + 1) % filtered.length : 0))
+      setActiveIndex((prev) => (options.length ? (prev + 1) % options.length : 0))
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setActiveIndex((prev) => (filtered.length ? (prev - 1 + filtered.length) % filtered.length : 0))
-    } else if (event.key === 'Enter' && filtered[activeIndex]) {
+      setActiveIndex((prev) => (options.length ? (prev - 1 + options.length) % options.length : 0))
+    } else if (event.key === 'Enter' && options[activeIndex]) {
       event.preventDefault()
-      filtered[activeIndex].onSelect()
+      options[activeIndex].onSelect()
       onClose()
     }
   }
+
+  const renderRow = (cmd: CommandEntry, idx: number) => (
+    <button
+      key={cmd.id}
+      type="button"
+      role="option"
+      id={`ws-spotlight-option-${idx}`}
+      aria-selected={idx === activeIndex}
+      className={`${styles.spotlightRow} ${idx === activeIndex ? styles.spotlightRowActive : ''}`}
+      onMouseEnter={() => setActiveIndex(idx)}
+      onClick={() => {
+        cmd.onSelect()
+        onClose()
+      }}
+    >
+      <span className={`${styles.spotlightRowIcon} ${TONE_CLASS[cmd.tone]}`}>
+        <WorkspaceIcon name={cmd.icon} size={18} />
+      </span>
+      <span className={styles.spotlightRowText}>
+        <strong>{cmd.title}</strong>
+        <small>{cmd.sub}</small>
+      </span>
+      <span className={styles.spotlightRowHint}>{cmd.hint}</span>
+    </button>
+  )
 
   return (
     <div
@@ -432,12 +534,12 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
             ref={inputRef}
             role="combobox"
             aria-expanded={open}
-            aria-label="Tìm ứng dụng hoặc thao tác"
+            aria-label={searchOn ? 'Tìm ứng dụng, thành viên, thửa đất hoặc lô' : 'Tìm ứng dụng hoặc thao tác'}
             aria-controls="ws-spotlight-list"
             aria-autocomplete="list"
-            aria-activedescendant={filtered[activeIndex] ? `ws-spotlight-option-${activeIndex}` : undefined}
+            aria-activedescendant={options[activeIndex] ? `ws-spotlight-option-${activeIndex}` : undefined}
             className={styles.spotlightInput}
-            placeholder="Tìm ứng dụng hoặc thao tác…"
+            placeholder={searchOn ? 'Tìm ứng dụng, thành viên, thửa đất hoặc lô…' : 'Tìm ứng dụng hoặc thao tác…'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -451,34 +553,17 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
 
         <div className={styles.spotlightSectionLabel}>ỨNG DỤNG &amp; THAO TÁC</div>
         <div id="ws-spotlight-list" role="listbox" className={styles.spotlightList}>
-          {filtered.length === 0 ? (
-            <div className={styles.spotlightEmpty}>Không thấy ứng dụng hoặc thao tác phù hợp.</div>
-          ) : (
-            filtered.map((cmd, idx) => (
-              <button
-                key={cmd.id}
-                type="button"
-                role="option"
-                id={`ws-spotlight-option-${idx}`}
-                aria-selected={idx === activeIndex}
-                className={`${styles.spotlightRow} ${idx === activeIndex ? styles.spotlightRowActive : ''}`}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
-                  cmd.onSelect()
-                  onClose()
-                }}
-              >
-                <span className={`${styles.spotlightRowIcon} ${TONE_CLASS[cmd.tone]}`}>
-                  <WorkspaceIcon name={cmd.icon} size={18} />
-                </span>
-                <span className={styles.spotlightRowText}>
-                  <strong>{cmd.title}</strong>
-                  <small>{cmd.sub}</small>
-                </span>
-                <span className={styles.spotlightRowHint}>{cmd.hint}</span>
-              </button>
-            ))
+          {filtered.map(renderRow)}
+          {entityEntries.length > 0 && (
+            <div role="group" aria-label="Thành viên, thửa đất và lô">
+              <div className={styles.spotlightGroupLabel} aria-hidden="true">THÀNH VIÊN, THỬA ĐẤT VÀ LÔ</div>
+              {entityEntries.map((cmd, index) => renderRow(cmd, filtered.length + index))}
+            </div>
           )}
+        </div>
+        {/* One region for every message, always mounted so a change is announced; nothing is drawn while it is empty. */}
+        <div role="status" aria-live="polite" className={statusMessage ? styles.spotlightEmpty : undefined}>
+          {statusMessage}
         </div>
 
         <div className={styles.spotlightFooter}>

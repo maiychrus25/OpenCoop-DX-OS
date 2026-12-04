@@ -1510,6 +1510,14 @@
   color: var(--muted-foreground);
 }
 
+/* Inside the list (10px inset), so 13px more lands on the same 23px left edge as .spotlightSectionLabel. */
+.spotlightGroupLabel {
+  padding: 17px 13px 7px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+
 .spotlightList {
   padding: 4px 10px 10px;
   max-height: 330px;
@@ -1549,6 +1557,7 @@
 .spotlightRowText {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .spotlightRowText strong {

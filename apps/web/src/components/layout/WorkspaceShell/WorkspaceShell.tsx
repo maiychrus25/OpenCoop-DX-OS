@@ -81,6 +81,9 @@ import {
 } from './workspace-prefs'
 import styles from './WorkspaceShell.module.css'
 
+/** Per open-work source (menu href): 'answered' when its count is real, 'failed' when the query failed. A source missing here is unknown. */
+export type BadgeStatuses = Record<string, 'answered' | 'failed'>
+
 export interface WorkspaceShellProps {
   children: React.ReactNode
   role: string
@@ -89,12 +92,15 @@ export interface WorkspaceShellProps {
   userId?: string
   htxCode?: string | null
   navItems: NavItem[]
+  badgeStatus?: BadgeStatuses
   dashboardTitle?: string
   htxName?: string
   htxLocation?: string
   phone?: string
   /** Workspace demo mode: shows the "Chế độ trình diễn" band. Set by the server from DXOS_WORKSPACE_DEMO. */
   demo?: boolean
+  /** Workspace Spotlight search for members, parcels and lots; the server decides (DXOS_WORKSPACE_ENTITY_SEARCH). */
+  entitySearch?: boolean
 }
 
 type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'profile' | 'help' | null
@@ -124,6 +130,15 @@ const APP_META_MAP: Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconNam
     },
     {} as Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconName }>,
   )
+
+/** True when `page` is the catalogue route itself or a page under it (a household or lot detail). */
+// A page that could leave its route is refused, so no window opens: a dot segment (ended by /, ?, # or the end), an encoded dot,
+// a backslash (browsers read it as a slash), or any control character or space (the URL parser strips some, so ".\t." can become "..").
+export function isRoutePage(routeHref: string, page: string | undefined): boolean {
+  if (page === undefined) return false
+  if (page !== routeHref && !page.startsWith(`${routeHref}/`)) return false
+  return !/(^|\/)\.\.?([/?#]|$)/.test(page) && !/%2e/i.test(page) && !/[\\\x00-\x20]|%5c|%09|%0a|%0d/i.test(page)
+}
 
 function getRoleLabel(role: string): string {
   return isHumanRole(role) ? ROLE_LABELS[role] : role
@@ -251,9 +266,11 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   userId,
   htxCode,
   navItems,
+  badgeStatus,
   dashboardTitle,
   htxName,
   demo = false,
+  entitySearch = false,
 }) => {
   const pathname = usePathname()
   // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage. A session without
@@ -721,9 +738,26 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const homeOpenItems = demo ? [] : navItems
     .filter(item => homeRoutes.has(item.href) && Number(item.badge ?? 0) > 0)
     .map(item => ({ href: item.href, label: item.label, count: Number(item.badge) }))
+  // The home says "nothing to do" only when the layout answered every open-work source of the role and each count is zero.
+  // A failed source, or a role with no source (or a demo), gets no such sentence; a failed one gets an error line instead.
+  // Fail closed: a failed status counts even for a route the menu does not list; only the all-zero check reads the menu.
+  const statusValues = demo ? [] : Object.values(badgeStatus ?? {})
+  const workSources = demo ? [] : navItems.filter(item => badgeStatus?.[item.href] !== undefined)
+  // A status for a route the menu does not list cannot be read as zero, so it also blocks the sentence.
+  const everySourceListed = Object.keys(badgeStatus ?? {}).every(href => navItems.some(item => item.href === href))
+  const workStatus: 'cleared' | 'failed' | null = statusValues.includes('failed')
+    ? 'failed'
+    : everySourceListed && workSources.length > 0 && workSources.every(item => Number(item.badge ?? 0) === 0)
+      ? 'cleared'
+      : null
+  // The Spotlight searches members and lots only when the switch is on, the role is manager or officer, and the cooperative
+  // has the tea pack: the search route answers 200 with no data without it, which would read as "not found".
+  const searchRole = entitySearch && (role === 'manager' || role === 'officer') && routeItems.some(item => item.pack === 'tea-core')
+    ? role
+    : undefined
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
   const windows = useMemo(() => prefs.windows.filter(win => !isAppWindow(win.id) ||
-    (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => item.href === win.href)),
+    (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => isRoutePage(item.href, win.href))),
   ), [frameApps, noteNamespace, prefs.windows])
   const workspaceWindows = useMemo(() => {
     const visible = windows.filter((w) => w.workspace === prefs.workspace && !w.minimized)
@@ -744,8 +778,10 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     return app ? [app] : []
   }), ...runningApps]
 
+  // A page under a catalogue route (a household or lot detail) opens in that route's app window.
   const openCatalogRoute = useCallback((href: string) => {
-    const app = launcherApps.find(candidate => candidate.routes.some(item => item.href === href))
+    const under = (route: NavItem) => isRoutePage(route.href, href)
+    const app = launcherApps.find(candidate => candidate.routes.some(under))
     if (!app) return
     if (overlay === 'launcher') closeOverlay()
     if (href === pathname && subRouteTitle) {
@@ -755,7 +791,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     const id = `app:${app.id}` as const
     const title = app.id === 'opentea' || app.id === 'assistant' || app.id.startsWith('plugin:')
       ? app.title
-      : app.routes.find(item => item.href === href)!.label
+      : (app.routes.find(item => item.href === href) ?? app.routes.find(under))!.label
     setPrefs(prev => {
       const existing = prev.windows.find(win => win.id === id)
       const z = Math.max(10, ...prev.windows.map(win => win.z)) + 1
@@ -1237,6 +1273,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                       roleLabel={roleLabel}
                       tiles={homeTiles}
                       openItems={homeOpenItems}
+                      workStatus={workStatus}
                       onOpenRoute={openCatalogRoute}
                       remainingProposals={remainingProposals}
                       onOpenTile={openHomeTile}
@@ -1448,6 +1485,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       <SpotlightModal
         open={overlay === 'spotlight'}
         commands={commands}
+        searchRole={searchRole}
+        onOpenResult={openCatalogRoute}
         onClose={closeOverlay}
       />
 

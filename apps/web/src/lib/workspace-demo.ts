@@ -19,6 +19,15 @@ export function isWorkspaceDemoEnabled(): boolean {
 }
 
 /**
+ * Workspace entity search (members, parcels and lots in the Spotlight). Off unless DXOS_WORKSPACE_ENTITY_SEARCH is 1 or true.
+ * Read at call time on the server and passed down as a prop; the search route still applies its own gates.
+ */
+export function isWorkspaceEntitySearchEnabled(): boolean {
+  const flag = (process.env.DXOS_WORKSPACE_ENTITY_SEARCH ?? '').trim().toLowerCase()
+  return flag === '1' || flag === 'true'
+}
+
+/**
  * Provenance of measured Vitality data. real = records observed in this cooperative's tables on a production deployment
  * (DXOS_DEPLOYMENT is exactly "production"); anything else (dev, demo, staging, missing) may hold seeded data, so it is synthetic.
  */

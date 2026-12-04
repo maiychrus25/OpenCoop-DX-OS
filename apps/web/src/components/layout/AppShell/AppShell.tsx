@@ -9,7 +9,7 @@ import styles from './AppShell.module.css'
 import { Sidebar, NavItem } from '../Sidebar/Sidebar'
 import { TopBar } from '../TopBar/TopBar'
 import { BottomNav } from '../BottomNav/BottomNav'
-import { WorkspaceFrameContent, WorkspaceShell } from '../WorkspaceShell/WorkspaceShell'
+import { WorkspaceFrameContent, WorkspaceShell, type BadgeStatuses } from '../WorkspaceShell/WorkspaceShell'
 import { Toaster } from 'sonner'
 import { ROLE_LABELS, isHumanRole, type HumanRole } from '@/lib/auth/roles'
 
@@ -38,9 +38,13 @@ export interface AppShellProps {
   userId?: string
   htxCode?: string | null
   navItems: NavItem[]
+  /** Open-work sources the layout answered or failed to answer, by href; the Workspace home reads them. */
+  badgeStatus?: BadgeStatuses
   hideSidebar?: boolean
   /** Workspace demo mode (DXOS_WORKSPACE_DEMO), decided on the server. */
   demo?: boolean
+  /** Workspace Spotlight search for members, parcels and lots (DXOS_WORKSPACE_ENTITY_SEARCH), decided on the server. */
+  entitySearch?: boolean
   dashboardTitle?: string
   htxName?: string
   htxLocation?: string
@@ -56,8 +60,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   userId,
   htxCode,
   navItems,
+  badgeStatus,
   hideSidebar = false,
   demo = false,
+  entitySearch = false,
   dashboardTitle,
   htxName,
   htxLocation,
@@ -114,10 +120,12 @@ export const AppShell: React.FC<AppShellProps> = ({
           userId={userId}
           htxCode={htxCode}
           navItems={navItems}
+          badgeStatus={badgeStatus}
           htxName={htxName}
           htxLocation={htxLocation}
           phone={phone}
           demo={demo}
+          entitySearch={entitySearch}
         >
           {children}
         </WorkspaceShell>

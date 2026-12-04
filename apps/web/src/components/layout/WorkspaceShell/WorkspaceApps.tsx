@@ -103,12 +103,14 @@ export const HomeWorkspaceApp: React.FC<{
   roleLabel: string
   tiles: readonly HomeTileEntry[]
   openItems: readonly { href: string; label: string; count: number }[]
+  /** 'cleared' only when every open-work source answered and all counts are zero; 'failed' when one did not answer; null when unknown. */
+  workStatus: 'cleared' | 'failed' | null
   remainingProposals: number
   onOpenTile: (id: string) => void
   onOpenRoute: (href: string) => void
   onOpenApp: (id: Exclude<CoreAppId, 'route'>) => void
   onOpenSettings: () => void
-}> = ({ demo, htxDisplay, roleLabel, tiles, openItems, remainingProposals, onOpenTile, onOpenRoute, onOpenApp, onOpenSettings }) => {
+}> = ({ demo, htxDisplay, roleLabel, tiles, openItems, workStatus, remainingProposals, onOpenTile, onOpenRoute, onOpenApp, onOpenSettings }) => {
   return (
     <div className={`${styles.appContainer} ${styles.appHome}`}>
       <header className={styles.appHomeHeader}>
@@ -175,6 +177,8 @@ export const HomeWorkspaceApp: React.FC<{
           </div>
         </>
       )}
+      {workStatus === 'cleared' && <p className={styles.appSubtitle}>Chưa có việc cần xử lý</p>}
+      {workStatus === 'failed' && <p role="status" className={styles.appSubtitle}>Chưa tải được việc cần xử lý</p>}
 
       {demo && (
         <>
