@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { AgentSettingsRepository, AgentSettingsValues } from '@/domain/agent/ports/AgentSettingsRepository'
-import type { ImprovementEffect, ImprovementRepository } from '@/domain/agent/ports/ImprovementRepository'
+import type { Improvement, ImprovementEffect, ImprovementRepository } from '@/domain/agent/ports/ImprovementRepository'
 import type { ImprovementStatsReader } from '@/domain/agent/ports/ImprovementStatsReader'
 import { vnDayOf } from '@/application/agent/campaign/vn-day'
 import type { StrategyPlanRepository } from '@/domain/agent/ports/StrategyPlanRepository'
-import { seasonOfDay, type Figures } from '@/domain/agent/strategy'
-import { seasonProgress, type SeasonProgressEntry } from '@/application/agent/strategy/season-progress'
+import { quarterRange, seasonOfDay, type Figures, type StrategyPlan } from '@/domain/agent/strategy'
+import { isCumulativeGoal, proRatedGoalTarget, seasonProgress, type SeasonProgressEntry } from '@/application/agent/strategy/season-progress'
 import { computeMetrics } from './improvement-metrics'
 
 const DAY_MS = 86_400_000
@@ -42,6 +42,8 @@ export interface ImprovementInputs {
     baseline: number
     adopted_at: string | null
     effect: ImprovementEffect
+    /** Pro-rated target at the time a cumulative `season_goal:` improvement was proposed, so A10 measures pace rather than raw totals. */
+    baseline_pro_rated_target?: number
   }[]
   metrics: Record<string, number>
   /** The adopted season plan's goals against the quarter so far (M11); empty without a plan. */
@@ -64,6 +66,32 @@ function seasonGoalMetrics(metricKeys: string[], figures: Figures | null): Recor
     if (typeof value === 'number') out[metricKey] = value
   }
   return out
+}
+
+/** Resolves the pro-rated target at proposal time for a cumulative `season_goal:` improvement; undefined otherwise. */
+function baselineProRatedTarget(imp: Improvement, plan: StrategyPlan | null): number | undefined {
+  if (!imp.metricKey.startsWith('season_goal:')) return undefined
+  const key = imp.metricKey.slice('season_goal:'.length)
+  const goal = plan?.goals.find((g) => g.key === key)
+  if (goal && !isCumulativeGoal(goal)) return undefined
+  const fromEvidence = (imp.evidence as Record<string, unknown> | undefined)?.pro_rated_target
+  if (typeof fromEvidence === 'number' && Number.isFinite(fromEvidence) && fromEvidence > 0) {
+    return fromEvidence
+  }
+  if (!plan || !goal || !isCumulativeGoal(goal)) return undefined
+  const at =
+    imp.createdAt instanceof Date
+      ? imp.createdAt
+      : imp.adoptedAt instanceof Date
+        ? imp.adoptedAt
+        : imp.week
+          ? new Date(`${imp.week}T00:00:00+07:00`)
+          : null
+  if (!at || Number.isNaN(at.getTime())) return undefined
+  const { from, to } = quarterRange(plan.season)
+  if (at < from || at >= to) return undefined
+  const target = proRatedGoalTarget(goal, plan.season, at)
+  return target > 0 ? target : undefined
 }
 
 /** Builds the figures A10 reads for a week (contract C3). Every figure is scoped to the cooperative. */
@@ -114,15 +142,19 @@ export class ImprovementInputsUseCase {
         returned_missing_info: journalReview.returnedMissingInfo,
       },
       campaign_goals: campaignGoals.map((goal) => ({ goal_key: goal.goalKey, days: goal.days, missed_days: goal.missedDays })),
-      improvements: improvements.map((i) => ({
-        id: i.id,
-        kind: i.kind,
-        metric_key: i.metricKey,
-        status: i.status,
-        baseline: i.baseline,
-        adopted_at: i.adoptedAt ? i.adoptedAt.toISOString() : null,
-        effect: i.effect,
-      })),
+      improvements: improvements.map((i) => {
+        const baselineTarget = baselineProRatedTarget(i, plan)
+        return {
+          id: i.id,
+          kind: i.kind,
+          metric_key: i.metricKey,
+          status: i.status,
+          baseline: i.baseline,
+          adopted_at: i.adoptedAt ? i.adoptedAt.toISOString() : null,
+          effect: i.effect,
+          ...(baselineTarget !== undefined ? { baseline_pro_rated_target: baselineTarget } : {}),
+        }
+      }),
       metrics: {
         ...computeMetrics(metricKeys, {
         proposalStats: rows,

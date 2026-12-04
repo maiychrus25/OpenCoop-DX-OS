@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
+import { signableTrace } from '@/lib/signable-documents'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { LineageRecallUseCase } from '@/application/lineage/LineageRecallUseCase'
 import { PrismaLineageRepository } from '@/infrastructure/db/lineage/PrismaLineageRepository'
@@ -19,7 +20,9 @@ async function getBundle(request: Request) {
   const lot = new URL(request.url).searchParams.get('lot')?.trim()
   if (!lot) return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: 'Thiếu mã lô.' } }, { status: 400 })
   try {
-    const bundle = await new LineageRecallUseCase(new PrismaLineageRepository(), new PrismaLotTraceRepository()).bundle(tenant, lot)
+    // The bundle is handed to people outside the cooperative, so its certificates are those the public may be signed.
+    const useCase = new LineageRecallUseCase(new PrismaLineageRepository(), new PrismaLotTraceRepository(), (trace, htxCode) => signableTrace(trace, htxCode, 'public'))
+    const bundle = await useCase.bundle(tenant, lot)
     return new NextResponse(JSON.stringify(bundle, null, 2), {
       headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="evidence-${bundle.lot_code}.json"`, 'Cache-Control': 'no-store' },
     })

@@ -16,7 +16,7 @@ from dxos_agent.agents.digest import DigestSchedule
 from dxos_agent.agents.journal_review import AGENT_NAME, run_journal_review
 from dxos_agent.config import Config
 from dxos_agent.providers import AnthropicProvider, LLMMessage, OpenAIProvider, ProviderError, RateLimitError, ReplayProvider
-from dxos_agent.providers.pricing import estimate_cost_usd, is_priced
+from dxos_agent.providers.pricing import add_cost, estimate_cost_usd, is_priced
 from dxos_agent.providers.redaction import MASK, redact_text
 from dxos_agent.settings import AgentSettings, AgentChoice, choose_providers, OLLAMA
 
@@ -312,10 +312,32 @@ def test_successful_external_run_records_provider_tokens_and_cost(anthropic_api)
     assert run["cost_estimate_usd"] == pytest.approx((1000 * 0.10 + 200 * 0.50) / 1_000_000)
 
 
-def test_unknown_model_costs_zero_and_is_logged(caplog):
+def test_unpriced_model_cost_is_unknown_not_zero(caplog):
+    # Red when: estimate_cost_usd goes back to 0.0 for a model with no price, so every cost figure built on it is false.
     with caplog.at_level(logging.WARNING, logger="dxos_agent"):
-        assert estimate_cost_usd("mystery-model", 500, 500) == 0.0
+        assert estimate_cost_usd("mystery-model", 500, 500) is None
     assert "mystery-model" in caplog.text
+    # One unknown part makes the whole sum unknown; it is never counted as 0.
+    assert add_cost(0.5, None) is None and add_cost(None, 0.5) is None and add_cost(0.25, 0.5) == 0.75
+
+
+def test_an_unpriced_paid_call_reaches_the_gateway_as_null_cost():
+    # Red when: finish_run, or an agent on its way to it, turns an unknown cost into 0 or drops the field.
+    from dxos_agent.agents.improvement import _Usage
+
+    usage = _Usage()
+    usage.cost_estimate_usd = add_cost(usage.cost_estimate_usd, estimate_cost_usd("mystery-model", 10, 10))
+    assert usage.cost_estimate_usd is None
+    assert usage.as_kwargs(1)["cost_estimate_usd"] is None
+
+
+def test_a_failed_run_is_recorded_with_one_of_the_three_error_categories():
+    # Red when: the refusal of DXOS_EXTERNAL_LLM or a provider error is recorded under another category.
+    from dxos_agent.providers.base import ExternalLlmDisabled, error_category_for
+
+    assert error_category_for(ExternalLlmDisabled("off")) == "external_llm_disabled"
+    assert error_category_for(ProviderError("timeout")) == "provider_unavailable_or_timeout"
+    assert error_category_for(RuntimeError("db")) == "bookkeeping_or_infra_error"
 
 
 def test_budget_exhausted_or_no_key_keeps_the_run_on_ollama():

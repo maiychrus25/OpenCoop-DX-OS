@@ -1,6 +1,8 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
+import type { DeleteHold } from '@/domain/governance/legal-hold'
+
 export interface JournalActivityData {
   activity_type: string
   product_name?: string
@@ -72,6 +74,8 @@ export interface JournalFilters {
   household_id?: string // for farmer scope filtering
   /** The cooperative the entries belong to; set by chat reads, which have no session to scope them. */
   htx_profile_id?: string
+  /** Only entries with an activity whose safe harvest date is after this instant. With `parcel_id` the page limit does not apply: every such entry of that parcel comes back, so a withdrawal check never misses a spray behind newer entries of other kinds. Without `parcel_id` the normal paging stays. */
+  blocking_after?: Date
 }
 
 export interface JournalPort {
@@ -81,7 +85,8 @@ export interface JournalPort {
   findByClientId(submittedById: string, clientId: string): Promise<JournalEntryData | null>
   /** `activities` replaces all of them; `resubmit` sends the entry back to the review queue. */
   update(id: string, data: Partial<CreateJournalData>, resubmit?: boolean): Promise<JournalEntryData>
-  delete(id: string): Promise<void>
+  /** `hold` set: refuses (LegalHoldActiveError) in the same transaction while a legal hold covers the entry. */
+  delete(id: string, hold?: DeleteHold): Promise<void>
   batchApprove(entryIds: string[], approvedById: string): Promise<{ approved: number; failed: string[] }>
   review(entryId: string, decision: JournalReviewDecision, reason: string, reviewerId: string): Promise<{ status: JournalReviewDecision }>
 }

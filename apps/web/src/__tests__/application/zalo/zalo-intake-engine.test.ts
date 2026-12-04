@@ -160,6 +160,18 @@ describe('ZaloIntakeEngine', () => {
     expect(k.store.has('z1')).toBe(true)
   })
 
+  it('a money kind named by the assistant (void, payout, adjustment) gets the guidance and is never looked up as an action', async () => {
+    const m = make({ action: { ...feed, name: 'ticket.void' as never } })
+    for (const name of ['ticket.void', 'settlement.payout', 'ledger.adjust']) {
+      wait(m)
+      await m.engine.applyIntent(user, { type: 'action', name, args: {} }, NOW, 'req-1')
+    }
+    expect(m.sent).toHaveLength(3)
+    for (const text of m.sent) expect(text).toContain('chưa hiểu')
+    expect(m.submit).not.toHaveBeenCalled()
+    expect(m.store.has('z1')).toBe(false)
+  })
+
   it('plugin actions only: a built-in or unknown action, or a role outside the starters, gets the guidance', async () => {
     const m = make()
     for (const intent of [{ type: 'action', name: 'journal.create', args: {} }, { type: 'tool', name: 'today', args: {} }, { type: 'unknown' }] as const) {

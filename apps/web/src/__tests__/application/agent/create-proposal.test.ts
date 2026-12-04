@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { ACTION_CATALOG } from '@/application/agent/action-catalog'
+import { ACTION_CATALOG, ensureAppActions } from '@/application/agent/action-catalog'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { POLICY_VERSION } from '@/application/agent/policy'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import { ValidationError } from '@/domain/errors'
+
+// A pass-through spy: every test runs the real function; one asserts it is not reached.
+jest.mock('@/application/agent/action-catalog', () => {
+  const actual = jest.requireActual('@/application/agent/action-catalog')
+  return { ...actual, ensureAppActions: jest.fn(actual.ensureAppActions) }
+})
 
 const validRows = [{ table: 'journal_entries', id: 'entry-1', sha256: 'hash-1' }]
 const validEvidence = { rows: validRows, sha256: evidenceDigest(validRows) }
@@ -208,5 +215,54 @@ describe('CreateProposalUseCase (spec tests 3 & 7)', () => {
     expect(repo.create).toHaveBeenCalledWith(
       expect.objectContaining({ dedupeKey: 'journal.approve:["entry-1"]', subjects: ['entry-1'] })
     )
+  })
+
+  describe('agent kind allowlist', () => {
+    const base = { htxCode: 'TC', payload: { entry_ids: ['entry-1'] }, reasonVi: 'Test', evidence: validEvidence }
+
+    test('refuses a kind outside the agent allowlist before loading app actions', async () => {
+      ;(ensureAppActions as jest.Mock).mockClear()
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await expect(useCase.execute({ ...base, agent: 'bulletin', kind: 'miniapp.install', origin: 'agent' })).rejects.toThrow('AGENT_KIND_NOT_ALLOWED')
+      expect(ensureAppActions).not.toHaveBeenCalled()
+      expect(repo.create).not.toHaveBeenCalled()
+    })
+
+    test('bulletin cannot propose miniapp.install, and app:a cannot propose journal.approve or app.b.x', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      for (const [agent, kind] of [['bulletin', 'miniapp.install'], ['app:a', 'journal.approve'], ['app:a', 'app.b.x'], ['journal-review', 'harvest.approve'], ['nobody', 'journal.approve']]) {
+        await expect(useCase.execute({ ...base, agent, kind, origin: 'agent' })).rejects.toThrow('AGENT_KIND_NOT_ALLOWED')
+      }
+      expect(repo.create).not.toHaveBeenCalled()
+    })
+
+    test('a user draft is not judged by the agent allowlist', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      const created = await useCase.execute({ ...base, agent: 'assistant', kind: 'journal.approve', origin: 'user', requestedBy: 'u1', requesterRole: 'manager' })
+      expect(created).toEqual({ id: 'prop-1' })
+    })
+
+    test('an agent still proposes the kinds of its own profile', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await expect(useCase.execute({ ...base, agent: 'journal-review', kind: 'journal.approve', origin: 'agent' })).resolves.toEqual({ id: 'prop-1' })
+    })
+  })
+
+  describe('trace fields of a new proposal', () => {
+    const base = { htxCode: 'TC', payload: { entry_ids: ['entry-1'] }, reasonVi: 'Test', evidence: validEvidence }
+
+    test('an agent proposal stores the policy version and the profile version from the registry', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await useCase.execute({ ...base, agent: 'journal-review', kind: 'journal.approve', origin: 'agent' })
+      expect(repo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ profileVersion: 'journal-review@1', policy: expect.objectContaining({ policy_version: POLICY_VERSION }) })
+      )
+    })
+
+    test('a user draft stores the policy version but no agent profile', async () => {
+      const useCase = new CreateProposalUseCase(repo, loaders)
+      await useCase.execute({ ...base, agent: 'assistant', kind: 'journal.approve', origin: 'user', requestedBy: 'u1', requesterRole: 'manager' })
+      expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ profileVersion: null, policy: expect.objectContaining({ policy_version: POLICY_VERSION }) }))
+    })
   })
 })

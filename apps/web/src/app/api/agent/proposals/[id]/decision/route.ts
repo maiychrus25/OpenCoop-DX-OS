@@ -8,6 +8,7 @@ import { isApproverRole } from '@/application/agent/action-catalog'
 import { decisionUseCase, notifyProposalDecided } from '@/application/telegram/telegram-services'
 import { touchManagerActivity } from '@/application/agent/autopilot/manager-activity'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 const proposalIdSchema = z.string().uuid()
@@ -53,7 +54,7 @@ async function postProposalDecision(request: Request, context: unknown) {
     return NextResponse.json({ error: { code: 'VALIDATION_ERROR', message: parsed.error.message } }, { status: 400 })
   }
 
-  const outcome = await decisionUseCase().execute({
+  const outcome = await decisionUseCase(requireRecentAuth).execute({
     proposalId: id,
     tenant,
     userName: session.user.name || session.user.email || tenant.userId,

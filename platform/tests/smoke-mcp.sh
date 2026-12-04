@@ -66,7 +66,7 @@ _kc PUT "/clients/$M14_CLIENT_UUID" "$(printf '%s' "$M14_CLIENT_JSON" | jq -c '.
 
 # The token response is kept in a variable and written to the bridge's token file with mode 0600. It is never printed.
 M14_TOKENS="$(curl -sf -d grant_type=password -d client_id=dxos-mcp -d username=smoke_manager_tc \
-  -d "password=$SMOKE_PASSWORD" "$KC_REALM_URL/protocol/openid-connect/token")" \
+  -d "password=$SMOKE_PASSWORD" -d "totp=$(totp_code)" "$KC_REALM_URL/protocol/openid-connect/token")" \
   || fail "no dxos-mcp token for smoke_manager_tc"
 mkdir -p "$M14_HOME/.config/dxos-mcp" && chmod 700 "$M14_HOME/.config/dxos-mcp"
 M14_TOKENS="$M14_TOKENS" M14_ISSUER="$KC_REALM_URL" M14_SERVER="$GATEWAY" python3 -c '

@@ -156,6 +156,50 @@ describe('seasonProgress with plugin goals', () => {
     const progress = seasonProgress(mixed, { yield_kg: 200, 'shrimp-farm.harvest_kg': 100 }, NOW)
     expect(progress[0].pro_rated_target).toBeCloseTo(1050 * (38.5 / 92), 0)
     expect(progress[1].pro_rated_target).toBeCloseTo(600 * (38.5 / 92), 0)
-    expect(progress[2]).toMatchObject({ pro_rated_target: 60, current: null })
+    expect(progress[2]).toMatchObject({ pro_rated_target: 60, current: null, cumulative: false })
+    expect(progress[0].cumulative).toBe(true)
+    expect(progress[1].cumulative).toBe(true)
+  })
+
+  it('passes baseline_pro_rated_target for cumulative season_goal improvements and omits it for non-cumulative ones', async () => {
+    const uc = new ImprovementInputsUseCase({
+      improvements: {
+        listSince: jest.fn().mockResolvedValue([
+          {
+            id: 'i-cum',
+            kind: 'process',
+            metricKey: 'season_goal:yield_kg',
+            status: 'adopted',
+            baseline: 120,
+            evidence: { rule: 'season_goal_behind', goal_key: 'yield_kg', current: 120, pro_rated_target: 350 },
+            adoptedAt: new Date('2026-11-02T00:00:00Z'),
+            createdAt: new Date('2026-11-01T00:00:00Z'),
+            effect: {},
+          },
+          {
+            id: 'i-rate',
+            kind: 'process',
+            metricKey: 'season_goal:journal_on_time_rate',
+            status: 'adopted',
+            baseline: 60,
+            evidence: { rule: 'season_goal_behind', goal_key: 'journal_on_time_rate', current: 60, pro_rated_target: 84 },
+            adoptedAt: new Date('2026-11-02T00:00:00Z'),
+            createdAt: new Date('2026-11-01T00:00:00Z'),
+            effect: {},
+          },
+        ]),
+      },
+      stats: {
+        proposalStats: jest.fn().mockResolvedValue([]),
+        overallMedianWaitHours: jest.fn().mockResolvedValue(null),
+        journalReview: jest.fn().mockResolvedValue({ reviewed: 0, returnedMissingInfo: 0 }),
+        campaignGoals: jest.fn().mockResolvedValue([]),
+      },
+      settings: { findForEvidence: jest.fn().mockResolvedValue(null) },
+      strategy: { plans: { adoptedFor: jest.fn().mockResolvedValue(plan) }, figures: jest.fn().mockResolvedValue(current) },
+    })
+    const inputs = await uc.execute('TC', '2026-11-09', NOW)
+    expect(inputs.improvements[0].baseline_pro_rated_target).toBe(350)
+    expect(inputs.improvements[1].baseline_pro_rated_target).toBeUndefined()
   })
 })

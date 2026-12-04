@@ -27,6 +27,7 @@ async function lines(stream: ReadableStream) {
 beforeEach(() => {
   jest.clearAllMocks()
   delete process.env.GROQ_API_KEY
+  delete process.env.DXOS_EXTERNAL_LLM
   process.env.CORE_GATEWAY_URL = 'http://gateway'
   snapshots.loadSnapshot.mockResolvedValue(snapshot)
 })

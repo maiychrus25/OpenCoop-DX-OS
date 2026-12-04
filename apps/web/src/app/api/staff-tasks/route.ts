@@ -8,7 +8,7 @@ import { staffTaskService } from '@/lib/api/staff-tasks'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
 const querySchema = z.object({
-  scope: z.enum(['mine', 'all']).default('mine'),
+  scope: z.enum(['mine', 'all', 'accept']).default('mine'),
   status: z
     .string()
     .default('open,in_progress')
@@ -16,9 +16,9 @@ const querySchema = z.object({
     .pipe(z.array(z.enum(['open', 'in_progress', 'done'])).min(1)),
 })
 
-/** The viewer's tasks (`mine`) or the cooperative's (`all`, managers only), by due date, at most 200. */
+/** The viewer's tasks (`mine`), the cooperative's (`all`, managers only) or what waits for the manager's acceptance (`accept`), by due date, at most 200. */
 async function listTasks(request: Request) {
-  const viewer = await requireCareStaff()
+  const viewer = await requireCareStaff({ accountant: true })
   const params = Object.fromEntries(new URL(request.url).searchParams)
   const query = querySchema.parse({ scope: params.scope || undefined, status: params.status || undefined })
   const tasks = await staffTaskService().list(viewer, query.scope, query.status)

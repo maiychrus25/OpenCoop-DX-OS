@@ -15,7 +15,7 @@ select_permissions:
         - origin
         - created_at
         - decided_at
-      filter: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}]}
+      filter: {_and: [{htx_code: {_eq: X-Hasura-Htx-Code}}, {htx_code: {_neq: ''}}, {kind: {_neq: staff.task.self}}]}
   - role: agent
     permission:
       columns:

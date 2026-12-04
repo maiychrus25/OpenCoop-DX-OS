@@ -14,6 +14,7 @@ from ..client import WORKER_EVENT_TIMEOUT_SECONDS, CoreGatewayClient  # noqa: F4
 from ..evidence import canonical_json, sha256_hex
 from ..schedule import IntervalSchedule
 from .app_suggestions import AGENT_PREFIX, declared_actions, fetch_proposals, proposals_from
+from ..providers.base import error_category_for
 from .common import RULES_MODEL, RULES_PROMPT_VERSION, RULES_PROVIDER, RuleRun, submit_rule_run
 
 log = logging.getLogger("dxos_agent")
@@ -124,6 +125,12 @@ def dispatch_event_workers(
     return runs
 
 
+def _event_ids(event: Mapping[str, Any]) -> dict[str, str]:
+    """The ids that tie a run to the event that started it; a key the event lacks is left out."""
+    ids = {"source_event_id": event.get("id"), "correlation_id": event.get("correlation_id")}
+    return {key: str(value) for key, value in ids.items() if value is not None}
+
+
 def _call_for_event(gateway, app_id: str, agent: Mapping[str, Any], name: str, path: str, event: Mapping[str, Any]) -> RuleRun | None:
     params = {"event_id": event.get("id"), "topic": event.get("topic"), "subject": event.get("subject") or ""}
     try:
@@ -133,7 +140,7 @@ def _call_for_event(gateway, app_id: str, agent: Mapping[str, Any], name: str, p
         _record_failed_run(gateway, AGENT_PREFIX + app_id, name, event, exc)
         return None
     try:
-        return submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,), trigger="event")
+        return submit_rule_run(gateway, AGENT_PREFIX + app_id, proposals, skip_statuses=(400,), trigger="event", **_event_ids(event))
     except Exception:
         log.exception("%s: worker %s: submitting for event %s failed", app_id, name, event.get("id"))  # submit_rule_run already recorded its failed run
         return None
@@ -144,8 +151,8 @@ def _record_failed_run(gateway, agent_name: str, worker: str, event: Mapping[str
     try:
         run_id = gateway.start_run(
             agent=agent_name, trigger="event", provider=RULES_PROVIDER, model=RULES_MODEL, prompt_version=RULES_PROMPT_VERSION,
-            input_hash=sha256_hex(canonical_json({"event_id": event.get("id"), "worker": worker})),
+            input_hash=sha256_hex(canonical_json({"event_id": event.get("id"), "worker": worker})), **_event_ids(event),
         )
-        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000])
+        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000], error_category=error_category_for(exc))
     except Exception:
         log.exception("%s: could not record the failed run of worker %s", agent_name, worker)

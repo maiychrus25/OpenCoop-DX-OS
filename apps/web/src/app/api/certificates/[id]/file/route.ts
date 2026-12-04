@@ -9,6 +9,8 @@ import { paramOf, requireRole } from '@/lib/api/route-helpers'
 import { CertificateFileUrl } from '@/application/certificate/CertificateUseCases'
 import { PrismaCertificateRepository } from '@/infrastructure/db/certificate/PrismaCertificateRepository'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
+import { ForbiddenError } from '@/domain/errors'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +19,17 @@ async function openFile(_request: Request, context: unknown) {
   requireRole(tenant, 'officer', 'manager')
   const id = await paramOf(context)
   await new TenantGuard(tenant).certificate(id)
-  const url = await new CertificateFileUrl(new PrismaCertificateRepository(), new MinioDocumentAdapter()).execute(tenant, id)
+  const storage = new MinioDocumentAdapter()
+  // The file key is known only inside the use case, so the label check wraps the signer.
+  const guarded = {
+    async generateDownloadUrl(key: string, download?: boolean, expiresIn?: number) {
+      if (!(await signableDocumentKeys(tenant.htxCode, [key], tenant.role === 'manager' ? 'manager' : 'member')).has(key)) {
+        throw new ForbiddenError('Chỉ quản lý HTX được truy cập tài liệu Tối mật.')
+      }
+      return storage.generateDownloadUrl(key, download, expiresIn)
+    },
+  }
+  const url = await new CertificateFileUrl(new PrismaCertificateRepository(), guarded).execute(tenant, id)
   return NextResponse.redirect(url, 302)
 }
 

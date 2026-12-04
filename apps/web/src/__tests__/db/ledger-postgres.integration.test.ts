@@ -87,6 +87,80 @@ maybe('ledger on a real Postgres', () => {
     await expect(new SetBank(ledgerRepo).execute({ ...actor(), htxProfileId: 'other-htx' }, householdId, { bank_bin: '970405', bank_account: '8600201001234', bank_account_name: 'X' })).rejects.toThrow('Không tìm thấy')
   })
 
+  it('notifies only the linked farmer once for concurrent saves and keeps full numbers out of audit and outbox', async () => {
+    const recipientId = `bank-recipient-${run}`
+    const useCase = new SetBank(ledgerRepo)
+    const details = { bank_bin: '970436', bank_account: '294786541234', bank_account_name: 'BANK TEST' }
+    const previous = '852469381234'
+    const household = await prisma.household.create({ data: { name: 'Hộ kiểm tra', phone: `07${run.slice(-8)}`, htx_profile_id: htxId } })
+    const notices = () => prisma.notification.findMany({ where: { household_id: household.id } })
+
+    await useCase.execute(actor(), household.id, details)
+    expect(await notices()).toEqual([])
+    await prisma.household.update({ where: { id: household.id }, data: { keycloak_user_id: recipientId } })
+    await useCase.execute(actor(), household.id, { ...details, bank_account: previous })
+    expect(await notices()).toEqual([])
+    const [external] = await prisma.$queryRaw<{ queued: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM platform.zalo_outbox WHERE htx_code = ${htxCode})
+          OR EXISTS (SELECT 1 FROM platform.telegram_outbox WHERE htx_code = ${htxCode}) AS queued`
+    expect(external.queued).toBe(false)
+
+    await prisma.htxMembership.create({ data: { keycloak_user_id: recipientId, htx_profile_id: htxId, roles: ['farmer'] } })
+    // The numbers have the same last four digits. Concurrent retries should notify once for the full-number change.
+    const results = await Promise.all(Array.from({ length: 6 }, () => useCase.execute(actor(), household.id, details)))
+    expect(results.every((result) => result.account_masked.endsWith('1234'))).toBe(true)
+    await useCase.execute(actor(), household.id, { ...details, bank_account_name: 'UPDATED NAME' })
+    const rows = await notices()
+    expect(rows).toHaveLength(1)
+    const [notice] = rows
+    expect(notice).toMatchObject({ recipient_id: recipientId, htx_profile_id: htxId, sender_id: actor().userId, type: 'SYSTEM' })
+    expect(notice.body).toContain('Vietcombank ****1234')
+    const outbox = await prisma.$queryRaw<{ payload: unknown }[]>`
+      SELECT payload FROM core.outbox WHERE topic = 'core.notification.created' AND subject = ${notice.id}`
+    expect(outbox).toEqual([{ payload: { notification_id: notice.id, type: 'SYSTEM' } }])
+    const events = await prisma.$queryRaw<{ actor: string; old_data: unknown; new_data: unknown; occurred_at: Date; hash_ok: boolean }[]>`
+      SELECT actor, old_data, new_data, occurred_at,
+             hash = audit.event_hash(prev_hash, id, occurred_at, source, table_name, op, row_id, actor, old_data, new_data) AS hash_ok
+      FROM audit.events
+      WHERE table_name = 'households' AND row_id = ${household.id}
+        AND new_data -> '_redacted_changed' ? 'bank_account'
+      ORDER BY id DESC LIMIT 1`
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      actor: `user:${actor().userId}`, occurred_at: expect.any(Date), hash_ok: true,
+      old_data: { bank_account: '<redacted>' },
+      new_data: { bank_account: '<redacted>', _redacted_last4: { bank_account: { old: '1234', new: '1234' } } },
+    })
+    const stored = JSON.stringify({ rows, outbox, events })
+    for (const raw of [details.bank_account, previous, details.bank_account_name]) expect(stored).not.toContain(raw)
+  })
+
+  it('notifies once when only the bank changes, and not for a repeat or a holder-name-only change', async () => {
+    const recipientId = `bank-switch-recipient-${run}`
+    const useCase = new SetBank(ledgerRepo)
+    const details = { bank_bin: '970436', bank_account: '731905284567', bank_account_name: 'SWITCH TEST' }
+    const household = await prisma.household.create({ data: { name: 'Hộ đổi ngân hàng', phone: `06${run.slice(-8)}`, htx_profile_id: htxId, keycloak_user_id: recipientId } })
+    await prisma.htxMembership.create({ data: { keycloak_user_id: recipientId, htx_profile_id: htxId, roles: ['farmer'] } })
+    const notices = () => prisma.notification.findMany({ where: { household_id: household.id } })
+
+    await useCase.execute(actor(), household.id, details)
+    expect(await notices()).toHaveLength(1)
+    // Same bank and number saved again: no new notice.
+    await useCase.execute(actor(), household.id, details)
+    expect(await notices()).toHaveLength(1)
+    // Holder name only: no new notice.
+    await useCase.execute(actor(), household.id, { ...details, bank_account_name: 'RENAMED HOLDER' })
+    expect(await notices()).toHaveLength(1)
+    // Same number, different bank: exactly one new notice naming the new bank.
+    await useCase.execute(actor(), household.id, { ...details, bank_bin: '970405' })
+    const rows = await notices()
+    expect(rows).toHaveLength(2)
+    const latest = rows.find((row) => row.body.includes('Agribank'))
+    expect(latest).toMatchObject({ recipient_id: recipientId, htx_profile_id: htxId, type: 'SYSTEM' })
+    expect(latest?.body).toContain('Agribank ****4567')
+    expect(latest?.body).not.toContain(details.bank_account)
+  })
+
   it('puts a pesticide advanced to the household first in the catalogue', async () => {
     const [first, second] = await Promise.all(['a', 'b'].map((k) => prisma.pesticideProduct.create({ data: { trade_name: `Thuốc ${k}${run}`, active_ingredient: 'x', group: 'CHEMICAL', targets: [], default_phi_days: 7, source: 'test' } })))
     await prisma.inputItem.create({ data: { htx_profile_id: htxId, name: `Thuốc ứng ${run}`, unit: 'chai', unit_price_vnd: 80000, kind: 'PESTICIDE', pesticide_product_id: second.id } })

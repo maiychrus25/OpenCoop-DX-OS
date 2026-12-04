@@ -50,8 +50,8 @@ function build(proposal: Proposal, executes: 'ok' | 'throw' | 'stale' = 'ok') {
     markRejected: jest.fn().mockResolvedValue(proposal),
     markStale: jest.fn().mockResolvedValue(true),
     markExpired: jest.fn(),
-    markExecuted: jest.fn().mockResolvedValue(undefined),
-    markFailed: jest.fn().mockResolvedValue(undefined),
+    markExecuted: jest.fn().mockResolvedValue(true),
+    markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn().mockResolvedValue(true),
   }
   const improvements = { settleProposal: jest.fn().mockResolvedValue(undefined) }
   const runExecute = jest.fn(async () => {

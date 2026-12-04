@@ -21,11 +21,17 @@ import { CARE_WORKFLOW_KINDS } from '@/domain/agent/chat-session'
 import type {
   AppendChatMessageInput,
   ChatSessionRepository,
+  EraseResult,
   OpenChatSessionInput,
 } from '@/domain/agent/ports/ChatSessionRepository'
 import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer, resumeOnCustomerMessage } from '@/infrastructure/db/care/care-ticket-sql'
+import { lockCooperativesShared, notHeldSql } from '@/infrastructure/db/governance/held-cooperatives'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
+import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
+import { logger } from '@/lib/logger'
 import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
 type SessionDbRow = {
@@ -215,6 +221,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         RETURNING id::text AS id
       `
       await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      await closeTicketsForSessions(tx, htxCode, rows.map((r) => r.id), 'source_closed')
       return rows.length
     })
   }
@@ -290,6 +297,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
       if (isCustomer) {
+        await resumeOnCustomerMessage(tx, input.htxCode, input.sessionId)
         // Ids and classification only: no message text, no name.
         const intentName = typeof input.intent?.intent === 'string' ? input.intent.intent : null
         await emitEvent(tx, {
@@ -329,33 +337,68 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     `
   }
 
-  async eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+  async eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<EraseResult> {
     const externalUserId = who.externalUserId ?? null
     const userId = who.userId ?? null
-    if (externalUserId === null && userId === null) return 0
-    return prisma.$transaction(async (tx) => {
-      const deleted = await tx.$executeRaw`
+    if (externalUserId === null && userId === null) return { deleted: 0, keptForHold: 0 }
+    const honourHolds = isDataLifecycleEnabled()
+    const ofUser = Prisma.sql`SELECT id FROM platform.chat_sessions WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})`
+    try {
+      return await prisma.$transaction(async (tx) => {
+        if (honourHolds) {
+          // Data lifecycle on: the cooperatives of this person are locked FOR SHARE first, then the delete itself leaves out the messages of a
+          // cooperative under a whole-cooperative hold (the check and the delete are one statement). The unlink itself still goes through.
+          const rows = await tx.$queryRaw<{ htx_code: string }[]>`SELECT DISTINCT htx_code FROM platform.chat_sessions WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})`
+          await lockCooperativesShared(tx, rows.map((r) => r.htx_code))
+        }
+        const deleted = honourHolds
+          ? await tx.$executeRaw`DELETE FROM platform.chat_messages WHERE session_id IN (${ofUser}) AND ${notHeldSql('platform.chat_messages.htx_code')}`
+          : await tx.$executeRaw`
         DELETE FROM platform.chat_messages
         WHERE session_id IN (
           SELECT id FROM platform.chat_sessions
           WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         )
       `
-      const closed = await tx.$queryRaw<{ id: string }[]>`
+        // An erased customer is opted out of care messages for good (so no satisfaction question follows), switch on or off.
+        await tx.$executeRaw`
+        UPDATE platform.chat_sessions SET care_opt_out = true, updated_at = now()
+        WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+      `
+        const closed = await tx.$queryRaw<{ id: string }[]>`
         UPDATE platform.chat_sessions
         SET status = 'closed', active_flow = NULL, active_step = NULL, collected_slots = '{}'::jsonb, updated_at = now()
         WHERE channel = ${channel} AND status = 'open' AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         RETURNING id::text AS id
       `
-      await closeTasksForSessions(tx, null, closed.map((r) => r.id))
-      return deleted
-    })
+        await closeTasksForSessions(tx, null, closed.map((r) => r.id))
+        await closeTicketsForSessions(tx, null, closed.map((r) => r.id), 'source_closed')
+        await redactProofsOfCustomer(tx, channel, externalUserId, userId)
+        if (!honourHolds) return { deleted, keptForHold: 0 }
+        // What is still there after the delete is what a hold kept.
+        const left = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.chat_messages WHERE session_id IN (${ofUser})`
+        return { deleted, keptForHold: left[0]?.n ?? 0 }
+      })
+    } catch (err) {
+      if (!honourHolds) throw err
+      // Fail closed: the transaction rolled back, so nothing was erased. Every message of the person is "kept for now", and the caller says so.
+      logger.error('Chat erase on unlink failed while the legal hold is honoured: nothing was erased', { err })
+      const rows = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.chat_messages WHERE session_id IN (${ofUser})`.catch(() => [])
+      return { deleted: 0, keptForHold: rows[0]?.n ?? 0, eraseFailed: true }
+    }
   }
 
   async deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number> {
-    return prisma.$executeRaw`
+    if (!isDataLifecycleEnabled()) {
+      return prisma.$executeRaw`
       DELETE FROM platform.chat_messages WHERE htx_code = ${htxCode} AND created_at < ${cutoff}
     `
+    }
+    // Data lifecycle on: lock the cooperative, then one statement that checks the hold and deletes.
+    return prisma.$transaction(async (tx) => {
+      await lockCooperativesShared(tx, [htxCode])
+      return tx.$executeRaw`DELETE FROM platform.chat_messages WHERE htx_code = ${htxCode} AND created_at < ${cutoff} AND ${notHeldSql('platform.chat_messages.htx_code')}`
+    })
   }
 
   async closeIdleSession(htxCode: string, sessionId: string, idleBefore: Date): Promise<boolean> {
@@ -503,12 +546,18 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         subject: sessionId,
         payload: { session_id: sessionId, assigned_to: assignedTo, reason: rows[0].handoff_reason },
       })
+      await openLiveTicket(tx, htxCode, sessionId, assignedTo)
       return mapSession(rows[0])
     })
   }
 
   async release(htxCode: string, sessionId: string): Promise<ChatSession | null> {
-    const rows = await prisma.$queryRaw<SessionDbRow[]>`
+    // With care tickets on, the ticket closes as `released` in the transaction that gives the chat back; off, the single statement stays as it was.
+    return isCareTicketsEnabled() ? prisma.$transaction((tx) => this.releaseWith(tx, htxCode, sessionId)) : this.releaseWith(prisma, htxCode, sessionId)
+  }
+
+  private async releaseWith(db: Prisma.TransactionClient, htxCode: string, sessionId: string): Promise<ChatSession | null> {
+    const rows = await db.$queryRaw<SessionDbRow[]>`
       UPDATE platform.chat_sessions s
       SET status = 'open', assigned_to = NULL, handed_off_at = NULL, handoff_reason = NULL, updated_at = now()
       WHERE s.id = ${sessionId}::uuid AND s.htx_code = ${htxCode} AND s.workflow_kind IN (${CARE_KINDS_SQL})
@@ -520,6 +569,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         )
       RETURNING ${SESSION_COLUMNS}
     `
+    if (rows[0]) await closeTicketsForSessions(db, htxCode, [sessionId], 'released')
     return rows[0] ? mapSession(rows[0]) : null
   }
 
@@ -533,6 +583,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
         RETURNING ${SESSION_COLUMNS}
       `
       if (rows[0]) await closeTasksForSessions(tx, htxCode, [sessionId])
+      if (rows[0]) await closeTicketsForSessions(tx, htxCode, [sessionId], 'source_closed')
       return rows[0] ? mapSession(rows[0]) : null
     })
   }
@@ -551,6 +602,7 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       `
       // Sessions that were already closed have no unfinished task, so closing for every matched id is safe.
       await closeTasksForSessions(tx, htxCode, rows.map((r) => r.id))
+      await closeTicketsForSessions(tx, htxCode, rows.map((r) => r.id), 'source_closed')
       return rows.length
     })
   }

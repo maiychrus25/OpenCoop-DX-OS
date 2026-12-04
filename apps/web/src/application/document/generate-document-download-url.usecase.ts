@@ -21,8 +21,8 @@ export class GenerateDocumentDownloadUrlUseCase {
       throw new Error('Invalid key. Access denied to non-PARA documents.')
     }
 
-    // Expire in 60 mins (3600s)
-    const url = await this.storagePort.generateDownloadUrl(command.key, command.download, 3600)
+    // Expire in 15 mins (900s); the public certificate path signs through MinioStorageAdapter with its own 3600 s
+    const url = await this.storagePort.generateDownloadUrl(command.key, command.download, 900)
     
     return { url }
   }

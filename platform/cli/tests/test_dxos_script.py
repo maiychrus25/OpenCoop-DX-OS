@@ -387,19 +387,31 @@ def test_para_seed_uploads_only_missing_files_and_never_overwrites():
             self.wfile.write(body)
 
         def do_GET(self):
+            if self.path.startswith("/api/documents/catalog"):  # the lifecycle switch is off: its routes do not exist
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             # the officer reference is already stored, nothing else is
             names = [{"name": "officer-pesticide-reference.md"}] if "tea-pests-and-diseases" in self.path else []
             self.reply({"data": {"documents": names, "count": len(names)}})
 
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.startswith("/put/"):  # the storage form, not the web API
+                puts.append((self.path, self.headers["Content-Type"], raw))
+                return self.reply({})
+            body = json.loads(raw)
+            if body["pathPrefix"].endswith("management-handbook/") and body["fileName"] == "01-charter.md":  # stored by someone else since the folder was read
+                self.send_response(409)
+                payload = json.dumps({"error": {"code": "DOCUMENT_EXISTS", "message": "x"}}).encode()
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             posts.append(body)
-            self.reply({"data": {"uploadUrl": f"http://127.0.0.1:{self.server.server_port}/put/{body['fileName']}", "key": body["pathPrefix"] + body["fileName"]}})
-
-        def do_PUT(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
-            puts.append(self.path)
-            self.reply({})
+            key = body["pathPrefix"] + body["fileName"]
+            self.reply({"data": {"uploadUrl": f"http://127.0.0.1:{self.server.server_port}/put/{body['fileName']}", "fields": {"key": key, "Content-Type": body["contentType"]}, "key": key}})
 
     server = HTTPServer(("127.0.0.1", 0), Api)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -410,7 +422,11 @@ def test_para_seed_uploads_only_missing_files_and_never_overwrites():
         server.server_close()
     assert run.returncode == 0, run.stderr
     assert not any(p["fileName"] == "officer-pesticide-reference.md" for p in posts)
-    assert len(posts) == len(puts) > 60 and "bỏ qua 1 tệp đã có" in run.stdout
+    assert len(posts) == len(puts) > 60 and "bỏ qua 2 tệp đã có" in run.stdout and "đã có, bỏ qua para/TC/Areas/cooperative-law-and-governance/management-handbook/01-charter.md" in run.stdout
+    # the storage gets a multipart form: the policy fields first, the file last
+    path, content_type, form = puts[0]
+    assert content_type.startswith("multipart/form-data; boundary=")
+    assert form.index(b'name="key"') < form.index(b'name="file"')
 
 
 def run_demo_accounts(tmp_path, *args):

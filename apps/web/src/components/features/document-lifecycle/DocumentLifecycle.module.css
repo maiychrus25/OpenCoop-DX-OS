@@ -1,0 +1,255 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+/* Tokens only (DESIGN.md, apps/web/src/styles/globals.css): light and dark follow from the token values. */
+
+.lifecycle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+  margin-top: var(--spacing-6);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--rounded-lg);
+  padding: var(--spacing-4);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.panel h3,
+.panel h4 {
+  margin: 0;
+  color: var(--color-ink-heading);
+}
+
+.panelHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+}
+
+.cardList,
+.versionList,
+.historyList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  border: 1px solid var(--color-border-row);
+  border-radius: var(--rounded-md);
+  padding: var(--spacing-3);
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+
+.cardTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cardLine {
+  margin: 0;
+  color: var(--color-ink-secondary);
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.badge {
+  display: inline-block;
+  border-radius: var(--rounded-full);
+  padding: 2px var(--spacing-2);
+  font-size: 0.8125rem;
+  color: var(--color-ink-primary);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.badge[data-level='PUBLIC'] {
+  background: var(--color-success-subtle);
+}
+
+.badge[data-level='INTERNAL'] {
+  background: var(--color-info-subtle);
+}
+
+.badge[data-level='CONFIDENTIAL'] {
+  background: var(--color-warning-subtle);
+}
+
+.badge[data-level='SECRET'] {
+  background: var(--color-danger-subtle);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  border-top: 1px solid var(--color-border-row);
+  padding-top: var(--spacing-3);
+}
+
+.versionRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.versionText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  align-items: center;
+}
+
+.levelForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  align-items: flex-end;
+}
+
+/* Only the row form lets its fields share a line; in column layouts a field takes the full width. */
+.levelForm .field {
+  flex: 1 1 200px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  border-top: 1px solid var(--color-border-row);
+  padding-top: var(--spacing-3);
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+}
+
+.field input,
+.field select {
+  min-height: 44px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-input);
+  border-radius: var(--rounded-md);
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-surface-card);
+  color: var(--color-ink-primary);
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.panel button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.panel button {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacing-3);
+  margin-top: var(--spacing-2);
+}
+
+.difference {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  color: var(--color-ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.difference p,
+.difference ul {
+  margin: 0;
+}
+
+.pendingBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-warning-subtle);
+  border-radius: var(--rounded-md);
+  padding: var(--spacing-3);
+}
+
+.muted {
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+.empty {
+  color: var(--color-ink-secondary);
+  margin: 0;
+}
+
+.error {
+  color: var(--color-danger);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.success {
+  color: var(--color-success);
+  margin: 0;
+  overflow-wrap: anywhere;
+}

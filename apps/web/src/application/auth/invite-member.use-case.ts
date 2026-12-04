@@ -34,7 +34,7 @@ export class InviteMemberUseCase {
     }
 
     const isFarmer = request.roles.includes('farmer')
-    // The phone is globally unique: refuse here, before the Keycloak user exists.
+    // The phone is unique per cooperative (the Keycloak login name stays unique, so it still answers 409 for a phone with an account): refuse here, before the Keycloak user exists.
     if (isFarmer && await this.householdPort.isPhoneTaken(request.phone, htx.id)) {
       throw new ValidationError('Số điện thoại này đã được đăng ký!')
     }

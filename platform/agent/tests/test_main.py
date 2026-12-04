@@ -767,7 +767,7 @@ def test_an_event_run_of_a13_passes_trigger_event_and_the_daily_run_does_not(mon
     t0 = datetime(2026, 11, 24, 3, 0, tzinfo=timezone.utc)
     agent_main.run_once(cfg, runtimes, now=t0)
     agent_main.run_once(cfg, runtimes, now=t0 + timedelta(minutes=1))
-    assert seen == [{"trigger": "event"}, {}]
+    assert seen == [{"trigger": "event", "source_event_id": "4"}, {}]
 
 
 def test_a_failing_worker_page_lookup_keeps_the_page_unacknowledged(monkeypatch, cooperative):

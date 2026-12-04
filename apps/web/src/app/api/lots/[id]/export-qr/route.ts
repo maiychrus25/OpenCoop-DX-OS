@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 import { PrismaLotRepository } from '@/infrastructure/db/lot/PrismaLotRepository'
 import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prisma-lot-trace-repository'
@@ -33,6 +34,7 @@ async function postExportQr(request: Request, context: unknown) {
   const { params } = context as { params: Promise<{ id: string }> }
   const { id } = await params
   const tenant = await requireTenant()
+  await requireRecentAuth()
   await new TenantGuard(tenant).lot(id)
 
   // No body at all is fine (everything is optional); a body that is wrong is a 400, so a bad certificate_ids never means "all".

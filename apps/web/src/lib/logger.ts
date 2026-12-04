@@ -77,4 +77,13 @@ export const logger = {
       }
     }
   },
+  warn: (message: string, context?: unknown) => {
+    if (typeof process !== 'undefined' && process.stderr) {
+      try {
+        process.stderr.write(JSON.stringify({ level: 'warn', timestamp: new Date().toISOString(), message, context: formatContext(context) }) + '\n')
+      } catch {
+        process.stderr.write(JSON.stringify({ level: 'warn', timestamp: new Date().toISOString(), message, context: '[Serialization Error]' }) + '\n')
+      }
+    }
+  },
 }

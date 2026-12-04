@@ -16,7 +16,7 @@ export interface AgentActionManifest {
   title_vi: string
   risk: Risk
   approver_roles: ApproverRole[]
-  money?: boolean
+  money: boolean
   path: string
   payload: unknown
   preview_vi?: string
@@ -79,6 +79,8 @@ function toIntake(intake: NonNullable<AgentActionManifest['intake']>): IntakeHin
 }
 
 function toDefinition(appId: string, checksPath: string | null, action: AgentActionManifest, run: AppActionRunner): ActionDefinition<any> {
+  // A plugin that does not say whether an action moves money is not trusted to be "no": the load skips (and logs) it.
+  if (typeof action.money !== 'boolean') throw new Error('money must be declared')
   // G2: an accountant approves money only; the load skips (and logs) the action, so nobody can decide it.
   if (action.approver_roles.includes('accountant') && action.money !== true) throw new Error('accountant may approve only money actions')
   const kind = `${APP_KIND_PREFIX}${appId}.${action.name}`

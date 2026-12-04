@@ -4,8 +4,10 @@
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 import { Prisma } from '@prisma/client'
-import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError, PolicyBlockedError, PolicyCheckUnavailableError } from '@/domain/errors'
+import { DomainError, NotFoundError, ValidationError, ForbiddenError, NoHtxError, UnauthorizedError, CoreUnauthorizedError, CoreUnavailableError, WithdrawalBelowFloorError, ConflictError, UnprocessableError, PolicyBlockedError, PolicyCheckUnavailableError, ReauthRequiredError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
+import { isRejectionAuditEnabled } from '@/lib/flags/rejection-audit'
+import { startRejectionAudit } from '@/lib/api/rejection-audit'
 
 type RouteHandler<TContext = any> = (req: Request, context: TContext) => Promise<NextResponse>
 
@@ -20,6 +22,8 @@ function isNextInternalError(err: unknown): boolean {
 
 export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>): RouteHandler<TContext> {
   return async (req: Request, context: TContext) => {
+    // Off by default: no clone, no session read, nothing written (WP13-02).
+    const rejected = isRejectionAuditEnabled() ? startRejectionAudit(req, context) : null
     try {
       return await handler(req, context)
     } catch (err: unknown) {
@@ -64,6 +68,12 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
           { status: 400 }
         )
       }
+      if (err instanceof ReauthRequiredError) {
+        return NextResponse.json(
+          { error: { code: 'REAUTH_REQUIRED', message: 'Vui lòng đăng nhập lại để thực hiện thao tác tiền.' } },
+          { status: 401 }
+        )
+      }
       if (err instanceof UnauthorizedError) {
         return NextResponse.json(
           { error: { code: 'UNAUTHORIZED', message: err.message } },
@@ -77,12 +87,14 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
         )
       }
       if (err instanceof ConflictError) {
+        await rejected?.(err, 409)
         return NextResponse.json(
           { error: { code: err.code, message: err.message, ...err.details } },
           { status: 409 }
         )
       }
       if (err instanceof UnprocessableError) {
+        await rejected?.(err, 422)
         return NextResponse.json(
           { error: { code: err.code, message: err.message, ...err.details } },
           { status: 422 }
@@ -113,6 +125,9 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
         )
       }
       if (err instanceof DomainError) {
+        // CreateLotUseCase refuses with a plain DomainError whose message starts with the code; the answer stays DOMAIN_ERROR.
+        const prefixed = /^([A-Z][A-Z_]+):/.exec(err.message)
+        if (prefixed) await rejected?.({ code: prefixed[1] }, 422)
         return NextResponse.json(
           { error: { code: 'DOMAIN_ERROR', message: err.message } },
           { status: 422 }

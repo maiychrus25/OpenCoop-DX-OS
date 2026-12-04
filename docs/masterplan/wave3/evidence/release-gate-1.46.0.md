@@ -98,3 +98,28 @@ Found by the probes:
 Every probe that the plan (`PR-breakdown.md` 0.2) put in the gate is now merged, each read from its own run above. That is less than every row of section 1. Rows 16, 17 and 18 have no real-stack probe: the plan left them out of the gate (not money, security, personal data or a published figure; unit tests only). Row 4: no job runs `make demo-up` or the demo overlay; only the inverse is shown (the release stack has no `manager_tc`, and Keycloak refuses the example secret without `DXOS_DEMO_REALM`). The other rows keep the parts named in their "Still open" cells, proven by unit tests only or not at all, and not claimed here.
 
 Still to do for the gate itself (checklist 0.3 of `PR-breakdown.md`): one Release Acceptance run, CI Quality Gate and Docker Publish on the candidate SHA of `main`. Checklist row 8 (after the tag, the gate for a deployment and not for the tag) asks for a Release Acceptance run in pull mode on the published images; the workflow has no such mode yet (its only input is `ref`, and it always builds), so that row needs a change to the workflow before it can be run.
+
+## 6. After the tag (2026-12-03)
+
+Sections 1 to 5 are kept as written before the tag; the last paragraph of section 5 ("the workflow has no such mode yet") was true then and is replaced by the checklist row 8 entry below. The tag `v1.46.0` is an annotated tag on `87f5e9ee`, the candidate commit of the Release Gate.
+
+### 6.1 The release workflow of the tag
+
+- `release.yml` run 47109663742 (tag `v1.46.0`). Attempt 1 failed in one job only, "Quality gate / Mini-app Smoke", at the step "Start Platform": `make platform-up` stopped on a TLS handshake timeout while the Ollama model was pulled from `registry.ollama.ai`. The job printed no PASS or FAIL line, so no assertion ran; it is an infrastructure failure, not a test result. `gh run rerun --failed` ran the failed jobs again and attempt 2 succeeded.
+- The ten images tagged `1.46.0` are in the registry: `docker manifest inspect` answered for `agent`, `api`, `dataops`, `migrate`, `outbox`, `postgres`, `scanner`, `telegram`, `web` and `zalo` (`ghcr.io/maiychrus25/opencoop-dx-os-<name>:1.46.0`).
+- The GitHub Release `v1.46.0` was published at 2026-12-03T14:11:34Z.
+
+### 6.2 Checklist row 8: Release Acceptance in pull mode on the published images
+
+- Run 47124294079, dispatched from the branch `ci/release-acceptance-pull-mode` with the input `pull_version=1.46.0`. It checked out `refs/tags/v1.46.0` and pulled the ten published images; the build job was skipped and the run executed no build command.
+- Boot job: 44 PASS, 0 FAIL, and the browser probes passed (4 + 5 + 4 + 3 = 16 tests). Upgrade job (1.45.0 to 1.46.0 and back): 52 PASS, 0 FAIL. The same counts, 44 PASS, 16 browser tests and 52 PASS, were the result on the candidate commit `87f5e9ee` in section 5, where the images were built from the source.
+- What this run proves: the images published for `1.46.0`, pulled from the registry and not rebuilt, start the release stack on the production Keycloak realm and pass the probes and specs of the tag, and the upgrade from 1.45.0 and the rollback work with them.
+- What it does not prove: it ran the workflow file of the branch `ci/release-acceptance-pull-mode` (PR #255, not merged); the workflow file of the tag has no pull mode (its only input is `ref` and it always builds), and `main` has none until #255 merges. So the row is shown for the images of `1.46.0` but a pull-mode run is not yet a gate that `main` offers for every deployment. The run was not made on a deployment target or on any running installation. This section does not quote the release manifest of the run, because no read of it is recorded.
+
+### 6.3 Quoted smoke-care lines that have changed since
+
+Lines 25 and 84 of this file quote PASS lines of `platform/tests/smoke-care.sh`. They are left as written, because they record what the run of the day showed. The current wording is different for one of them, and the cause is PR #257 (merged, W3-37), not PR #261:
+
+- Line 25 quotes `(c) no catalogue in this job: the reply carries the cooperative page from the grounding`. That wording is the same on `main` and on `fix/external-llm-switch` (PR #261).
+- Line 84 quotes the four `(c2)` lines of the 1.46.0 wording. Since #257 `main` has: `(c2) the grounding has no entry for, and nowhere names, the READY lot and lists the QR_EXPORTED lot with its /q link` (was: `lists the READY lot without a link and the QR_EXPORTED lot with its /q link`), `(c2) the queued reply carries the /q link of the exported lot` (same), `(c2) the queued reply does not name the READY lot` (was: `names the READY lot too, so its missing link is the rule and not an omitted lot`; the check is now the other way round, because the READY lot is no longer in the grounding) and `(c2) no queued message has a trace link of the READY lot` (same).
+- PR #261 changes `smoke-care.sh` in one place: the prefix `DXOS_EXTERNAL_LLM=true` on the line that recreates `dxos-agent` with the stub as the external provider, so the care smoke keeps its external-provider path now that the switch is off by default. It changes no PASS wording in that file, and none of the existing PASS lines of `smoke-llm.sh` quoted in lines 80 and 85; it adds new `switch off` lines there.

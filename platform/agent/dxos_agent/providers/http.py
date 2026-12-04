@@ -51,6 +51,9 @@ class JsonHttpProvider(LLMProvider):
 
         error: ProviderError | None = None
         for attempt in range(2):
+            if attempt > 0:
+                # The first request was checked by complete_json; a retry is a new paid request and is checked again.
+                self.require_budget()
             try:
                 req = urllib.request.Request(
                     url,

@@ -7,14 +7,15 @@ from typing import Any, Mapping
 
 from ..client import CoreGatewayClient
 from ..fence import fenced_json
-from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
+from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from ..schedule import DailySchedule, IntervalSchedule
 from ..settings import AgentSettings, choose_providers
 
 log = logging.getLogger("dxos_agent")
 
-AGENT_NAME = "assistant"
+AGENT_NAME = "session-summarizer"  # the name its runs are recorded under
+PROVIDER_AGENT = "assistant"  # the manager's provider and model choice for the assistant (A7) still applies
 BACKOFF_BASE = timedelta(minutes=5)
 BACKOFF_MAX = timedelta(hours=1)
 GATEWAY_PAGE_MAX = 20  # the web route caps `limit` at 20
@@ -154,6 +155,7 @@ def _summarize_one(
             run_id=run_id,
             status="failed",
             error=str(exc)[:300],
+            error_category=error_category_for(exc),
             provider=active.name,
             model=active.model,
         )
@@ -182,7 +184,7 @@ def run_session_summaries_once(
     sessions = gateway.get_unsummarized_sessions(limit=min(limit + len(backoff), GATEWAY_PAGE_MAX))
     if not sessions:
         return 0
-    provider, fallback = choose_providers(settings, AGENT_NAME, providers, default_provider=default_provider)
+    provider, fallback = choose_providers(settings, PROVIDER_AGENT, providers, default_provider=default_provider)
     updated = 0
     for item in sessions:
         session_id = str(item.get("session_id") or "")

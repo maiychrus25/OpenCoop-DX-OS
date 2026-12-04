@@ -15,7 +15,7 @@ jest.mock('@/infrastructure/db/agent/PrismaAgentSettingsRepository', () => ({
   })),
 }))
 jest.mock('@/application/agent/agent-budget', () => ({
-  readMonthlyBudget: jest.fn(async () => ({ month: '2026-11', limit: null, spent: 0, level: 'none' })),
+  readMonthlyBudget: jest.fn(async () => ({ month: '2026-11', limit: null, spent: 0, reserved: 0, level: 'unconfigured' })),
 }))
 
 const tenant = (role: string) => (requireTenant as jest.Mock).mockResolvedValue({ userId: 'u1', role, htxCode: 'TC', htxProfileId: 'p1' })

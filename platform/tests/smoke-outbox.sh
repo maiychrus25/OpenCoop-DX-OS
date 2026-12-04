@@ -93,7 +93,7 @@ assert_eq "$(psql_app "select count(*) from core.outbox_failures where consumer 
 psql_app "delete from core.outbox_subscriptions where name = '$EVIL'; delete from core.outbox_cursors where consumer = '$EVIL'" >/dev/null
 
 # 4. Households and parcels of their own in the two cooperatives, today's prices, and the subscription of the stub.
-# households.phone is unique across cooperatives: one phone each, not used by the seeds (0900000001 to 04), the zalo smoke (99) or anything else.
+# households.phone is unique inside a cooperative (and among households of none), so the two could share one; they keep one phone each anyway, not used by the seeds (0900000001 to 04), the zalo smoke (99) or anything else.
 declare -A PHONE=([tc]=0900000097 [lb]=0900000096)
 for pair in TC:tc LB:lb; do
   code="${pair%%:*}"; low="${pair##*:}"

@@ -87,4 +87,13 @@ describe('StaffInputsUseCase (C4)', () => {
       { kind: 'roster', ref: 'E2', name: 'Mai', department: null, open_tasks: 0 },
     ])
   })
+
+  it('the open tasks of a member who left are nobody\'s load: only people the directory still lists get a count (the orphan list shows the rest)', async () => {
+    const people = [{ kind: 'user', ref: 'user:kc-1', name: 'An', role: 'officer' }]
+    const counts = new Map([['user:kc-1', 1], ['user:gone', 7]])
+    const uc = new StaffInputsUseCase({ list: async () => [] } as never, { activeRoster: async () => [], attendance: async () => null }, async () => [], { careTaskCandidates: async () => [] } as never, { list: async () => people } as never, { openCountByAssignee: async () => counts })
+    const r = await uc.execute('TC', now)
+    expect(r.assignees).toEqual([{ kind: 'user', ref: 'user:kc-1', name: 'An', role: 'officer', open_tasks: 1 }])
+    expect(JSON.stringify(r)).not.toContain('gone')
+  })
 })

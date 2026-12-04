@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { mayPropose } from '@/domain/agent/agent-registry'
 import { AppBuilderAgentService, type ProposeInput } from '@/application/appbuilder/AppBuilderAgentService'
 import { assertInstallable } from '@/application/appbuilder/install-check'
 import { requestEvidenceRow } from '@/application/appbuilder/evidence'
@@ -72,6 +73,13 @@ const snapshot = (enabled: string[] = []): AppStoreSnapshot => ({
   open: [], latest: [], enablements: enabled.map((appId) => ({ appId, htxCode: 'TC' })),
 })
 
+// Every kind A12 proposes in these tests must be one its registry profile allows (the Python agents have the same guard).
+const everyProposal: ProposeInput[] = []
+afterEach(() => {
+  const proposed = everyProposal.splice(0)
+  for (const input of proposed) expect({ kind: input.kind, allowed: mayPropose('app-builder', input.kind) }).toEqual({ kind: input.kind, allowed: true })
+})
+
 function service(repo: AppBuildRepository, providers: ('claude-code' | 'codex-cli')[] = []) {
   const proposals: ProposeInput[] = []
   const questions: string[][] = []
@@ -80,7 +88,7 @@ function service(repo: AppBuildRepository, providers: ('claude-code' | 'codex-cl
     repo,
     store: { snapshot: async () => snapshot(['custom-books']) },
     providers: async () => providers,
-    propose: async (input) => (proposals.push(input), `proposal-${proposals.length}`),
+    propose: async (input) => (proposals.push(input), everyProposal.push(input), `proposal-${proposals.length}`),
     notifier: { questionsAsked: async (_r, q) => void questions.push(q), finished: async (r) => void finished.push(r.status) },
   })
   return { svc, proposals, questions, finished }

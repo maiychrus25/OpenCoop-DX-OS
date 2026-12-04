@@ -11,7 +11,7 @@ import logging
 from typing import Any, Callable, Mapping, Sequence
 
 from ..client import CoreGatewayClient
-from ..providers.base import LLMMessage, LLMProvider, ProviderError, compute_input_hash
+from ..providers.base import LLMMessage, LLMProvider, ProviderError, compute_input_hash, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from ..settings import AgentSettings, choose_providers
 
@@ -114,6 +114,7 @@ def _handle_request(gateway: CoreGatewayClient, chain: Sequence[LLMProvider], re
     usage: dict[str, Any] = {"provider": primary.name, "model": primary.model, "tokens_in": 0, "tokens_out": 0}
     error: str | None = None
     last_error: ProviderError | None = None
+    error_category: str | None = None
     for candidate in chain:
         try:
             done = candidate.complete_json(messages, CARE_SCHEMA)
@@ -133,6 +134,7 @@ def _handle_request(gateway: CoreGatewayClient, chain: Sequence[LLMProvider], re
         break
     if last_error is not None:
         error = str(last_error)[:1000]
+        error_category = error_category_for(last_error)
     external_calls = sum(getattr(p, "requests_sent", 0) for p in chain if p.external) - external_before
     gateway.finish_run(
         run_id,
@@ -141,6 +143,7 @@ def _handle_request(gateway: CoreGatewayClient, chain: Sequence[LLMProvider], re
         tokens_out=usage.get("tokens_out", 0),
         cost_estimate_usd=usage.get("cost_estimate_usd", 0.0),
         error=error,
+        error_category=error_category if error else None,
         provider=usage["provider"],
         model=usage["model"],
         external_calls=external_calls,

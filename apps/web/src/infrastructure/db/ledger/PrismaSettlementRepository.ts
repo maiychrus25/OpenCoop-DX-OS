@@ -30,7 +30,7 @@ async function setActor(tx: Tx, userId: string) {
 }
 
 /** Valid, unsettled slips up to the end of `dateTo`, grouped by household. With `lock`, the rows are locked until the end. */
-async function collectSlips(tx: Tx, htxProfileId: string, dateTo: string, lock: boolean): Promise<HouseholdSlips[]> {
+export async function collectSlips(tx: Tx, htxProfileId: string, dateTo: string, lock: boolean): Promise<HouseholdSlips[]> {
   // A naive UTC timestamp string, cast on the database side: no time zone guess in the driver.
   const end = new Date(vnDayStart(dateTo).getTime() + DAY_MS).toISOString().slice(0, 23)
   const tickets = lock

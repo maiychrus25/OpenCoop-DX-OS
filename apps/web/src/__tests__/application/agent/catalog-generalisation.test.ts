@@ -6,6 +6,9 @@ import { z } from 'zod'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 
+// These tests are about the catalogue fields, not the agent allowlist: the fake kinds below belong to no profile.
+jest.mock('@/domain/agent/agent-registry', () => ({ ...jest.requireActual('@/domain/agent/agent-registry'), mayPropose: () => true }))
+
 // Fake actions that exercise the generalised catalogue fields (C1); the real catalogue stays untouched.
 const mockFakeActions: Record<string, Record<string, unknown>> = {}
 

@@ -32,17 +32,24 @@ beforeEach(() => {
   process.env = { ...env, CORE_GATEWAY_URL: 'http://gateway:9081' }
   delete process.env.OLLAMA_MODEL
   delete process.env.GROQ_API_KEY
+  delete process.env.DXOS_EXTERNAL_LLM
   create.mockResolvedValue((async function* () {})())
 })
 afterAll(() => {
   process.env = env
 })
 
+// A market row, so the model is reached: with no retrieved context the assistant abstains (chatbot-abstain.test.ts).
+const market = {
+  getRecentMarketData: jest.fn().mockResolvedValue([{ id: 'c', source: 'COMTRADE', commodity: 'Tea', metric: 'Giá', value: 1, unit: 'VND/kg', period: '2026-11-10', fetched_at: new Date() }]),
+  getLatestFxRate: jest.fn().mockResolvedValue(null),
+} as never
+
 const run = (useCase: ChatbotUseCase) => useCase.execute('hi', [], undefined, undefined, 'market')
 
 describe('ChatbotUseCase client selection', () => {
   test('without a Groq key uses CORE_GATEWAY_URL/api/ai/llm/v1 with the user token as API key and model qwen2.5:0.5b by default', async () => {
-    await run(new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1'))
+    await run(new ChatbotUseCase(undefined, undefined, market, async () => 'tok-1'))
 
     expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
     expect(create.mock.calls[0][0].model).toBe('qwen2.5:0.5b')
@@ -50,7 +57,7 @@ describe('ChatbotUseCase client selection', () => {
 
   test('OLLAMA_MODEL still overrides the gateway model', async () => {
     process.env.OLLAMA_MODEL = 'other:1b'
-    await run(new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1'))
+    await run(new ChatbotUseCase(undefined, undefined, market, async () => 'tok-1'))
     expect(create.mock.calls[0][0].model).toBe('other:1b')
   })
 
@@ -58,15 +65,31 @@ describe('ChatbotUseCase client selection', () => {
     const getToken = async () => {
       throw new CoreUnauthorizedError()
     }
-    await expect(run(new ChatbotUseCase(undefined, undefined, undefined, getToken))).rejects.toBeInstanceOf(CoreUnauthorizedError)
+    await expect(run(new ChatbotUseCase(undefined, undefined, market, getToken))).rejects.toBeInstanceOf(CoreUnauthorizedError)
     expect(create).not.toHaveBeenCalled()
   })
 
-  test('with a Groq key still uses Groq and never asks for a token', async () => {
+  test('with a Groq key but the external switch off never builds a Groq client and uses the gateway', async () => {
     process.env.GROQ_API_KEY = 'gsk_real'
+    await run(new ChatbotUseCase(undefined, undefined, market, async () => 'tok-1'))
+
+    expect(ctor).toHaveBeenCalledTimes(1)
+    expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
+  })
+
+  test.each(['', '0', 'false', 'yes', '1', 'TRUE', 'True', ' true'])('with a Groq key and DXOS_EXTERNAL_LLM=%j the switch is off', async (value) => {
+    process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = value
+    await run(new ChatbotUseCase(undefined, undefined, market, async () => 'tok-1'))
+    expect(ctor).toHaveBeenCalledWith({ apiKey: 'tok-1', baseURL: 'http://gateway:9081/api/ai/llm/v1' })
+  })
+
+  test('with a Groq key and the external switch on uses Groq and never asks for a token', async () => {
+    process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = 'true'
     const getToken = jest.fn()
 
-    await run(new ChatbotUseCase(undefined, undefined, undefined, getToken))
+    await run(new ChatbotUseCase(undefined, undefined, market, getToken))
 
     expect(getToken).not.toHaveBeenCalled()
     expect(ctor).toHaveBeenCalledWith({ apiKey: 'gsk_real', baseURL: 'https://api.groq.com/openai/v1' })
@@ -84,7 +107,7 @@ describe('ChatbotUseCase gateway failures', () => {
       out += new TextDecoder().decode(value)
     }
   }
-  const gateway = () => new ChatbotUseCase(undefined, undefined, undefined, async () => 'tok-1')
+  const gateway = () => new ChatbotUseCase(undefined, undefined, market, async () => 'tok-1')
   const failWith = (status: number) => create.mockRejectedValue(new (OpenAI as any).APIError(status))
 
   test('a 401 from the gateway becomes CoreUnauthorizedError', async () => {
@@ -106,8 +129,9 @@ describe('ChatbotUseCase gateway failures', () => {
 
   test('the Groq path keeps the unavailable message even on 401', async () => {
     process.env.GROQ_API_KEY = 'gsk_real'
+    process.env.DXOS_EXTERNAL_LLM = 'true'
     failWith(401)
-    expect(await readAll(await run(new ChatbotUseCase()))).toContain('không khả dụng')
+    expect(await readAll(await run(new ChatbotUseCase(undefined, undefined, market)))).toContain('không khả dụng')
   })
 })
 

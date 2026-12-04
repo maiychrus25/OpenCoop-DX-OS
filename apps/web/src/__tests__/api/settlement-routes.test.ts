@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import * as periods from '@/app/api/settlements/route'
 import * as periodById from '@/app/api/settlements/[id]/route'
@@ -128,5 +129,70 @@ describe('settlement routes', () => {
     }
     guard.household.mockRejectedValueOnce(new NotFoundError('Resource not found'))
     expect((await adjustments.POST(req('POST', body), {})).status).toBe(404)
+  })
+})
+
+describe('money step-up on close and payout', () => {
+  const nowSeconds = () => Date.now() / 1000
+  const closeBody = { expected_household_count: 1, expected_payable_total_vnd: '100000' }
+  afterEach(() => { delete process.env.DXOS_MONEY_STEP_UP })
+
+  async function draftPeriod() {
+    fake.ticket('hh-1', yesterday(), 100_000)
+    signIn('manager')
+    return (await (await periods.POST(req('POST', { date_from: yesterday(), date_to: yesterday() }), {})).json()).data
+  }
+
+  it('flag off: close and payout work with an old sign-in and auth() is never read', async () => {
+    const period = await draftPeriod()
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 86_400 })
+    const closed = await closeRoute.POST(req('POST', closeBody), ctx(period.id))
+    expect(closed.status).toBe(200)
+    signIn('accountant')
+    expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, (await closed.json()).data.lines[0].id))).status).toBe(200)
+    expect(auth).not.toHaveBeenCalled()
+  })
+
+  it('flag on: a caller without the role gets 403 on close and payout, not a re-authentication request', async () => {
+    const period = await draftPeriod()
+    const lineId = (await (await closeRoute.POST(req('POST', closeBody), ctx(period.id))).json()).data.lines[0].id
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 16 * 60 })
+    for (const role of ['officer', 'farmer']) {
+      signIn(role)
+      expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(403)
+      expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))).status).toBe(403)
+    }
+    signIn('accountant')
+    expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(403)
+    expect(auth).not.toHaveBeenCalled()
+  })
+
+  it('flag on: close answers 401 REAUTH_REQUIRED for an old or missing auth_time and the period stays a draft', async () => {
+    const period = await draftPeriod()
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    for (const session of [{ authTime: nowSeconds() - 16 * 60 }, {}]) {
+      ;(auth as jest.Mock).mockResolvedValue(session)
+      const res = await closeRoute.POST(req('POST', closeBody), ctx(period.id))
+      expect(res.status).toBe(401)
+      expect((await res.json()).error.code).toBe('REAUTH_REQUIRED')
+    }
+    expect((await (await periodById.GET(req('GET'), ctx(period.id))).json()).data.period.status).toBe('DRAFT')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 60 })
+    expect((await closeRoute.POST(req('POST', closeBody), ctx(period.id))).status).toBe(200)
+  })
+
+  it('flag on: payout answers 401 REAUTH_REQUIRED and pays nothing, then pays after a fresh sign-in', async () => {
+    const period = await draftPeriod()
+    const lineId = (await (await closeRoute.POST(req('POST', closeBody), ctx(period.id))).json()).data.lines[0].id
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    signIn('accountant')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 16 * 60 })
+    const res = await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))
+    expect(res.status).toBe(401)
+    expect((await res.json()).error.code).toBe('REAUTH_REQUIRED')
+    expect((await (await periodById.GET(req('GET'), ctx(period.id))).json()).data.lines[0].payment_method ?? null).toBeNull()
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 60 })
+    expect((await payoutRoute.POST(req('POST', { method: 'CASH' }), ctx(period.id, lineId))).status).toBe(200)
   })
 })

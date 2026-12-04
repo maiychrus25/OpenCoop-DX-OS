@@ -129,7 +129,7 @@ psql_app "update platform.agent_settings set provider='anthropic', model=null wh
 
 ./dxos agent enable TC >/dev/null
 llm_stub up
-DXOS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true DXOS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 wait_psql "select exists(select 1 from platform.service_heartbeats where service='agent:TC' and last_seen_at >= now() - interval '2 minutes')" "t" 60 \
   || fail "agent:TC has no recent heartbeat for the care smoke"
 # The relay and the Bot API stub are normally still up from the earlier smokes; bring them up when they are not.
@@ -163,10 +163,10 @@ case "$CA_KIND" in
 esac
 assert_eq "$(care_llm_saw "$CA_MARK")" "1" "(c) the agent asked the LLM stub (not the local model) about the customer's sentence"
 
-# (c2) Trace links (release gate row 7): the customer names both lots. The grounding lists both, but only the QR_EXPORTED one has a link
-# (grounding.ts: url is null unless the status is QR_EXPORTED); the stub copies what the grounding shows, so the reply links the exported
-# lot only. A {lot_link:...} for the READY lot would be refused by the guard (guard.ts) and the session handed off, so the reply is queued
-# only if no READY link was asked for; the "3 0" in (d) counts this reply.
+# (c2) Trace links (release gate row 7): the customer names both lots. The grounding lists the QR_EXPORTED lot only (W3-37: the READY lot's code is not
+# in it at all); the stub copies what the grounding shows, so the reply links the exported lot and never names the READY one. A {lot_link:...}
+# for the READY lot would be refused by the guard (guard.ts) and the session handed off, so the reply is queued only if no READY link was
+# asked for; the "3 0" in (d) counts this reply.
 tg_text "$TG_CUSTOMER" "Cho hỏi lô $CA_LOT_READY và lô $CA_LOT_QR smokelots $CA_MARK"
 wait_psql "select count(*) from platform.chat_messages where session_id='$CA_SID' and role='assistant'" "2" 45 \
   || fail "(c2) no reply about the lots within 90 s (session: $(psql_app "select status from platform.chat_sessions where id='$CA_SID'"))"
@@ -175,11 +175,11 @@ assert_eq "$(python3 -c '
 import json, sys
 lots = {l["code"]: l["url"] for l in json.loads(sys.argv[1]).get("lots") or []}
 ready, qr = sys.argv[2], sys.argv[3]
-print("ok" if ready in lots and lots[ready] is None and (lots.get(qr) or "").endswith("/q/" + qr) else "bad")' "$CA_LOT_G" "$CA_LOT_READY" "$CA_LOT_QR")" "ok" \
-  "(c2) the grounding lists the READY lot without a link and the QR_EXPORTED lot with its /q link"
+print("ok" if ready not in lots and ready not in sys.argv[1] and (lots.get(qr) or "").endswith("/q/" + qr) else "bad")' "$CA_LOT_G" "$CA_LOT_READY" "$CA_LOT_QR")" "ok" \
+  "(c2) the grounding has no entry for, and nowhere names, the READY lot and lists the QR_EXPORTED lot with its /q link"
 CA_LOT_OUT="$(psql_app "select text from platform.telegram_outbox where chat_id=$TG_CUSTOMER and purpose='reply' order by created_at desc limit 1")"
 case "$CA_LOT_OUT" in *"/q/$CA_LOT_QR"*) pass "(c2) the queued reply carries the /q link of the exported lot" ;; *) fail "(c2) the queued reply has no /q/$CA_LOT_QR: $CA_LOT_OUT" ;; esac
-case "$CA_LOT_OUT" in *"$CA_LOT_READY"*) pass "(c2) the queued reply names the READY lot too, so its missing link is the rule and not an omitted lot" ;; *) fail "(c2) the queued reply does not name $CA_LOT_READY: $CA_LOT_OUT" ;; esac
+case "$CA_LOT_OUT" in *"$CA_LOT_READY"*) fail "(c2) the queued reply names the READY lot $CA_LOT_READY: $CA_LOT_OUT" ;; *) pass "(c2) the queued reply does not name the READY lot" ;; esac
 assert_eq "$(psql_app "select count(*) from platform.telegram_outbox where chat_id=$TG_CUSTOMER and text like '%/q/$CA_LOT_READY%'")" "0" "(c2) no queued message has a trace link of the READY lot"
 
 # (d) A reply with a digit outside a placeholder sends nothing and hands the session to a person.

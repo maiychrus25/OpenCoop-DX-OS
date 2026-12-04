@@ -12,7 +12,9 @@ import {
   findCropCycleForEvidence,
   findDiseaseReportForEvidence,
   findFreshLeafTicketForEvidence,
+  findHouseholdLedgerForEvidence,
   findInputAdvanceForEvidence,
+  findMemberSettlementForEvidence,
   findJournalEntryForEvidence,
   findMarketDataForEvidence,
   findParcelForEvidence,
@@ -31,6 +33,7 @@ import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaA
 import { agentSettingsValues, improvementValues, settingsAgentOf } from './weekly-evidence'
 import { strategyPlanValues } from './strategy-evidence'
 import { advanceValues, ticketValues } from './cross-check-evidence'
+import { householdLedgerValues, memberSettlementValues } from './money-evidence'
 import { TelegramPhotoStore } from '@/infrastructure/storage/telegram-photo-store'
 import { intakeMimeOf, isIntakeKeyOf } from '@/infrastructure/storage/intake-photo-key'
 
@@ -168,6 +171,15 @@ export const EVIDENCE_LOADERS: EvidenceLoaders = {
   fresh_leaf_tickets: async (htxCode, id) => {
     const row = await findFreshLeafTicketForEvidence(htxCode, id)
     return row ? ticketValues(row) : null
+  },
+  // The two rows a human money request cites besides the ticket: a closed settlement line and a household's ledger sum.
+  member_settlements: async (htxCode, id) => {
+    const row = await findMemberSettlementForEvidence(htxCode, id)
+    return row ? memberSettlementValues(row) : null
+  },
+  households: async (htxCode, id) => {
+    const row = await findHouseholdLedgerForEvidence(htxCode, id)
+    return row ? householdLedgerValues(row) : null
   },
   // A photo of a draft: the key must carry this cooperative's code, and the object must still be in the bucket (a
   // quarantined one is gone, so the proposal turns stale). Any other storage failure is "could not check" (PolicyCheckUnavailableError), never null: create answers 503, decide leaves the proposal open.

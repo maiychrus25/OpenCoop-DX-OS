@@ -23,15 +23,23 @@ describe('forgot PIN guidance', () => {
     expect(document.querySelector('a[href="/forgot-pin"]')).toBeNull()
   })
 
-  it('locked login banner shows the same guidance without a link', () => {
+  it('locked login banner shows temporary 1-15 minute lockout message and contact guidance', () => {
     search = 'error=locked'
     render(<LoginForm />)
+    const banner = screen.getByTestId('error-locked')
+    expect(banner).toHaveTextContent(/tạm thời bị khóa/i)
+    expect(banner).toHaveTextContent(/1–15 phút/)
+    expect(banner).not.toHaveTextContent(/đã bị khóa/i)
     expect(screen.getByTestId('locked-recovery-note')).toHaveTextContent(NOTE)
     expect(document.querySelector('a[href="/forgot-pin"]')).toBeNull()
   })
 
-  it('locked unauthorized page shows the guidance without a link', async () => {
+  it('locked unauthorized page shows temporary 1-15 minute lockout message and guidance without a link', async () => {
     render(await UnauthorizedPage({ searchParams: Promise.resolve({ state: 'locked' }) }))
+    const container = screen.getByTestId('state-locked')
+    expect(container).toHaveTextContent(/tạm thời bị khóa/i)
+    expect(container).toHaveTextContent(/1–15 phút/)
+    expect(container).not.toHaveTextContent(/đã bị khóa/i)
     expect(screen.getByTestId('locked-forgot-pin-note')).toHaveTextContent(NOTE)
     expect(document.querySelector('a[href="/forgot-pin"]')).toBeNull()
   })

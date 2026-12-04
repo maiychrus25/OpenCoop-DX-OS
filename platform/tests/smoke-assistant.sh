@@ -212,7 +212,7 @@ assert_eq "$(psql_app "select count(*) from platform.telegram_links where telegr
 
 # The agent starts with the stub as its provider for assistant, and the web needs a recent agent heartbeat (10 min).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 wait_psql "select exists(select 1 from platform.service_heartbeats where service='agent:TC' and last_seen_at >= now() - interval '2 minutes')" "t" 60 \
   || fail "agent:TC has no recent heartbeat for the assistant smoke"
 

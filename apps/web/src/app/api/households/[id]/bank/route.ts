@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { jsonBody, paramOf, requireRole } from '@/lib/api/route-helpers'
@@ -14,6 +15,7 @@ import { PrismaLedgerRepository } from '@/infrastructure/db/ledger/PrismaLedgerR
 async function setBank(request: Request, context: unknown) {
   const tenant = await requireTenant()
   requireRole(tenant, 'manager', 'accountant')
+  await requireRecentAuth()
   const id = await paramOf(context)
   const body = householdBankSchema.parse(await jsonBody(request))
   await new TenantGuard(tenant).household(id)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """Benchmark runner (contract C5): replay scores every suite, provider failures are recorded, the table has its format."""
+import re
 import pytest
 
 import benchmark
@@ -71,3 +72,41 @@ def test_missing_provider_key_is_named_without_any_value(monkeypatch):
 
     with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
         benchmark.make_provider("anthropic", "claude-haiku-5-5")
+
+
+@pytest.mark.parametrize("name", ["anthropic", "openai"])
+def test_an_external_benchmark_stops_before_any_case_while_the_switch_is_off(monkeypatch, tmp_path, name):
+    monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    output = tmp_path / "benchmark.md"
+    with pytest.raises(ValueError, match="DXOS_EXTERNAL_LLM"):
+        benchmark.main(["--provider", name, "--model", "m", "--output", str(output)])
+    assert not output.exists()
+
+
+def _case_costing(**finish):
+    """One case run through the real `_run_case`: the runner finishes a run with exactly these fields, as an agent would."""
+
+    def runner(case, gateway, probe):
+        gateway.finish_run("run-1", "ok", tokens_in=1, tokens_out=1, **finish)
+        return True
+
+    return benchmark._run_case(runner, {}, None)
+
+
+def test_an_unknown_cost_is_reported_as_unknown_not_zero():
+    # Red when: _run_case in benchmark.py turns a null cost_estimate_usd into 0 again (`or 0.0`), so a paid call of unknown cost prints as free.
+    unknown = _case_costing(cost_estimate_usd=None, external_calls=1)
+    priced = _case_costing(cost_estimate_usd=0.25, external_calls=1)
+    internal = _case_costing()  # a rules or internal run sends no cost at all: that is a real 0
+    assert unknown.cost_usd is None
+    assert priced.cost_usd == 0.25
+    assert internal.cost_usd == 0.0
+    results = [SuiteResult("a7_assistant", [priced, unknown])]
+    assert results[0].cost_usd is None
+    section = benchmark.format_section(results, "2026-11-26", "openai", "mystery")
+    # The latency is real time, printed by format_section as `{:.1f}` (one decimal); everything else of each row is exact.
+    assert re.search(r"^\| a7_assistant \| 2 \| 2 \| \d+\.\d \| không rõ \|$", section, re.M)
+    assert re.search(r"^\| \*\*Tổng\*\* \| 2 \| 2 \| \d+\.\d \| không rõ \|$", section, re.M)
+    assert benchmark._sum_costs([0.25, 0.5]) == 0.75

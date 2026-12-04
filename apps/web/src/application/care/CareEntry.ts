@@ -19,7 +19,12 @@ export interface CareEntryDeps {
   enqueueReply(htxCode: string, sessionId: string, text: string): Promise<string | null>
   /** Closes the customer's care sessions and records that they want no more care messages (`care_opt_out`). */
   optOutCustomer(htxCode: string, channel: CareChannel, externalUserId: string): Promise<void>
+  /** Records a 1 to 5 score for the customer's pending satisfaction ask; the cooperative code when it was recorded, null when no ask is pending (or care tickets are off). Absent: no ask is ever answered here. */
+  recordCsat?(channel: CareChannel, externalUserId: string, score: number): Promise<string | null>
 }
+
+export const CSAT_THANKS_TEXT = 'Cảm ơn bạn đã đánh giá.'
+const CSAT_SCORE_RE = /^[1-5]$/
 
 export const NOTHING_TO_STOP_TEXT = 'Hiện không có cuộc trò chuyện tư vấn nào để dừng.'
 export const OPT_OUT_FAILED_TEXT = 'Rất tiếc, yêu cầu dừng nhận tin chưa được ghi lại. Bạn vui lòng thử lại sau ít phút.'
@@ -53,6 +58,16 @@ export class CareEntry {
   async route(channel: CareChannel, externalUserId: string, text: string): Promise<{ handled: boolean; reply?: string; htxCode?: string }> {
     const session = await this.deps.sessions.findLiveCareSession(channel, externalUserId)
     if (!session) {
+      const score = CSAT_SCORE_RE.test(text.trim()) ? Number(text.trim()) : null
+      if (score !== null && this.deps.recordCsat) {
+        try {
+          const htxCode = await this.deps.recordCsat(channel, externalUserId, score)
+          if (htxCode) return { handled: true, htxCode, reply: CSAT_THANKS_TEXT }
+        } catch (err) {
+          logger.error('Care: recording a score failed', { channel, err })
+        }
+        return { handled: false }
+      }
       if (!OPT_OUT_WORD[channel].test(text.normalize('NFC').trim())) return { handled: false }
       // The stop word works after the session closed too: the last session says which cooperative the customer wants to stop.
       const last = await this.deps.sessions.findLastCareSession(channel, externalUserId)

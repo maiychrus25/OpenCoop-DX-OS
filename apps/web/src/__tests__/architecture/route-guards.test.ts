@@ -59,6 +59,7 @@ const ALLOWLIST: Record<string, string> = {
   'lot/[lot_code]/certificate GET': 'public by design; QR-exported lots, stored keys inside the HTX namespace',
   'public/verify-key GET': 'public by design; the evidence-bundle public key',
   'public/zalo/webhook POST': 'public by design; the credential is the Zalo signature',
+  'ready GET': 'readiness probe; checks service reachability, returns no cooperative data',
   'register POST': 'public self-registration; the account stays disabled until a manager approves',
   'tts/status GET': 'signed-in UI only (middleware); returns availability, no data',
 }

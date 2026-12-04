@@ -8,6 +8,7 @@ import type { LotTraceData } from '@/domain/entities/lot-trace-data'
 import { NotFoundError } from '@/domain/errors'
 import { localDay } from '@/domain/shared/local-day'
 import { logger } from '@/lib/logger'
+import { signableTrace } from '@/lib/signable-documents'
 import { PrismaLotTraceRepository } from '@/infrastructure/db/repositories/prisma-lot-trace-repository'
 import { PrismaLotVerificationRepository } from '@/infrastructure/db/repositories/prisma-lot-verification-repository'
 import { publicView } from '@/domain/lot/public-view'
@@ -59,6 +60,8 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
   }
   if (trace.status !== 'QR_EXPORTED') return null
   const { showNames, htxCode } = await htxOf(code)
+  // With classification on, a file the public may not be signed leaves no name and no dead link on the page. Flag off: untouched.
+  trace = await signableTrace(trace, htxCode, 'public')
   return {
     trace: publicView(trace, showNames),
     htxCode,

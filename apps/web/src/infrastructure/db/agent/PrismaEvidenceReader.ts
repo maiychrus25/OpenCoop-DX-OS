@@ -76,3 +76,19 @@ export function findFreshLeafTicketForEvidence(htxCode: string, id: string) {
     where: { id, htx_profile: { htx_code: htxCode } },
   })
 }
+
+/** A settlement line with its period's status; a line of another HTX reads as missing. */
+export function findMemberSettlementForEvidence(htxCode: string, id: string) {
+  return prisma.memberSettlement.findFirst({
+    where: { id, period: { htx_profile: { htx_code: htxCode } } },
+    select: { id: true, period_id: true, household_id: true, payable_vnd: true, paid_at: true, period: { select: { status: true } } },
+  })
+}
+
+/** A household and the sum of its ledger (what a ledger adjustment is judged against); another HTX's household reads as missing. */
+export async function findHouseholdLedgerForEvidence(htxCode: string, id: string) {
+  const household = await prisma.household.findFirst({ where: { id, htx_profile: { htx_code: htxCode } }, select: { id: true } })
+  if (!household) return null
+  const sum = await prisma.memberLedgerEntry.aggregate({ where: { household_id: id }, _sum: { amount_vnd: true } })
+  return { id: household.id, balance_vnd: sum._sum.amount_vnd ?? BigInt(0) }
+}

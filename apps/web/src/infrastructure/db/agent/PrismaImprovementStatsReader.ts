@@ -7,6 +7,7 @@ import type {
   JournalReviewStat,
   ProposalStatRow,
 } from '@/domain/agent/ports/ImprovementStatsReader'
+import { noAiCountKinds } from '@/application/agent/action-catalog'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /** Read-only aggregates of the cooperative's proposals and campaign outcomes for A10 (contract C3). */
@@ -23,6 +24,7 @@ export class PrismaImprovementStatsReader implements ImprovementStatsReader {
           FILTER (WHERE decided_at IS NOT NULL))::float8 AS median_wait_hours
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode} AND created_at >= ${since}
+        AND kind <> ALL(${noAiCountKinds()}::text[])
       GROUP BY agent, kind, payload->>'template'
       ORDER BY agent, kind, template NULLS FIRST
     `
@@ -42,6 +44,7 @@ export class PrismaImprovementStatsReader implements ImprovementStatsReader {
       SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (decided_at - created_at)) / 3600))::float8 AS median
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode} AND created_at >= ${since} AND decided_at IS NOT NULL
+        AND kind <> ALL(${noAiCountKinds()}::text[])
     `
     return rows[0]?.median ?? null
   }

@@ -74,24 +74,35 @@ Cờ chỉ có tác dụng khi `DXOS_DEPLOYMENT` đúng là `dev` hoặc `demo`;
 
 Khi bật cờ trong môi trường e2e, hai bộ chọn tìm ô nhập Spotlight theo tên chính xác `Tìm ứng dụng hoặc thao tác` (`apps/web/tests/e2e/workspace/support.ts`, `release-workspace-demo-off.spec.ts`) cần được cập nhật theo tên mới `Tìm ứng dụng, thành viên, thửa đất hoặc lô`. Hiện chưa có e2e nào bao phủ trường hợp bật cờ; CI để cờ tắt nên các bộ chọn cũ vẫn đúng.
 
+### Công tắc `DXOS_MONEY_STEP_UP`
+
+`DXOS_MONEY_STEP_UP` (mẫu ở `.env.example` và `docker/.env.local.example`) mặc định trống, tức tắt. Đặt đúng `1` hoặc `true` (không phân biệt hoa thường; `on`, `yes`, `0` hay chữ gõ sai đều là tắt, như `DXOS_LABS`) thì đổi tài khoản ngân hàng của hộ, chốt kỳ quyết toán và ghi chi trả đòi đăng nhập bằng mật khẩu trong 15 phút gần nhất, nếu không API trả 401 `REAUTH_REQUIRED` và không ghi gì. Công tắc được đọc mỗi yêu cầu; đổi giá trị thì tạo lại container `web`. Giao diện chưa có hộp thoại đăng nhập lại: người dùng chỉ thấy dòng báo lỗi và phải đăng xuất rồi đăng nhập lại. Chủ dự án bật công tắc; không bật trên stack smoke, vì các script smoke dùng cookie giả không có `auth_time`.
+
+Release Acceptance có một bước thử riêng cho `DXOS_DOC_CLASSIFICATION` (`apps/web/tests/e2e/release/release-doc-classification.spec.ts`, sau bước thử `DXOS_MONEY_STEP_UP`): tạo lại container `web` chỉ với cờ này bật, gắn nhãn tệp chứng nhận và tệp trong `Areas/` rồi kiểm cán bộ và người dùng công khai bị từ chối ở `GET /api/documents/url`, `GET /api/certificates/[id]/file`, `GET /api/lot/[lot_code]/certificate`, và đếm đúng bốn sự kiện kiểm toán `document.classification.changed`. Cũng kiểm hai chiều `GET /api/lots/[id]` (cán bộ), trang công khai `/q/[lot_code]` và `GET /api/lineage/bundle`. Chưa phủ: tệp chưa gắn nhãn là `CONFIDENTIAL` và không đưa cho trợ lý chatbot (bước thử chỉ chứng minh "không phải `SECRET`"), công cụ Telegram, ảnh nhật ký (`/api/journal`); phần đó do Jest và bộ kiểm thử Postgres thật phủ.
+
+Bước thử cuối của Release Acceptance là HPDI-Mini (`apps/web/tests/e2e/release/release-hpdi-mini.spec.ts`, sau bước thử phân loại tài liệu): tạo lại container `web` chỉ với `DXOS_HPDI_ASSESSMENT=1`, một quản lý của HTX `HM` (không bật gói nào, tạo bằng route quản trị nền tảng) bắt đầu một vòng, trả lời P 20, D 10, I 10, chốt vòng, thấy H 60 và mức 2, tải CSV (không chứa mã người dùng), và không có yêu cầu nào tới đường dẫn của gói chè (bộ ghi chỉ thấy các yêu cầu `/api/` do chính trình duyệt gửi, và đòi thấy đúng ba lần ghi HPDI-Mini; nó không thấy các lần đọc phía máy chủ hay việc chuyển trang); bước thử để lại 24 ảnh chụp toàn trang (3 độ rộng, sáng và tối, thẻ trống, hộp trả lời đang mở, hộp xem và chốt đang mở, kết quả; khi hộp thoại mở còn đo khung của chính hộp và nội dung cuộn của nó) trong `apps/web/test-results/hpdi-mini/` của tệp đính kèm. Sau đó đọc cơ sở dữ liệu (đúng một bản chốt, `is_official = false`, và `enabled_packs` của HTX `HM` rỗng) và tạo lại `web` không có cờ để thấy route trạng thái trả 404. Giả định ngăn xếp mới: chạy lần hai trên cùng ngăn xếp gặp kết quả chưa quá hạn nên sản phẩm không cho vòng mới.
+
 ### Việc còn lại đã biết
 
-Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.
+Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/e2e/tools/store-screenshots.spec.ts` khi có stack đang chạy.
 
 ### Tài khoản quản trị nền tảng và TOTP (Keycloak)
 
-Vai `platform_admin` không thuộc HTX nào và không có thuộc tính `htx_code`. Môi trường thật tạo tài khoản bằng `kcadm` (thay `<mật khẩu>`; lệnh chạy trong container Keycloak, sau khi đăng nhập `kcadm.sh config credentials`):
+Vai `platform_admin` không thuộc HTX nào và không có thuộc tính `htx_code`. Trên môi trường thật, tạo `platform_admin` đầu tiên bằng `kcadm` trong container Keycloak (cùng quy trình mục Bản phát hành trong [README.md](../README.md); chạy từ ngoài container thì thêm `$COMPOSE exec keycloak /opt/keycloak/bin/` trước mỗi lệnh; riêng lệnh đầu dùng dạng `sh -c '…'` như ở README để `$KEYCLOAK_ADMIN` được đọc trong container):
 
 ```bash
+kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"   # hỏi mật khẩu admin Keycloak
 kcadm.sh create users -r agrimarket -s username=quantri -s enabled=true
-kcadm.sh set-password -r agrimarket --username quantri --new-password '<mật khẩu>'
+kcadm.sh set-password -r agrimarket --username quantri   # hỏi mật khẩu mới, không đưa mật khẩu vào dòng lệnh
 kcadm.sh add-roles -r agrimarket --uusername quantri --rolename platform_admin
 ```
 
-TOTP là tuỳ chọn: tài khoản mới không bị ép cấu hình. Người dùng đang chạy thật còn treo yêu cầu `CONFIGURE_TOTP` thì không tự bị sửa; khi chủ dự án muốn gỡ:
+Từ bản phát hành sau 1.46.0, trên cài mới (realm được nhập ở lần khởi động đầu), các vai `platform_admin`, `manager` và `accountant` bắt buộc dùng TOTP khi đăng nhập trình duyệt (bản 1.46.0 chưa có luồng này, và một cài đang chạy được nâng cấp giữ realm cũ nên không tự đổi; nếu chưa có thông tin xác thực `otp`, Keycloak tự mở `CONFIGURE_TOTP` ở lần đăng nhập đầu để người dùng thiết lập ứng dụng xác thực); `farmer` và `officer` vẫn tuỳ chọn (chỉ hỏi nếu tài khoản đã gắn `otp`; nếu còn treo `CONFIGURE_TOTP` từ bản cũ ở hai vai này thì gỡ bằng `kcadm.sh update users/<user-id> -r agrimarket -s 'requiredActions=[]'`). Khi người dùng thật mất thiết bị xác thực: trước hết xác minh đúng người qua một kênh khác, rồi đặt lại TOTP bằng ba bước dưới đây. Với ba vai bắt buộc, lần đăng nhập kế tiếp Keycloak tự mở lại `CONFIGURE_TOTP` để thiết lập thiết bị mới; với `farmer` và `officer`, xoá thông tin xác thực `otp` là bỏ luôn lớp thứ hai của tài khoản đó. Sau bước ba, kết thúc các phiên đang mở của người dùng (`kcadm.sh create users/<user-id>/logout -r agrimarket -s realm=agrimarket -s user=<user-id>`) và đặt lại mật khẩu nếu thiết bị mất có lưu mật khẩu:
 
 ```bash
-kcadm.sh update users/<user-id> -r agrimarket -s 'requiredActions=[]'
+kcadm.sh get users -r agrimarket -q username=<username> -q exact=true --fields id,username
+kcadm.sh get users/<user-id>/credentials -r agrimarket --fields id,type,userLabel
+kcadm.sh delete users/<user-id>/credentials/<otp-credential-id> -r agrimarket
 ```
 
 ### Tài khoản admin Keycloak cho web
@@ -151,6 +162,20 @@ Cần docker và `apps/web/node_modules` (đã `npm install` và `npx prisma gen
 Một lần chạy đầy đủ (không có mẫu đường dẫn) còn thử đường lùi của hai lần dời bảng (schema `core` từ v1.30.0, schema `app_tea` từ v1.31.0): thêm một dòng vào mỗi bảng còn trống trong tám bảng lõi và hai mươi tám bảng chè, chụp số dòng và md5 từng bảng, kiểm script lõi từ chối khi `app_tea` còn bảng, áp `scripts/schema-move-rollback-tea.sql`, so lại, áp `scripts/schema-move-rollback-core.sql`, so lại, chạy `prisma migrate deploy` lần nữa, so lại, rồi mới chạy jest. Khác một chữ là script thất bại và nêu tên bảng.
 
 **Schema `core` và `DATABASE_URL`.** Tám bảng `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data` nằm ở schema `core`; migration đặt `search_path = "$user", public, core, app_tea` cho role chủ trong cơ sở dữ liệu này nên SQL không ghi schema (n8n, script, smoke, `./dxos`) vẫn chạy. Kết nối đang mở giữ đường dẫn cũ tới khi nối lại, nên sau `migrate` phải khởi động lại các dịch vụ (`make platform-up` khởi động lại `hasura`, `apisix` và `n8n` đang chạy; `make web-stop` dừng web trước khi migrate trên cài đặt đang chạy). `DATABASE_URL` không được có `?schema=`: Prisma ghim `search_path` về một schema và SQL thô không thấy bảng đã dời (web bỏ tham số này và cảnh báo một lần; bộ lọc không bắt khoá mã hoá phần trăm như `sch%65ma=` và `options=-c search_path=...`, hai dạng này vẫn ghim đường dẫn). SQL mới ghi `core.<bảng>` khi cần chắc chắn, không ghi `public.<bảng lõi>`. Từ v1.31.0 hai mươi tám bảng chè (`parcels`, `lots`, `member_ledger_entries`, ...; danh sách trong `scripts/schema-move-rollback-tea.sql`) nằm ở schema `app_tea` theo đúng cách đó: SQL mới ghi `app_tea.<bảng>`, không ghi `public.<bảng chè>`.
+
+### Chế độ CI nhanh khi phát triển (`CI_DEV_FAST`)
+
+Mặc định, pull request có thay đổi code chạy đủ chín job dựng stack của CI Quality Gate (`db-integration`, `smoke-test-docker`, `platform-smoke`, `browser-core`, `browser-store`, `apps-smoke`, `builder-smoke`, `sector-acceptance`, `wave6-layout-screens`). Khi biến repository `CI_DEV_FAST` bằng `1`, pull request vào `main` chỉ chạy các job nhanh (lint, type check, unit test, build, kiểm tra cấu trúc, REUSE và secret scan, unit test của platform, SDK quickstart, Story 0.1); chín job dựng stack bị bỏ qua. Push lên nhánh khác `main` không chạy CI Quality Gate, dù có biến hay không. Cổng đầy đủ vẫn chạy ở ba chỗ: push vào `main` (kết quả merge), tag phát hành (`release.yml` gọi `ci.yml`), và chạy tay cho nhánh bất kỳ.
+
+Job `wave6-layout-screens` ("Wave 6 Layout Screens", `timeout-minutes: 45`) chạy tám spec bố cục của Wave 6 (`apps/web/tests/e2e/layout/`: action-hub, staff-task-handover, schedule-agenda, quick-notes, dx-journey, conversation-close-proof, care-queue, anomaly-diagnostics) trong một lần `playwright test`, ở 390 px và 1440 px, sáng và tối. Job không dựng stack và không có Keycloak: Postgres dùng một lần do `bash scripts/db-integration.sh --keep-up <tệp>` dựng và seed (cùng cách với job `db-integration`), dev server do `playwright.config.ts` khởi động, phiên đăng nhập là cookie giả và API được mock. Sáu công tắc `DXOS_ACTION_HUB`, `DXOS_STAFF_TASK_HANDOVER`, `DXOS_QUICK_NOTES`, `DXOS_DX_JOURNEY`, `DXOS_CARE_TICKETS`, `DXOS_ANOMALY_DRILLDOWN` chỉ được bật trong `env` của job này, trên cơ sở dữ liệu dùng một lần; không công tắc nào đổi mặc định, tệp `*.example` hay release manifest. Ảnh chụp toàn trang `<spec>-<trạng thái>-<rộng>-<light|dark>.png` nằm trong artifact `w6-layout-screens` (14 ngày); khi job đỏ, artifact `w6-layout-failure-results` giữ thêm trace. Job xanh chỉ nói các kiểm tra tự động qua: vẫn phải có người mở ảnh và nhìn từng màn.
+
+- Bật: `gh variable set CI_DEV_FAST --body 1`. Tắt, tức bật lại cổng đầy đủ cho mọi pull request: `gh variable delete CI_DEV_FAST`. Không cần sửa code.
+- Chạy cổng đầy đủ cho một nhánh khi đang bật chế độ nhanh: `gh workflow run ci.yml --ref <nhánh>`.
+- Release Acceptance (nhãn `release-gate`) là workflow riêng, không đổi: thay đổi về tiền, bảo mật, dữ liệu cá nhân vẫn cần lượt chạy này trước khi merge.
+- Hệ quả phải biết: khi bật, một lỗi chỉ các job dựng stack bắt được sẽ lộ ra sau khi merge, ở lượt chạy trên `main`, không phải trước. Chỉ dùng trong giai đoạn phát triển dồn dập; tắt trước khi chốt bản phát hành.
+- Một push mới lên pull request huỷ lượt CI của push trước đó của chính pull request ấy.
+
+Logic nằm ở bước "Change Scope" của `.github/workflows/ci.yml`; `platform/tests/test_ci_change_scope.py` ghim hành vi.
 
 ### Release Acceptance (stack bản phát hành thật)
 

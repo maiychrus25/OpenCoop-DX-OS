@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import time
 import logging
 import re
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .client import CoreGatewayClient
 from .providers import LLMProvider
@@ -112,6 +112,18 @@ def fetch_settings(gateway: CoreGatewayClient, default_provider: str = OLLAMA) -
         return AgentSettings()
 
 
+def budget_preflight(gateway: CoreGatewayClient) -> Callable[[], bool]:
+    """The per-call budget check of one cooperative: reads the settings again for every call and allows only an explicitly open
+    budget. A missing budget block or `exhausted: true` (the web sends an unreadable budget as exhausted) answer False. A failed read raises out of this
+    function: the provider turns any exception of the check into a refusal (`LLMProvider._budget_allows_call`). No limit set sends
+    `exhausted: false`, so a cooperative without a limit still may call."""
+
+    def allowed() -> bool:
+        return not AgentSettings.from_payload(gateway.get_settings()).budget_exhausted
+
+    return allowed
+
+
 def choose_providers(
     settings: AgentSettings,
     agent: str,
@@ -129,7 +141,7 @@ def choose_providers(
     if not external.model:
         return internal, None
     if settings.budget_has_limit and not is_priced(external.model):
-        # An unpriced model costs 0, so the limit would never fill; treat it as an exhausted budget.
+        # An unpriced model has an unknown cost, so the limit could not be kept; treat it as an exhausted budget.
         log.warning("Model %s has no known price; agent %s stays on the local provider while a budget limit is set", external.model, agent)
         return internal, None
     return external, internal

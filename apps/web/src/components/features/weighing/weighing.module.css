@@ -278,3 +278,5 @@
   .ticketPage .totals dt svg { left: 10px; width: 48px; height: 48px; padding: 10px; }
   .ticketPage section > p { padding-inline: 12px; }
 }
+.pendingBox { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pending { font-size: 13px; font-weight: 600; color: var(--color-info); }

@@ -5,9 +5,13 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { assertReadableDocument } from '@/domain/document/document-namespace'
+import { documentLabelKey } from '@/domain/document/document-classification'
+import { assertReadableDocument, isInDocumentRoot } from '@/domain/document/document-namespace'
 import { ListDocumentsUseCase } from '@/application/document/list-documents.usecase'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
+import { loadDocumentLabels } from '@/infrastructure/db/document/PrismaDocumentLabelRepository'
+import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 export const dynamic = 'force-dynamic';
 
@@ -35,6 +39,25 @@ async function listDocuments(req: Request) {
       pathPrefix: path,
     })
 
+    if (session.user.role === 'manager' && isDocumentClassificationEnabled() && isInDocumentRoot(path, htxCode)) {
+      const keys = result.documents.filter(({ isDir }) => !isDir).map(({ key }) => documentLabelKey(key))
+      const labels = await loadDocumentLabels(htxCode, keys)
+      return NextResponse.json({
+        data: {
+          ...result,
+          documents: result.documents.map((document) => document.isDir ? document : {
+            ...document,
+            classification: labels.get(documentLabelKey(document.key)) ?? null,
+          }),
+        },
+      })
+    }
+    if (session.user.role !== 'manager') {
+      // A file name can give away the content, so a SECRET file is left out of the list (deny by default).
+      const signable = await signableDocumentKeys(htxCode, result.documents.filter(({ isDir }) => !isDir).map(({ key }) => key), 'member')
+      const documents = result.documents.filter(({ isDir, key }) => isDir || signable.has(key))
+      return NextResponse.json({ data: { ...result, documents, count: documents.length } })
+    }
     return NextResponse.json({ data: result })
 
   } catch (error) {

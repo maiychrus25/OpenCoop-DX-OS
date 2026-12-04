@@ -179,20 +179,26 @@ class CoreGatewayClient:
         model: str,
         prompt_version: str,
         input_hash: str,
+        source_event_id: str | None = None,
+        correlation_id: str | None = None,
     ) -> str:
-        """Register an agent run start and return its UUID."""
-        res = self._request_json(
-            "POST",
-            "/api/internal/agent/runs",
-            {
-                "agent": agent,
-                "trigger": trigger,
-                "provider": provider,
-                "model": model,
-                "prompt_version": prompt_version,
-                "input_hash": input_hash,
-            },
-        )
+        """Register an agent run start and return its UUID.
+
+        `source_event_id` and `correlation_id` are sent only by a run an outbox event started: they tie the run to that event's trace.
+        The web sets the cooperative and the profile version itself."""
+        body = {
+            "agent": agent,
+            "trigger": trigger,
+            "provider": provider,
+            "model": model,
+            "prompt_version": prompt_version,
+            "input_hash": input_hash,
+        }
+        if source_event_id is not None:
+            body["source_event_id"] = source_event_id
+        if correlation_id is not None:
+            body["correlation_id"] = correlation_id
+        res = self._request_json("POST", "/api/internal/agent/runs", body)
         return str(res["data"]["id"])
 
     def get_settings(self) -> dict[str, Any]:
@@ -205,13 +211,15 @@ class CoreGatewayClient:
         status: str,
         tokens_in: int = 0,
         tokens_out: int = 0,
-        cost_estimate_usd: float = 0.0,
+        cost_estimate_usd: float | None = 0.0,
         error: str | None = None,
         provider: str | None = None,
         model: str | None = None,
         external_calls: int = 0,
+        error_category: str | None = None,
     ) -> None:
-        """Complete an active agent run record with the provider that produced its output (contract C2)."""
+        """Complete an active agent run record with the provider that produced its output (contract C2).
+        `cost_estimate_usd=None` is sent as null: a paid call with no known price is `unknown`, never 0."""
         self._request_json(
             "PATCH",
             f"/api/internal/agent/runs/{run_id}",
@@ -224,6 +232,7 @@ class CoreGatewayClient:
                 "provider": provider,
                 "model": model,
                 "error": error,
+                "error_category": error_category,
             },
         )
 
@@ -429,6 +438,26 @@ class CoreGatewayClient:
         """Ask the web to delete this cooperative's raw chat messages past the retention; returns how many it deleted."""
         res = self._request_json("POST", "/api/internal/agent/sessions/retention", {})
         return int((res.get("data") or {}).get("deleted", 0))
+
+    def retry_workflow_runs(self, limit: int = 20) -> dict[str, Any] | None:
+        """Ask the web to retry this cooperative's failed, limited and stalled workflow-core runs; None when the switch is off (404)."""
+        try:
+            res = self._request_json("POST", "/api/internal/agent/workflow-runs/retry-due", {"limit": limit})
+        except GatewayHTTPError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        return dict(res.get("data") or {})
+
+    def post_metric_snapshots(self, data_status: str) -> dict[str, Any] | None:
+        """Ask the web to store the daily snapshot of the shadow metric registry for this cooperative; None when the switch is off (404)."""
+        try:
+            res = self._request_json("POST", "/api/internal/agent/metrics/snapshots", {"data_status": data_status})
+        except GatewayHTTPError as exc:
+            if exc.status_code == 404:
+                return None
+            raise
+        return dict(res.get("data") or {})
 
     def scan_idle_care_sessions(self) -> int:
         """Ask the web to emit `chat.session.idle` for this cooperative's customer sessions that wait 4 hours or more; returns how many."""
