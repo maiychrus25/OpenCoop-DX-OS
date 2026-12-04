@@ -66,8 +66,11 @@ async function loadDirectory(signal: string): Promise<Directory> {
   if (response.status === 404) return { kind: 'failed', message: NOT_OPEN, retry: false }
   if (!response.ok) return { kind: 'failed', message: DIRECTORY_DOWN, retry: true }
   try {
-    const body = await response.json()
-    return { kind: 'ready', ownerRole: body.data.owner_role, people: body.data.assignees }
+    const data = (await response.json())?.data
+    const people = data?.assignees
+    const wellFormed = Array.isArray(people) && people.every((person) => typeof person?.ref === 'string' && typeof person?.name === 'string')
+    if (!wellFormed || (data.owner_role !== 'accountant' && data.owner_role !== 'officer')) return { kind: 'failed', message: DIRECTORY_DOWN, retry: true }
+    return { kind: 'ready', ownerRole: data.owner_role, people: people.map(({ ref, name }: Assignee) => ({ ref, name })) }
   } catch {
     return { kind: 'failed', message: DIRECTORY_DOWN, retry: true }
   }
@@ -101,11 +104,14 @@ export function VerifyActionBlock({ data, role }: { data: HypothesisWithAction; 
   const inFlight = useRef(false)
   const openButton = useRef<HTMLButtonElement>(null)
   const stateSentence = useRef<HTMLParagraphElement>(null)
-  const focusAfter = useRef<'button' | 'sentence' | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const latestList = useRef(0)
+  const focusAfter = useRef<'button' | 'sentence' | 'form' | null>(null)
 
   useEffect(() => {
     if (focusAfter.current === 'button') openButton.current?.focus()
     if (focusAfter.current === 'sentence') stateSentence.current?.focus()
+    if (focusAfter.current === 'form') form.current?.focus()
     focusAfter.current = null
   })
 
@@ -117,13 +123,17 @@ export function VerifyActionBlock({ data, role }: { data: HypothesisWithAction; 
   const canOpen = role === 'manager' && data.state === 'ok'
 
   async function fetchDirectory() {
+    // Only the latest list request may set the state: an older answer arriving late is dropped.
+    const request = ++latestList.current
     setDirectory({ kind: 'loading' })
-    setDirectory(await loadDirectory(signal))
+    const answer = await loadDirectory(signal)
+    if (request === latestList.current) setDirectory(answer)
   }
 
   function openForm() {
     setOpen(true)
     setError('')
+    focusAfter.current = 'form'
     void fetchDirectory()
   }
 
@@ -152,7 +162,11 @@ export function VerifyActionBlock({ data, role }: { data: HypothesisWithAction; 
       }
       if (response.status === 200 || response.status === 201) {
         const body = await response.json().catch(() => null)
-        const task = body?.data?.task
+        if (!body?.data || !('task' in body.data)) {
+          setError(SUBMIT_FAILED)
+          return
+        }
+        const task = body.data.task
         const name = directory.kind === 'ready' ? directory.people.find((person) => person.ref === assignee)?.name : undefined
         setMade({ task: task ? { id: task.id, status: task.status, href: '/manager/tasks', assignee_name: name } : null })
         setOpen(false)
@@ -195,12 +209,13 @@ export function VerifyActionBlock({ data, role }: { data: HypothesisWithAction; 
       )}
 
       {!action && canOpen && open && (
-        <form className={styles.verifyForm} onSubmit={(event) => void submit(event)}>
-          {directory.kind === 'loading' && <p role="status" className={styles.status}>Đang tải danh sách người phụ trách...</p>}
+        <form ref={form} tabIndex={-1} aria-label="Mở việc kiểm chứng" className={styles.verifyForm} onSubmit={(event) => void submit(event)}>
+          {/* Always in the tree while the form is open, so its text is announced when it changes. */}
+          <p role="status" className={styles.status}>{directory.kind === 'loading' ? 'Đang tải danh sách người phụ trách...' : ''}</p>
           {directory.kind === 'failed' && (
             <div role="alert" className={styles.failure}>
               <p className={styles.failureText}>{directory.message}</p>
-              {directory.retry && <button type="button" className={styles.secondaryButton} onClick={() => void fetchDirectory()}>Thử lại</button>}
+              {directory.retry && <button type="button" className={styles.secondaryButton} onClick={() => { focusAfter.current = 'form'; void fetchDirectory() }}>Thử lại</button>}
             </div>
           )}
           {directory.kind === 'ready' && directory.people.length === 0 && (
@@ -229,9 +244,10 @@ export function VerifyActionBlock({ data, role }: { data: HypothesisWithAction; 
           <p role="alert" className={styles.problem}>{error}</p>
           <div className={styles.buttonRow}>
             {directory.kind === 'ready' && directory.people.length > 0 && (
-              <button type="submit" className={styles.primaryButton} disabled={sending || assignee === '' || problem !== null}>Giao việc</button>
+              <button type="submit" className={styles.primaryButton} disabled={assignee === '' || problem !== null} aria-disabled={sending ? 'true' : undefined}>Giao việc</button>
             )}
-            <button type="button" className={styles.secondaryButton} onClick={() => { setOpen(false); setError(''); focusAfter.current = 'button' }}>Hủy</button>
+            <button type="button" className={styles.secondaryButton} aria-disabled={sending ? 'true' : undefined}
+              onClick={() => { if (inFlight.current) return; setOpen(false); setError(''); focusAfter.current = 'button' }}>Hủy</button>
           </div>
         </form>
       )}
