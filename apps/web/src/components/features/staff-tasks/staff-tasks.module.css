@@ -34,6 +34,16 @@
 .dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .select { width: 100%; }
 
+.reasonGroup { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.reasonLegend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--color-ink-secondary); }
+.choice { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--color-ink-primary); cursor: pointer; }
+.choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary); }
+.choice input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.counter { margin: 0; font-size: 13px; color: var(--color-ink-secondary); text-align: right; font-variant-numeric: tabular-nums; }
+.bulkBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 18px; border-bottom: 1px solid var(--color-border-row); min-width: 0; }
+.bulkText { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--color-ink-primary); overflow-wrap: anywhere; min-width: 0; }
+.sectionText { margin: 0; padding: 14px 18px; font-size: 13.5px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+
 .filters select:focus-visible, .select:focus-visible, .stateBox button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .rowSide button:focus-visible, .dialogActions button:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 

@@ -8,16 +8,28 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson } from '@/lib/api/fetch-json'
+import type { HandoverReasonCode } from '@/domain/agent/ports/StaffTaskRepository'
+import { HandoverReasonField } from './HandoverReasonField'
 import styles from './staff-tasks.module.css'
 import type { AssigneeOption, StaffTaskItem } from './types'
 
 const ASSIGNEES_FAILED = 'Chưa lấy được danh sách cán bộ. Vui lòng thử lại sau.'
 
-/** Pick a cooperative member with a web account and give the task to them. `onSubmit` rejects with a message to show. */
-export function ReassignDialog({ task, onClose, onSubmit }: { task: StaffTaskItem; onClose: () => void; onSubmit: (assigneeRef: string) => Promise<string | null> }) {
+/**
+ * Pick a cooperative member with a web account and give the task to them. With `handoverEnabled` (WP05-04) a reason from the fixed list is
+ * required too. `onSubmit` resolves to a message to show, or null when the task moved.
+ */
+export function ReassignDialog({ task, handoverEnabled, onClose, onSubmit }: {
+  task: StaffTaskItem
+  handoverEnabled: boolean
+  onClose: () => void
+  onSubmit: (assigneeRef: string, reasonCode?: HandoverReasonCode) => Promise<string | null>
+}) {
   const [options, setOptions] = useState<AssigneeOption[] | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [choice, setChoice] = useState('')
+  const [reason, setReason] = useState<HandoverReasonCode | ''>('')
+  const ready = !!choice && (!handoverEnabled || !!reason)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -33,10 +45,10 @@ export function ReassignDialog({ task, onClose, onSubmit }: { task: StaffTaskIte
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (!choice || busy) return
+    if (!ready || busy) return
     setBusy(true)
     setError('')
-    const failure = await onSubmit(choice)
+    const failure = await onSubmit(choice, handoverEnabled ? (reason as HandoverReasonCode) : undefined)
     setBusy(false)
     if (failure) setError(failure)
   }
@@ -60,10 +72,11 @@ export function ReassignDialog({ task, onClose, onSubmit }: { task: StaffTaskIte
             </select>
           </label>
         )}
+        {handoverEnabled && <HandoverReasonField value={reason} onChange={setReason} />}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}>
           <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>Hủy</Button>
-          <Button type="submit" size="sm" disabled={!choice} isLoading={busy}>Giao lại</Button>
+          <Button type="submit" size="sm" disabled={!ready} isLoading={busy}>Giao lại</Button>
         </div>
       </form>
     </Modal>
