@@ -56,7 +56,7 @@ async function renderWith(
   role: 'manager' | 'officer' = 'manager'
 ) {
   fetchJsonMock.mockResolvedValue(detailBody(sessionOverrides, extra))
-  render(<ConversationDetailPanel id={ID} basePath={`/${role}`} role={role} />)
+  render(<ConversationDetailPanel id={ID} basePath={`/${role}`} role={role} viewerId="" />)
   await screen.findByText('Trà ô long còn không?')
 }
 
@@ -68,7 +68,7 @@ beforeEach(() => {
 describe('ConversationDetailPanel: thread and summary', () => {
   test('shows an alert when the conversation cannot be loaded', async () => {
     fetchJsonMock.mockRejectedValue(new Error('boom'))
-    render(<ConversationDetailPanel id={ID} basePath="/manager" role="manager" />)
+    render(<ConversationDetailPanel id={ID} basePath="/manager" role="manager" viewerId="" />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu')
   })
 
