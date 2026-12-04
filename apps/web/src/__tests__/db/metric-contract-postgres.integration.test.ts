@@ -160,7 +160,8 @@ maybe('metric registry contract on a real Postgres', () => {
       const scope = `c7:both-${run}`
       await expect(prisma.$transaction(async (tx) => {
         // Raw inserts, not the writer: a real v2 definition cannot be removed afterwards (the table is append-only) and would break the catalog
-        // equality of metrics-postgres, so the writer's own version filter (a v2 write never supersedes a v1 row) is covered there, not here.
+        // equality of metrics-postgres, so no test covers the writer's version filter today (a v2 write never supersedes a v1 row): it is the `o.version = ...` condition in
+        // PrismaMetricObservationRepository.ts (the newest-row query of `superseding`, line 53), and metrics-postgres has no v2 row.
         // A second definition is an INSERT (a definition never changes); the guard refuses only UPDATE and DELETE.
         await tx.$executeRawUnsafe(`INSERT INTO core.metric_definitions (metric_id, version, status, unit, window_kind, aggregation, formula_ref, source, owner_role, min_coverage, applicability, change_note, valid_from)
           SELECT metric_id, 2, 'active', unit, window_kind, aggregation, formula_ref, source, owner_role, min_coverage, applicability, 'contract test', valid_from FROM core.metric_definitions WHERE metric_id = 'leaf.net_kg' AND version = 1`)
