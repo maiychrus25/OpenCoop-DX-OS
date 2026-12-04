@@ -88,7 +88,7 @@ export function MyTaskAgenda({ role }: { role: 'manager' | 'officer' }) {
                   <p className={styles.title}>{task.title_vi}</p>
                   <div className={styles.meta}>
                     <span>{STATUS_LABEL[task.status]}</span>
-                    {task.priority && <span>{PRIORITY_LABEL[task.priority]}</span>}
+                    {task.priority && <span>Ưu tiên: {PRIORITY_LABEL[task.priority]}</span>}
                     {task.awaiting_acceptance && <span>Đã nộp, đang chờ nghiệm thu</span>}
                     <span className={overdue ? styles.overdue : undefined}>
                       {overdue && <CircleAlert size={14} aria-hidden="true" className={styles.icon} />}

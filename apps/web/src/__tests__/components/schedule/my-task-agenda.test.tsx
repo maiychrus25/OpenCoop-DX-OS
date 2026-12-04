@@ -37,6 +37,8 @@ beforeEach(() => {
   global.fetch = fetchMock.mockReset() as never
 })
 afterEach(() => {
+  // A failed test may leave timers pending; run them and go back to real timers so the next test starts clean.
+  act(() => { jest.runOnlyPendingTimers() })
   jest.restoreAllMocks()
   jest.useRealTimers()
 })
@@ -88,8 +90,8 @@ describe('MyTaskAgenda layout', () => {
     fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05')] }))
     open()
     expect(await screen.findByRole('heading', { level: 3, name: 'Ngày mai' })).toBeInTheDocument()
-    await act(async () => { jest.advanceTimersByTime(40 * 60 * 1000) }) // 00:10 on 5 Dec in Vietnam
-    expect(await screen.findByRole('heading', { level: 3, name: 'Hôm nay' })).toBeInTheDocument()
+    act(() => { jest.advanceTimersByTime(40 * 60 * 1000) }) // 00:10 on 5 Dec in Vietnam
+    expect(screen.getByRole('heading', { level: 3, name: 'Hôm nay' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { level: 3, name: 'Ngày mai' })).not.toBeInTheDocument()
   })
 
@@ -123,13 +125,23 @@ describe('MyTaskAgenda layout', () => {
   ] as const)('a %s task shows its priority words "%s"', async (priority, label) => {
     fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05', { priority })] }))
     open()
-    expect(await screen.findByText(label)).toBeInTheDocument()
+    expect(await screen.findByText(`Ưu tiên: ${label}`)).toBeInTheDocument()
+  })
+
+  test('a task not started with priority wont shows the status and the priority as two separate texts', async () => {
+    fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05', { status: 'open', priority: 'wont' })] }))
+    open()
+    const status = await screen.findByText('Chưa làm')
+    const priority = screen.getByText('Ưu tiên: Chưa làm đợt này')
+    expect(priority).not.toBe(status)
+    expect(status).toHaveTextContent(/^Chưa làm$/)
   })
 
   test('a task without a priority shows no priority words', async () => {
     fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05'), task('b', '2026-12-05', { priority: null })] }))
     open()
     await screen.findByText('Việc b')
+    expect(screen.queryByText(/Ưu tiên:/)).not.toBeInTheDocument()
     for (const label of ['Phải làm', 'Nên làm', 'Có thể làm', 'Chưa làm đợt này']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument()
     }
