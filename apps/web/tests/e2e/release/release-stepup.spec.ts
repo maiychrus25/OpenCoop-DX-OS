@@ -8,7 +8,7 @@
 // NOT shown here: nobody waits 15 minutes, and test 3 uses a session whose authTime the test rewrote with the stack's own secret.
 // Close and payout are covered by Jest only (a payout needs a closed period with a weigh ticket, which no release fixture has).
 import { test, expect, type Page } from '@playwright/test'
-import { ADMIN_USERNAME, COOPS, ageSession, answerOtp, dropWebSession, loginAs, readSession, releasePassword, settleTemporaryPassword, ssoRelogin, withAuthTime } from './release-helpers'
+import { ADMIN_USERNAME, COOPS, ageSession, answerOtp, dropWebSession, loginAs, readSession, releasePassword, settleTemporaryPassword, ssoRelogin, watchInFlight, withAuthTime } from './release-helpers'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -93,9 +93,13 @@ test('PUT bank with a sign-in older than 15 minutes answers 401 REAUTH_REQUIRED 
   const sixteenMinutesAgo = Math.floor(Date.now() / 1000) - 16 * 60
   expect(Math.floor(Date.now() / 1000) - sixteenMinutesAgo).toBeGreaterThan(FIFTEEN_MINUTES)
   const before = await readBank(accountant, householdId)
-  const res = await withAuthTime(accountant.context(), sixteenMinutesAgo, () => accountant.request.put(`/api/households/${householdId}/bank`, { data: BANK }))
-  expect(res.status()).toBe(401)
-  expect(((await res.json()) as { error: { code: string } }).error.code).toBe('REAUTH_REQUIRED')
+  // The body is read inside the action: disposing the isolated client discards its stored responses.
+  const res = await withAuthTime(accountant.context(), sixteenMinutesAgo, async (api) => {
+    const response = await api.put(`/api/households/${householdId}/bank`, { data: BANK })
+    return { status: response.status(), body: (await response.json()) as { error: { code: string } } }
+  })
+  expect(res.status).toBe(401)
+  expect(res.body.error.code).toBe('REAUTH_REQUIRED')
   expect(await readBank(accountant, householdId)).toEqual(before)
 })
 
@@ -128,6 +132,7 @@ for (const probe of W3_28_HOUSEHOLDS) {
       if (request.method() === 'PUT' && request.url().endsWith(`/api/households/${householdId28}/bank`)) puts.push(request.url())
     }
     page.on('request', countPut)
+    const watch = watchInFlight(page)
     try {
       await page.setViewportSize({ width: probe.width, height: probe.height })
       await page.goto('/accountant/inputs')
@@ -138,7 +143,7 @@ for (const probe of W3_28_HOUSEHOLDS) {
       await section.getByLabel('Tên chủ tài khoản', { exact: true }).fill(probe.accountName)
 
       const agedAuthTime = Math.floor(Date.now() / 1000) - SIXTEEN_MINUTES
-      await ageSession(page.context(), agedAuthTime)
+      await ageSession(page, agedAuthTime, watch)
       const refusedPut = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/households/${householdId28}/bank`))
       await section.getByRole('button', { name: 'Lưu tài khoản' }).click()
       const refused = await refusedPut
@@ -202,6 +207,7 @@ for (const probe of W3_28_HOUSEHOLDS) {
       expect(stored?.bank_account_name).toBe(probe.accountName)
     } finally {
       page.off('request', countPut)
+      watch.stop()
     }
   })
 }
