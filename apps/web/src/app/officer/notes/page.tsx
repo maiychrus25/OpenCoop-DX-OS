@@ -12,7 +12,7 @@ import { isQuickNotesEnabled } from '@/lib/flags/quick-notes'
 export const metadata = { title: 'Ghi chú nhanh' }
 
 export default async function OfficerNotesPage() {
-  // With the switch off the answer is the same 404 for everyone, before the session is read.
+  // With the switch off the page is not found, for every role.
   if (!isQuickNotesEnabled()) notFound()
   const session = await auth()
   if (!session) redirect('/login')
