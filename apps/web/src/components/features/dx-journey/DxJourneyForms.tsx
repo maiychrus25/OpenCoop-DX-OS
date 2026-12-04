@@ -7,12 +7,12 @@ import React, { useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
-import { DECISION_LABEL, dataStatusLabel, reasonText, REREAD_CODES, refusalSentence, remedyText } from './journey-format'
+import { DECISION_LABEL, dataStatusLabel, personLabel, reasonText, REREAD_CODES, refusalSentence, remedyText } from './journey-format'
 import styles from './dx-journey.module.css'
 
 export type SubmitResult = { ok: true } | { ok: false; code: string; reasons: string[]; remedy: string | null }
 export type Submit = (body: Record<string, unknown>) => Promise<SubmitResult>
-export type Person = { id: string; name: string; role: string }
+export type Person = { id: string; name: string | null; role: string }
 type Refused = Extract<SubmitResult, { ok: false }>
 
 const DATA_STATUSES: DataProvenance[] = ['real', 'synthetic', 'insufficient_evidence']
@@ -168,7 +168,7 @@ function SponsorSelect({ people, value, onChange }: { people: Person[]; value: s
       <label htmlFor={id} className={styles.label}>Người bảo trợ</label>
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={`${kit.inp} ${styles.input}`}>
         <option value="">Chọn người bảo trợ</option>
-        {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.role === 'manager' ? ' (trưởng HTX)' : ''}</option>)}
+        {people.map((p) => <option key={p.id} value={p.id}>{personLabel(p.name, p.role)}</option>)}
       </select>
     </div>
   )
