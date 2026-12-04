@@ -4,6 +4,7 @@
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import { findMetric, MIN_AGENT_DECISIONS, ON_TIME_CLOSE_DAYS, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
 import { closedOnTime, closeToPaid, firstPass, openPayable, ratioOf } from '@/domain/metrics/formulas'
+import { KNOWN_AGENTS } from '@/domain/agent/proposal'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
@@ -53,7 +54,8 @@ interface Ask {
 }
 
 const notApplicable = (reason: string): Outcome => ({ state: 'na', value: null, numerator: null, denominator: null, detail: null, quality: { reason } })
-const AGENT_SCOPE = /^agent:[a-z0-9][a-z0-9_-]{0,39}$/i
+/** `agent:<name>` of a built-in agent, in its stored (lower) case; a mini-app agent (`app:<id>`) has no scope of its own yet. */
+const isAgentScope = (scope: string) => scope.startsWith('agent:') && (KNOWN_AGENTS as readonly string[]).includes(scope.slice('agent:'.length))
 
 /** `sum / count` of a decimal text with four decimals, rounded half up, without a float (money in dollars has four decimals). */
 function divideDecimal(sum: string, count: number): string {
@@ -219,7 +221,9 @@ export class MetricReader {
         return { state: 'ok', value: rate.value, numerator: String(succeeded), denominator: String(run), detail: null, quality: { rows: run } }
       }
       case 'ai.cost_per_outcome@1': {
-        if (scope !== 'htx' && !AGENT_SCOPE.test(scope)) throw new ValidationError('Chỉ số này đọc theo phạm vi "htx" hoặc "agent:<tên>".', 'METRIC_SCOPE_UNSUPPORTED')
+        if (scope !== 'htx' && !isAgentScope(scope)) throw new ValidationError('Chỉ số này đọc theo phạm vi "htx" hoặc "agent:<tên>".', 'METRIC_SCOPE_UNSUPPORTED')
+        // Not applicable for a cooperative with no agent switched on, as for the two rates above (not a daily `missing` with a wasted spend of 0).
+        if (!(await s.agentEnabled(htxProfileId))) return notApplicable('no agent enabled')
         const { costUsd, unknownCostRuns, achieved } = await s.agentCostAndOutcomes(htxProfileId, scope, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
         const infra = { infra_cost: 'not_included' }
         // One run without a price makes the whole sum unknown: a lower bound shown as a cost would be a lie.
