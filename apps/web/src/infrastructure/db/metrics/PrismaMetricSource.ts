@@ -180,12 +180,18 @@ export class PrismaMetricSource implements MetricSource {
       FROM platform.agent_runs
       WHERE htx_code = ${htxCode} AND status <> 'running' AND finished_at >= ${from} AND finished_at < ${to}
         AND (${agent}::text IS NULL OR agent = ${agent})`
+    // Windowed by the time of the LATEST verdict of a linked improvement of the same cooperative (after_4w if present, else after_2w: the
+    // expressions of `measuredBetween`), not by the time of the execution: a verdict comes 14 and 28 days after it. EXISTS counts a proposal once.
     const outcomes = await prisma.$queryRaw<{ achieved: number }[]>`
       SELECT count(*)::int AS achieved
-      FROM platform.agent_proposals
-      WHERE htx_code = ${htxCode} AND origin = 'agent' AND outcome_status = 'verified_achieved' AND execution_status = 'executed_ok'
-        AND executed_at >= ${from} AND executed_at < ${to}
-        AND (${agent}::text IS NULL OR agent = ${agent})`
+      FROM platform.agent_proposals p
+      WHERE p.htx_code = ${htxCode} AND p.origin = 'agent' AND p.outcome_status = 'verified_achieved' AND p.execution_status = 'executed_ok'
+        AND EXISTS (
+          SELECT 1 FROM platform.improvements i
+          WHERE i.htx_code = p.htx_code AND i.proposal_id = p.id
+            AND COALESCE((i.effect->'after_4w'->>'at')::timestamptz, (i.effect->'after_2w'->>'at')::timestamptz) >= ${from}
+            AND COALESCE((i.effect->'after_4w'->>'at')::timestamptz, (i.effect->'after_2w'->>'at')::timestamptz) < ${to})
+        AND (${agent}::text IS NULL OR p.agent = ${agent})`
     return { costUsd: runs[0]?.cost ?? '0.0000', unknownCostRuns: runs[0]?.unknown ?? 0, achieved: outcomes[0]?.achieved ?? 0 }
   }
 

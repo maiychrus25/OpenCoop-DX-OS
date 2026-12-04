@@ -18,6 +18,7 @@ maybe('agent outcome metrics on real Postgres', () => {
   let prisma: import('@prisma/client').PrismaClient
   let source: import('@/infrastructure/db/metrics/PrismaMetricSource').PrismaMetricSource
   let improvements: import('@/infrastructure/db/agent/PrismaImprovementRepository').PrismaImprovementRepository
+  let proposals: import('@/infrastructure/db/agent/PrismaProposalRepository').PrismaProposalRepository
   let humanKind: string
   const suffix = String(Date.now()).slice(-6)
   const HTX = `OA${suffix}`
@@ -35,6 +36,7 @@ maybe('agent outcome metrics on real Postgres', () => {
     const { PrismaImprovementRepository } = require('@/infrastructure/db/agent/PrismaImprovementRepository')
     source = new PrismaMetricSource()
     improvements = new PrismaImprovementRepository()
+    proposals = new (require('@/infrastructure/db/agent/PrismaProposalRepository').PrismaProposalRepository)()
     humanKind = require('@/application/agent/action-catalog').humanRequestKinds()[0]
     htxId = (await prisma.htxProfile.create({ data: { name: 'HTX outcome metrics', address: 'x', crop_types: [], htx_code: HTX } })).id
     await prisma.htxProfile.create({ data: { name: 'HTX outcome other', address: 'x', crop_types: [], htx_code: OTHER } })
@@ -52,13 +54,13 @@ maybe('agent outcome metrics on real Postgres', () => {
     await prisma.$executeRawUnsafe('DELETE FROM platform.agent_runs WHERE htx_code IN ($1, $2)', HTX, OTHER)
   }
 
-  type P = { htx?: string; agent?: string; kind?: string; status?: string; origin?: string; channel?: string | null; decided?: Date | null; exec?: string | null; outcome?: string | null; executedAt?: Date | null }
+  type P = { htx?: string; agent?: string; kind?: string; status?: string; origin?: string; channel?: string | null; decided?: Date | null; exec?: string | null; outcome?: string | null; executedAt?: Date | null; expires?: Date }
   const proposal = async (p: P = {}) => {
     seq += 1
     const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
       `INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, origin, dedupe_key, expires_at, decided_at, decision_channel, execution_status, outcome_status, executed_at)
        VALUES ($1, $2, $3, '{}'::jsonb, 'r', '{}'::jsonb, 'low', $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id::text AS id`,
-      p.htx ?? HTX, p.agent ?? 'field-watch', p.kind ?? 'notification.households', p.status ?? 'executed', p.origin ?? 'agent', `d-${suffix}-${seq}`, inWindow,
+      p.htx ?? HTX, p.agent ?? 'field-watch', p.kind ?? 'notification.households', p.status ?? 'executed', p.origin ?? 'agent', `d-${suffix}-${seq}`, p.expires ?? inWindow,
       p.decided === undefined ? inWindow : p.decided, p.channel === undefined ? 'web' : p.channel, p.exec === undefined ? 'executed_ok' : p.exec, p.outcome ?? null, p.executedAt === undefined ? inWindow : p.executedAt)
     return rows[0].id
   }
@@ -66,6 +68,23 @@ maybe('agent outcome metrics on real Postgres', () => {
     prisma.$executeRawUnsafe(
       `INSERT INTO platform.agent_runs (htx_code, agent, trigger, status, finished_at, cost_estimate, cost_status) VALUES ($1, $2, 'manual', $3, $4, $5, $6)`,
       p.htx ?? HTX, p.agent ?? 'field-watch', p.status ?? 'ok', p.finished === undefined ? inWindow : p.finished, p.cost === undefined ? null : p.cost, p.costStatus === undefined ? null : p.costStatus)
+
+  const improvement = async (proposalId: string | null, htx = HTX) => {
+    seq += 1
+    const created = await improvements.insertIfNew({ htxCode: htx, week: '2026-11-30', kind: 'setting', metricKey: `m-${suffix}-${seq}`, titleVi: 't', rationaleVi: 'r', baseline: 0.5, evidence: {}, template: null })
+    const id = created!.id
+    if (proposalId) {
+      await improvements.linkProposal(htx, id, proposalId)
+      // The product's own path moves a proposed improvement to adopted when its proposal is decided.
+      await improvements.settleProposal(htx, proposalId, { status: 'adopted', decidedBy: 'u1', adoptedAt: new Date() })
+    } else {
+      // No proposal to settle through: an improvement without a link has no product path to adopted here.
+      await prisma.$executeRawUnsafe(`UPDATE platform.improvements SET status = 'adopted', decided_by = 'u1', adopted_at = now() WHERE id = $1::uuid`, id)
+    }
+    return id
+  }
+  const outcomeOf = async (id: string) => (await prisma.$queryRawUnsafe<{ outcome_status: string | null }[]>('SELECT outcome_status FROM platform.agent_proposals WHERE id = $1::uuid', id))[0].outcome_status
+  const entry = (verdict: 'helped' | 'no_effect' | 'drop') => ({ value: 1, verdict, at: new Date() })
 
   // Red when: a person's draft (origin user), an autopilot decision or a human-request kind enters the agent approval rate, or version 1 starts excluding drafts.
   it('agentDecisions counts the agent origin only; humanDecisions (version 1) keeps counting a person\'s drafts', async () => {
@@ -86,7 +105,12 @@ maybe('agent outcome metrics on real Postgres', () => {
     await proposal({ exec: 'executed_ok' })
     await proposal({ exec: 'executed_ok' })
     await proposal({ status: 'failed', exec: 'exec_failed' })
-    await proposal({ status: 'stale', exec: 'stale' })
+    // A real stale row: made while proposed, marked by the product's own markStale (which leaves decided_at NULL), so it enters by its expiry time.
+    const stale = await proposal({ status: 'proposed', exec: null, decided: null, channel: null, executedAt: null })
+    expect(await proposals.markStale(HTX, stale)).toBe(true)
+    // The same, whose expiry is after the window: not in this window.
+    const lateStale = await proposal({ status: 'proposed', exec: null, decided: null, channel: null, executedAt: null, expires: new Date(TO.getTime() + 3 * 24 * 3600 * 1000) })
+    expect(await proposals.markStale(HTX, lateStale)).toBe(true)
     await proposal({ status: 'expired', exec: 'expired', decided: null })
     await proposal({ exec: 'bookkeeping_pending' })
     await proposal({ status: 'rejected', exec: 'rejected_by_human' })
@@ -96,37 +120,52 @@ maybe('agent outcome metrics on real Postgres', () => {
     expect(await source.agentExecutions(htxId, FROM, TO)).toEqual({ run: 6, ok: 2 })
   })
 
-  // Red when: an unknown cost is summed as 0 without being counted, a running run's cost is summed, or a failed or unverified outcome counts as achieved.
-  it('agentCostAndOutcomes: the sum of known costs, the unknown runs apart, and only verified_achieved executed_ok agent proposals as achieved', async () => {
+  // Red when: an unknown cost is summed as 0 without being counted, a running run's cost is summed, or the achieved count is windowed by the execution time
+  // instead of the latest verdict, counts a failed, unverified, user-origin or foreign-cooperative outcome, or counts a proposal twice.
+  it('agentCostAndOutcomes: the sum of known costs, the unknown runs apart, and achieved by the time of the latest verdict', async () => {
     await run({ cost: 1.5, costStatus: 'measured' })
     await run({ cost: 0.5, costStatus: 'measured' })
     await run({ cost: null, costStatus: 'unknown' })
     await run({ status: 'running', finished: null, cost: 9, costStatus: null })
     await run({ htx: OTHER, cost: 7, costStatus: 'measured' })
     await run({ agent: 'assistant', cost: 3, costStatus: 'measured' })
-    await proposal({ outcome: 'verified_achieved' })
-    await proposal({ outcome: 'verified_achieved', agent: 'assistant' })
-    await proposal({ outcome: 'verified_achieved', status: 'failed', exec: 'exec_failed' })
-    await proposal({ outcome: 'verified_no_effect' })
-    await proposal({ outcome: 'verified_achieved', origin: 'user' })
-    await proposal({ outcome: 'verified_achieved', htx: OTHER })
-    expect(await source.agentCostAndOutcomes(htxId, 'htx', FROM, TO)).toEqual({ costUsd: '5.0000', unknownCostRuns: 1, achieved: 2 })
-    expect(await source.agentCostAndOutcomes(htxId, 'agent:field-watch', FROM, TO)).toEqual({ costUsd: '2.0000', unknownCostRuns: 1, achieved: 1 })
+    const day = 24 * 3600 * 1000
+    const before = new Date(TO.getTime() - 40 * day)
+    const after = new Date(TO.getTime() + 2 * day)
+    // The verdict is written through recordEffect; `at` is the time of the measurement.
+    const judged = async (p: P, steps: { after: '2w' | '4w'; verdict: 'helped' | 'no_effect' | 'drop'; at: Date }[], htx = HTX) => {
+      const id = await proposal({ ...p, status: p.status ?? 'executed' })
+      const imp = await improvement(id, htx)
+      for (const st of steps) await improvements.recordEffect(htx, imp, st.after, { value: 1, verdict: st.verdict, at: st.at })
+      return id
+    }
+    // Counts: executed 40 days before the end, its verdict inside the window.
+    await judged({ executedAt: before }, [{ after: '2w', verdict: 'helped', at: inWindow }])
+    // Counts under its agent only.
+    await judged({ agent: 'assistant' }, [{ after: '2w', verdict: 'helped', at: inWindow }])
+    // Does not count: executed inside the window, its verdict after the end of it.
+    await judged({}, [{ after: '2w', verdict: 'helped', at: after }])
+    // Does not count: a 2-week helped inside the window followed by a 4-week drop (outcome rework_required).
+    await judged({}, [{ after: '2w', verdict: 'helped', at: inWindow }, { after: '4w', verdict: 'drop', at: inWindow }])
+    // Does not count: no effect, failed execution (no outcome is written for it), a person's request.
+    await judged({}, [{ after: '2w', verdict: 'no_effect', at: inWindow }])
+    await judged({ status: 'failed', exec: 'exec_failed' }, [{ after: '2w', verdict: 'helped', at: inWindow }])
+    await judged({ origin: 'user' }, [{ after: '2w', verdict: 'helped', at: inWindow }])
+    // Does not count: another cooperative's proposal.
+    await judged({ htx: OTHER }, [{ after: '2w', verdict: 'helped', at: inWindow }], OTHER)
+    // A proposal whose own verdict is outside the window, and another cooperative's improvement that points at it with a verdict inside it: changes nothing.
+    const mine = await judged({}, [{ after: '2w', verdict: 'helped', at: after }])
+    const foreignLink = await improvement(mine, OTHER)
+    await improvements.recordEffect(OTHER, foreignLink, '2w', { value: 1, verdict: 'helped', at: inWindow })
+    // Two improvements of the same cooperative linked to one proposal, both judged inside the window: counted once.
+    const twice = await proposal({})
+    for (let i = 0; i < 2; i += 1) await improvements.recordEffect(HTX, await improvement(twice), '2w', { value: 1, verdict: 'helped', at: inWindow })
+    expect(await source.agentCostAndOutcomes(htxId, 'htx', FROM, TO)).toEqual({ costUsd: '5.0000', unknownCostRuns: 1, achieved: 3 })
+    expect(await source.agentCostAndOutcomes(htxId, 'agent:field-watch', FROM, TO)).toEqual({ costUsd: '2.0000', unknownCostRuns: 1, achieved: 2 })
     expect(await source.agentCostAndOutcomes(htxId, 'agent:assistant', FROM, TO)).toEqual({ costUsd: '3.0000', unknownCostRuns: 0, achieved: 1 })
   })
 
   describe('recordEffect sets the outcome of the linked proposal', () => {
-    const improvement = async (proposalId: string | null, htx = HTX) => {
-      seq += 1
-      const created = await improvements.insertIfNew({ htxCode: htx, week: '2026-11-30', kind: 'setting', metricKey: `m-${suffix}-${seq}`, titleVi: 't', rationaleVi: 'r', baseline: 0.5, evidence: {}, template: null })
-      const id = created!.id
-      if (proposalId) await improvements.linkProposal(htx, id, proposalId)
-      await prisma.$executeRawUnsafe(`UPDATE platform.improvements SET status = 'adopted', decided_by = 'u1', adopted_at = now() WHERE id = $1::uuid`, id)
-      return id
-    }
-    const outcomeOf = async (id: string) => (await prisma.$queryRawUnsafe<{ outcome_status: string | null }[]>('SELECT outcome_status FROM platform.agent_proposals WHERE id = $1::uuid', id))[0].outcome_status
-    const entry = (verdict: 'helped' | 'no_effect' | 'drop') => ({ value: 1, verdict, at: new Date() })
-
     // Red when: the verdict no longer reaches the proposal, or the latest measurement point stops deciding.
     it('maps the verdict, follows the latest point, and a repeated key changes nothing', async () => {
       const p = await proposal({ exec: 'executed_ok' })
@@ -142,7 +181,7 @@ maybe('agent outcome metrics on real Postgres', () => {
     })
 
     // Red when: an improvement without a link fails, or a verdict on a link to another cooperative's proposal writes into that proposal.
-    it('no link keeps the effect; a link to another cooperative\'s proposal keeps the effect and leaves that proposal untouched; a missing one the same', async () => {
+    it('no link keeps the effect; a link to another cooperative\'s proposal keeps the effect and leaves that proposal untouched; so does a linked proposal that was not executed (a missing one cannot be linked: the foreign key)', async () => {
       const none = await improvement(null)
       expect(await improvements.recordEffect(HTX, none, '2w', entry('helped'))).toBe('ok')
       const foreign = await proposal({ htx: OTHER, exec: 'executed_ok' })
