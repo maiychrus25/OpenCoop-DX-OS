@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03). `assessments` và `assessment_snapshots` (tự đánh giá HPDI-Mini, WP03-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -204,6 +204,51 @@ Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất l�
 Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được; kiểm toán sẽ chép mọi con số đã lưu vào nhật ký).
 
 **Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi. Hàm `audit.capture_row()` chỉ cho `metric_definitions` (khoá `metric_id` + `version`, không có cột `id`) ghi mã dòng `metric_id@version`; bảng nào khác không có `id` bị từ chối với lỗi `audit.capture_row: <bảng> has no id`, không bao giờ ghi mã dòng rỗng. Khi lùi về bản phát hành trước, script init của bản đó đặt lại `audit.capture_row()` cũ, và sửa chủ chỉ số hoặc ghi chú đổi trên `core.metric_definitions` sẽ lỗi "no field id" cho tới khi chạy lại script init mới; không có gì khác ghi vào bảng đó.
+
+### `assessments`
+**Schema:** `core` (migration `20261204074000_core_hpdi_mini_assessments`; model `Assessment`)
+
+Một bản tự đánh giá HPDI-Mini của hợp tác xã, từ lúc thu thập tới lúc công bố (WP03-03). Chỉ có ghi khi cờ `DXOS_HPDI_ASSESSMENT` bật (mặc định tắt). Mỗi hợp tác xã có tối đa một bản đang `collecting` (chỉ mục duy nhất một phần `assessments_one_collecting_idx`; bản thứ hai báo lỗi vi phạm duy nhất). "360" của Mini nghĩa là nhiều vai trò (`manager`, `officer`, `accountant`; không có nông dân) cùng trả lời ba câu P/D/I; `responses` giữ câu trả lời mới nhất của từng người, người quản lý chọn đáp án cuối, không lấy trung bình.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID (mặc định `gen_random_uuid()::text`) |
+| `htx_profile_id` | text | FK `core.htx_profiles`; cùng `id` tạo khóa duy nhất ghép dùng cho khóa ngoại của snapshot |
+| `mode`, `method_id` | text | CHECK: chỉ `mini` và `hpdi-mini@1.0.0`; chế độ FULL cần migration mới và quyết định của PO |
+| `status` | text | `collecting` hoặc `published`; `published_at` có giá trị đúng khi `published` (CHECK) |
+| `responses` | jsonb | `{ "<user id>": { userId, role, answers {P,D,I}, answeredAt } }`; ghi bằng một câu `UPDATE ... responses || jsonb_build_object(...)` nên hai người trả lời cùng lúc không mất nhau |
+| `row_version` | integer | Bắt đầu 1, tăng ở mỗi lần ghi; công bố phải khớp (bản cũ trả `stale_row_version`) |
+| `created_by` | text | Không rỗng |
+| `created_at`, `updated_at`, `published_at` | timestamptz(3) | |
+
+Trigger `assessments_guard` từ chối `DELETE`, `TRUNCATE`, mọi `UPDATE` trên dòng đã `published`, và mọi `UPDATE` đổi `id`, `htx_profile_id`, `mode`, `method_id`, `created_by`. Có trigger kiểm toán `dxos_audit_row` (migration và `03-audit-triggers.sql`).
+
+### `assessment_snapshots`
+**Schema:** `core` (cùng migration; model `AssessmentSnapshot`)
+
+Kết quả đã công bố của một bản tự đánh giá, bất biến. Nhãn luôn là "Mức HPDI-Mini (tự đánh giá)", không phải điểm chính thức, không trộn với Vitality. Sửa lại là một snapshot mới có `supersedes_id` trỏ về snapshot cũ (không bao giờ sửa dòng cũ); snapshot hiện hành là snapshot không bị snapshot nào thay.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID |
+| `htx_profile_id` | text | FK `core.htx_profiles`; `(assessment_id, htx_profile_id)` và `(supersedes_id, htx_profile_id)` là khóa ngoại ghép nên id từ client không trỏ sang hợp tác xã khác |
+| `assessment_id` | text | Duy nhất: một bản chỉ có một snapshot |
+| `mode`, `mini_method_id`, `formula_method_id` | text | CHECK: `mini`, `hpdi-mini@1.0.0`, `hpdi-formula@1.0.0` |
+| `axis_method_id` | text | CHECK `IS NULL` (chưa có catalogue trục được duyệt, chưa có DTI) |
+| `p_tenths`, `d_tenths`, `i_tenths`, `h_tenths` | smallint | Phần mười chính xác; P/D/I thuộc `0, 100, 200, 300`, `h = 1000 - p - d - i` và `h >= 100` (CHECK) |
+| `level` | smallint | 1 đến 5, khớp với `h_tenths` theo `hpdi-mini.ts` (CHECK) |
+| `answers`, `responses` | jsonb | Đáp án cuối P/D/I và bản sao đóng băng các câu trả lời 360 |
+| `respondent_count` | integer | `>= 0` |
+| `input_hash` | text | SHA-256 hex (CHECK 64 ký tự) của `canonicalHpdiMiniInput` |
+| `rounding_policy` | text | Mặc định `half_up_1dp_h_residual` |
+| `data_status` | text | `real` hoặc `synthetic` (CHECK; thiếu bằng chứng không bao giờ thành snapshot) |
+| `is_official` | boolean | CHECK `= false` |
+| `assessed_at`, `published_by`, `created_at` | timestamptz(3), text, timestamptz(3) | |
+| `supersedes_id` | text | Duy nhất (hai lần công bố đua nhau trên cùng snapshot hiện hành: một bên thua với lỗi vi phạm duy nhất), khác `id` |
+
+Trigger `assessment_snapshots_append_only` từ chối `UPDATE` và `DELETE`, `assessment_snapshots_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được).
+
+**Hoàn tác:** `DROP TABLE core.assessment_snapshots; DROP TABLE core.assessments;`, bỏ hai hàm `core.assessment_snapshots_refuse_change()` và `core.assessments_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204074000_core_hpdi_mini_assessments'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa.
 
 ### `document_spaces`
 **Schema:** `core`
