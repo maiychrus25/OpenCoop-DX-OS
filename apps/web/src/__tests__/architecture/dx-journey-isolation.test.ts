@@ -20,7 +20,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 const files = [...DIRS.flatMap((d) => sourceFiles(path.join(SRC, d))), ...FILES.map((f) => path.join(SRC, f))]
-const importsOf = (file: string) => [...fs.readFileSync(file, 'utf8').matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1])
+const importsOf = (file: string) => Array.from(fs.readFileSync(file, 'utf8').matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g), (m) => m[1])
 
 const FORBIDDEN: [string, RegExp][] = [
   ['a tea pack', /(^|\/)(tea|hpdi-maturity|HpdiMaturity|packs)(\/|$|[A-Za-z.-])/],
