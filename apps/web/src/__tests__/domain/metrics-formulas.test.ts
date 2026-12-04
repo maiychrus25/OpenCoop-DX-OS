@@ -126,6 +126,12 @@ describe('golden fixture: settlement timing, first pass and approval', () => {
     expect(closeToPaid(closedAt, [at(0.25)])).toMatchObject({ median: '0.3', p90: '0.3' })
   })
 
+  it('closeToPaid prints the minus sign once for a line paid before the closing (a negative figure is an incident, not a typo)', () => {
+    const at = (hours: number) => ({ payable_vnd: big(1), paid_at: new Date(closedAt.getTime() + hours * 3_600_000) })
+    expect(closeToPaid(closedAt, [at(-1.5)])).toMatchObject({ median: '-1.5', p90: '-1.5' })
+    expect(closeToPaid(closedAt, [at(-0.25)])).toMatchObject({ median: '-0.2' })
+  })
+
   it('settlement.line_first_pass_rate: one of four lines passes, and L1 fails on d, L3 on b, L4 on c', () => {
     const failedBy = Object.fromEntries(G.lines.map((l) => {
       const r = firstPass([lineFacts(l)])
@@ -160,15 +166,20 @@ describe('golden fixture: settlement timing, first pass and approval', () => {
     const closed = (at: Date) => ({ date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: at })
     expect(ON_TIME_CLOSE_DAYS).toBe(3)
     expect(closedOnTime([closed(closedAt)], new Date(G.as_of), 3)).toMatchObject({ on_time: 1, late_closed: 0, open_overdue: 0, ratio: { value: '1.0000' } })
-    expect(closedOnTime([closed(deadline)], new Date(G.as_of), 3).on_time).toBe(1)
+    // On time means closed strictly before the deadline: closing at the very instant is late (WP16-02 line 196 ruling R-c).
+    expect(closedOnTime([closed(deadline)], new Date(G.as_of), 3)).toMatchObject({ on_time: 0, late_closed: 1 })
+    expect(closedOnTime([closed(new Date(deadline.getTime() - 1))], new Date(G.as_of), 3).on_time).toBe(1)
     expect(closedOnTime([closed(new Date(deadline.getTime() + 1))], new Date(G.as_of), 3)).toMatchObject({ on_time: 0, late_closed: 1, ratio: { value: '0.0000' } })
   })
 
-  it('counts an open period as late only after its deadline, and is missing with nothing due', () => {
+  it('counts an open period as late from its deadline on (a draft at the deadline is late), and is missing before it', () => {
     const draft = { date_to: '2026-11-15', status: 'DRAFT' as const, closed_at: null }
     const deadline = new Date('2026-11-18T17:00:00Z').getTime()
-    expect(closedOnTime([draft], new Date(deadline), 3)).toEqual({ ratio: { state: 'missing' }, on_time: 0, late_closed: 0, open_overdue: 0 })
-    expect(closedOnTime([draft], new Date(deadline + 1), 3)).toMatchObject({ open_overdue: 1, ratio: { value: '0.0000' } })
+    expect(closedOnTime([draft], new Date(deadline - 1), 3)).toEqual({ ratio: { state: 'missing' }, on_time: 0, late_closed: 0, open_overdue: 0 })
+    expect(closedOnTime([draft], new Date(deadline), 3)).toMatchObject({ open_overdue: 1, ratio: { value: '0.0000' } })
+    // Read as of the deadline, a period that is closed later was still a draft then: its later closing changes nothing already read.
+    const closedLater = { date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: new Date(deadline + 3_600_000) }
+    expect(closedOnTime([closedLater], new Date(deadline), 3)).toEqual(closedOnTime([draft], new Date(deadline), 3))
     // 2 on time, 1 closed late, 1 open and overdue: 2 of 4.
     const on = { date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: closedAt }
     const late = { date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: new Date('2026-11-25T00:00:00Z') }

@@ -23,27 +23,37 @@ export interface NewMetricObservation {
   quality: Record<string, unknown>
   source_ref: Record<string, unknown>
   source_hash: string
+  /** The row this one replaces, when the source changed after the first row was stored; null for a first row. */
+  supersedes_id: string | null
 }
 
 export interface StoredMetricObservation {
+  id: string
   metric_id: string
   version: number
   scope_key: string
   as_of: Date
   state: MetricState
-  /** The decimal text the database holds; null unless the state is `ok`. */
+  /** The decimal text the database holds, with the scale it was stored at; null unless the state is `ok`. */
   value: string | null
   data_status: DataProvenance
   detail: Record<string, unknown> | null
+  quality: Record<string, unknown> | null
+  /** When the figure was read from the source (`source_ref.read_at`), as an ISO string. */
+  read_at: string | null
 }
+
+export type AppendResult = { added: true; id: string } | { added: false; stored_hash: string }
 
 /** Append-only store of published metric figures; one HTX per call, and there is no update and no delete. */
 export interface MetricObservationRepository {
-  /** Appends the row unless one with the same key exists; true when it was added. Never changes an existing row. */
-  appendIfAbsent(row: NewMetricObservation): Promise<boolean>
+  /** Appends the row unless one with the same unique key exists, which is then left as it is and its `source_hash` returned. */
+  append(row: NewMetricObservation): Promise<AppendResult>
+  /** The newest row of a metric and scope that no other row supersedes; null when none is stored. */
+  newestFor(htxProfileId: string, metricId: string, version: number, scopeKey: string): Promise<{ id: string; source_hash: string } | null>
   /**
-   * The newest stored row of each metric id and version for one settlement period: the period-scoped ones (`period:<code>`) and the
-   * HTX-scoped ones of exactly the window [from, to).
+   * The newest stored row, not superseded, of each metric id and version for one settlement period: the period-scoped ones
+   * (`period:<code>`), the HTX-scoped ones of exactly the window [from, to), and the approval rate read as of `to`.
    */
   forPeriod(htxProfileId: string, code: string, from: Date, to: Date): Promise<StoredMetricObservation[]>
 }

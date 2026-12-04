@@ -51,7 +51,11 @@ export function ratioOf(numerator: number, denominator: number): Ratio {
 
 const MS_HOUR = BigInt(3_600_000)
 const TEN = BigInt(10)
-const tenthsText = (tenths: bigint) => `${tenths / TEN}.${tenths % TEN}`
+/** Tenths to text with the sign once, in front (`-15` is `-1.5`, never `-1.-5`). */
+const tenthsText = (tenths: bigint) => {
+  const abs = tenths < BigInt(0) ? -tenths : tenths
+  return `${tenths < BigInt(0) ? '-' : ''}${abs / TEN}.${abs % TEN}`
+}
 
 /** Percentile `num/den` of sorted milliseconds, linear between neighbours (`percentile_cont`), in hours to one decimal, half up. */
 function percentileHours(sortedMs: readonly bigint[], num: number, den: number): string {
@@ -62,7 +66,11 @@ function percentileHours(sortedMs: readonly bigint[], num: number, den: number):
   const hi = sortedMs[index + 1] ?? lo
   const scaled = lo * d + (hi - lo) * (k % d)
   const unit = d * MS_HOUR
-  return tenthsText((scaled * TEN * BigInt(2) + unit) / (BigInt(2) * unit))
+  // Half up as a floor of x + 1/2, so a negative value rounds the same way a positive one does.
+  const numerator = scaled * TEN * BigInt(2) + unit
+  const divisor = BigInt(2) * unit
+  const quotient = numerator / divisor
+  return tenthsText(numerator % divisor < BigInt(0) ? quotient - BigInt(1) : quotient)
 }
 
 /**
@@ -111,8 +119,8 @@ export interface PeriodClosingFact {
 }
 
 /**
- * `period_closed_on_time_rate@1`: of the periods whose last day is in the window, the share closed within `days` after that day
- * (the deadline is the end of the last day plus `days` whole days). A draft counts as late once its deadline has passed; before that
+ * `period_closed_on_time_rate@1`: of the periods whose last day is in the window, the share closed before the deadline
+ * (the deadline is the end of the last day plus `days` whole days, and a closing exactly at the deadline is late). A draft counts as late from its deadline on; before that
  * it is not in the count yet, so a period that still has time does not lower the rate.
  */
 export function closedOnTime(periods: readonly PeriodClosingFact[], asOf: Date, days: number) {
@@ -122,10 +130,11 @@ export function closedOnTime(periods: readonly PeriodClosingFact[], asOf: Date, 
   let openOverdue = 0
   for (const p of periods) {
     const deadline = deadlineOf(p.date_to)
-    if (p.status === 'CLOSED' && p.closed_at) {
-      if (p.closed_at.getTime() <= deadline) onTime += 1
+    // Read as of `asOf`: a period closed after that instant was still a draft then, so a later closing cannot change a figure already stored.
+    if (p.status === 'CLOSED' && p.closed_at && p.closed_at.getTime() <= asOf.getTime()) {
+      if (p.closed_at.getTime() < deadline) onTime += 1
       else lateClosed += 1
-    } else if (asOf.getTime() > deadline) openOverdue += 1
+    } else if (asOf.getTime() >= deadline) openOverdue += 1
   }
   return { ratio: ratioOf(onTime, onTime + lateClosed + openOverdue), on_time: onTime, late_closed: lateClosed, open_overdue: openOverdue }
 }

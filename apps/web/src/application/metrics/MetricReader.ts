@@ -141,9 +141,9 @@ export class MetricReader {
       }
       case 'payable.open_total_vnd@1': {
         this.requireScope(scope, 'htx')
-        // shortcut: the cut is the end of the Vietnam day of asOf, as `collectSlips` does. Whoever stores snapshots later must cut
-        // at `weighed_at < as_of`: the design's snapshot time (00:00 of the next day) with an end-of-day cut counts the next day's tickets.
-        const { closedUnpaidVnd: closed, households } = await s.openPayableInputs(htxProfileId, vnDayOf(ask.asOf))
+        // The cut is `weighed_at < asOf`: `collectSlips` cuts at the end of a Vietnam day, so the day asked for is the one of the last
+        // millisecond before asOf (a snapshot at 00:00 VN of the next day counts that day and not the next). For a read of "now" it is today.
+        const { closedUnpaidVnd: closed, households } = await s.openPayableInputs(htxProfileId, vnDayOf(new Date(ask.asOf.getTime() - 1)))
         const { totalVnd, parts } = openPayable(closed, households)
         return ok(totalVnd.toString(), { households: households.length }, Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.toString()])))
       }
@@ -166,7 +166,7 @@ export class MetricReader {
         if (!facts.closed) return missing('the period is not closed')
         const pass = firstPass(facts.lines)
         if (pass.ratio.state === 'missing') return missing('no line with leaf in the period')
-        return { state: 'ok', value: pass.ratio.value, numerator: String(pass.passed), denominator: String(pass.lines), detail: { failed_by: pass.failed_by, zero_payable_lines: pass.zero_payable_lines }, quality: { rows: pass.lines } }
+        return { state: 'ok', value: pass.ratio.value, numerator: String(pass.passed), denominator: String(pass.lines), detail: { failed_by: pass.failed_by, zero_payable_lines: pass.zero_payable_lines }, quality: { rows: pass.lines, unpaid_lines: facts.lines.filter((l) => l.payable_vnd > BigInt(0) && !l.paid_at).length } }
       }
       case 'period_closed_on_time_rate@1': {
         this.requireScope(scope, 'htx')
@@ -178,7 +178,9 @@ export class MetricReader {
       }
       case 'ai.proposal_approval_rate@1': {
         this.requireScope(scope, 'htx')
-        // The registry's own window, from `asOf`; A10 and HPDI keep theirs (PO decision, item 11).
+        // Not applicable, rather than missing, for a cooperative with no agent switched on (WP16-02 section 4).
+        if (!(await s.agentEnabled(htxProfileId))) return { state: 'na', value: null, numerator: null, denominator: null, detail: null, quality: { reason: 'no agent enabled' } }
+        // The registry's own window [asOf - 28 days, asOf), from `asOf`; A10 and HPDI keep theirs (PO decision, item 11).
         const { decided, approved } = await s.humanDecisions(htxProfileId, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
         const rate = ratioOf(approved, decided)
         if (rate.state === 'missing') return missing('no decision by a person in the window')

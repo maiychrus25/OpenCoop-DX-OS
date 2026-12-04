@@ -3,25 +3,36 @@
 
 import { createHash } from 'node:crypto'
 import { DomainError, ForbiddenError, ValidationError } from '@/domain/errors'
-import { METRIC_CATALOG, type MetricCatalogEntry } from '@/domain/metrics/catalog'
+import { METRIC_CATALOG, ON_TIME_CLOSE_DAYS, type MetricCatalogEntry } from '@/domain/metrics/catalog'
 import type { MetricObservationRepository } from '@/domain/metrics/ports/MetricObservationRepository'
-import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
+import type { MetricSource, PeriodClosing } from '@/domain/metrics/ports/MetricSource'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
-import { endOfVnDay } from '@/domain/shared/local-day'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import { logger } from '@/lib/logger'
 import type { MetricCaller, MetricPeriod, MetricReader } from './MetricReader'
 
 const DAY_MS = 24 * 60 * 60 * 1000
+const ON_TIME_ID = 'period_closed_on_time_rate'
+/** An instant figure is read from the current state, so it is stored only within this long after its `as_of`. */
+const INSTANT_MAX_LAG_MS = DAY_MS
+/** The longest window one call may cover. */
+export const MAX_WINDOW_DAYS = 400
+/** The daily job also revisits the periods closed within this many days: a line paid later is a superseding row. */
+const REVISIT_CLOSED_DAYS = 90
 
 export interface RecordResult {
   window: MetricPeriod
   as_of: string
+  /** First rows added by this run. */
   inserted: number
-  /** Already stored under the same key by an earlier run; left as it was. */
+  /** Already stored with the same figures by an earlier run; left as it was. */
   existing: number
-  /** Readings that were not stored: a failed source (so a later run can try again) or a metric with no figure to give (`na`). */
+  /** Rows added because the source changed after the first row (a settlement line paid later): they name the row they replace. */
+  superseded: { metric_id: string; scope_key: string; previous_id: string }[]
+  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. */
+  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string }[]
+  /** Not stored: `error` (the source failed, so a later run can try again), `not_due`, `too_late`, or a refusal of the reader. */
   not_stored: { metric_id: string; scope: string; reason: string }[]
 }
 
@@ -33,20 +44,27 @@ interface Job {
   rowFrom: Date
   rowTo: Date
   rowAsOf: Date
+  /** A settlement figure of one period: a later run whose figures differ adds a superseding row instead of being refused. */
+  supersedable: boolean
+  /** The figure is final only from this instant on. */
+  notBefore?: Date
 }
 
 /**
- * The observation writer of WP16-03 (shadow): for one cooperative and one closed window of Vietnam days it reads every active
- * definition through `MetricReader` and appends one row per figure to `core.metric_observations`. Run it twice and the second run
- * adds nothing (the table's unique key, `ON CONFLICT DO NOTHING`); a stored row is never changed (the table refuses it).
- * Nothing the Dashboard or A10 shows reads these rows.
+ * The observation writer of WP16-03 (shadow): reads every active definition through `MetricReader` and appends one row per figure
+ * to `core.metric_observations`. Nothing the Dashboard or A10 shows reads these rows. A first row is never changed (the table
+ * refuses it); a second run with the same figures adds nothing (the table's unique key, `ON CONFLICT DO NOTHING`).
  *
- * What a row is keyed by: `as_of` is the last millisecond of the window's last day, so the registry's day cut is that day; a
- * settlement metric is keyed by its period (`period:<code>`) and by the period's `closed_at`, whatever window found it. An
- * instant metric (payables) reads the current state: a run long after `as_of` marks the row `quality.approximate`.
+ * `as_of` follows the design (WP16-02 section 2): a daily snapshot is stamped 00:00 Vietnam time of the NEXT day and every window
+ * is half open [from, to). A settlement metric is keyed by its period (`period:<code>`) and, in its first row, by the period's
+ * `closed_at`. When a later run finds other figures for it (a line was paid), it adds a row with `as_of` = that run's read time that
+ * names the row it supersedes; while a line is still unpaid the figure is marked `quality.provisional`.
  *
- * A reading that is not `ok` but is a real absence (`missing`) is stored with a null value and `insufficient_evidence`, never 0.
- * A reading that failed (`error`) is NOT stored: the key would then be taken for good and a retry could not replace it.
+ * What is not stored, and why: an `error` reading (the key would be taken for good, so no retry could replace it); an instant figure
+ * (payables) more than a day after its `as_of`, because it reads the current state (`too_late`); `period_closed_on_time_rate` before
+ * its last deadline, because it is final only then (`not_due`), and it is read as of that deadline so the value never depends on when
+ * the job ran. `missing` and `na` are stored with a null value: never 0.
+ * Same key, other figures, and not a settlement metric: nothing is written and the pair of hashes is returned in `changed`.
  */
 export class RecordMetricObservationsUseCase {
   constructor(
@@ -56,76 +74,128 @@ export class RecordMetricObservationsUseCase {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /** The manager's route: one closed window of Vietnam days. */
   async execute(caller: MetricCaller, window: MetricPeriod, provenance: DataProvenance, publishedBy: string): Promise<RecordResult | null> {
-    if (!isMetricShadowEnabled()) return null
-    if (caller.role !== 'manager') throw new ForbiddenError('Chỉ quản lý được ghi quan sát chỉ số.', 'METRIC_FORBIDDEN')
-    if (!isDataProvenance(provenance)) throw new ValidationError('Cần nêu dữ liệu là thật, tổng hợp hay chưa đủ bằng chứng.', 'METRIC_PROVENANCE_REQUIRED')
+    if (!this.allowed(caller, provenance)) return null
     if (!isRealDay(window.from) || !isRealDay(window.to) || window.from > window.to) throw new ValidationError('Cần một khoảng ngày hợp lệ (từ ngày không sau đến ngày).', 'METRIC_PERIOD_REQUIRED')
+    if ((vnDayStart(window.to).getTime() - vnDayStart(window.from).getTime()) / DAY_MS >= MAX_WINDOW_DAYS) throw new ValidationError(`Khoảng ngày tối đa là ${MAX_WINDOW_DAYS} ngày.`, 'METRIC_WINDOW_TOO_LONG')
     const now = this.now()
     if (window.to >= vnDayOf(now)) throw new ValidationError('Chỉ ghi cho khoảng ngày đã khép: ngày cuối phải trước hôm nay.', 'METRIC_WINDOW_NOT_CLOSED')
+    const periods = (await this.source.periodsEnding(caller.htxProfileId, window.from, window.to)).filter(isClosed)
+    const jobs = [...this.windowJobs(caller, window), ...this.periodJobs(caller, periods), ...this.onTimeJobs(caller, window)]
+    return this.run(caller, window, jobs, provenance, publishedBy, now)
+  }
 
-    const asOf = endOfVnDay(window.to)
-    const result: RecordResult = { window, as_of: asOf.toISOString(), inserted: 0, existing: 0, not_stored: [] }
-    for (const job of await this.plan(caller, window, asOf)) {
+  /**
+   * The scheduler's daily run, for the cooperative of the agent token: yesterday's window figures, the settlement figures of the
+   * periods closed in the last 90 days (a new closing, or a line paid since the last run), and the on-time rate of the periods
+   * whose last deadline has just passed (the periods that ended four days ago).
+   */
+  async executeDaily(caller: MetricCaller, provenance: DataProvenance, publishedBy: string): Promise<RecordResult | null> {
+    if (!this.allowed(caller, provenance)) return null
+    const now = this.now()
+    const today = vnDayStart(vnDayOf(now))
+    const yesterday = vnDayOf(new Date(today.getTime() - 1))
+    const dueDay = vnDayOf(new Date(today.getTime() - 4 * DAY_MS))
+    const window = { from: yesterday, to: yesterday }
+    const closed = (await this.source.periodsClosedSince(caller.htxProfileId, new Date(now.getTime() - REVISIT_CLOSED_DAYS * DAY_MS))).filter(isClosed)
+    const jobs = [...this.windowJobs(caller, window), ...this.periodJobs(caller, closed), ...this.onTimeJobs(caller, { from: dueDay, to: dueDay })]
+    return this.run(caller, window, jobs, provenance, publishedBy, now)
+  }
+
+  private allowed(caller: MetricCaller, provenance: DataProvenance): boolean {
+    if (!isMetricShadowEnabled()) return false
+    if (caller.role !== 'manager') throw new ForbiddenError('Chỉ quản lý được ghi quan sát chỉ số.', 'METRIC_FORBIDDEN')
+    if (!isDataProvenance(provenance)) throw new ValidationError('Cần nêu dữ liệu là thật, tổng hợp hay chưa đủ bằng chứng.', 'METRIC_PROVENANCE_REQUIRED')
+    return true
+  }
+
+  private active(caller: MetricCaller) {
+    return METRIC_CATALOG.filter((m) => m.status === 'active' && m.roles.includes(caller.role))
+  }
+
+  /** The figures of a window: [from, to) of days, the instants at its end, and the 28 days before its end. */
+  private windowJobs(caller: MetricCaller, window: MetricPeriod): Job[] {
+    const from = vnDayStart(window.from)
+    const asOf = new Date(vnDayStart(window.to).getTime() + DAY_MS)
+    return this.active(caller).flatMap((entry): Job[] => {
+      if (entry.id === ON_TIME_ID) return []
+      const base = { entry, scope: 'htx', readAsOf: asOf, rowAsOf: asOf, supersedable: false }
+      switch (entry.window) {
+        case 'window': return [{ ...base, period: window, rowFrom: from, rowTo: asOf }]
+        case 'instant': return [{ ...base, period: null, rowFrom: asOf, rowTo: asOf }]
+        case 'rolling_28d': return [{ ...base, period: null, rowFrom: new Date(asOf.getTime() - 28 * DAY_MS), rowTo: asOf }]
+        default: return []
+      }
+    })
+  }
+
+  private periodJobs(caller: MetricCaller, periods: PeriodClosing[]): Job[] {
+    return periods.flatMap((p) => this.active(caller).filter((e) => e.window === 'period').map((entry): Job => ({
+      entry, scope: `period:${p.code}`, period: null, readAsOf: p.closed_at!, rowFrom: p.closed_at!, rowTo: p.closed_at!, rowAsOf: p.closed_at!, supersedable: true,
+    })))
+  }
+
+  /** Final only after the last deadline (the end of the window's last day plus K days); read as of that instant. */
+  private onTimeJobs(caller: MetricCaller, window: MetricPeriod): Job[] {
+    const entry = this.active(caller).find((e) => e.id === ON_TIME_ID)
+    if (!entry) return []
+    const deadline = new Date(vnDayStart(window.to).getTime() + (1 + ON_TIME_CLOSE_DAYS) * DAY_MS)
+    return [{ entry, scope: 'htx', period: window, readAsOf: deadline, rowFrom: vnDayStart(window.from), rowTo: new Date(vnDayStart(window.to).getTime() + DAY_MS), rowAsOf: deadline, supersedable: false, notBefore: deadline }]
+  }
+
+  private async run(caller: MetricCaller, window: MetricPeriod, jobs: Job[], provenance: DataProvenance, publishedBy: string, now: Date): Promise<RecordResult> {
+    const asOf = new Date(vnDayStart(window.to).getTime() + DAY_MS)
+    const result: RecordResult = { window, as_of: asOf.toISOString(), inserted: 0, existing: 0, superseded: [], changed: [], not_stored: [] }
+    const skip = (job: Job, reason: string) => result.not_stored.push({ metric_id: job.entry.id, scope: job.scope, reason })
+    for (const job of jobs) {
+      if (job.notBefore && now.getTime() < job.notBefore.getTime()) { skip(job, 'not_due'); continue }
+      if (job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > INSTANT_MAX_LAG_MS) { skip(job, 'too_late'); continue }
       let reading
       try {
         reading = await this.reader.read(caller, job.entry.id, job.entry.version, job.scope, job.period, job.readAsOf, provenance)
       } catch (error) {
         if (!(error instanceof DomainError)) throw error
-        result.not_stored.push({ metric_id: job.entry.id, scope: job.scope, reason: (error as { code?: string }).code ?? error.name })
+        skip(job, (error as { code?: string }).code ?? error.name)
         continue
       }
-      if (reading.state !== 'ok' && reading.state !== 'missing') {
+      if (reading.state === 'error') {
         logger.info('Metric reading not stored', { metric: job.entry.id, scope: job.scope, state: reading.state })
-        result.not_stored.push({ metric_id: job.entry.id, scope: job.scope, reason: reading.state })
+        skip(job, 'error')
         continue
       }
-      const late = job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > DAY_MS
-      const quality = { ...reading.quality, ...(late ? { approximate: true } : {}) }
+      const provisional = Number(reading.quality.censored ?? 0) > 0 || Number(reading.quality.unpaid_lines ?? 0) > 0
+      const quality = { ...reading.quality, ...(provisional ? { provisional: true } : {}) }
       // shortcut: the hash covers the figures read, not the ids of the source rows; upgrade when the snapshot must prove its inputs.
       const hash = createHash('sha256').update(JSON.stringify([reading.metric_id, reading.version, reading.scope, reading.value, reading.numerator, reading.denominator, reading.detail, quality])).digest('hex')
-      const added = await this.repository.appendIfAbsent({
-        htx_profile_id: caller.htxProfileId,
-        metric_id: reading.metric_id,
-        version: reading.version,
-        scope_key: reading.scope,
-        period_from: job.rowFrom,
-        period_to: job.rowTo,
-        as_of: job.rowAsOf,
-        published_by: publishedBy,
-        value: reading.value,
-        numerator: reading.numerator,
-        denominator: reading.denominator,
-        state: reading.state,
-        data_status: reading.data_status,
-        detail: reading.detail,
-        quality,
+      const row = {
+        htx_profile_id: caller.htxProfileId, metric_id: reading.metric_id, version: reading.version, scope_key: reading.scope,
+        period_from: job.rowFrom, period_to: job.rowTo, as_of: job.rowAsOf, published_by: publishedBy,
+        value: reading.value, numerator: reading.numerator, denominator: reading.denominator, state: reading.state, data_status: reading.data_status,
+        detail: reading.detail, quality,
         source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: now.toISOString() },
-        source_hash: hash,
-      })
-      if (added) result.inserted += 1
-      else result.existing += 1
+        source_hash: hash, supersedes_id: null as string | null,
+      }
+      const same = (stored: string) => {
+        if (stored === hash) { result.existing += 1; return }
+        result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: stored, new_hash: hash })
+        logger.warn('Metric key holds other figures: not written', { metric: row.metric_id, scope: row.scope_key, stored_hash: stored, new_hash: hash })
+      }
+      const newest = job.supersedable ? await this.repository.newestFor(caller.htxProfileId, row.metric_id, row.version, row.scope_key) : null
+      if (newest && newest.source_hash === hash) { result.existing += 1; continue }
+      if (newest) {
+        // The source changed after the first row: a new row as of this read names the one it replaces.
+        const added = await this.repository.append({ ...row, as_of: now, supersedes_id: newest.id })
+        if (added.added) result.superseded.push({ metric_id: row.metric_id, scope_key: row.scope_key, previous_id: newest.id })
+        else same(added.stored_hash)
+        continue
+      }
+      const added = await this.repository.append(row)
+      if (added.added) result.inserted += 1
+      else same(added.stored_hash)
     }
     return result
   }
-
-  private async plan(caller: MetricCaller, window: MetricPeriod, asOf: Date): Promise<Job[]> {
-    const from = vnDayStart(window.from)
-    const to = new Date(vnDayStart(window.to).getTime() + DAY_MS)
-    const active = METRIC_CATALOG.filter((m) => m.status === 'active' && m.roles.includes(caller.role))
-    // Only periods the cooperative closed with a closing time; a draft has no settlement figure to store.
-    const closed = (await this.source.periodsEnding(caller.htxProfileId, window.from, window.to)).flatMap((p) => (p.status === 'CLOSED' && p.closed_at ? [{ code: p.code, closedAt: p.closed_at }] : []))
-    return active.flatMap((entry): Job[] => {
-      switch (entry.window) {
-        case 'window':
-          return [{ entry, scope: 'htx', period: window, readAsOf: asOf, rowFrom: from, rowTo: to, rowAsOf: asOf }]
-        case 'instant':
-          return [{ entry, scope: 'htx', period: null, readAsOf: asOf, rowFrom: asOf, rowTo: asOf, rowAsOf: asOf }]
-        case 'rolling_28d':
-          return [{ entry, scope: 'htx', period: null, readAsOf: asOf, rowFrom: new Date(asOf.getTime() - 28 * DAY_MS), rowTo: asOf, rowAsOf: asOf }]
-        case 'period':
-          return closed.map((p) => ({ entry, scope: `period:${p.code}`, period: null, readAsOf: p.closedAt, rowFrom: p.closedAt, rowTo: p.closedAt, rowAsOf: p.closedAt }))
-      }
-    })
-  }
 }
+
+const isClosed = (p: PeriodClosing) => p.status === 'CLOSED' && p.closed_at !== null

@@ -7,18 +7,27 @@ import type { MetricObservationRepository, NewMetricObservation } from '@/domain
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
+import { logger } from '@/lib/logger'
 
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }))
 
 const big = (n: number) => BigInt(n)
-// 2026-11-29 12:00 in Vietnam; the window is the period P1, 2026-11-01 to 2026-11-15, closed on 2026-11-16 10:00 VN.
+// The window is the period P1, 2026-11-01 to 2026-11-15, closed on 2026-11-16 10:00 VN. Its snapshot is stamped 2026-11-16 00:00 VN
+// (= 2026-11-15T17:00Z); its on-time deadline (K = 3) is 2026-11-19 00:00 VN (= 2026-11-18T17:00Z).
 const NOW = new Date('2026-11-29T05:00:00Z')
+const FRESH = new Date('2026-11-16T05:00:00Z')
 const WINDOW = { from: '2026-11-01', to: '2026-11-15' }
+const AS_OF = new Date('2026-11-15T17:00:00Z')
+const DEADLINE = new Date('2026-11-18T17:00:00Z')
 const CLOSED_AT = new Date('2026-11-16T03:00:00Z')
+const PAID_AT = new Date('2026-11-17T03:00:00Z')
+
+const line = (paid: Date | null, payable = 300000) => ({ leaf_net_kg: '10.0', payable_vnd: big(payable), paid_at: paid, voided_in_window: false, adjusted_after_close: false })
 
 function source(over: Partial<MetricSource> = {}): MetricSource & { reads: string[] } {
   const reads: string[] = []
   const seen = <T,>(name: string, value: T) => (...args: unknown[]) => { reads.push(`${name}:${args.length}`); return Promise.resolve(value) }
+  const closing = { code: 'P1', date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: CLOSED_AT }
   return {
     reads,
     leafBetween: seen('leafBetween', { net_kg: '79.4', amount_vnd: big(794000), tickets: 3 }),
@@ -26,29 +35,33 @@ function source(over: Partial<MetricSource> = {}): MetricSource & { reads: strin
     closedUnpaidVnd: seen('closedUnpaidVnd', big(1000000)),
     openPayableInputs: seen('openPayableInputs', { closedUnpaidVnd: big(1000000), households: [{ leafVnd: big(300000), advancesVnd: big(0), outstandingVnd: big(0) }] }),
     periodLines: seen('periodLines', { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-15', total_vnd: big(1800000), paid_vnd: big(800000) }),
-    periodFacts: seen('periodFacts', {
-      status: 'CLOSED' as const,
-      closed_at: CLOSED_AT,
-      lines: [
-        { leaf_net_kg: '10.0', payable_vnd: big(500000), paid_at: new Date('2026-11-17T03:00:00Z'), voided_in_window: false, adjusted_after_close: false },
-        { leaf_net_kg: '10.0', payable_vnd: big(300000), paid_at: null, voided_in_window: false, adjusted_after_close: false },
-      ],
-    }),
-    periodsEnding: seen('periodsEnding', [{ code: 'P1', date_to: '2026-11-15', status: 'CLOSED' as const, closed_at: CLOSED_AT }]),
+    periodFacts: seen('periodFacts', { status: 'CLOSED' as const, closed_at: CLOSED_AT, lines: [line(PAID_AT, 500000), line(null)] }),
+    periodsEnding: seen('periodsEnding', [closing]),
+    periodsClosedSince: seen('periodsClosedSince', [closing]),
+    agentEnabled: seen('agentEnabled', true),
     humanDecisions: seen('humanDecisions', { decided: 6, approved: 4 }),
     ...over,
   }
 }
 
-/** The unique key of the table, so a second run of the same figures adds nothing, as `ON CONFLICT DO NOTHING` does. */
+type Stored = NewMetricObservation & { id: string }
+
+/** The table as the writer sees it: the unique key refuses a second row, and `newestFor` skips a row another one supersedes. */
 function memoryRepository() {
-  const rows = new Map<string, NewMetricObservation>()
+  const rows: Stored[] = []
+  const keyOf = (r: NewMetricObservation) => [r.htx_profile_id, r.metric_id, r.version, r.scope_key, r.period_from.toISOString(), r.period_to.toISOString(), r.as_of.toISOString()].join('|')
   const repository: MetricObservationRepository = {
-    appendIfAbsent: async (row) => {
-      const key = [row.htx_profile_id, row.metric_id, row.version, row.scope_key, row.period_from.toISOString(), row.period_to.toISOString(), row.as_of.toISOString()].join('|')
-      if (rows.has(key)) return false
-      rows.set(key, row)
-      return true
+    append: async (row) => {
+      const same = rows.find((r) => keyOf(r) === keyOf(row))
+      if (same) return { added: false, stored_hash: same.source_hash }
+      const id = `row-${rows.length + 1}`
+      rows.push({ ...row, id })
+      return { added: true, id }
+    },
+    newestFor: async (htx, metric, version, scope) => {
+      const mine = rows.filter((r) => r.htx_profile_id === htx && r.metric_id === metric && r.version === version && r.scope_key === scope && !rows.some((s) => s.supersedes_id === r.id))
+      mine.sort((a, b) => b.as_of.getTime() - a.as_of.getTime())
+      return mine[0] ? { id: mine[0].id, source_hash: mine[0].source_hash } : null
     },
     forPeriod: async () => [],
   }
@@ -57,108 +70,199 @@ function memoryRepository() {
 
 const caller = (role: MetricRole = 'manager', htxProfileId = 'htx-1') => ({ htxProfileId, role })
 const before = process.env.DXOS_METRIC_SHADOW
+const find = (rows: Stored[], id: string, scope?: string) => rows.filter((r) => r.metric_id === id && (scope === undefined || r.scope_key === scope))
 
 describe('RecordMetricObservationsUseCase', () => {
   const build = (over: Partial<MetricSource> = {}, now = NOW) => {
+    const clock = { now }
     const src = source(over)
     const store = memoryRepository()
-    return { src, ...store, useCase: new RecordMetricObservationsUseCase(new MetricReader(src), src, store.repository, () => now) }
+    return { src, clock, ...store, useCase: new RecordMetricObservationsUseCase(new MetricReader(src), src, store.repository, () => clock.now) }
   }
-  beforeEach(() => { process.env.DXOS_METRIC_SHADOW = '1' })
+  beforeEach(() => { process.env.DXOS_METRIC_SHADOW = '1'; jest.clearAllMocks() })
   afterEach(() => { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before })
 
   it('does nothing while the shadow flag is off: no read, no row', async () => {
     delete process.env.DXOS_METRIC_SHADOW
     const { useCase, src, rows } = build()
     expect(await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toBeNull()
+    expect(await useCase.executeDaily(caller(), 'synthetic', 'scheduler')).toBeNull()
     expect(src.reads).toEqual([])
-    expect(rows.size).toBe(0)
+    expect(rows).toHaveLength(0)
   })
 
-  it('appends one row per active figure: the window ones, the two instants, the 28-day one and the three of the closed period', async () => {
-    const { useCase, rows } = build()
+  it('appends one row per figure the day after the window: the window ones, the two instants, the 28-day one and the four of the closed period; the rate is not due yet', async () => {
+    const { useCase, rows } = build({}, FRESH)
     const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(result).toMatchObject({ inserted: 10, existing: 0, window: WINDOW, as_of: '2026-11-15T16:59:59.999Z' })
-    // The north star has no external ledger count: nothing to store, and it is said so rather than silently dropped.
-    expect(result!.not_stored).toEqual([{ metric_id: 'northstar.settlement_line_ok_rate', scope: 'period:P1', reason: 'na' }])
-    expect(Array.from(rows.values()).map((r) => `${r.metric_id}@${r.version} ${r.scope_key}`).sort()).toEqual([
-      'ai.proposal_approval_rate@1 htx', 'leaf.amount_vnd@1 htx', 'leaf.net_kg@1 htx', 'payable.closed_unpaid_vnd@1 htx', 'payable.open_total_vnd@1 htx',
-      'period_closed_on_time_rate@1 htx', 'settlement.close_to_paid_hours@1 period:P1', 'settlement.line_first_pass_rate@1 period:P1', 'settlement.period_total_vnd@1 period:P1', 'ticket.void_rate@1 htx',
+    // as_of is 00:00 Vietnam time of the day after the window; every window is half open [from, to).
+    expect(result).toMatchObject({ inserted: 10, existing: 0, superseded: [], changed: [], window: WINDOW, as_of: AS_OF.toISOString() })
+    expect(result!.not_stored).toEqual([{ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' }])
+    expect(rows.map((r) => `${r.metric_id}@${r.version} ${r.scope_key}`).sort()).toEqual([
+      'ai.proposal_approval_rate@1 htx', 'leaf.amount_vnd@1 htx', 'leaf.net_kg@1 htx', 'northstar.settlement_line_ok_rate@1 period:P1', 'payable.closed_unpaid_vnd@1 htx', 'payable.open_total_vnd@1 htx',
+      'settlement.close_to_paid_hours@1 period:P1', 'settlement.line_first_pass_rate@1 period:P1', 'settlement.period_total_vnd@1 period:P1', 'ticket.void_rate@1 htx',
     ])
-    // Never a deprecated formula.
-    expect(Array.from(rows.values()).some((r) => r.metric_id.endsWith('_legacy'))).toBe(false)
+    expect(rows.some((r) => r.metric_id.endsWith('_legacy'))).toBe(false)
+    // The north star has no external ledger count: it is stored as na with no value, never as 0.
+    expect(find(rows, 'northstar.settlement_line_ok_rate')[0]).toMatchObject({ state: 'na', value: null, numerator: null, denominator: null })
   })
 
-  it('stores every mandatory field: value, unit through the definition, window, method version, source, data status and provenance', async () => {
-    const { useCase, rows } = build()
+  it('stores every mandatory field: value, window, method version, source, data status and provenance', async () => {
+    const { useCase, rows } = build({}, FRESH)
     await useCase.execute(caller(), WINDOW, 'real', 'manager:u1')
-    const kg = Array.from(rows.values()).find((r) => r.metric_id === 'leaf.net_kg')!
-    expect(kg).toMatchObject({
-      htx_profile_id: 'htx-1', version: 1, scope_key: 'htx', value: '79.4', state: 'ok', data_status: 'real', published_by: 'manager:u1',
-      period_from: new Date('2026-10-31T17:00:00Z'), period_to: new Date('2026-11-15T17:00:00Z'), as_of: new Date('2026-11-15T16:59:59.999Z'),
-      source_ref: { reader: 'MetricReader', formula_ref: 'leaf.net_kg@1', read_at: NOW.toISOString() },
+    expect(find(rows, 'leaf.net_kg')[0]).toMatchObject({
+      htx_profile_id: 'htx-1', version: 1, scope_key: 'htx', value: '79.4', state: 'ok', data_status: 'real', published_by: 'manager:u1', supersedes_id: null,
+      period_from: new Date('2026-10-31T17:00:00Z'), period_to: AS_OF, as_of: AS_OF,
+      source_ref: { reader: 'MetricReader', formula_ref: 'leaf.net_kg@1', read_at: FRESH.toISOString() },
     })
-    expect(kg.source_hash).toMatch(/^[0-9a-f]{64}$/)
-    const rate = Array.from(rows.values()).find((r) => r.metric_id === 'ticket.void_rate')!
-    expect(rate).toMatchObject({ value: '0.1429', numerator: '1', denominator: '7' })
-    // A settlement figure is keyed by its period and closing, whatever window found it.
-    const paid = Array.from(rows.values()).find((r) => r.metric_id === 'settlement.close_to_paid_hours')!
-    expect(paid).toMatchObject({ scope_key: 'period:P1', as_of: CLOSED_AT, value: '24.0' })
+    expect(find(rows, 'leaf.net_kg')[0].source_hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(find(rows, 'ticket.void_rate')[0]).toMatchObject({ value: '0.1429', numerator: '1', denominator: '7' })
+    // A settlement figure is keyed by its period; its first row is stamped with the closing instant.
+    expect(find(rows, 'settlement.close_to_paid_hours')[0]).toMatchObject({ scope_key: 'period:P1', as_of: CLOSED_AT, value: '24.0' })
   })
 
   it('is idempotent: a second run adds nothing and leaves the first rows as they were', async () => {
-    const { useCase, rows } = build()
+    const { useCase, rows } = build({}, FRESH)
     await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    const first = JSON.stringify(Array.from(rows.values()))
+    const first = JSON.stringify(rows)
     const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u2')
-    expect(again).toMatchObject({ inserted: 0, existing: 10 })
-    expect(rows.size).toBe(10)
-    expect(JSON.stringify(Array.from(rows.values()))).toBe(first)
+    expect(again).toMatchObject({ inserted: 0, existing: 10, superseded: [], changed: [] })
+    expect(rows).toHaveLength(10)
+    expect(JSON.stringify(rows)).toBe(first)
   })
 
-  it('stores a reading with no data as insufficient evidence with a null value, never 0', async () => {
-    const { useCase, rows } = build({ ticketCounts: async () => ({ voided: 0, total: 0 }), humanDecisions: async () => ({ decided: 0, approved: 0 }) })
+  it('stores a reading with no data as insufficient evidence with a null value, never 0; no agent enabled is na, not missing', async () => {
+    const { useCase, rows } = build({ ticketCounts: async () => ({ voided: 0, total: 0 }), humanDecisions: async () => ({ decided: 0, approved: 0 }) }, FRESH)
     await useCase.execute(caller(), WINDOW, 'real', 'manager:u1')
     for (const id of ['ticket.void_rate', 'ai.proposal_approval_rate']) {
-      const row = Array.from(rows.values()).find((r) => r.metric_id === id)!
-      expect(row).toMatchObject({ state: 'missing', value: null, numerator: null, denominator: null, data_status: 'insufficient_evidence' })
+      expect(find(rows, id)[0]).toMatchObject({ state: 'missing', value: null, numerator: null, denominator: null, data_status: 'insufficient_evidence' })
     }
+    const off = build({ agentEnabled: async () => false }, FRESH)
+    await off.useCase.execute(caller(), WINDOW, 'real', 'manager:u1')
+    expect(find(off.rows, 'ai.proposal_approval_rate')[0]).toMatchObject({ state: 'na', value: null })
   })
 
   it('does not store a failed reading, so that a later run can store it; the others are stored', async () => {
     let broken = true
-    const { useCase, rows } = build({ leafBetween: async () => { if (broken) throw new Error('db down'); return { net_kg: '1.0', amount_vnd: big(10), tickets: 1 } } })
+    const { useCase, rows } = build({ leafBetween: async () => { if (broken) throw new Error('db down'); return { net_kg: '1.0', amount_vnd: big(10), tickets: 1 } } }, FRESH)
     const first = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(first!.not_stored.filter((n) => n.reason === 'error').map((n) => n.metric_id).sort()).toEqual(['leaf.amount_vnd', 'leaf.net_kg'])
-    expect(Array.from(rows.values()).some((r) => r.metric_id.startsWith('leaf.'))).toBe(false)
-    expect(rows.size).toBe(8)
+    expect(rows.some((r) => r.metric_id.startsWith('leaf.'))).toBe(false)
+    expect(rows).toHaveLength(8)
     broken = false
     const second = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(second).toMatchObject({ inserted: 2, existing: 8 })
   })
 
-  it('stores nothing for a settlement metric when no closed period ends in the window, and a draft period is not stored', async () => {
-    const none = build({ periodsEnding: async () => [] })
-    expect(await none.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toMatchObject({ inserted: 7, not_stored: [] })
+  it('stores nothing of a settlement metric when no closed period ends in the window, and not a draft period', async () => {
+    const none = build({ periodsEnding: async () => [] }, FRESH)
+    expect(await none.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toMatchObject({ inserted: 6 })
     const draft = build({ periodsEnding: async () => [{ code: 'P2', date_to: '2026-11-15', status: 'DRAFT', closed_at: null }] })
     const result = await draft.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(Array.from(draft.rows.values()).some((r) => r.scope_key.startsWith('period:'))).toBe(false)
-    // As of the end of the window (2026-11-15) the draft is not due yet (its deadline is 2026-11-18 17:00 UTC), so it is not late and the rate is missing, not 0.
-    expect(result!.inserted).toBe(7)
-    expect(Array.from(draft.rows.values()).find((r) => r.metric_id === 'period_closed_on_time_rate')).toMatchObject({ state: 'missing', value: null })
+    expect(draft.rows.some((r) => r.scope_key.startsWith('period:'))).toBe(false)
+    // Read on 2026-11-29 the draft is past its deadline: late, so 0 of 1, and the two instants are too late to store.
+    expect(result!.inserted).toBe(5)
+    expect(find(draft.rows, 'period_closed_on_time_rate')[0]).toMatchObject({ state: 'ok', value: '0.0000', numerator: '0', denominator: '1', as_of: DEADLINE })
   })
 
-  it('marks an instant figure read long after its day as approximate, and not one read the day after', async () => {
+  it('does not store an instant figure read more than a day after its as_of: too_late, and it is not read', async () => {
     const late = build()
-    await late.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(Array.from(late.rows.values()).find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).toMatchObject({ approximate: true })
-    expect(Array.from(late.rows.values()).find((r) => r.metric_id === 'leaf.net_kg')!.quality).not.toHaveProperty('approximate')
-    const fresh = build({}, new Date('2026-11-16T05:00:00Z'))
+    const result = await late.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(result!.not_stored).toEqual(expect.arrayContaining([
+      { metric_id: 'payable.closed_unpaid_vnd', scope: 'htx', reason: 'too_late' },
+      { metric_id: 'payable.open_total_vnd', scope: 'htx', reason: 'too_late' },
+    ]))
+    expect(find(late.rows, 'payable.closed_unpaid_vnd')).toHaveLength(0)
+    expect(find(late.rows, 'payable.open_total_vnd')).toHaveLength(0)
+    expect(late.src.reads.some((r) => r.startsWith('closedUnpaidVnd') || r.startsWith('openPayableInputs'))).toBe(false)
+    // The window figures are read from rows that do not move, so they are still stored.
+    expect(find(late.rows, 'leaf.net_kg')).toHaveLength(1)
+    const fresh = build({}, FRESH)
     await fresh.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(Array.from(fresh.rows.values()).find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).not.toHaveProperty('approximate')
+    expect(find(fresh.rows, 'payable.open_total_vnd')).toHaveLength(1)
+    expect(find(fresh.rows, 'payable.closed_unpaid_vnd')).toHaveLength(1)
   })
 
-  it('refuses every role but the manager, an open or invalid window, and a missing provenance, before any read', async () => {
+  it('stores period_closed_on_time_rate only from the last deadline on, read as of that instant: one millisecond before it is not_due', async () => {
+    const early = build({}, new Date(DEADLINE.getTime() - 1))
+    const refused = await early.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(refused!.not_stored).toContainEqual({ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' })
+    expect(find(early.rows, 'period_closed_on_time_rate')).toHaveLength(0)
+    const due = build({}, DEADLINE)
+    await due.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(find(due.rows, 'period_closed_on_time_rate')[0]).toMatchObject({
+      value: '1.0000', as_of: DEADLINE, period_from: new Date('2026-10-31T17:00:00Z'), period_to: AS_OF,
+    })
+  })
+
+  it('scenario A: a draft that closes late after the first run changes nothing already stored, and raises no incident', async () => {
+    const draft = [{ code: 'P2', date_to: '2026-11-15', status: 'DRAFT' as const, closed_at: null }]
+    const { useCase, src, rows } = build({ periodsEnding: async () => draft }, new Date(DEADLINE.getTime() + 60_000))
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const first = find(rows, 'period_closed_on_time_rate')
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ value: '0.0000', as_of: DEADLINE })
+    // The period is closed two days past the deadline; the rate as of the deadline is the same, so its hash is too.
+    src.periodsEnding = async () => [{ code: 'P2', date_to: '2026-11-15', status: 'CLOSED', closed_at: new Date('2026-11-20T03:00:00Z') }]
+    const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(again!.changed).toEqual([])
+    expect(find(rows, 'period_closed_on_time_rate')).toHaveLength(1)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('scenario B: a line paid after the first run adds a superseding row, and the first row stays as it was', async () => {
+    const { useCase, src, clock, rows } = build({}, FRESH)
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const first = find(rows, 'settlement.close_to_paid_hours', 'period:P1')
+    expect(first).toHaveLength(1)
+    // One line is still unpaid, so the figure is provisional.
+    expect(first[0].quality).toMatchObject({ provisional: true })
+    const firstSnapshot = JSON.stringify(first[0])
+    src.periodFacts = async () => ({ status: 'CLOSED', closed_at: CLOSED_AT, lines: [line(PAID_AT, 500000), line(new Date('2026-11-18T03:00:00Z'))] })
+    clock.now = new Date('2026-11-19T05:00:00Z')
+    const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const paid = find(rows, 'settlement.close_to_paid_hours', 'period:P1')
+    expect(paid).toHaveLength(2)
+    expect(JSON.stringify(paid[0])).toBe(firstSnapshot)
+    expect(paid[1]).toMatchObject({ supersedes_id: first[0].id, as_of: clock.now, published_by: 'manager:u1', value: '36.0' })
+    expect(paid[1].quality).not.toHaveProperty('provisional')
+    expect(again!.superseded).toContainEqual({ metric_id: 'settlement.close_to_paid_hours', scope_key: 'period:P1', previous_id: first[0].id })
+    // The only first row of this run is the rate, whose deadline has passed by then.
+    expect(again!.inserted).toBe(1)
+    // A third run with the same sources adds nothing: the newest row has the same figures.
+    const third = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(third!.superseded).toEqual([])
+    expect(find(rows, 'settlement.close_to_paid_hours', 'period:P1')).toHaveLength(2)
+  })
+
+  it('incident: the same key with other figures that no supersession explains is not written, and is listed with both hashes and warned', async () => {
+    const { useCase, src, rows } = build({}, FRESH)
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    const stored = find(rows, 'leaf.net_kg')[0]
+    src.leafBetween = async () => ({ net_kg: '80.0', amount_vnd: big(794000), tickets: 3 })
+    const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    expect(again!.changed).toEqual([{ metric_id: 'leaf.net_kg', scope_key: 'htx', stored_hash: stored.source_hash, new_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }])
+    expect(again!.changed[0].new_hash).not.toBe(stored.source_hash)
+    expect(find(rows, 'leaf.net_kg')).toHaveLength(1)
+    expect(rows).toHaveLength(10)
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ metric: 'leaf.net_kg' }))
+  })
+
+  it('the daily run: yesterday, the periods closed lately, the rate whose deadline just passed; stamped as the scheduler', async () => {
+    // 2026-12-01 00:20 Vietnam time: yesterday is 2026-11-30, and the period that ended on 2026-11-27 has its deadline at 00:00 today.
+    const { useCase, rows } = build({}, new Date('2026-11-30T17:20:00Z'))
+    const result = await useCase.executeDaily(caller(), 'synthetic', 'scheduler')
+    expect(result).toMatchObject({ window: { from: '2026-11-30', to: '2026-11-30' }, as_of: '2026-11-30T17:00:00.000Z', changed: [] })
+    expect(new Set(rows.map((r) => r.published_by))).toEqual(new Set(['scheduler']))
+    expect(find(rows, 'leaf.net_kg')[0]).toMatchObject({ as_of: new Date('2026-11-30T17:00:00Z'), period_from: new Date('2026-11-29T17:00:00Z') })
+    expect(find(rows, 'settlement.close_to_paid_hours', 'period:P1')).toHaveLength(1)
+    expect(find(rows, 'payable.open_total_vnd')).toHaveLength(1)
+    expect(find(rows, 'period_closed_on_time_rate')[0]).toMatchObject({ as_of: new Date('2026-11-30T17:00:00Z'), period_to: new Date('2026-11-27T17:00:00Z') })
+    // A second run adds nothing.
+    expect(await useCase.executeDaily(caller(), 'synthetic', 'scheduler')).toMatchObject({ inserted: 0, superseded: [], changed: [] })
+    await expect(useCase.executeDaily(caller('accountant'), 'synthetic', 'scheduler')).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  it('refuses every role but the manager, an open, invalid or too long window, and a missing provenance, before any read', async () => {
     const { useCase, src, rows } = build()
     for (const role of ['accountant', 'officer', 'admin', undefined, ''] as unknown as MetricRole[]) {
       await expect(useCase.execute({ htxProfileId: 'htx-1', role }, WINDOW, 'synthetic', 'manager:u1')).rejects.toBeInstanceOf(ForbiddenError)
@@ -167,11 +271,13 @@ describe('RecordMetricObservationsUseCase', () => {
     await expect(useCase.execute(caller(), { from: '2026-11-01', to: '2026-12-30' }, 'synthetic', 'm')).rejects.toMatchObject({ code: 'METRIC_WINDOW_NOT_CLOSED' })
     await expect(useCase.execute(caller(), { from: '2026-11-20', to: '2026-11-10' }, 'synthetic', 'm')).rejects.toMatchObject({ code: 'METRIC_PERIOD_REQUIRED' })
     await expect(useCase.execute(caller(), { from: '2026-02-31', to: '2026-03-01' }, 'synthetic', 'm')).rejects.toBeInstanceOf(ValidationError)
+    // 400 days (counting both ends) is the longest span; 401 is refused.
+    await expect(useCase.execute(caller(), { from: '2025-10-06', to: '2026-11-10' }, 'synthetic', 'm')).rejects.toMatchObject({ code: 'METRIC_WINDOW_TOO_LONG' })
     for (const provenance of [undefined, '', 'official'] as never[]) {
       await expect(useCase.execute(caller(), WINDOW, provenance, 'm')).rejects.toMatchObject({ code: 'METRIC_PROVENANCE_REQUIRED' })
     }
     expect(src.reads).toEqual([])
-    expect(rows.size).toBe(0)
+    expect(rows).toHaveLength(0)
     // Yesterday is closed; today is not.
     await expect(useCase.execute(caller(), { from: '2026-11-28', to: '2026-11-28' }, 'synthetic', 'm')).resolves.not.toBeNull()
   })
@@ -179,6 +285,6 @@ describe('RecordMetricObservationsUseCase', () => {
   it('writes only for the cooperative of the caller', async () => {
     const { useCase, rows } = build()
     await useCase.execute(caller('manager', 'htx-9'), WINDOW, 'synthetic', 'manager:u1')
-    expect(new Set(Array.from(rows.values()).map((r) => r.htx_profile_id))).toEqual(new Set(['htx-9']))
+    expect(new Set(rows.map((r) => r.htx_profile_id))).toEqual(new Set(['htx-9']))
   })
 })

@@ -26,7 +26,11 @@ export interface MetricSource {
   periodFacts(htxProfileId: string, code: string): Promise<PeriodFacts | null>
   /** The periods of this HTX whose last day is in [from, to] (`YYYY-MM-DD`), oldest first. */
   periodsEnding(htxProfileId: string, from: string, to: string): Promise<PeriodClosing[]>
-  /** Proposals a person decided in [from, to], and how many of them were not rejected; autopilot and the human-request kinds are not counted. */
+  /** The CLOSED periods of this HTX closed at or after `since`, oldest first: the ones whose settlement figures may still change (a line paid). */
+  periodsClosedSince(htxProfileId: string, since: Date): Promise<PeriodClosing[]>
+  /** Whether any agent of this cooperative is switched on: with none, the approval rate does not apply (`na`). */
+  agentEnabled(htxProfileId: string): Promise<boolean>
+  /** Proposals a person decided in [from, to) (the end is not included), and how many of them were not rejected; autopilot and the human-request kinds are not counted. */
   humanDecisions(htxProfileId: string, from: Date, to: Date): Promise<{ decided: number; approved: number }>
 }
 

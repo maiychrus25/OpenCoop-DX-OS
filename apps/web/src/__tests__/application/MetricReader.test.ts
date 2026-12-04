@@ -30,6 +30,8 @@ function fakeSource(over: Partial<MetricSource> = {}): MetricSource & { calls: s
     periodLines: note('periodLines', { period_id: 'p-1', status: 'CLOSED' as const, date_from: '2026-11-01', date_to: '2026-11-10', total_vnd: big(1800000), paid_vnd: big(800000) }),
     periodFacts: note('periodFacts', { status: 'CLOSED' as const, closed_at: new Date('2026-11-16T03:00:00Z'), lines: [] as PeriodFacts['lines'] }),
     periodsEnding: note('periodsEnding', [] as PeriodClosing[]),
+    periodsClosedSince: note('periodsClosedSince', [] as PeriodClosing[]),
+    agentEnabled: note('agentEnabled', true),
     humanDecisions: note('humanDecisions', { decided: 6, approved: 4 }),
     ...over,
   }
@@ -119,6 +121,8 @@ describe('MetricReader', () => {
       expect(source.calls.find((c) => c.startsWith('humanDecisions'))).toBe('humanDecisions:["htx-1","2026-11-01T17:00:00.000Z","2026-11-29T17:00:00.000Z"]')
       expect(await read(fakeSource({ humanDecisions: async () => ({ decided: 0, approved: 0 }) }), 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence' })
       expect(await read(fakeSource({ humanDecisions: async () => ({ decided: 3, approved: 0 }) }), 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'ok', value: '0.0000' })
+      // A cooperative with no agent switched on has no approval rate to show: not applicable, which is not the same as missing.
+      expect(await read(fakeSource({ agentEnabled: async () => false }), 'manager', 'ai.proposal_approval_rate', 'htx')).toMatchObject({ state: 'na', value: null })
       await expect(read(source, 'manager', 'ai.proposal_approval_rate', 'agent:journal/label:daily')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
     })
 
@@ -158,7 +162,7 @@ describe('MetricReader', () => {
     // closed 1.000.000; H-a: 300.000 - 100.000 debt = 200.000; H-b: 20.000 - 70.000 = -50.000 lifted to 0.
     expect(r).toMatchObject({ state: 'ok', value: '1200000', quality: { households: 2 } })
     expect(r.detail).toEqual({ closed_unpaid: '1000000', open_leaf: '320000', open_advances: '-70000', carried_balance: '-100000', floor_adjustment: '50000' })
-    expect(source.calls).toEqual(['openPayableInputs:["htx-1","2026-11-30"]']) // one call: the closed lines and the open slips come from one snapshot
+    expect(source.calls).toEqual(['openPayableInputs:["htx-1","2026-11-29"]']) // as_of 2026-11-30 00:00 VN ends the day 2026-11-29 (half-open window); one call: the closed lines and the open slips come from one snapshot
   })
 
   it('reads the closed unpaid lines, and a closed period with its paid and unpaid share', async () => {

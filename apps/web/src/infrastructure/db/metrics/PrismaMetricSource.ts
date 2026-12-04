@@ -109,6 +109,22 @@ export class PrismaMetricSource implements MetricSource {
     return rows.map((r) => ({ code: r.code, date_to: dayString(r.date_to), status: r.status, closed_at: r.closed_at }))
   }
 
+  async periodsClosedSince(htxProfileId: string, since: Date): Promise<PeriodClosing[]> {
+    const rows = await prisma.settlementPeriod.findMany({
+      where: { htx_profile_id: htxProfileId, status: 'CLOSED', closed_at: { gte: since } },
+      orderBy: { closed_at: 'asc' },
+      select: { code: true, date_to: true, status: true, closed_at: true },
+    })
+    return rows.map((r) => ({ code: r.code, date_to: dayString(r.date_to), status: r.status, closed_at: r.closed_at }))
+  }
+
+  async agentEnabled(htxProfileId: string): Promise<boolean> {
+    const htx = await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } })
+    if (!htx) return false
+    const rows = await prisma.$queryRaw<{ enabled: boolean }[]>`SELECT EXISTS (SELECT 1 FROM platform.agent_settings WHERE htx_code = ${htx.htx_code} AND enabled) AS enabled`
+    return rows[0]?.enabled === true
+  }
+
   async humanDecisions(htxProfileId: string, from: Date, to: Date) {
     const htx = await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } })
     if (!htx) return { decided: 0, approved: 0 }
@@ -116,7 +132,7 @@ export class PrismaMetricSource implements MetricSource {
     const rows = await prisma.$queryRaw<{ decided: number; approved: number }[]>`
       SELECT count(*)::int AS decided, count(*) FILTER (WHERE status <> 'rejected')::int AS approved
       FROM platform.agent_proposals
-      WHERE htx_code = ${htx.htx_code} AND decided_at >= ${from} AND decided_at <= ${to}
+      WHERE htx_code = ${htx.htx_code} AND decided_at >= ${from} AND decided_at < ${to}
         AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
         AND decision_channel IS DISTINCT FROM 'autopilot'
         AND kind <> ALL(${humanRequestKinds()}::text[])`
