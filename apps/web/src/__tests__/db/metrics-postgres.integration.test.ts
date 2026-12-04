@@ -361,8 +361,8 @@ maybe('metric registry on a real Postgres', () => {
   describe('the observation writer, the readers of WP16-03 and the dual run on real tables', () => {
     // The period of the fixture ends 2026-11-10 and closed on 2026-11-20 (a late closing for K = 3); the window is exactly its days.
     const PERIOD_DAYS = { from: '2026-11-01', to: '2026-11-10' }
-    const publishedFor = (htx: string) => prisma.$queryRawUnsafe<{ metric_id: string; scope_key: string; state: string; value: string | null; data_status: string; htx_profile_id: string; numerator: string | null }[]>(
-      'SELECT metric_id, scope_key, state, value::text AS value, numerator::text AS numerator, data_status, htx_profile_id FROM core.metric_observations WHERE htx_profile_id = $1 AND period_to <= $2 ORDER BY metric_id, scope_key', htx, at('2026-11-20T00:00:01Z'))
+    const publishedFor = (htx: string) => prisma.$queryRawUnsafe<{ metric_id: string; scope_key: string; state: string; value: string | null; data_status: string; htx_profile_id: string; numerator: string | null; denominator: string | null }[]>(
+      'SELECT metric_id, scope_key, state, value::text AS value, numerator::text AS numerator, denominator::text AS denominator, data_status, htx_profile_id FROM core.metric_observations WHERE htx_profile_id = $1 AND period_to <= $2 ORDER BY metric_id, scope_key', htx, at('2026-11-20T00:00:01Z'))
     const writer = (now: Date = NOW) => {
       const { RecordMetricObservationsUseCase } = require('@/application/metrics/RecordMetricObservationsUseCase')
       const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
@@ -370,10 +370,17 @@ maybe('metric registry on a real Postgres', () => {
       const source = new PrismaMetricSource()
       return new RecordMetricObservationsUseCase(reader, source, new PrismaMetricObservationRepository(), () => now)
     }
+    // Safe when calls overlap (two writers in one Promise.all): the original value is saved by the first and restored by the last to finish.
+    let flagUsers = 0
+    let flagBefore: string | undefined
     const withFlag = async <T,>(work: () => Promise<T>) => {
-      const before = process.env.DXOS_METRIC_SHADOW
+      if (flagUsers === 0) flagBefore = process.env.DXOS_METRIC_SHADOW
+      flagUsers += 1
       process.env.DXOS_METRIC_SHADOW = '1'
-      try { return await work() } finally { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before }
+      try { return await work() } finally {
+        flagUsers -= 1
+        if (flagUsers === 0) { if (flagBefore === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = flagBefore }
+      }
     }
 
     beforeAll(async () => {
