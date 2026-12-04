@@ -46,7 +46,10 @@ function valueLine(figure: FigureView): string | null {
   if (value === null || !['ok', 'zero', 'stale'].includes(badge.quality_status)) return null
   const shown = formatFigureValue(figure, value)
   if (badge.quality_status !== 'zero') return shown
-  return `${shown} · Không có phát sinh${badge.coverage.rows !== null ? ` (${badge.coverage.rows} bản ghi)` : ''}`
+  const records = badge.coverage.rows !== null ? ` (${badge.coverage.rows} bản ghi)` : ''
+  // A rate of 0% over records is activity, so only the count is said; "nothing happened" is for a sum or a count of zero.
+  if (figure.unit === 'ratio') return `${shown}${records}`
+  return `${shown} · Không có phát sinh${records}`
 }
 
 /** The quality badge of one figure: its status with icon, its value when it has one, the count of its open issues, and the version, as-of time, coverage and provisional flag. */

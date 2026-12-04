@@ -20,13 +20,24 @@ export const AGGREGATION_LABEL: Record<string, string> = { sum: 'Cộng dồn', 
 /** Labels for the severities of a data quality item (`DqSeverity`). */
 export const SEVERITY_LABEL: Record<string, string> = { P0_BLOCKER: 'Chặn số (P0)', P1_WARN: 'Cảnh báo (P1)', P2_INFO: 'Thông tin (P2)' }
 
-/** A ratio as a percentage with one decimal, Vietnamese format: "0.935" → "93,5%". Rounded to one decimal before the division, so no float artefact shows. */
-const percent = (value: string) =>
-  `${(Math.round(Number(value) * 1000) / 10).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`
+/**
+ * A ratio as a percentage with one decimal, Vietnamese format: "0.935" → "93,5%", "0.9355" → "93,6%". The rounding is done on the decimal
+ * text (half up, no float), so a half is never lost. Null for a value that is not a plain decimal.
+ */
+function percent(value: string): string | null {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value)
+  if (!match) return null
+  const [, sign, whole, fraction = ''] = match
+  const digits = fraction.padEnd(4, '0')
+  // Tenths of a percent are the first three decimals of the ratio; the fourth decides the half.
+  const tenths = BigInt(whole + digits.slice(0, 3)) + (digits[3] >= '5' ? BigInt(1) : BigInt(0))
+  const ten = BigInt(10)
+  return `${sign && tenths > BigInt(0) ? '-' : ''}${tenths / ten},${tenths % ten}%`
+}
 
-/** The stored decimal text as the reader sees it, with its unit: a ratio as a percentage, VND grouped for Vietnam, the other units as stored. */
+/** The stored decimal text as the reader sees it, with its unit: a ratio as a percentage (or as stored when it is not a decimal), VND grouped for Vietnam, the other units as stored. */
 export function formatFigureValue(figure: FigureView, value: string): string {
-  if (figure.unit === 'ratio') return percent(value)
+  if (figure.unit === 'ratio') return percent(value) ?? `${value} ${UNIT_LABEL.ratio}`
   const shown = figure.unit === 'VND' && /^-?\d+$/.test(value) ? formatVnd(value) : value
   return `${shown} ${UNIT_LABEL[figure.unit]}`
 }

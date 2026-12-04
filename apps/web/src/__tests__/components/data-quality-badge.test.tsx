@@ -110,6 +110,28 @@ describe('DataQualityBadge', () => {
     expect(screen.getByText('93,5%')).toBeInTheDocument()
   })
 
+  it('a zero ratio with records shows its percentage and the count, not "Không có phát sinh"', () => {
+    render(<DataQualityBadge figure={figure({ value: '0', unit: 'ratio', metric_id: 'ticket.void_rate', badge: { quality_status: 'zero', level: 'good', version_label: 'ticket.void_rate@1' } })} />)
+    expect(screen.getByText('0,0% (4 bản ghi)')).toBeInTheDocument()
+    expect(screen.queryByText(/Không có phát sinh/)).toBeNull()
+  })
+
+  it('a zero VND figure keeps the no-activity sentence', () => {
+    render(<DataQualityBadge figure={figure({ value: '0', unit: 'VND', metric_id: 'leaf.amount_vnd', badge: { quality_status: 'zero', level: 'good' } })} />)
+    expect(screen.getByText('0 VND · Không có phát sinh (4 bản ghi)')).toBeInTheDocument()
+  })
+
+  it('a ratio is rounded half up on its decimal text: 0.9355 is 93,6%', () => {
+    render(<DataQualityBadge figure={figure({ value: '0.9355', unit: 'ratio', metric_id: 'ai.proposal_approval_rate', badge: { version_label: 'ai.proposal_approval_rate@1' } })} />)
+    expect(screen.getByText('93,6%')).toBeInTheDocument()
+  })
+
+  it('a ratio that is not a plain decimal is shown as stored, never as NaN', () => {
+    render(<DataQualityBadge figure={figure({ value: 'abc', unit: 'ratio', metric_id: 'ai.proposal_approval_rate', badge: { version_label: 'ai.proposal_approval_rate@1' } })} />)
+    expect(screen.getByText('abc tỷ lệ')).toBeInTheDocument()
+    expect(screen.queryByText(/NaN/)).toBeNull()
+  })
+
   it('a figure with open issues shows only their count, not the rule ids', () => {
     const issues = [
       { id: 'dq-1', rule_id: 'DQ-VAL-07', severity: 'P0_BLOCKER' },
