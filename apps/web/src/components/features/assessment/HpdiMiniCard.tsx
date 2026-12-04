@@ -21,8 +21,8 @@ const dateVi = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'As
 
 /** The HPDI-Mini card: a self-assessment region of its own, separate from the tea H-P-D-I card. Read-only; its buttons have no dialog yet. */
 export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
-  // The title comes from the view's labelVi; only the error and not-assessed states have no view to read it from.
-  const title = state?.latest?.labelVi ?? HPDI_MINI_SELF_ASSESSMENT_LABEL_VI
+  // The title comes from the view's labelVi; the constant is the fallback for the error and not-assessed states and for an empty label.
+  const title = state?.latest?.labelVi || HPDI_MINI_SELF_ASSESSMENT_LABEL_VI
   if (!state) {
     return (
       <div className={boardStyles.wide}>

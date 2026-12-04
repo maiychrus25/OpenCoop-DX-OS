@@ -8,6 +8,8 @@ import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 
 const TITLE = 'Mức HPDI-Mini (tự đánh giá)'
 const VIEW_LABEL = 'Nhãn do view cấp'
+// The five DTI level names and the phrase the design forbids (docs/masterplan/wave2/WP03-02.md section 6).
+const FORBIDDEN_LEVEL_NAMES = ['Khởi động', 'Xuất phát', 'Tăng tốc', 'Tối ưu', 'Tinh anh', 'Cấp độ DTI']
 
 // 20/10/10 for P/D/I gives H 60, a combination that exists under H = 100 - P - D - I.
 const fresh: HpdiMiniResultView = {
@@ -117,9 +119,16 @@ describe('HpdiMiniCard', () => {
     expect(container.textContent).not.toMatch(/\/ ?100|trên 100/)
   })
 
-  it.each(allStates)('in the %s state, the level is only ever "Mức" with a digit, never a level name', (_name, value) => {
+  it.each(allStates)('in the %s state, no DTI level name or "Cấp độ DTI" appears in the text or the HTML, title included', (_name, value) => {
     const { container } = render(<HpdiMiniCard state={value} />)
-    const text = (container.textContent ?? '').split(TITLE).join('').split(VIEW_LABEL).join('')
-    expect(text).not.toMatch(/Mức (?!\d)/)
+    for (const name of FORBIDDEN_LEVEL_NAMES) {
+      expect(container.textContent).not.toContain(name)
+      expect(container.innerHTML).not.toContain(name)
+    }
+  })
+
+  it('takes the constant title when labelVi is empty', () => {
+    render(<HpdiMiniCard state={state({ latest: { ...fresh, labelVi: '' } })} />)
+    expect(screen.getByRole('region', { name: TITLE })).toBeInTheDocument()
   })
 })
