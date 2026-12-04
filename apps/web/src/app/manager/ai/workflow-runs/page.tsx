@@ -23,7 +23,7 @@ export const dynamic = 'force-dynamic'
 const PAGE_PATH = '/manager/ai/workflow-runs'
 const GLYPH_CLASS: Partial<Record<RunStatus, string>> = { failed: styles.glyphBad, dead_letter: styles.glyphBad, limited: styles.glyphWait, skipped: styles.glyphWait, done: styles.glyphOk }
 /** A stored error code is shown only in the shape of a code; any other text in that column is not shown at all. */
-const CODE_SHAPE = /^[A-Z0-9_]+$/
+const CODE_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/
 
 type Query = Record<string, string | string[] | undefined>
 

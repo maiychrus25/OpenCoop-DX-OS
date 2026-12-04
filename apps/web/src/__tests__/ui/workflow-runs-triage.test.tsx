@@ -76,12 +76,13 @@ describe('workflow run triage', () => {
 
   test('409 RETRY_DISABLED shows its sentence, refreshes, and leaves retry disabled', async () => {
     fetchMock.mockResolvedValue(reply(409, { error: { code: 'RETRY_DISABLED', message: 'Thử lại tự động đang tắt.' } }))
-    render(<TriageControls runId={RUN} status="dead_letter" retryEnabled />)
+    const { container } = render(<TriageControls runId={RUN} status="dead_letter" retryEnabled />)
     chooseReason()
     fireEvent.click(screen.getByRole('button', { name: RETRY_LABEL }))
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
     expect(document.querySelector('[aria-live]')).toHaveTextContent(RETRY_OFF)
     expect(screen.getByRole('button', { name: RETRY_LABEL })).toBeDisabled()
+    expect((container.textContent ?? '').split(RETRY_OFF).length - 1).toBe(1)
   })
 
   test('404 from triage says the run no longer exists and refreshes', async () => {
@@ -142,5 +143,18 @@ describe('workflow run triage', () => {
     expect(dismiss).toBeDisabled()
     finish(reply(200, { data: {} }))
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+  })
+
+  test('the success sentence clears when the next action on the row starts', async () => {
+    render(<TriageControls runId={RUN} status="dead_letter" retryEnabled />)
+    chooseReason()
+    fireEvent.click(screen.getByRole('button', { name: RETRY_LABEL }))
+    await screen.findByText(DONE)
+    let finish: (value: unknown) => void = () => undefined
+    fetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    fireEvent.click(screen.getByRole('button', { name: DISMISS_LABEL }))
+    expect(screen.queryByText(DONE)).not.toBeInTheDocument()
+    finish(reply(200, { data: {} }))
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(2))
   })
 })

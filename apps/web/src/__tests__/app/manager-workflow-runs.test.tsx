@@ -177,6 +177,29 @@ describe('manager workflow runs page', () => {
     expect(url.hash).toBe('#run-trace')
   })
 
+  test.each([
+    ['TypeError', true],
+    ['Error', true],
+    ['P2002', true],
+    ['23505', true],
+    ['ECONNREFUSED', true],
+    ['a b', false],
+    ['<b>x</b>', false],
+    ['A'.repeat(121), false],
+    ['', false],
+  ])('the stored error name %j is shown as stored only when it has the shape of a name', async (errorCode, shown) => {
+    mockStore.list.mockResolvedValue({ items: [runView({ status: 'failed', id: FAILED_ID, errorCode, correlationId: 'outbox:8' })], next: null })
+    mockStore.metrics.mockResolvedValue({ counts: countsWith({ failed: 1 }), oldestDueAgeSeconds: null })
+    await renderPage()
+    const row = within(screen.getAllByRole('row')[1])
+    if (shown) {
+      expect(row.getByText(errorCode)).toBeInTheDocument()
+    } else {
+      expect(row.getByText('—')).toBeInTheDocument()
+      if (errorCode !== '') expect(row.queryByText(errorCode)).not.toBeInTheDocument()
+    }
+  })
+
   test('a repeated filter parameter counts as its first value', async () => {
     await renderPage({ status: ['failed', 'done'] })
     expect(mockStore.list).toHaveBeenCalledWith('HTX-A', expect.objectContaining({ status: 'failed' }))

@@ -40,6 +40,8 @@ export function TriageControls({ runId, status, retryEnabled }: Props) {
   if (!triageable && message === null) return null
   const canRetry = status === 'dead_letter'
   const retryAllowed = retryEnabled && !retryOff
+  // The live region already says the sentence after RETRY_DISABLED, so the hint steps aside: the sentence appears once.
+  const retryHint = canRetry && !retryAllowed && message !== RETRY_OFF_SENTENCE
 
   function finish(text: string, refresh: boolean) {
     setMessage(text)
@@ -95,7 +97,7 @@ export function TriageControls({ runId, status, retryEnabled }: Props) {
                 aria-label={RETRY_LABEL}
                 isLoading={busy === 'retry'}
                 disabled={reason === '' || !retryAllowed || busy !== null}
-                aria-describedby={retryAllowed ? undefined : `${reasonId}-retry-off`}
+                aria-describedby={retryHint ? `${reasonId}-retry-off` : undefined}
                 onClick={() => send('retry')}
               >
                 {RETRY_LABEL}
@@ -105,7 +107,7 @@ export function TriageControls({ runId, status, retryEnabled }: Props) {
               {DISMISS_LABEL}
             </Button>
           </div>
-          {canRetry && !retryAllowed && <p id={`${reasonId}-retry-off`} className={styles.hint}>{RETRY_OFF_SENTENCE}</p>}
+          {retryHint && <p id={`${reasonId}-retry-off`} className={styles.hint}>{RETRY_OFF_SENTENCE}</p>}
         </>
       )}
       <p ref={region} tabIndex={-1} aria-live="polite" className={styles.hint}>{message}</p>
