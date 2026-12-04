@@ -204,6 +204,55 @@ describe('the outcome of a bulk move is shown task by task', () => {
     expect(alert.closest('section')).toHaveTextContent('Người nhận không đúng vai cho việc của bước này, nên việc vẫn ở người cũ.')
   })
 
+  test('a partly moved bulk handover shows each task that stayed once as a heading, the report listing it as plain text', async () => {
+    twoLeft()
+    render(<StaffTaskPanel role="manager" viewerId="u1" handoverEnabled />)
+    await screen.findAllByText('Việc bị từ chối')
+    fireEvent.click(screen.getByRole('button', { name: 'Giao tất cả việc của Bình cho ...' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('option', { name: 'An' })
+    fetchMock.mockResolvedValueOnce(respond(200, {
+      moved: [{ id: 'o1' }], remaining: 0, not_moved: [{ task_id: 'o2', title_vi: 'Việc bị từ chối', reason: 'CHANGED' }],
+    }))
+    route([orphan({ id: 'o2', title_vi: 'Việc bị từ chối' })])
+    await confirmBulk(() => dialog)
+    const notMovedList = await screen.findByRole('list', { name: 'Việc chưa giao được' })
+    expect(notMovedList.querySelectorAll('h3')).toHaveLength(0)
+    expect(within(notMovedList).getByText('Việc bị từ chối').tagName).toBe('SPAN')
+    expect(screen.getAllByRole('heading', { name: 'Việc bị từ chối' })).toHaveLength(1)
+  })
+
+  test('when nothing moved but tasks remain, the alert keeps the hint to call again', async () => {
+    twoLeft()
+    render(<StaffTaskPanel role="manager" viewerId="u1" handoverEnabled />)
+    await screen.findAllByText('Việc được giữ')
+    fireEvent.click(screen.getByRole('button', { name: 'Giao tất cả việc của Bình cho ...' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('option', { name: 'An' })
+    fetchMock.mockResolvedValueOnce(respond(200, {
+      moved: [], remaining: 3, not_moved: [{ task_id: 'o1', title_vi: 'Việc được giữ', reason: 'ROLE_CANNOT_HOLD' }],
+    }))
+    route([orphan({ id: 'o1', title_vi: 'Việc được giữ' }), orphan({ id: 'o2', title_vi: 'Việc bị từ chối' })])
+    await confirmBulk(() => dialog)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Chưa giao được việc nào của Bình. Còn 3 việc chưa giao, bấm lại để giao tiếp.')
+  })
+
+  test('a bulk move re-reads the panel task list above, not only the orphan list', async () => {
+    twoLeft()
+    render(<StaffTaskPanel role="manager" viewerId="u1" handoverEnabled />)
+    await screen.findAllByText('Việc được giữ')
+    const panelReads = () => fetchJsonMock.mock.calls.filter((c) => c[0] === '/api/staff-tasks?scope=mine&status=open,in_progress').length
+    const before = panelReads()
+    fireEvent.click(screen.getByRole('button', { name: 'Giao tất cả việc của Bình cho ...' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('option', { name: 'An' })
+    fetchMock.mockResolvedValueOnce(respond(200, { moved: [{ id: 'o1' }, { id: 'o2' }], remaining: 0, not_moved: [] }))
+    route([])
+    await confirmBulk(() => dialog)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(panelReads()).toBe(before + 1))
+  })
+
   test('an unknown refusal code falls back to a plain sentence', async () => {
     twoLeft()
     render(<StaffTaskPanel role="manager" viewerId="u1" handoverEnabled />)

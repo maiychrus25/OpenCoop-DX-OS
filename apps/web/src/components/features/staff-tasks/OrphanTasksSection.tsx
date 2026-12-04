@@ -32,9 +32,9 @@ function leftPeople(tasks: OrphanTaskItem[]): Person[] {
 
 /** The sentence for a bulk move: a status when something moved, an alert when nothing did (never "Đã giao 0 việc"). */
 function reportSentence(report: BulkReport): string {
-  if (report.moved === 0) return `Chưa giao được việc nào của ${report.fromName}.`
+  const head = report.moved === 0 ? `Chưa giao được việc nào của ${report.fromName}.` : `Đã giao ${report.moved} việc của ${report.fromName} cho ${report.toName}.`
   const remaining = report.remaining > 0 ? ` Còn ${report.remaining} việc chưa giao, bấm lại để giao tiếp.` : ''
-  return `Đã giao ${report.moved} việc của ${report.fromName} cho ${report.toName}.${remaining}`
+  return `${head}${remaining}`
 }
 
 /**
@@ -115,12 +115,9 @@ export function OrphanTasksSection({ onChanged }: { onChanged: () => unknown }) 
       {bulkReport && bulkReport.moved > 0 && <p role="status" className={styles.sectionText}>{reportSentence(bulkReport)}</p>}
       {bulkReport && bulkReport.notMoved.length > 0 && (
         <ul className={styles.rows} aria-label="Việc chưa giao được">
-          {bulkReport.notMoved.map((item, index) => (
-            <li key={`${item.title_vi}-${index}`} className={styles.row}>
-              <div className={styles.rowMain}>
-                <h3 className={styles.title}>{item.title_vi}</h3>
-                <p className={styles.note}>{notMovedLabel(item.reason)}</p>
-              </div>
+          {bulkReport.notMoved.map((item) => (
+            <li key={item.task_id} className={styles.sectionText}>
+              <span className={styles.title}>{item.title_vi}</span>: {notMovedLabel(item.reason)}
             </li>
           ))}
         </ul>
