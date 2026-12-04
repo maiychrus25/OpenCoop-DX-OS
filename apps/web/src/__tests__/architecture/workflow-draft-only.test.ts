@@ -63,6 +63,7 @@ describe('workflows stay drafts', () => {
       ['n8n import:workflow --input=draft.json --active=true', false],
       ['n8n update:workflow --id=3 --active=true', false],
       ["fetch('http://n8n/rest/workflows')", false],
+      ["fetch('http://n8n/api/v1/workflows')", false], // only apiV1Path catches this one: deleting that pattern turns the row red
     ]
     for (const [row, atReview] of rows) {
       expect({ row, caught: catches(row) }).toEqual({ row, caught: true })
