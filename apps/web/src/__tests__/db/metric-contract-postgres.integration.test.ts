@@ -69,10 +69,12 @@ maybe('metric registry contract on a real Postgres', () => {
     let definitions: Definition[]
     beforeAll(async () => { definitions = await prisma.$queryRawUnsafe<Definition[]>('SELECT metric_id, version, status, source FROM core.metric_definitions') })
 
+    // The ids whose pack is platform: this set must match the `PACK` table of metric-contract.test.ts. A new ai.* metric on tea tables fails until pinned.
+    const PLATFORM_IDS = ['ai.proposal_approval_rate', 'ai.execution_success_rate', 'ai.cost_per_outcome']
     it('every active definition names at least one table, all of the same schema, and that schema is the pack the catalog pins', () => {
       for (const d of definitions.filter((x) => x.status === 'active')) {
         const schemas = new Set(tablesOf(d).map((t) => split(t).schema))
-        expect({ id: d.metric_id, schemas: Array.from(schemas) }).toEqual({ id: d.metric_id, schemas: [d.metric_id === 'ai.proposal_approval_rate' ? 'platform' : 'app_tea'] })
+        expect({ id: d.metric_id, schemas: Array.from(schemas) }).toEqual({ id: d.metric_id, schemas: [PLATFORM_IDS.includes(d.metric_id) ? 'platform' : 'app_tea'] })
       }
     })
 
