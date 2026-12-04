@@ -11,6 +11,8 @@
 .note { margin: 0; font-size: 13.5px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
 .strong { margin: 0; font-size: 14px; font-weight: 700; color: var(--color-ink-primary); overflow-wrap: anywhere; }
 .warn { color: var(--color-warning); font-weight: 600; }
+.link { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); font-weight: 600; text-decoration: none; }
+.link:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; border-radius: 4px; }
 .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--color-success-subtle); color: var(--color-success); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
 .hint { margin: 0; font-size: 12.5px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
 .badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--color-ink-secondary); }

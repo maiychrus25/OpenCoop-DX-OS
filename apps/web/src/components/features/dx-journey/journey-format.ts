@@ -41,7 +41,7 @@ const BLOCKER_VI: Record<string, string> = {
   GOAL_NOT_ADOPTED: 'Chưa có kế hoạch mùa vụ đã thông qua cho quý này, nên chưa chọn được mục tiêu.',
   NEXT_ACTION_NOT_DONE: 'Việc thắng nhanh chưa xong hoặc chưa được nghiệm thu. Hoàn thành và nghiệm thu việc đó trước khi rà soát.',
 }
-const UNKNOWN_BLOCKER_VI = 'Còn một điều kiện chưa đủ để đi tiếp. Hãy hỏi trưởng HTX.'
+const UNKNOWN_BLOCKER_VI = 'Còn một điều kiện chưa đủ để đi tiếp; chưa có mô tả; hãy báo người quản trị hệ thống.'
 
 export const blockerSentence = (code: string): string => BLOCKER_VI[code] ?? UNKNOWN_BLOCKER_VI
 
@@ -53,6 +53,11 @@ const REFUSAL_VI: Record<string, string> = {
   MEASURE_INCONSISTENT: 'Số liệu chưa khớp. Đã đo thì điền số; chưa đo thì chọn "Chưa đủ dữ liệu" và để trống ô số.',
   NEXT_ACTION_NOT_DONE: 'Việc thắng nhanh chưa xong nên chưa rà soát được.',
   VALIDATION_ERROR: 'Thông tin chưa đúng quy định. Hãy kiểm tra lại các ô.',
+  OWNER_NOT_ELIGIBLE: 'Người phụ trách phải là trưởng HTX, cán bộ hoặc kế toán đang hoạt động. Hãy chọn người khác.',
+  BACKUP_NOT_ELIGIBLE: 'Người dự phòng phải là trưởng HTX, cán bộ hoặc kế toán đang hoạt động. Hãy chọn người khác.',
+  BACKUP_IS_OWNER: 'Người dự phòng phải khác người phụ trách. Hãy chọn người khác, hoặc chọn "Không có".',
+  GOAL_NOT_ADOPTED: 'Mục tiêu này không còn trong kế hoạch đã thông qua. Hãy chọn mục tiêu khác.',
+  NEXT_ACTION_INVALID: 'Việc này đã xong hoặc không còn gắn với mục tiêu đã chọn. Hãy chọn việc khác.',
 }
 
 /** The sentence for a refused write; a code not listed here shows the generic line. */
@@ -62,7 +67,7 @@ export const refusalSentence = (code: string): string => REFUSAL_VI[code] ?? ACT
 export const REREAD_CODES = new Set(['JOURNEY_STAGE_NOT_ALLOWED', 'JOURNEY_CONFLICT'])
 
 const UNKNOWN_REASON_VI = 'Lý do khác, chưa có mô tả.'
-const UNKNOWN_REMEDY_VI = 'Hướng khắc phục: chưa có mô tả, hãy hỏi trưởng HTX.'
+const UNKNOWN_REMEDY_VI = 'Hướng khắc phục: chưa có mô tả; hãy báo người quản trị hệ thống.'
 
 export const REASON_VI: Record<string, string> = {
   BASELINE_NOT_REAL: 'Số đo ban đầu chưa phải số thật',
@@ -75,6 +80,12 @@ export const REMEDY_VI: Record<string, string> = {
   strengthen_process: 'Hướng khắc phục: củng cố quy trình trước, hoàn thành và nghiệm thu các bước việc.',
   collect_data: 'Hướng khắc phục: thu thập và làm sạch dữ liệu trước.',
 }
+
+const ROLE_VI: Record<string, string> = { manager: 'Trưởng HTX', officer: 'Cán bộ', accountant: 'Kế toán' }
+const NO_NAME_VI = 'Chưa tra được tên'
+
+/** A person in words: the name (or "Chưa tra được tên" when there is none) and the role; never an id. */
+export const personLabel = (name: string | null, role: string): string => `${name ?? NO_NAME_VI} (${ROLE_VI[role] ?? 'Người dùng HTX'})`
 
 export const reasonText = (code: string): string => REASON_VI[code] ?? UNKNOWN_REASON_VI
 export const remedyText = (code: string): string => REMEDY_VI[code] ?? UNKNOWN_REMEDY_VI

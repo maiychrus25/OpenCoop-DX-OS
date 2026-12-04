@@ -4,11 +4,12 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import type { JourneyOverview, JourneyRecordView } from '@/application/dx-journey/DxJourneyService'
+import type { JourneyChoices, JourneyOverview, JourneyRecordView } from '@/application/dx-journey/DxJourneyService'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson } from '@/lib/api/fetch-json'
 import { AssessmentForm, PainForm, ReviewForm, type Person, type Submit, type SubmitResult } from './DxJourneyForms'
+import { QuickWinForm } from './DxJourneyQuickWinForm'
 import {
   baselineText,
   blockerSentence,
@@ -30,7 +31,7 @@ import {
 import styles from './dx-journey.module.css'
 
 type NextStep = 'assessment' | 'pain' | 'quick_win' | 'review' | 'wait'
-type Assignee = { ref: string; name: string; role: string }
+const CHOICES_FAILED = 'Chưa lấy được danh sách để ghi bước này. Vui lòng thử lại.'
 
 const STATUS_VI: Record<string, string> = { open: 'chưa làm', in_progress: 'đang làm', done: 'đã xong' }
 
@@ -119,12 +120,13 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
   const [view, setView] = useState<JourneyOverview | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
-  const [people, setPeople] = useState<Person[] | null>(null)
-  const [peopleError, setPeopleError] = useState(false)
+  const [choices, setChoices] = useState<JourneyChoices | null>(null)
+  const [choicesError, setChoicesError] = useState(false)
   const [earlierOpen, setEarlierOpen] = useState(false)
   // A refusal that says the journey moved on: shown here, because the form may unmount when the journey is read again.
   const [stateNote, setStateNote] = useState<string | null>(null)
   const latest = useRef(0)
+  const choicesLatest = useRef(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   const load = useCallback(async () => {
@@ -143,20 +145,22 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
     void load()
   }, [load, retryKey])
 
-  useEffect(() => {
-    if (!canRecord) return
-    let active = true
-    fetchJson<{ assignees: Assignee[] }>('/api/staff-tasks/assignees')
-      .then((body) => {
-        if (active) setPeople(body.assignees.map((a) => ({ id: a.ref.replace(/^user:/, ''), name: a.name, role: a.role })))
-      })
-      .catch(() => {
-        if (active) setPeopleError(true)
-      })
-    return () => {
-      active = false
+  /** The people, goals and tasks a manager may choose from: read on load and again after each written record or refused quick win. */
+  const loadChoices = useCallback(async () => {
+    const mine = ++choicesLatest.current
+    try {
+      const body = await fetchJson<{ data: JourneyChoices }>('/api/dx-journey/choices')
+      if (choicesLatest.current !== mine) return
+      setChoices(body.data)
+      setChoicesError(false)
+    } catch {
+      if (choicesLatest.current === mine) setChoicesError(true)
     }
-  }, [canRecord])
+  }, [])
+
+  useEffect(() => {
+    if (canRecord) void loadChoices()
+  }, [canRecord, loadChoices])
 
   /** A written record reads the journey again and returns the focus to its heading; a refusal that names the journey's state reads it again too. */
   const submit: Submit = async (body) => {
@@ -178,18 +182,22 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
       result = { ok: false, code: '', reasons: [], remedy: null }
     }
     if (result.ok) {
-      await load()
+      await Promise.all([load(), loadChoices()])
       headingRef.current?.focus()
-    } else if (REREAD_CODES.has(result.code)) {
-      setStateNote(refusalSentence(result.code))
-      await load()
+    } else {
+      if (REREAD_CODES.has(result.code)) {
+        setStateNote(refusalSentence(result.code))
+        await load()
+      }
+      // The choices may be stale after any refused quick win.
+      if (body.stage === 'quick_win') await loadChoices()
     }
     return result
   }
 
   const heading = (
     <div className={kit.ph}>
-      <h2 id="dx-journey-title" ref={headingRef} tabIndex={-1} className={styles.heading}>Vòng hiện tại và các bước</h2>
+      <h2 id="dx-journey-title" ref={headingRef} tabIndex={-1} className={styles.heading}>Hành trình của HTX</h2>
     </div>
   )
 
@@ -198,6 +206,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
       <section className={kit.pn} aria-labelledby="dx-journey-title">
         {heading}
         <div className={styles.stateBox}>
+          {stateNote && <p role="alert" className={styles.error}>{stateNote}</p>}
           <p role="alert" className={styles.error}>{LOAD_JOURNEY_FAILED}</p>
           <Button variant="secondary" size="sm" className={styles.touch} onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
         </div>
@@ -215,6 +224,13 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
   }
 
   const next = nextStepOf(view)
+  const people: Person[] | null = choices ? choices.people.map((p) => ({ id: p.userId, name: p.name, role: p.role })) : null
+  const choicesRetry = (
+    <div className={styles.stateBox}>
+      <p role="alert" className={styles.error}>{CHOICES_FAILED}</p>
+      <Button variant="secondary" size="sm" className={styles.touch} onClick={() => void loadChoices()}>Thử lại</Button>
+    </div>
+  )
   const at = stageIndex(view.stage)
   const blocksAssessment = view.blockers.includes('ASSESSMENT_REQUIRED')
 
@@ -287,13 +303,21 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
           {canRecord && next === 'pain' && (
             <>
               <p className={styles.strong}>Điểm nghẽn</p>
-              {peopleError && <p role="alert" className={styles.error}>Chưa lấy được danh sách người. Vui lòng thử lại sau.</p>}
-              {!peopleError && people === null && <p role="status" className={styles.note}>Đang tải danh sách người...</p>}
+              {choicesError && choicesRetry}
+              {!choicesError && people === null && <p role="status" className={styles.note}>Đang tải danh sách...</p>}
               {people && <PainForm people={people} submit={submit} />}
             </>
           )}
           {canRecord && next === 'quick_win' && (
-            <p className={styles.note}>Bước Việc thắng nhanh chưa ghi được ở màn hình này. Bước này sẽ có sau khi có nguồn danh sách việc và mục tiêu.</p>
+            <>
+              <p className={styles.strong}>Việc thắng nhanh</p>
+              {choicesError && choicesRetry}
+              {!choicesError && choices === null && <p role="status" className={styles.note}>Đang tải danh sách...</p>}
+              {choices && choices.goals === null && (
+                <p className={styles.note}>Chưa có kế hoạch mùa vụ được thông qua cho mùa này, nên chưa chọn được mục tiêu.</p>
+              )}
+              {choices && choices.goals !== null && <QuickWinForm choices={choices} submit={submit} />}
+            </>
           )}
           {canRecord && next === 'review' && (
             <>
