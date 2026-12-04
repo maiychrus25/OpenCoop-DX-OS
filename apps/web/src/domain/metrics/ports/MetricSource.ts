@@ -38,7 +38,7 @@ export interface MetricSource {
   agentExecutions(htxProfileId: string, from: Date, to: Date): Promise<{ run: number; ok: number }>
   /**
    * Runs finished in [from, to) of the cooperative (`scope` is `htx` or `agent:<name>`): the cost the runs reported as decimal text
-   * (unknown runs add nothing), how many runs have an unknown cost, and how many executed agent proposals a manager judged `verified_achieved`.
+   * (unknown runs add nothing), how many runs have an unknown cost, and how many executed agent proposals carry `verified_achieved` (the A10 agent's own before/after comparison), counted by the time of the latest verdict of a linked improvement in [from, to), not by the time of execution.
    */
   agentCostAndOutcomes(htxProfileId: string, scope: string, from: Date, to: Date): Promise<{ costUsd: string; unknownCostRuns: number; achieved: number }>
 }

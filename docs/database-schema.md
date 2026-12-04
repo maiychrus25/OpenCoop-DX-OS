@@ -173,7 +173,7 @@ Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục
 | --- | --- | --- |
 | `metric_id`, `version` | text, integer | Khóa chính ghép; `version >= 1` |
 | `status` | text | `active`, `deprecated`, `retired`; chỉ tiến theo thứ tự đó |
-| `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
+| `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`, `USD`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
 | `formula_ref` | text | Tên công thức trong mã (`MetricReader:<mã chỉ số>` hoặc hàm thuần); cả ba chỉ số `settlement.*`/`ai.*` từng chưa có bộ đọc nay đã có |
 | `source` | jsonb | Bảng, cột, bộ lọc nguồn |
 | `owner_role`, `applicability`, `change_note` | text | Vai trò chủ chỉ số (đề xuất, chờ duyệt), điều kiện áp dụng, ghi chú |

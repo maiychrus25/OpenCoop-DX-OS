@@ -189,7 +189,7 @@ describe('golden fixture: settlement timing, first pass and approval', () => {
 })
 
 describe('metric catalog', () => {
-  it('holds the eleven version-1 definitions (ten of WP16-02 and period_closed_on_time_rate) and the two deprecated legacy ones, once each', () => {
+  it('holds the sixteen definitions (fourteen active, among them approval rate version 2, and the two deprecated legacy ones), once each', () => {
     expect(METRIC_CATALOG).toHaveLength(16)
     expect(new Set(METRIC_CATALOG.map((m) => `${m.id}@${m.version}`)).size).toBe(16)
     expect(findMetric('period_closed_on_time_rate', 1)).toMatchObject({ unit: 'ratio', window: 'window', status: 'active', roles: ['manager', 'accountant'] })
