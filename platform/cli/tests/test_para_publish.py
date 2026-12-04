@@ -126,7 +126,7 @@ class Stub:
             copy_sha = self.copy_sha.get(key, sha(self.flat[key]))
             level = self.labels.get(key) or ("INTERNAL" if self.seed_hashes.get(seed_path) == copy_sha else "CONFIDENTIAL")
             doc_id, vid = str(uuid.uuid4()), str(uuid.uuid4())
-            self.docs[doc_id] = {"title": UUID_PREFIX.sub("", key.rsplit("/", 1)[1]), "zone": key.split("/")[2].upper(), "state": "ACTIVE", "classification": level, "from": key, "current": None, "publications": [],
+            self.docs[doc_id] = {"title": UUID_PREFIX.sub("", key.rsplit("/", 1)[1]), "zone": key.split("/")[2].upper(), "state": "ARCHIVED" if key.split("/")[2] == "Archives" else "ACTIVE", "classification": level, "from": key, "current": None, "publications": [],
                                  "versions": [{"id": vid, "review_state": "DRAFT", "created_by_id": user, "sha256": copy_sha}]}
             return h.send(201, {"data": {"document_id": doc_id, "version_id": vid, "version_no": 1, "classification": level, "review_state": "DRAFT"}})
         doc = self.docs.get(parts[2]) if len(parts) > 3 else None
@@ -165,6 +165,8 @@ class Stub:
                 return h.send(409, {"error": {"code": "STALE_EXPECTED_VERSION"}})
             if self.scan != "clean":
                 return h.send(409, {"error": {"code": "SCAN_NOT_CLEAN"}})
+            if doc["state"] == "ARCHIVED":  # adoptDocument made it ARCHIVED, applyPublication refuses it
+                return h.send(409, {"error": {"code": "DOCUMENT_ARCHIVED"}})
             assert len(h.headers["Idempotency-Key"]) >= 8
             doc.update(current=version["id"], state="ACTIVE")
             doc["publications"].append({"action": "PUBLISH"})
@@ -273,6 +275,38 @@ def test_a_second_session_that_is_not_a_manager_is_a_refusal_not_a_same_person_m
     code, lines = seed(stub, templates, cookie_2=COOKIE_OFFICER)
     text = "\n".join(lines)
     assert code == 1 and stub.count("/review") == 1 and "cùng một người" not in text and "không được phép" in text and "-> 403" in text
+
+
+def test_an_archives_template_is_left_out_entirely_with_one_line_and_does_not_change_the_exit_code(stub, templates):
+    (templates[0] / "4-archives/old").mkdir(parents=True)
+    (templates[0] / "4-archives/old/d.md").write_text("# D\n", encoding="utf-8")
+    manifest = json.loads(templates[1].read_text())
+    manifest["Archives/old/d.md"] = sha("# D\n")
+    templates[1].write_text(json.dumps(manifest))
+    stub.flat[f"para/TC/Archives/old/{uuid.uuid4()}-d.md"] = "# D\n"
+    code, lines = seed(stub, templates)
+    text = "\n".join(lines)
+    assert code == 0 and stub.states() == ["PUBLISHED"] * 3 and stub.count("/adopt") == 3
+    assert text.count("bỏ qua: mẫu thuộc khu Lưu trữ, không công bố") == 1 and "Archives/old/d.md" in text and "3 đã công bố" in text and "chờ" not in text.replace("chờ quản lý thứ hai, 0 chờ quét", "")
+
+
+def test_a_found_document_that_is_not_internal_is_refused_before_any_post_on_a_rerun(stub, templates):
+    stub.labels[only_flat(stub, "a.md")] = "PUBLIC"
+    assert seed(stub, templates, cookie_2="")[0] == 1  # run 1: adopt answers PUBLIC, nothing is submitted for it
+    submits = stub.count("submit")
+    posts = len(stub.posts())
+    code, lines = seed(stub, templates, cookie_2="")  # run 2: found in the catalogue, still PUBLIC
+    assert code == 1 and stub.count("submit") == submits == 2 and len(stub.posts()) == posts and "INTERNAL" in "\n".join(lines)
+
+
+def test_a_hash_refusal_names_the_draft_it_leaves_and_later_runs_say_it_is_that_earlier_copy(stub, templates):
+    stub.flat[only_flat(stub, "a.md")] = "# somebody edited this\n"
+    _, first = seed(stub, templates)
+    draft = next(i for i, d in stub.docs.items() if d["title"] == "a.md")
+    assert draft in "\n".join(first) and "DRAFT" in "\n".join(first)
+    code, second = seed(stub, templates)
+    text = "\n".join(second)
+    assert code == 1 and draft in text and "lần chạy trước" in text and "đã đổi sau khi nhận" not in text and stub.count("/adopt") == 4
 
 
 # ---- the lifecycle is off, or the probe fails ---------------------------------------------------------------------------------------------------

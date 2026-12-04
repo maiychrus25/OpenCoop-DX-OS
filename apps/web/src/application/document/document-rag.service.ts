@@ -60,8 +60,8 @@ export class DocumentRagService {
     const admitted = rows.filter((row) => row.current && inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: 'manager', audience: 'local_model' }))
     // A lookup that fails is not "not clean": it throws, the approving transaction rolls back and the request stays pending (a 500 from the route), so a storage outage cannot record a difference that leaves documents out.
     const clean: boolean[] = []
-    for (let from = 0; from < admitted.length; from += SCAN_BATCH) {
-      clean.push(...await Promise.all(admitted.slice(from, from + SCAN_BATCH).map((row) => isScanClean(this.store, row.current!.storageKey))))
+    for (let start = 0; start < admitted.length; start += SCAN_BATCH) {
+      clean.push(...await Promise.all(admitted.slice(start, start + SCAN_BATCH).map((row) => isScanClean(this.store, row.current!.storageKey))))
     }
     const inScope = admitted.filter((_, index) => clean[index]).map((row) => ({ id: row.id, level: rowLevel(row) }))
     const difference = ragDifference(from, to, inScope, await reads.countLabelledFlatFiles())

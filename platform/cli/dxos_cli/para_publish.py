@@ -35,6 +35,11 @@ class Template:
     zone: str
     sha256: str
 
+    @property
+    def safe_name(self) -> str:
+        """What the upload route makes of the name, and so what the listing and the catalogue title show."""
+        return re.sub(r"[^a-zA-Z0-9.\-_]", "_", self.name)
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -126,8 +131,7 @@ class _Seeder:
             if status != 200 or not isinstance(listing, dict):
                 return "error", str(status)
             self.folders[folder] = [d for d in listing.get("documents", []) if not d.get("isDir")]
-        wanted = re.sub(r"[^a-zA-Z0-9.\-_]", "_", item.name)  # what the upload route made of the name
-        keys = [d["key"] for d in self.folders[folder] if d.get("name") == wanted]
+        keys = [d["key"] for d in self.folders[folder] if d.get("name") == item.safe_name]
         return ("ok", keys[0]) if len(keys) == 1 else ("missing" if not keys else "ambiguous", "")
 
     def level_now(self, doc_id: str) -> str:
@@ -139,7 +143,7 @@ class _Seeder:
     def find_managed(self, item: Template, catalog: list):
         """(row, history, version) of the document that holds this template, or None; ('error', status) on a failed read."""
         for row in catalog:
-            if row.get("title") != item.name or row.get("zone") != item.zone or row.get("id") in self.claimed:
+            if row.get("title") != item.safe_name or row.get("zone") != item.zone or row.get("id") in self.claimed:
                 continue
             status, history = self.history(row["id"])
             if status != 200:
@@ -165,6 +169,9 @@ class _Seeder:
             self.refuse(item, route if status else f"{step}: lỗi mạng, không gửi gì thêm cho mẫu này")
 
     def process(self, item: Template, catalog: list) -> None:
+        if item.zone == "ARCHIVES":  # adoptDocument makes an Archives document ARCHIVED and publish refuses it (DOCUMENT_ARCHIVED): not adopted at all
+            self.counts["skipped"] += 1
+            return self.say(f"{item.path}: bỏ qua: mẫu thuộc khu Lưu trữ, không công bố")
         if self.manifest.get(item.path) != item.sha256:
             return self.refuse(item, "nội dung mẫu không khớp bản đã ghi trong seed-template-manifest.json (mẫu đã bị sửa); không nhận vào")
         found = self.find_managed(item, catalog)
@@ -173,6 +180,8 @@ class _Seeder:
         if found:
             row, history, version = found
             self.claimed.add(row["id"])
+            if row.get("classification") != "INTERNAL":
+                return self.refuse(item, f"tài liệu {row['id']} có mức {row.get('classification')}, không phải INTERNAL; seed không gửi duyệt, không duyệt, không công bố")
             doc_id, version_id, review_state = row["id"], version["id"], version["review_state"]
             current = history.get("current_version_id")
             if row.get("state") != "ACTIVE" or (history.get("publications") and not current):
@@ -193,7 +202,9 @@ class _Seeder:
             status, payload = self.web.call(self.c1, "POST", "/api/documents/adopt", {"key": key})
             adopted = _data(payload)
             if status == 409 and _code(payload) == "ALREADY_ADOPTED":
-                return self.refuse(item, "tệp phẳng đã nhận vào một tài liệu có nội dung khác mẫu (đã đổi sau khi nhận); seed không nhận lại")
+                earlier = [r["id"] for r in catalog if r.get("title") == item.safe_name and r.get("zone") == item.zone and r.get("id") not in self.claimed]
+                return self.refuse(item, "tệp phẳng đã nhận vào tài liệu " + (", ".join(earlier) or "(không thấy trong danh mục)")
+                                   + " mà nội dung không khớp mẫu; nếu đó là bản sao bị từ chối ở lần chạy trước thì nó vẫn là DRAFT, không phải bản mẫu; seed không nhận lại")
             if status != 201 or not isinstance(adopted, dict):
                 return self.failed(item, "POST", "/api/documents/adopt", status)
             doc_id, version_id, review_state = adopted["document_id"], adopted["version_id"], adopted["review_state"]
@@ -204,7 +215,7 @@ class _Seeder:
             if h_status != 200:
                 return self.failed(item, "GET", f"/api/documents/{doc_id}/history", h_status)
             if not version or version.get("sha256") != item.sha256:
-                return self.refuse(item, "bản sao đã nhận không khớp mã băm của mẫu (tệp phẳng đã bị sửa); không gửi duyệt")
+                return self.refuse(item, f"bản sao đã nhận (tài liệu {doc_id}, còn lại ở DRAFT) không khớp mã băm của mẫu (tệp phẳng đã bị sửa); không gửi duyệt")
             if adopted.get("classification") != "INTERNAL":
                 return self.refuse(item, f"nhận vào với mức {adopted.get('classification')}, không phải INTERNAL; không gửi duyệt")
         route = f"/api/documents/{doc_id}/versions/{version_id}"
