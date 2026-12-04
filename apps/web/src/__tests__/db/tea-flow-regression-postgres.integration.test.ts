@@ -41,9 +41,12 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
   const asManagerB = () => ({ userId: 'mgr-b', role: 'manager', htxProfileId: ids.htxB, htxCode: codeB, userName: 'Trưởng HTX B' })
   const asOfficerA = () => ({ userId: 'off-a', role: 'officer', htxProfileId: ids.htxA, htxCode: codeA })
   const asOfficerB = () => ({ userId: 'off-b', role: 'officer', htxProfileId: ids.htxB, htxCode: codeB })
-  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
+  // The whole fixture runs on one fixed past day through the injected clock, so no row is dated today: other suites count today's prices table-wide.
+  const FIXED_NOW = '2026-09-14T05:00:00Z'
+  const clock = () => new Date(FIXED_NOW)
+  const today = () => '2026-09-14'
   const weigh = (actor: ReturnType<typeof asAccountant>, household_id: string, parcel_id: string, grade_id: string, gross_kg: number, client_id?: string) =>
-    new CreateTicket(ticketRepo).execute(actor, { household_id, parcel_id, grade_id, gross_kg, deduction_pct: 0, client_id })
+    new CreateTicket(ticketRepo, clock).execute(actor, { household_id, parcel_id, grade_id, gross_kg, deduction_pct: 0, client_id })
   const ticketsOf = (htxId: string) => prisma.freshLeafTicket.findMany({ where: { htx_profile_id: htxId } })
   const ledgerOf = (htxId: string) => prisma.memberLedgerEntry.findMany({ where: { htx_profile_id: htxId } })
 
@@ -96,7 +99,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     const journal = () => new CreateJournal(new (require('@/infrastructure/db/journal/PrismaJournalRepository').PrismaJournalRepository)(), new (require('@/infrastructure/db/farm/PrismaParcelRepository').PrismaParcelRepository)(), new (require('@/infrastructure/db/pesticide/PrismaPesticideRepository').PrismaPesticideRepository)())
     const clientId = randomUUID()
     const entry = (submitted_by_id: string) => ({
-      parcel_id: ids.parcelA1, entry_date: new Date(), activity_type: 'OTHER', performed_by: 'Cán bộ', submitted_by_id, submitted_role: 'OFFICER' as const,
+      parcel_id: ids.parcelA1, entry_date: clock(), activity_type: 'OTHER', performed_by: 'Cán bộ', submitted_by_id, submitted_role: 'OFFICER' as const,
       activities: [{ activity_type: 'OTHER' }], client_id: clientId,
     })
     const rows = (sender: string) => prisma.journalEntry.count({ where: { submitted_by_id: sender, client_id: clientId } })
@@ -158,10 +161,10 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
 
     it('refuses a lot above the output, and a second lot for tea already drawn, with nothing written', async () => {
       const ticket = (await weigh(asAccountant(), ids.hhA1, ids.parcelA1, ids.gradeA, 100)).ticket
-      const batch = await new batches.CreateBatch(batchRepo).execute(asOfficerA(), { processed_on: today() })
+      const batch = await new batches.CreateBatch(batchRepo, clock).execute(asOfficerA(), { processed_on: today() })
       await new batches.AddTickets(batchRepo).execute(asOfficerA(), batch.id, [ticket.id])
       await new batches.SetOutputs(batchRepo).execute(asOfficerA(), batch.id, [{ grade: 'DINH', kg: 20 }])
-      const done = await new batches.FinishBatch(batchRepo).execute(asOfficerA(), batch.id, {})
+      const done = await new batches.FinishBatch(batchRepo, clock).execute(asOfficerA(), batch.id, {})
       outputId = done.outputs[0].id
       const drawn = () => prisma.lotBatchSource.aggregate({ where: { output_id: outputId }, _sum: { kg: true } })
 
@@ -190,10 +193,10 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     // Household A1: tickets 12.5 + 7.5 + 7.5 + 100 = 127.5 kg at 20 000 = 2 550 000, less one advance of 2 bags at 450 000 = 900 000,
     // so the payable is 1 650 000. Household A2: 40 kg at 20 000 = 800 000 (voided later). Draft total payable: 2 450 000.
     it('shows lines and totals equal to the domain rule, with an advance taken off the leaf money', async () => {
-      const advance = await new CreateAdvance(inputRepo).execute(asAccountant(), { household_id: ids.hhA1, item_id: `it-${run}`, quantity: 2 })
+      const advance = await new CreateAdvance(inputRepo, clock).execute(asAccountant(), { household_id: ids.hhA1, item_id: `it-${run}`, quantity: 2 })
       expect(advance.advance.amount_vnd).toBe('900000')
       voidedId = (await weigh(asAccountant(), ids.hhA2, ids.parcelA2, ids.gradeA, 40)).ticket.id
-      periodId = (await new settle.CreateSettlementPeriodUseCase(settlement).execute(asAccountant(), { date_from: today(), date_to: today() })).id
+      periodId = (await new settle.CreateSettlementPeriodUseCase(settlement, clock).execute(asAccountant(), { date_from: today(), date_to: today() })).id
       const detail = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
       const stored = await ticketsOf(ids.htxA)
       const line = (household: string) => detail.lines.find((l) => l.household_id === household)!
@@ -216,8 +219,8 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
     it('answers PERIOD_CHANGED to the numbers of the draft once a ticket was voided, and writes nothing', async () => {
       const draft = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
       const stale = { household_count: draft.totals.households, payable_total_vnd: draft.totals.payable_vnd }
-      await new VoidTicket(ticketRepo).execute(asAccountant(), voidedId, 'Cân nhầm hộ')
-      await expect(new settle.CloseSettlementPeriodUseCase(settlement).execute(asManagerA(), periodId, stale)).rejects.toMatchObject({ code: 'PERIOD_CHANGED' })
+      await new VoidTicket(ticketRepo, clock).execute(asAccountant(), voidedId, 'Cân nhầm hộ')
+      await expect(new settle.CloseSettlementPeriodUseCase(settlement, clock).execute(asManagerA(), periodId, stale)).rejects.toMatchObject({ code: 'PERIOD_CHANGED' })
       expect(await prisma.memberSettlement.count({ where: { period_id: periodId } })).toBe(0)
       expect(await ledgerOf(ids.htxA)).toHaveLength(0)
       expect((await prisma.settlementPeriod.findUniqueOrThrow({ where: { id: periodId } })).status).toBe('DRAFT')
@@ -225,7 +228,7 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
 
     it('does not let a manager of the other cooperative close it', async () => {
       const fresh = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
-      await expect(new settle.CloseSettlementPeriodUseCase(settlement).execute(asManagerB(), periodId, { household_count: fresh.totals.households, payable_total_vnd: fresh.totals.payable_vnd })).rejects.toMatchObject({ name: 'NotFoundError' })
+      await expect(new settle.CloseSettlementPeriodUseCase(settlement, clock).execute(asManagerB(), periodId, { household_count: fresh.totals.households, payable_total_vnd: fresh.totals.payable_vnd })).rejects.toMatchObject({ name: 'NotFoundError' })
       expect((await prisma.settlementPeriod.findUniqueOrThrow({ where: { id: periodId } })).status).toBe('DRAFT')
     })
 
@@ -233,9 +236,9 @@ maybe('the tea flow, scenarios U03 to U06, on a real Postgres', () => {
       const fresh = await new settle.GetSettlementUseCase(settlement).execute(asManagerA(), periodId)
       expect(fresh.totals.households).toBe(1)
       expect(fresh.totals.payable_vnd).toBe('1650000')
-      const closed = await new settle.CloseSettlementPeriodUseCase(settlement).execute(asManagerA(), periodId, { household_count: fresh.totals.households, payable_total_vnd: fresh.totals.payable_vnd })
+      const closed = await new settle.CloseSettlementPeriodUseCase(settlement, clock).execute(asManagerA(), periodId, { household_count: fresh.totals.households, payable_total_vnd: fresh.totals.payable_vnd })
       a1Line = closed.lines.find((l) => l.household_id === ids.hhA1)!.id!
-      const pay = () => new settle.RecordPayoutUseCase(settlement).execute(asAccountant(), periodId, a1Line, { method: 'TRANSFER', ref: 'FT1' })
+      const pay = () => new settle.RecordPayoutUseCase(settlement, clock).execute(asAccountant(), periodId, a1Line, { method: 'TRANSFER', ref: 'FT1' })
       expect(await pay()).toMatchObject({ payable_vnd: '1650000' })
       await expect(pay()).rejects.toMatchObject({ code: 'ALREADY_PAID' })
       expect(await prisma.memberLedgerEntry.count({ where: { htx_profile_id: ids.htxA, entry_type: 'PAYOUT' } })).toBe(1)
