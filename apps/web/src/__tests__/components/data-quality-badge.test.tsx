@@ -104,4 +104,25 @@ describe('DataQualityBadge', () => {
     render(<DataQualityBadge figure={figure({ value: '970000', unit: 'VND', metric_id: 'payable.open_total_vnd' })} />)
     expect(screen.getByText('970.000 VND')).toBeInTheDocument()
   })
+
+  it('a ratio figure shows its percentage with one decimal in Vietnamese format', () => {
+    render(<DataQualityBadge figure={figure({ value: '0.935', unit: 'ratio', metric_id: 'ai.proposal_approval_rate', badge: { version_label: 'ai.proposal_approval_rate@1' } })} />)
+    expect(screen.getByText('93,5%')).toBeInTheDocument()
+  })
+
+  it('a figure with open issues shows only their count, not the rule ids', () => {
+    const issues = [
+      { id: 'dq-1', rule_id: 'DQ-VAL-07', severity: 'P0_BLOCKER' },
+      { id: 'dq-2', rule_id: 'DQ-FRESH-06', severity: 'P1_WARN' },
+    ]
+    render(<DataQualityBadge figure={figure({ badge: { open_issues: issues } })} />)
+    expect(screen.getByText('2 sự cố đang mở')).toBeInTheDocument()
+    expect(screen.queryByText(/DQ-VAL-07/)).toBeNull()
+  })
+
+  it('not applicable for another reason says the figure does not apply to this cooperative, without the code', () => {
+    render(<DataQualityBadge figure={figure({ value: null, state: 'na', published: false, as_of: null, badge: { quality_status: 'not_applicable', level: 'neutral', coverage: { rows: null, denominator: null }, reason: 'SOME_OTHER_CODE' } })} />)
+    expect(screen.getByText('Số này không áp dụng cho HTX này.')).toBeInTheDocument()
+    expect(screen.queryByText(/SOME_OTHER_CODE/)).toBeNull()
+  })
 })
