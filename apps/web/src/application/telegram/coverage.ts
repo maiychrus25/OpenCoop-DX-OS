@@ -70,6 +70,9 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // Workspace layer (organization vitality): web only.
     'GET /api/vitality',
     'POST /api/vitality/strategy-propose',
+    // Workspace layer (showcase studio): web only, behind DXOS_SHOWCASE_MODE.
+    'GET /api/assessments/dti-showcase',
+    'POST /api/assessments/dti-showcase',
     // The register of data-subject requests (WP22-04) is a manager's web record behind DXOS_DATA_LIFECYCLE; chat never opens or decides one.
     'GET /api/data-subject-requests',
     'POST /api/data-subject-requests',
