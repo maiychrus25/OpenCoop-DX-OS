@@ -3,6 +3,7 @@
 # The libraries an AI-written mini-app may use: the union of the exact pins in the existing mini-apps' requirements files
 # (and the CLI's, which the gates use). Each line carries its OSI licence. A generated app's requirements may hold only these lines.
 fastapi==0.162.2  # MIT
+opentelemetry-api==1.45.3  # Apache-2.0
 uvicorn[standard]==0.54.0  # BSD-3-Clause
 python-multipart==0.0.33  # Apache-2.0
 jinja2==3.1.6  # BSD-3-Clause
