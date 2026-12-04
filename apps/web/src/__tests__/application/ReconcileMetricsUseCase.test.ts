@@ -103,7 +103,7 @@ describe('ReconcileMetricsUseCase', () => {
       purchasesTotal: jest.fn(async () => ({ net_kg: '62.0', amount_vnd: '630000' })),
       hpdiApproval: jest.fn(async () => ({ approved: 4, decided: 7 })), // legacy HPDI: 4 of 7 in 30 days
     }
-    const withStored = (over: Partial<PeriodScreens> = {}) => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW, { repository: { append: async () => ({ added: false as const, stored_hash: '' }), newestFor: async () => null, forPeriod }, screens: { ...screens, ...over } })
+    const withStored = (over: Partial<PeriodScreens> = {}) => new ReconcileMetricsUseCase(new MetricReader(source), source, { read: boardRead }, () => NOW, { repository: { append: async () => ({ added: false as const, stored_hash: '' }), appendSuperseding: async () => ({ kind: 'existing' as const }), forPeriod }, screens: { ...screens, ...over } })
 
     it('lists the eight stored figures with the screen figure where one exists, and the difference of the independent ones', async () => {
       process.env.DXOS_METRIC_SHADOW = '1'

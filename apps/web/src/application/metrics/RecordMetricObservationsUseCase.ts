@@ -176,23 +176,23 @@ export class RecordMetricObservationsUseCase {
         source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: now.toISOString() },
         source_hash: hash, supersedes_id: null as string | null,
       }
-      const same = (stored: string) => {
-        if (stored === hash) { result.existing += 1; return }
+      const changed = (stored: string) => {
         result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: stored, new_hash: hash })
         logger.warn('Metric key holds other figures: not written', { metric: row.metric_id, scope: row.scope_key, stored_hash: stored, new_hash: hash })
       }
-      const newest = job.supersedable ? await this.repository.newestFor(caller.htxProfileId, row.metric_id, row.version, row.scope_key) : null
-      if (newest && newest.source_hash === hash) { result.existing += 1; continue }
-      if (newest) {
-        // The source changed after the first row: a new row as of this read names the one it replaces.
-        const added = await this.repository.append({ ...row, as_of: now, supersedes_id: newest.id })
-        if (added.added) result.superseded.push({ metric_id: row.metric_id, scope_key: row.scope_key, previous_id: newest.id })
-        else same(added.stored_hash)
+      if (job.supersedable) {
+        // The source may have changed after the first row (a line paid): a new row as of this read names the one it replaces.
+        const outcome = await this.repository.appendSuperseding(row, now)
+        if (outcome.kind === 'inserted') result.inserted += 1
+        else if (outcome.kind === 'existing') result.existing += 1
+        else if (outcome.kind === 'superseded') result.superseded.push({ metric_id: row.metric_id, scope_key: row.scope_key, previous_id: outcome.previous_id })
+        else changed(outcome.stored_hash)
         continue
       }
       const added = await this.repository.append(row)
       if (added.added) result.inserted += 1
-      else same(added.stored_hash)
+      else if (added.stored_hash === hash) result.existing += 1
+      else changed(added.stored_hash)
     }
     return result
   }

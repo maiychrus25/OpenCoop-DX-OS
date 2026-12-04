@@ -65,6 +65,11 @@ maybe('metric registry on a real Postgres', () => {
     reader = new MetricReader(new PrismaMetricSource())
     board = new DirectorBoardUseCase(new PrismaBoardSource())
 
+    // The figures below were worked out with the session TimeZone at UTC (the stack's image has no other setting). A pool cannot be switched per
+    // connection from here, so the dependency is stated and checked rather than silent: another zone fails here, not as a wrong figure later.
+    const zone = await prisma.$queryRawUnsafe<{ TimeZone: string }[]>('SHOW TimeZone')
+    expect(['UTC', 'Etc/UTC']).toContain(zone[0].TimeZone)
+
     const htxA = await prisma.htxProfile.create({ data: { name: 'HTX metrics A', address: 'x', crop_types: [], htx_code: `MA${run.slice(-5)}` } })
     const htxB = await prisma.htxProfile.create({ data: { name: 'HTX metrics B', address: 'x', crop_types: [], htx_code: `MB${run.slice(-5)}` } })
     A.htx = htxA.id
@@ -504,12 +509,21 @@ maybe('metric registry on a real Postgres', () => {
       expect(second.not_stored.map((n) => `${n.metric_id}:${n.reason}`).sort()).toEqual(['payable.closed_unpaid_vnd:too_late', 'payable.open_total_vnd:too_late'])
       expect((await stored('period_closed_on_time_rate'))[0]).toMatchObject({ state: 'ok', value: '1.0000' })
 
-      // 3. The line is paid a day after the closing: three settlement figures change and are superseded, none is overwritten.
+      // 3. The line is paid a day after the closing: three settlement figures change and are superseded, none is overwritten. Two runs start
+      // together (two connections of the pool): the advisory lock lets one supersede and the other find the new row, so the chain does not fork.
       await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
-      const third = await go(NOW)
-      expect(third.inserted).toBe(0)
-      expect(third.changed).toEqual([])
-      expect(third.superseded.map((x) => x.metric_id).sort()).toEqual(['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
+      const [runA, runB] = await Promise.all([go(NOW), go(NOW)])
+      expect(runA.inserted + runB.inserted).toBe(0)
+      expect([...runA.changed, ...runB.changed]).toEqual([])
+      const superseded = [...runA.superseded, ...runB.superseded]
+      expect(superseded.map((x) => x.metric_id).sort()).toEqual(['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
+      expect([runA.existing, runB.existing].sort()).toEqual([6, 9])
+      for (const id of ['settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd']) {
+        const current = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
+          'SELECT count(*) AS n FROM core.metric_observations o WHERE o.htx_profile_id = $1 AND o.metric_id = $2 AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)', htxC.id, id)
+        expect(Number(current[0].n)).toBe(1)
+        expect(await stored(id)).toHaveLength(2)
+      }
       const paid = await stored('settlement.close_to_paid_hours')
       expect(paid).toHaveLength(2)
       expect(paid[0]).toMatchObject({ state: 'missing', value: null })

@@ -58,10 +58,17 @@ function memoryRepository() {
       rows.push({ ...row, id })
       return { added: true, id }
     },
-    newestFor: async (htx, metric, version, scope) => {
-      const mine = rows.filter((r) => r.htx_profile_id === htx && r.metric_id === metric && r.version === version && r.scope_key === scope && !rows.some((s) => s.supersedes_id === r.id))
-      mine.sort((a, b) => b.as_of.getTime() - a.as_of.getTime())
-      return mine[0] ? { id: mine[0].id, source_hash: mine[0].source_hash } : null
+    appendSuperseding: async (row, supersedeAsOf) => {
+      const mine = rows.filter((r) => r.htx_profile_id === row.htx_profile_id && r.metric_id === row.metric_id && r.version === row.version && r.scope_key === row.scope_key && !rows.some((x) => x.supersedes_id === r.id))
+      mine.sort((x, y) => y.as_of.getTime() - x.as_of.getTime())
+      const newest = mine[0]
+      if (!newest) {
+        const first = await repository.append(row)
+        return first.added ? { kind: 'inserted' } : { kind: 'changed', stored_hash: first.stored_hash }
+      }
+      if (newest.source_hash === row.source_hash) return { kind: 'existing' }
+      const next = await repository.append({ ...row, as_of: supersedeAsOf, supersedes_id: newest.id })
+      return next.added ? { kind: 'superseded', previous_id: newest.id } : { kind: 'changed', stored_hash: next.stored_hash }
     },
     forPeriod: async () => [],
   }
@@ -232,6 +239,14 @@ describe('RecordMetricObservationsUseCase', () => {
     const third = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(third!.superseded).toEqual([])
     expect(find(rows, 'settlement.close_to_paid_hours', 'period:P1')).toHaveLength(2)
+  })
+
+  it('hands every settlement figure to the repository as one atomic step (the lock lives there), and never does a read then an append itself', async () => {
+    const { useCase, repository } = build({}, FRESH)
+    const superseding = jest.spyOn(repository, 'appendSuperseding')
+    await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+    // The four settlement figures of period P1 go through it; the others use the plain append of the unique key.
+    expect(superseding.mock.calls.map(([row]) => row.metric_id).sort()).toEqual(['northstar.settlement_line_ok_rate', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'settlement.period_total_vnd'])
   })
 
   it('incident: the same key with other figures that no supersession explains is not written, and is listed with both hashes and warned', async () => {

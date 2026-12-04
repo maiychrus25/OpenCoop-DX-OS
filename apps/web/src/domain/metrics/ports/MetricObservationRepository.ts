@@ -43,14 +43,21 @@ export interface StoredMetricObservation {
   read_at: string | null
 }
 
+export type SupersedeResult = { kind: 'inserted' } | { kind: 'existing' } | { kind: 'superseded'; previous_id: string } | { kind: 'changed'; stored_hash: string }
+
 export type AppendResult = { added: true; id: string } | { added: false; stored_hash: string }
 
 /** Append-only store of published metric figures; one HTX per call, and there is no update and no delete. */
 export interface MetricObservationRepository {
   /** Appends the row unless one with the same unique key exists, which is then left as it is and its `source_hash` returned. */
   append(row: NewMetricObservation): Promise<AppendResult>
-  /** The newest row of a metric and scope that no other row supersedes; null when none is stored. */
-  newestFor(htxProfileId: string, metricId: string, version: number, scopeKey: string): Promise<{ id: string; source_hash: string } | null>
+  /**
+   * For a figure that may change after its first row (a settlement figure): in one atomic step, looks at the newest row nobody supersedes.
+   * None: the row is the first and is inserted. Same `source_hash`: nothing is written. Another hash: a row with `as_of = supersedeAsOf`
+   * that names the newest one is inserted. Two writers at once cannot fork the chain. `changed` is a key that already holds other
+   * figures (the same instant): nothing is written.
+   */
+  appendSuperseding(row: NewMetricObservation, supersedeAsOf: Date): Promise<SupersedeResult>
   /**
    * The newest stored row, not superseded, of each metric id and version for one settlement period: the period-scoped ones
    * (`period:<code>`), the HTX-scoped ones of exactly the window [from, to), and the approval rate read as of `to`.
