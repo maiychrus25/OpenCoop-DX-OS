@@ -9,10 +9,15 @@ import { POLICY_VERSION } from '@/application/agent/policy'
 
 // The rule files, in this order. A change to any of them changes the hash below; the version must then be bumped
 // (evaluate-policy.ts) and the new pair added here, because autopilot runs only proposals stored under the current version.
+// NOT covered by the hash: the defence block in DecideProposalUseCase (risk, money, food safety, autonomy) and SETTING_KEYS.
+// A change there needs the version bumped by hand.
 const agentDir = path.resolve(__dirname, '../../../../application/agent')
-const RULE_FILES = ['policy/evaluate-policy.ts', 'autopilot/eligibility.ts', 'policy/batch-eligibility.ts']
+const RULE_FILES = [
+  'policy/evaluate-policy.ts', 'autopilot/eligibility.ts', 'policy/batch-eligibility.ts',
+  'policy/emergency-self-approval.ts', 'policy/demo-self-approval.ts', 'policy/types.ts',
+]
 const PINNED: Record<string, string> = {
-  'policy@1': 'fcf16701a5e6ba8e56aac0d33d8c9d236610d626c8b5d5b0f75e7a5c96a850b7',
+  'policy@1': '7742c430e5b7114d587b57a2c6ea8d00d9ffda905d6847be3adb7a005225ac7d',
 }
 
 describe('POLICY_VERSION', () => {
