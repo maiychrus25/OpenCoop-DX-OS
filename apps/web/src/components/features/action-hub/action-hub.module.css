@@ -1,0 +1,76 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 OpenTea Developers */
+
+/* The Action Hub. Blocks and KPI cards reuse board.module.css (grid, block, blockTitle, bigValue, muted, line, failed). */
+
+.section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.heading { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.3; color: var(--color-ink-heading); overflow-wrap: anywhere; }
+.subheading { margin: 0; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; color: var(--color-ink-heading); }
+.content { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.plainList { margin: 0; padding: 0; list-style: none; }
+.muted { margin: 0; font-size: 14px; color: var(--color-ink-secondary); }
+.failed { margin: 0; font-size: 14px; font-weight: 600; color: var(--color-danger); overflow-wrap: anywhere; }
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-card);
+}
+.itemText { display: flex; flex: 1 1 220px; flex-direction: column; gap: 4px; min-width: 0; }
+.itemTitle { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--color-ink-heading); overflow-wrap: anywhere; }
+.meta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--color-ink-secondary); }
+.overdue { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--color-danger); }
+
+.action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--rounded-md);
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.action:hover { background: var(--color-primary-hover); }
+.waiting { display: inline-flex; flex: none; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; color: var(--color-ink-secondary); }
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.retry { min-height: 44px; }
+
+.kpiSection { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.kpiLabel { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--color-ink-heading); overflow-wrap: anywhere; }
+.noValue { margin: 0; font-size: 18px; font-weight: 700; color: var(--color-ink-secondary); }
+
+.action:focus-visible,
+.link:focus-visible,
+.retry:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* HPDI-Mini and Vitality side by side: each card is a grid cell of its own, so the HPDI-Mini wrapper's full-width span does not apply. */
+.cell { display: flex; flex-direction: column; min-width: 0; }
+
+.skeletonTop { display: flex; flex-direction: column; gap: 10px; }
