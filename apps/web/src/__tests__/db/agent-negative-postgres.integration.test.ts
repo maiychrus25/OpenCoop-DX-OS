@@ -96,9 +96,11 @@ maybe('negative cases of the agent layer on a real Postgres', () => {
   // The daily cap of automatic runs is what the tick passes as the claim limit, so a claim must never take more rows than that.
   // The old SQL (`WHERE id IN (SELECT .. LIMIT n FOR UPDATE SKIP LOCKED)`) over-claimed when the planner ran the limited locking
   // subquery once per outer row as a nested loop semi join: the row this statement had already updated is skipped by the row
-  // lock (nodeLockRows.c, TM_SelfModified), so the next row filled the LIMIT again. The planner settings below take away every
-  // other plan (hash and merge join, a materialised or de-duplicated subquery, a sort), so the bad plan is certain, not lucky.
-  // They are set on the role, and the pool is closed so the connections the repository opens next pick them up.
+  // lock (nodeLockRows.c, TM_SelfModified), so the next row filled the LIMIT again. Planner switches add cost, they do not forbid
+  // plans: with the five switches below off, every plan except the nested loop needs a node that is switched off (hash or merge
+  // join, a materialised or de-duplicated subquery, a sort), so the planner picks the nested loop; with the heap-order layout
+  // below the old statement then over-claims. They are set on the role for this database only, and the pool is closed so the
+  // connections the repository opens next pick them up.
   describe('claimDue never takes more than its limit', () => {
     const HTX_CLAIM = `NC${suffix}`
     const planner = ['enable_hashjoin', 'enable_mergejoin', 'enable_material', 'enable_sort', 'enable_hashagg']
@@ -122,8 +124,12 @@ maybe('negative cases of the agent layer on a real Postgres', () => {
       throw new Error('could not lay the due rows out in run_at order in the heap')
     }
     const setPlanner = async (value: 'off' | null) => {
+      // Scoped to this database, so a process that dies before the reset leaves no other database of the role changed.
+      const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT quote_ident(current_database()) AS db`
       for (const name of planner) {
-        await prisma.$executeRawUnsafe(value ? `ALTER ROLE CURRENT_USER SET ${name} = ${value}` : `ALTER ROLE CURRENT_USER RESET ${name}`)
+        await prisma.$executeRawUnsafe(
+          value ? `ALTER ROLE CURRENT_USER IN DATABASE ${db} SET ${name} = ${value}` : `ALTER ROLE CURRENT_USER IN DATABASE ${db} RESET ${name}`
+        )
       }
       await prisma.$disconnect()
     }
@@ -134,8 +140,8 @@ maybe('negative cases of the agent layer on a real Postgres', () => {
 
     it('a limit of 1 claims one row and a limit of 2 claims two, whatever the planner prefers', async () => {
       await createAlignedDueRows(5)
-      await setPlanner('off')
       try {
+        await setPlanner('off')
         // The settings reached the connection the repository uses.
         expect((await prisma.$queryRaw<{ setting: string }[]>`SELECT current_setting('enable_hashjoin') AS setting`)[0].setting).toBe('off')
 
