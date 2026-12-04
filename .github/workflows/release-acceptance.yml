@@ -436,7 +436,7 @@ jobs:
 
       # HPDI-Mini (WP03-05), after the document classification probe: the web is recreated again with ONLY DXOS_HPDI_ASSESSMENT=1 (Compose interpolation from this
       # command's environment, nothing stored), so both flags of the steps before are gone again. The spec creates its own cooperative HM (no pack) and manager through the
-      # platform admin route and leaves 18 screenshots in test-results/hpdi-mini/. Each run has its own --output directory: Playwright empties it at the start of a run,
+      # platform admin route and leaves 24 screenshots in test-results/hpdi-mini/. Each run has its own --output directory: Playwright empties it at the start of a run,
       # and the screenshots must outlive the second run. The step is after the manifest step, so the manifest and every earlier probe saw the default flags.
       - name: Browser probes (release project, HPDI-Mini)
         shell: bash
@@ -461,11 +461,13 @@ jobs:
           rm -rf test-results/hpdi-mini
           npx playwright test --project=release --reporter=list --output=test-results/hpdi-mini-run --grep-invert '@switch-off' release-hpdi-mini 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
           SHOTS="$(find test-results/hpdi-mini -name '*.png' | wc -l)"
-          if [ "$SHOTS" -eq 18 ]; then echo "PASS 18 screenshots in test-results/hpdi-mini"; else echo "FAIL $SHOTS screenshots in test-results/hpdi-mini, expected 18"; exit 1; fi
-          # The one snapshot of cooperative HM, in tenths: P 20, D 10, I 10, H 60 (200,100,100,600), level 2, not official.
+          if [ "$SHOTS" -eq 24 ]; then echo "PASS 24 screenshots in test-results/hpdi-mini"; else echo "FAIL $SHOTS screenshots in test-results/hpdi-mini, expected 24"; exit 1; fi
+          # The one snapshot of cooperative HM, in tenths: P 20, D 10, I 10, H 60 (200,100,100,600), level 2, not official; and its packs are empty (enabled_packs is TEXT[], printed as {}).
           SNAPSHOT="$("${COMPOSE[@]}" exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
-            "SELECT count(*) || '|' || coalesce(string_agg(p_tenths || ',' || d_tenths || ',' || i_tenths || ',' || h_tenths || ',' || level || ',' || is_official, ';'), '') FROM core.assessment_snapshots WHERE htx_profile_id = (SELECT id FROM htx_profiles WHERE htx_code = 'HM')")"
-          if [ "$SNAPSHOT" = "1|200,100,100,600,2,false" ]; then echo "PASS cooperative HM has exactly one snapshot: P 20, D 10, I 10, H 60, level 2, not official"; else echo "FAIL snapshot of HM was '$SNAPSHOT', expected 1|200,100,100,600,2,false"; exit 1; fi
+            "SELECT count(*) || '|' || coalesce(string_agg(p_tenths || ',' || d_tenths || ',' || i_tenths || ',' || h_tenths || ',' || level || ',' || is_official, ';'), '') FROM core.assessment_snapshots WHERE htx_profile_id = (SELECT id FROM htx_profiles WHERE htx_code = 'HM') \
+            UNION ALL SELECT 'packs=' || enabled_packs::text FROM htx_profiles WHERE htx_code = 'HM'")"
+          EXPECTED="$(printf '%s\n%s' '1|200,100,100,600,2,false' 'packs={}')"
+          if [ "$SNAPSHOT" = "$EXPECTED" ]; then echo "PASS cooperative HM has exactly one snapshot (P 20, D 10, I 10, H 60, level 2, not official) and no pack"; else echo "FAIL snapshot and packs of HM were '$SNAPSHOT', expected '$EXPECTED'"; exit 1; fi
           # Off state: recreate the web without the switch (the variable is not in this command's environment) and ask the state route as the signed-in manager.
           docker logs opentea-web >> "$RUNNER_TEMP/web-before-hpdi.log" 2>&1 || true
           "${COMPOSE[@]}" up -d --no-deps --force-recreate --wait web
