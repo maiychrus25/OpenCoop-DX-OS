@@ -477,13 +477,56 @@ describe('states', () => {
 })
 
 describe('the rendered text', () => {
-  test('a digit run that looks like a phone number is never shown, and the session id is never shown', async () => {
-    renderPanel('manager')
-    await settled()
+  /** No digit run that could be a phone number or a channel id, and no session or owner id, in what is on screen now. */
+  function expectNoCustomerIdentifiers(where: string) {
     const text = document.body.textContent ?? ''
-    expect(text).not.toMatch(/\d{8,}/)
-    expect(text).not.toContain('5f1c2a3e')
-    expect(text).not.toContain(OWNER_ID)
+    expect({ where, digits: /\d{8,}/.test(text) }).toEqual({ where, digits: false })
+    expect({ where, session: text.includes('5f1c2a3e') }).toEqual({ where, session: false })
+    expect({ where, owner: text.includes(OWNER_ID) }).toEqual({ where, owner: false })
+  }
+
+  test('no state the panel shows carries a phone number, a channel id, a session id or an owner id', async () => {
+    const ticketWithOwner = ticket({ id: 'ticket-2', customerLabel: 'Khách #b2', ownerUserId: 'u-other', ownerName: null })
+    // loading
+    fetchJsonMock.mockImplementation((url: string) => (url.includes('/summary') ? new Promise(() => undefined) : new Promise(() => undefined)))
+    const loading = renderPanel('manager')
+    await screen.findByText('Đang tải phiếu...')
+    expectNoCustomerIdentifiers('loading')
+    loading.unmount()
+
+    // list error and summary error
+    fetchJsonMock.mockImplementation((url: string) => (url.includes('/summary') ? Promise.reject(new Error('x')) : Promise.reject(new Error('x'))))
+    const failed = renderPanel('manager')
+    await screen.findByText(LOAD_FAILED)
+    await screen.findByText('Không tải được tổng hợp. Vui lòng thử lại.')
+    expectNoCustomerIdentifiers('error')
+    failed.unmount()
+
+    // empty, both kinds
+    list = { items: [], nextCursor: null }
+    fetchJsonMock.mockImplementation((url: string) => (url.includes('/summary') ? Promise.resolve({ data: SUMMARY }) : Promise.resolve({ data: list })))
+    const empty = renderPanel('manager')
+    await screen.findByText('Chưa có phiếu nào với bộ lọc này.')
+    expectNoCustomerIdentifiers('empty')
+    empty.unmount()
+
+    // the list for each role, and the owner line of the other person's ticket
+    list = { items: [ticket(), ticketWithOwner], nextCursor: null }
+    const asManager = renderPanel('manager')
+    await screen.findByText('Khách #a1')
+    expectNoCustomerIdentifiers('list manager')
+    asManager.unmount()
+    const asOfficer = renderPanel('officer', OWNER_ID)
+    await screen.findByText('Khách #a1')
+    expectNoCustomerIdentifiers('list officer')
+    fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }))
+    expectNoCustomerIdentifiers('pause dialog open')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
+    fetchMock.mockResolvedValueOnce(respond(409, { error: { code: 'TICKET_TRANSITION', message: 'x' } }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
+    await within(screen.getByRole('dialog')).findByRole('alert')
+    expectNoCustomerIdentifiers('refusal shown')
+    asOfficer.unmount()
   })
 })
 
