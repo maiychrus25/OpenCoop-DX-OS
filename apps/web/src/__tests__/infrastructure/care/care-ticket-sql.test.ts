@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { closeTicketsForSessions, markFirstResponse, openLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
+import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
 
 const executeRaw = jest.fn()
-const tx = { $executeRaw: (...a: unknown[]) => executeRaw(...a) } as never
+const queryRaw = jest.fn()
+const emitEvent = jest.fn()
+jest.mock('@/infrastructure/db/outbox/emit-event', () => ({ emitEvent: (...a: unknown[]) => emitEvent(...a) }))
+const tx = { $executeRaw: (...a: unknown[]) => executeRaw(...a), $queryRaw: (...a: unknown[]) => queryRaw(...a) } as never
 const text = (call: unknown[]) => (call[0] as string[]).join('?').replace(/\s+/g, ' ')
 
 beforeEach(() => {
@@ -17,6 +20,8 @@ afterAll(() => {
   delete process.env.DXOS_CARE_TICKETS
 })
 
+const base = { htxCode: 'TC', sessionId: 's-1', sessionAssignee: 'u1' as string | null, actor: { id: 'u1', role: 'officer' as const } }
+
 describe('with the switch off no statement is sent', () => {
   it.each([
     ['openLiveTicket', () => openLiveTicket(tx, 'TC', 's-1', 'u1')],
@@ -25,6 +30,13 @@ describe('with the switch off no statement is sent', () => {
   ])('%s', async (_n, run) => {
     await run()
     expect(executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('resolveLiveTicket answers none and reads nothing', async () => {
+    expect(await resolveLiveTicket(tx, { ...base, proof: 'Đã gọi lại và xử lý xong' })).toBe('none')
+    expect(queryRaw).not.toHaveBeenCalled()
+    expect(executeRaw).not.toHaveBeenCalled()
+    expect(emitEvent).not.toHaveBeenCalled()
   })
 })
 
@@ -71,5 +83,56 @@ describe('with the switch on', () => {
     const sql = text(executeRaw.mock.calls[0])
     expect(sql).toContain('first_response_at = now()')
     expect(sql).toContain('first_response_at IS NULL')
+  })
+})
+
+describe('resolveLiveTicket with the switch on', () => {
+  const proof = 'Đã gọi lại khách và xử lý xong'
+  beforeEach(() => {
+    process.env.DXOS_CARE_TICKETS = '1'
+    queryRaw.mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u1' }]).mockResolvedValue([{ ok: false }])
+  })
+
+  it('no live ticket: none, and nothing is written', async () => {
+    queryRaw.mockReset().mockResolvedValueOnce([])
+    expect(await resolveLiveTicket(tx, { ...base, proof })).toBe('none')
+    expect(executeRaw).not.toHaveBeenCalled()
+  })
+
+  it.each([[undefined], [''], ['   '], ['ngắn quá'], ['x'.repeat(501)], [' a '.repeat(2)]])('proof %j is evidence_required and writes nothing', async (value) => {
+    expect(await resolveLiveTicket(tx, { ...base, proof: value })).toBe('evidence_required')
+    expect(executeRaw).not.toHaveBeenCalled()
+    expect(emitEvent).not.toHaveBeenCalled()
+  })
+
+  it('counts characters, not bytes: ten Vietnamese letters pass, 500 pass, 501 do not', async () => {
+    expect(await resolveLiveTicket(tx, { ...base, proof: 'ưưưưưưưưưư' })).toBe('ok')
+    queryRaw.mockReset().mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u1' }]).mockResolvedValue([{ ok: false }])
+    expect(await resolveLiveTicket(tx, { ...base, proof: 'ư'.repeat(500) })).toBe('ok')
+  })
+
+  it('an officer closing an unowned ticket is ticket_no_owner; a manager becomes its owner', async () => {
+    queryRaw.mockReset().mockResolvedValueOnce([{ id: 't-1', owner_user_id: null }])
+    expect(await resolveLiveTicket(tx, { ...base, sessionAssignee: null, proof })).toBe('ticket_no_owner')
+    expect(executeRaw).not.toHaveBeenCalled()
+    queryRaw.mockReset().mockResolvedValueOnce([{ id: 't-1', owner_user_id: null }]).mockResolvedValue([{ ok: false }])
+    expect(await resolveLiveTicket(tx, { ...base, sessionAssignee: null, actor: { id: 'm1', role: 'manager' }, proof })).toBe('ok')
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual(['m1', proof, 'm1', 't-1'])
+  })
+
+  it('a linked task still waiting for acceptance blocks the close', async () => {
+    queryRaw.mockReset().mockResolvedValueOnce([{ id: 't-1', owner_user_id: 'u1' }]).mockResolvedValueOnce([{ ok: true }])
+    expect(await resolveLiveTicket(tx, { ...base, proof })).toBe('open_acceptance_task')
+    expect(executeRaw).not.toHaveBeenCalled()
+  })
+
+  it('resolves with the trimmed proof and sends an event of ids and the close kind only, never the proof', async () => {
+    expect(await resolveLiveTicket(tx, { ...base, proof: `  ${proof}  ` })).toBe('ok')
+    expect(text(executeRaw.mock.calls[0])).toContain("status = 'closed', close_kind = 'resolved'")
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual(['u1', proof, 'u1', 't-1'])
+    expect(emitEvent).toHaveBeenCalledTimes(1)
+    const event = emitEvent.mock.calls[0][1]
+    expect(event).toEqual({ topic: 'care.ticket.closed', htxCode: 'TC', subject: 't-1', payload: { ticket_id: 't-1', session_id: 's-1', close_kind: 'resolved' } })
+    expect(JSON.stringify(event)).not.toContain('xử lý xong')
   })
 })

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { Prisma } from '@prisma/client'
+import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 
 type Tx = Prisma.TransactionClient
@@ -53,4 +54,48 @@ export async function markFirstResponse(tx: Tx, sessionId: string): Promise<void
     UPDATE platform.care_tickets SET first_response_at = now(), updated_at = now()
     WHERE session_id = ${sessionId}::uuid AND status = 'open' AND first_response_at IS NULL
   `
+}
+
+export type ResolveOutcome = 'none' | 'ok' | 'evidence_required' | 'ticket_no_owner' | 'open_acceptance_task'
+
+const PROOF_MIN = 10
+const PROOF_MAX = 500
+
+/**
+ * Closing a conversation with a live ticket: the ticket is `resolved` only with written evidence (10 to 500 characters), an owner (an unowned
+ * ticket is owned by the manager who closes it, never by an officer) and no linked task still waiting for acceptance. Every check comes before the
+ * first write, so a refusal changes nothing. `none` means no live ticket (switch off, or a hand-off from before the switch): the caller closes as it always did.
+ * The event carries ids and the close kind only: the proof is free text and stays in the ticket row.
+ */
+export async function resolveLiveTicket(
+  tx: Tx,
+  input: { htxCode: string; sessionId: string; sessionAssignee: string | null; actor: { id: string; role: 'manager' | 'officer' }; proof: string | undefined }
+): Promise<ResolveOutcome> {
+  if (!isCareTicketsEnabled()) return 'none'
+  const live = await tx.$queryRaw<{ id: string; owner_user_id: string | null }[]>`
+    SELECT id::text AS id, owner_user_id FROM platform.care_tickets
+    WHERE session_id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode} AND status = 'open' FOR UPDATE
+  `
+  if (!live[0]) return 'none'
+  const proof = input.proof?.trim() ?? ''
+  const length = Array.from(proof).length
+  if (length < PROOF_MIN || length > PROOF_MAX) return 'evidence_required'
+  const owner = live[0].owner_user_id ?? input.sessionAssignee ?? (input.actor.role === 'manager' ? input.actor.id : null)
+  if (owner === null) return 'ticket_no_owner'
+  const waiting = await tx.$queryRaw<{ ok: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM platform.staff_tasks WHERE care_ticket_id = ${live[0].id}::uuid AND needs_acceptance AND status <> 'done') AS ok
+  `
+  if (waiting[0]?.ok) return 'open_acceptance_task'
+  await tx.$executeRaw`
+    UPDATE platform.care_tickets
+    SET status = 'closed', close_kind = 'resolved', closed_at = now(), closed_by = ${input.actor.id}, resolution_proof_vi = ${proof}, owner_user_id = ${owner}, updated_at = now()
+    WHERE id = ${live[0].id}::uuid
+  `
+  await emitEvent(tx, {
+    topic: 'care.ticket.closed',
+    htxCode: input.htxCode,
+    subject: live[0].id,
+    payload: { ticket_id: live[0].id, session_id: input.sessionId, close_kind: 'resolved' },
+  })
+  return 'ok'
 }

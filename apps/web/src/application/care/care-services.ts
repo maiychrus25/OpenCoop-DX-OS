@@ -6,6 +6,7 @@ import { localDay } from '@/domain/shared/local-day'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
+import { PostgresCareTicketReader } from '@/infrastructure/db/care/PostgresCareTicketReader'
 import { PrismaCareGroundingSource } from '@/infrastructure/db/care/PrismaCareGroundingSource'
 import { CareEntry } from './CareEntry'
 import { CareService } from './CareService'
@@ -61,5 +62,6 @@ export function conversationService(): ConversationService {
     sessions: new ChatSessionService(new PostgresChatSessionRepository()),
     staffReplies: writer,
     actions: writer,
+    tickets: new PostgresCareTicketReader(),
   })
 }

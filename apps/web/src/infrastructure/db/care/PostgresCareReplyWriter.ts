@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { CareReplyPart, CareReplyWriter } from '@/application/care/CareService'
-import type { StaffActor, StaffOutcome, StaffReplyWriter, StaffSessionActions } from '@/application/care/ConversationService'
+import type { StaffActor, StaffCloseOptions, StaffOutcome, StaffReplyWriter, StaffSessionActions } from '@/application/care/ConversationService'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { closeTasksForSessions } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
+import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /**
@@ -51,6 +52,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         UPDATE platform.chat_sessions SET turn_count = ${turn}, last_message_at = now(), entered_at = now(), updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
+      await markFirstResponse(tx, input.sessionId)
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'care.session.staff_message', ${input.sessionId},
           ${JSON.stringify({ actor: input.staffId, session_id: input.sessionId })}::jsonb)
@@ -71,6 +73,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
       `
       await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id, actor: actor.id, reason } })
+      await openLiveTicket(tx, htxCode, sessionId, actor.id)
       return 'ok'
     })
   }
@@ -88,14 +91,18 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
             WHERE o.htx_code = s.htx_code AND o.channel = s.channel AND o.external_user_id = s.external_user_id
               AND o.workflow_kind = s.workflow_kind AND o.status = 'open')
       `
+      if (changed > 0) await closeTicketsForSessions(tx, htxCode, [sessionId], 'released')
       return changed > 0 ? 'ok' : 'conflict'
     })
   }
 
-  async close(htxCode: string, sessionId: string, actor: StaffActor): Promise<StaffOutcome> {
+  /** With a live care ticket (DXOS_CARE_TICKETS on) the close needs evidence and resolves the ticket in the same transaction; without one it is as it always was. */
+  async close(htxCode: string, sessionId: string, actor: StaffActor, options?: StaffCloseOptions): Promise<StaffOutcome> {
     return this.transition(htxCode, sessionId, actor, 'care.session.close', async (tx, s) => {
       if (s.status === 'closed') return 'conflict'
       if (s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager') return 'not_yours'
+      const ticket = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi })
+      if (ticket !== 'none' && ticket !== 'ok') return ticket
       await tx.$executeRaw`
         UPDATE platform.chat_sessions SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
