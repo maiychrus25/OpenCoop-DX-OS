@@ -16,7 +16,7 @@ import type { AssigneeOption } from './types'
 const ACTION_FAILED = 'Không thực hiện được. Vui lòng thử lại.'
 const ASSIGNEES_FAILED = 'Chưa lấy được danh sách cán bộ. Vui lòng thử lại sau.'
 
-interface BulkResult { moved: unknown[]; remaining: number; not_moved: { title_vi: string; reason: string }[] }
+interface BulkResult { moved: unknown[]; remaining: number; not_moved: { task_id: string; title_vi: string; reason: string }[] }
 
 /** What the server answered for a bulk move, for the section to show: the moved count and each task that stayed, with its reason code. */
 export interface BulkReport {
@@ -24,7 +24,7 @@ export interface BulkReport {
   toName: string
   moved: number
   remaining: number
-  notMoved: { title_vi: string; reason: string }[]
+  notMoved: { task_id: string; title_vi: string; reason: string }[]
 }
 
 /**
