@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { heldHtxCodes, holdPortWhenEnabled } from '@/infrastructure/db/governance/held-cooperatives'
+import { deleteHoldFor, heldHtxCodes, holdPortWhenEnabled } from '@/infrastructure/db/governance/held-cooperatives'
 
 const findMany = jest.fn()
 const findFirst = jest.fn()
@@ -42,5 +42,13 @@ describe('holdPortWhenEnabled', () => {
     process.env.DXOS_DATA_LIFECYCLE = 'true'
     findFirst.mockResolvedValue({ id: 'h1' })
     await expect(holdPortWhenEnabled(db)!.isHeld({ htxId: 'p1', scopeType: 'htx', scopeId: '*' })).resolves.toBe(true)
+  })
+})
+
+describe('deleteHoldFor', () => {
+  it('is undefined while the switch is off, and carries the cooperative id while it is on', () => {
+    expect(deleteHoldFor('p-1', db)).toBeUndefined()
+    process.env.DXOS_DATA_LIFECYCLE = '1'
+    expect(deleteHoldFor('p-1', db)).toMatchObject({ htxId: 'p-1', port: { isHeld: expect.any(Function) } })
   })
 })

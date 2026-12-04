@@ -8,6 +8,7 @@ import { requireTenant } from '@/lib/api/tenant'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 import { journalUpdateSchema } from '@/lib/validations/journal.schema'
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
+import { deleteHoldFor } from '@/infrastructure/db/governance/held-cooperatives'
 import { PrismaPesticideRepository } from '@/infrastructure/db/pesticide/PrismaPesticideRepository'
 import { assertJournalPhotoKey } from '@/domain/document/document-namespace'
 import { UpdateJournalEntryUseCase } from '@/application/journal/UpdateJournalEntryUseCase'
@@ -71,10 +72,11 @@ async function deleteJournalEntry(_request: Request, context: unknown) {
 
   const { params } = context as { params: Promise<{ id: string }> }
   const { id } = await params
-  await new TenantGuard(await requireTenant()).journalEntry(id)
+  const tenant = await requireTenant()
+  await new TenantGuard(tenant).journalEntry(id)
 
   const repo = new PrismaJournalRepository()
-  const useCase = new DeleteJournalEntryUseCase(repo)
+  const useCase = new DeleteJournalEntryUseCase(repo, deleteHoldFor(tenant.htxProfileId))
   const householdId = role === 'farmer' ? await getFarmerHouseholdId((session.user as any).id) : undefined
   await useCase.execute(id, role.toUpperCase(), householdId)
   return NextResponse.json({ data: { deleted: true, withdrawn: role === 'farmer' } })

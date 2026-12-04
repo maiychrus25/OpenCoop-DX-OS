@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { PrismaClient } from '@prisma/client'
+import type { DeleteHold } from '@/application/governance/delete-hold-guard'
 import type { LegalHoldPort } from '@/domain/governance/legal-hold'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
@@ -28,4 +29,10 @@ export async function heldHtxCodes(db: PrismaClient = prisma, htxCodes?: readonl
 /** The hold port for a delete path, or `undefined` while `DXOS_DATA_LIFECYCLE` is off, so with the switch off no hold is ever consulted. */
 export function holdPortWhenEnabled(db: PrismaClient = prisma): Pick<LegalHoldPort, 'isHeld'> | undefined {
   return isDataLifecycleEnabled() ? createLegalHoldPort(db) : undefined
+}
+
+/** What a person-initiated delete passes to its use case: the hold of this cooperative while the switch is on, else nothing. */
+export function deleteHoldFor(htxProfileId: string, db: PrismaClient = prisma): DeleteHold | undefined {
+  const port = holdPortWhenEnabled(db)
+  return port ? { port, htxId: htxProfileId } : undefined
 }
