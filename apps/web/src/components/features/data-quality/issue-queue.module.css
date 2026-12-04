@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.tabs { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-bottom: var(--spacing-4); }
+.tab { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--spacing-4); border: 1px solid var(--color-border-input); border-radius: var(--radius-pill); font-size: var(--font-size-label); font-weight: 600; color: var(--color-ink-secondary); text-decoration: none; }
+.tab:hover { color: var(--color-ink-primary); }
+.tabActive { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-primary-foreground); }
+.tab:focus-visible, .more:focus-visible, .textarea:focus-visible, .input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+.queue { display: flex; flex-direction: column; gap: var(--spacing-4); min-width: 0; }
+.live { margin: 0; min-height: 1.5em; font-size: var(--font-size-table); font-weight: 600; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.live:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.empty { margin: 0; font-size: var(--font-size-table); color: var(--color-ink-secondary); }
+.notice { margin: 0; padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-card); font-size: var(--font-size-table); color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+
+.group { display: flex; flex-direction: column; gap: var(--spacing-3); min-width: 0; }
+.groupTitle { margin: 0; font-size: var(--font-size-h2); font-weight: 600; color: var(--color-ink-heading); }
+.list { display: flex; flex-direction: column; gap: var(--spacing-3); margin: 0; padding: 0; list-style: none; min-width: 0; }
+
+.card { display: flex; flex-direction: column; gap: var(--spacing-3); padding: var(--spacing-4); background: var(--color-surface-card); border: 1px solid var(--color-border); border-radius: var(--radius-card); min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-2); min-width: 0; }
+.rule { margin: 0; font-family: var(--font-family-mono); font-size: var(--font-size-card-title); font-weight: 700; color: var(--color-ink-primary); overflow-wrap: anywhere; }
+.badges { display: flex; flex-wrap: wrap; gap: var(--spacing-2); min-width: 0; }
+
+.facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-2); margin: 0; min-width: 0; }
+.facts > div { display: flex; flex-direction: column; gap: var(--spacing-1); min-width: 0; }
+.facts dt { font-size: var(--font-size-meta); font-weight: 600; color: var(--color-ink-secondary); }
+.facts dd { margin: 0; font-size: var(--font-size-table); color: var(--color-ink-primary); overflow-wrap: anywhere; min-width: 0; }
+.code { font-family: var(--font-family-mono); font-size: var(--font-size-mono); overflow-wrap: anywhere; }
+
+.actions { display: flex; flex-direction: column; gap: var(--spacing-3); padding-top: var(--spacing-3); border-top: 1px solid var(--color-border); min-width: 0; }
+.closeForm { display: flex; flex-direction: column; gap: var(--spacing-2); min-width: 0; }
+.label { font-size: var(--font-size-label); font-weight: 600; color: var(--color-ink-primary); }
+.textarea, .input { width: 100%; min-width: 0; box-sizing: border-box; padding: var(--spacing-2) var(--spacing-3); background: var(--color-surface-card); color: var(--color-ink-primary); border: 1px solid var(--color-border-input); border-radius: var(--radius-button); font: inherit; font-size: var(--font-size-table); }
+.textarea { min-height: 44px; resize: vertical; }
+.input { min-height: 44px; }
+.count { margin: 0; font-size: var(--font-size-meta); color: var(--color-ink-tertiary); }
+.closeButtons { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
+.more { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--color-primary); }
+
+@media (min-width: 768px) {
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--spacing-6); }
+}
