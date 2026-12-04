@@ -208,6 +208,8 @@ services:
       DXOS_DEMO_SELF_APPROVAL: ${DXOS_DEMO_SELF_APPROVAL:-}
       # Orphan tasks and bulk reassignment of one person's tasks (managers). Off unless "1" or "true": the two routes answer 404.
       DXOS_STAFF_TASK_HANDOVER: ${DXOS_STAFF_TASK_HANDOVER:-}
+      # Care tickets (WP09-02): a ticket per hand-off, and closing a conversation needs written evidence. Off unless "1" or "true".
+      DXOS_CARE_TICKETS: ${DXOS_CARE_TICKETS:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
