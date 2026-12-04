@@ -33,8 +33,23 @@ HTX_CODE_RE = re.compile(r"^[A-Z0-9_-]{1,20}$")
 
 # PII detection patterns (zero-PII invariant for synthetic PARA templates)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-PHONE_RE = re.compile(r"(?<![\w.-])(?:\+84|0(?!\.))(?:[ .-]?\d){8,9}(?![\w.-])")
-CCCD_RE = re.compile(r"(?<![\da-fA-F-])\d{12}(?![\da-fA-F-])")
+# A number may end a sentence ("0912345678.") or follow a label ("ĐT.0912345678"): it must not sit inside a word or a longer number
+# (a word character, comma or dash before; a decimal point after a digit before), nor be followed by a word character, a dash or one more decimal group.
+PHONE_RE = re.compile(
+    r"(?<![\w,-])(?<!\d\.)(?:"
+    r"\(?\+84\)?(?:[ .-]?\d){8,9}"  # +84 912 345 678, (+84) 912 345 678
+    r"|0(?!\.)(?:[ .-]?\d){8,10}"  # 0912345678, 0912.345.678, the 11-digit landline 024 3825 1234
+    r"|\(0\d{1,3}\)(?:[ .-]?\d){7,8}"  # (024) 3825 1234
+    r"|84[ .-]\d{2,3}[ .-]\d{3}[ .-]?\d{3,4}"  # a country code without the plus, spaced like a phone
+    r")(?![\w-]|\.\d)"
+)
+# Without the plus and without spaces, 84 followed by nine digits (11 digits in all) is a phone number; 84000000 (8 digits) is an amount.
+PHONE_LABELLED_RE = re.compile(r"(?<!\d)84\d{9}(?!\d)")
+TAX_CODE_RE = re.compile(r"(?i)(?:\bmst\b|mã\s+số\s+thuế|tax\s*(?:code|id))\D{0,15}(?<![\d.])\d{10}(?:-\d{3})?(?![\w-]|[.,]?\d)")
+PASSPORT_RE = re.compile(r"(?i)(?:hộ\s+chiếu|passport)\D{0,15}(?<![\w])[A-Z]\d{7,8}(?![\w-])")
+CCCD_RE = re.compile(r"(?<![\w,-])(?<!\d\.)\d{3}(?:[ .]?\d{3}){3}(?![\w-]|[.,]\d)")
+# The old 9-digit identity number is told from any 9-digit amount only by its label.
+CMND_RE = re.compile(r"(?i)(?:cmnd|cmt|cccd|căn\s+cước|chứng\s+minh(?:\s+nhân\s+dân)?|số\s+định\s+danh)\D{0,20}?(?<![\d.])\d{3}(?:[ .]?\d{3}){2}(?![\w-]|[.,]?\d)")
 BANK_ACCOUNT_KEYWORD_RE = re.compile(
     r"(?i)\b(?:stk|số\s+tài\s+khoản|số\s+tk|tài\s+khoản(?:\s+ngân\s+hàng)?|bank\s+account|account(?:\s+no|\s+number)?|acct)\b\s*[:#.-]?\s*\d(?:[ .-]?\d){6,18}(?!\d)"
 )
@@ -125,6 +140,10 @@ def assert_zero_pii(content: str, *, label: str = "<template>") -> None:
         ("email", EMAIL_RE),
         ("số điện thoại Việt Nam", PHONE_RE),
         ("số CCCD 12 chữ số", CCCD_RE),
+        ("số CMND 9 chữ số", CMND_RE),
+        ("số điện thoại có mã quốc gia không dấu cộng", PHONE_LABELLED_RE),
+        ("mã số thuế", TAX_CODE_RE),
+        ("số hộ chiếu", PASSPORT_RE),
         ("số tài khoản ngân hàng", BANK_ACCOUNT_KEYWORD_RE),
         ("chuỗi số tài khoản/thẻ dài", BANK_ACCOUNT_BARE_RE),
     )

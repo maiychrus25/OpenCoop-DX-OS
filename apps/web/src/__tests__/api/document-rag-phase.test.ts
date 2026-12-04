@@ -104,7 +104,42 @@ describe('changing the phase', () => {
     const difference = asked.body!.data.difference
     expect(difference.entering.map((e: { id: string }) => e.id).sort()).toEqual([internal.id, open.id].sort())
     expect(difference.entering.every((e: { level: string }) => ['PUBLIC', 'INTERNAL'].includes(e.level))).toBe(true)
-    expect(difference).toMatchObject({ leaving: [], legacy_files_entering: 0, legacy_files_leaving: 0 })
+    expect(difference).toMatchObject({ leaving: [], legacy_files_entering: 0, legacy_files_leaving: 4 })
+  })
+
+  test('a version that is quarantined or not scanned clean after publication does not enter in the difference', async () => {
+    const clean = await addDocument({ level: 'PUBLIC' })
+    const quarantined = await addDocument({ level: 'PUBLIC' })
+    const pending = await addDocument({ level: 'INTERNAL' })
+    const key = async (doc: { id: string }) => (await lifecycle.listVersions('htx-tc', doc.id))[0].storageKey
+    store.scans.set(await key(quarantined), 'quarantined')
+    store.scans.set(await key(pending), 'pending')
+    const asked = await request('B')
+    expect(asked.status).toBe(201)
+    expect(asked.body!.data.difference.entering).toEqual([{ id: clean.id, level: 'PUBLIC' }])
+  })
+
+  test('a store that fails while the approval measures leaves the request pending and the phase unchanged (the failure is not read as "not clean")', async () => {
+    await addDocument({ level: 'PUBLIC' })
+    const asked = await request('B')
+    expect(asked.status).toBe(201)
+    store.scanStatus = async () => { throw new Error('storage outage') }
+    asUser('manager', 'mgr-2')
+    const refused = await approve(asked.body!.data.id)
+    expect(refused.status).toBe(500) // withErrorHandler: an unhandled Error is a 500 INTERNAL_ERROR; nothing is written
+    expect(phases.changes).toHaveLength(0)
+    expect(phases.requests[0].status).toBe('PENDING')
+    expect((await call(phaseRoute.GET)).body!.data.phase).toBe('A')
+  })
+
+  test('the scan lookups of an approval run in small batches, never all at once', async () => {
+    for (let i = 0; i < 20; i++) await addDocument({ level: 'PUBLIC' })
+    let running = 0
+    let most = 0
+    store.scanStatus = async () => { running++; most = Math.max(most, running); await new Promise((resolve) => setTimeout(resolve, 2)); running--; return 'clean' }
+    expect((await request('B')).body!.data.difference.entering).toHaveLength(20)
+    expect(most).toBeGreaterThan(1)
+    expect(most).toBeLessThanOrEqual(8)
   })
 
   test('only one step: A to C is refused, and so is a request to the phase it already is in', async () => {
@@ -161,15 +196,19 @@ describe('changing the phase', () => {
     expect(phases.changes.map((c) => `${c.fromPhase}${c.toPhase}`)).toEqual(['AB', 'BC', 'CB', 'BA'])
   })
 
-  test('the legacy flat files are counted when the step takes them out', async () => {
+  test('the flat files that phase A reads are counted when the step takes them out, and when it brings them back', async () => {
     phases.labelledFlatFiles = 6
-    for (const to of ['B', 'C']) {
+    const seen: Record<string, unknown> = {}
+    for (const to of ['B', 'C', 'B', 'A']) {
       asUser('manager', 'mgr-1')
       const asked = await request(to)
       asUser('manager', 'mgr-2')
-      const done = await approve(asked.body!.data.id)
-      if (to === 'C') expect(done.body!.data.difference).toMatchObject({ legacy_files_leaving: 6, entering: [], leaving: [] })
+      seen[`${to}${Object.keys(seen).length}`] = (await approve(asked.body!.data.id)).body!.data.difference
     }
+    expect(seen.B0).toMatchObject({ legacy_files_leaving: 6, legacy_files_entering: 0 })
+    expect(seen.C1).toMatchObject({ legacy_files_leaving: 0, legacy_files_entering: 0, entering: [], leaving: [] })
+    expect(seen.B2).toMatchObject({ legacy_files_leaving: 0, legacy_files_entering: 0 })
+    expect(seen.A3).toMatchObject({ legacy_files_entering: 6, legacy_files_leaving: 0 })
   })
 
   test('a request that went stale (the phase moved) is refused at approval', async () => {

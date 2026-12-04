@@ -387,6 +387,11 @@ def test_para_seed_uploads_only_missing_files_and_never_overwrites():
             self.wfile.write(body)
 
         def do_GET(self):
+            if self.path.startswith("/api/documents/catalog"):  # the lifecycle switch is off: its routes do not exist
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             # the officer reference is already stored, nothing else is
             names = [{"name": "officer-pesticide-reference.md"}] if "tea-pests-and-diseases" in self.path else []
             self.reply({"data": {"documents": names, "count": len(names)}})

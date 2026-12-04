@@ -14,3 +14,8 @@ export interface DocumentObjectStore {
   /** The verdict of dxos-scanner for the object as it is now (the etag it has). */
   scanStatus(key: string): Promise<ScanStatus>
 }
+
+/** The one scan rule: only an object the scanner found clean (as it is now) is served or read. */
+export async function isScanClean(store: Pick<DocumentObjectStore, 'scanStatus'>, key: string): Promise<boolean> {
+  return (await store.scanStatus(key)) === 'clean'
+}

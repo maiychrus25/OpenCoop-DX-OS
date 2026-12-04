@@ -705,6 +705,7 @@ para_seed() {  # <HTX> [--dry-run]
   [[ "$htx" =~ $HTX_RE ]] || { echo "Mã HTX '$htx' không hợp lệ" >&2; exit 1; }
   [ -z "$dry" ] || [ "$dry" = --dry-run ] || usage
   [ -n "$dry" ] || [ -n "${DXOS_WEB_COOKIE:-}" ] || { echo "Cần DXOS_WEB_COOKIE (cookie phiên của tài khoản manager HTX $htx), hoặc thêm --dry-run để xem kế hoạch" >&2; exit 1; }
+  [ -z "$dry" ] || echo "[DRY-RUN] với DXOS_DOC_LIFECYCLE bật, bước vòng đời tài liệu sẽ nhận, gửi duyệt, duyệt và công bố từng mẫu (cần DXOS_WEB_COOKIE_2 của quản lý thứ hai)"
   python3 -I - "$htx" "$dry" "$ROOT/docs/templates/para-tea-cooperative" <<'PY'
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 htx, dry, template = sys.argv[1], sys.argv[2] == "--dry-run", sys.argv[3]
@@ -766,6 +767,10 @@ for folder, name, path in plan:
     print(f"đã chép {grant['key']}")
 print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ qua {skipped} tệp đã có")
 PY
+  # With DXOS_DOC_LIFECYCLE on (learned from the API's own answer, nothing is read from an environment file) each template becomes a
+  # managed INTERNAL document: this session adopts and submits, DXOS_WEB_COOKIE_2 (a second manager) reviews and publishes. Off (404): no-op.
+  # The script runs isolated (-I, path given) so no repository module can shadow the standard library; it needs Python 3.9 or newer.
+  [ -n "$dry" ] || python3 -I "$ROOT/platform/cli/dxos_cli/para_publish.py" "$htx" "$ROOT/docs/templates/para-tea-cooperative" "$ROOT/apps/web/src/domain/document/seed-template-manifest.json"
 }
 
 # The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json): what `demo accounts` handles when given no name.

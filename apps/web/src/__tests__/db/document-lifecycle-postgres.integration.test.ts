@@ -400,16 +400,28 @@ maybe('document lifecycle on a real Postgres', () => {
       expect(await phases().currentPhase(htxC)).toBe('C')
     })
 
-    it('counts the labelled flat files of Areas and Resources that no managed document has adopted', async () => {
+    it('counts the labelled flat files that phase A reads: Areas and Resources, at the stricter level of the label and an adopting document', async () => {
       const code = `DLC${run}`
       const label = (key: string, level: string) => prisma.$executeRaw`
         INSERT INTO core.document_labels (id, htx_code, object_key, classification, labeled_by, updated_at) VALUES (${id('lbl')}, ${code}, ${key}, ${level}::core.document_classification, 'm', CURRENT_TIMESTAMP)`
-      await label(`para/${code}/Resources/a/x.md`, 'PUBLIC')
-      await label(`para/${code}/Areas/a/y.md`, 'INTERNAL')
-      await label(`para/${code}/Resources/a/secret.md`, 'SECRET')
-      await label(`para/${code}/Projects/a/p.md`, 'PUBLIC')
-      await label(`para/${code}/Areas/Journal/j.md`, 'PUBLIC')
-      expect(await phases().countLabelledFlatFiles(code)).toBe(2)
+      const lifecycle = new (require('@/infrastructure/db/document/PrismaDocumentLifecycleRepository').PrismaDocumentLifecycleRepository)() as import('@/domain/document/ports/document-lifecycle.port').DocumentLifecyclePort
+      const adopt = async (key: string, classification: 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL') => {
+        const documentId = id('adopt')
+        expect(await lifecycle.adoptDocument({ htxProfileId: htxC, documentId, zone: 'RESOURCES', title: 't', ownerUserId: 'o', actorId: 'adopter', classification, storageKey: `para/${code}/_store/${documentId}/v0001/a.md`,
+          fromKey: key, fileName: 'a.md', contentType: 'text/markdown', sha256: sha('f'), sizeBytes: 5, etag: 'f' })).not.toBeNull()
+      }
+      await label(`para/${code}/Resources/a/x.md`, 'PUBLIC') // counted: PUBLIC label, nobody adopted it
+      await label(`para/${code}/Areas/a/y.md`, 'INTERNAL') // counted
+      await label(`para/${code}/Resources/a/into-confidential.md`, 'PUBLIC') // not counted: adopted into a CONFIDENTIAL document, the stricter level
+      await adopt(`para/${code}/Resources/a/into-confidential.md`, 'CONFIDENTIAL')
+      await label(`para/${code}/Resources/a/into-public.md`, 'PUBLIC') // counted: adopted into a PUBLIC document
+      await adopt(`para/${code}/Resources/a/into-public.md`, 'PUBLIC')
+      await label(`para/${code}/Resources/a/into-internal.md`, 'PUBLIC') // counted: the stricter of PUBLIC and INTERNAL is INTERNAL, which the own model reads
+      await adopt(`para/${code}/Resources/a/into-internal.md`, 'INTERNAL')
+      await label(`para/${code}/Resources/a/secret.md`, 'SECRET') // not counted
+      await label(`para/${code}/Projects/a/p.md`, 'PUBLIC') // not counted: Projects
+      await label(`para/${code}/Areas/Journal/j.md`, 'PUBLIC') // not counted: a system folder
+      expect(await phases().countLabelledFlatFiles(code)).toBe(4) // x, y, into-public, into-internal
     })
   })
 

@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { randomUUID } from 'node:crypto'
-import { zoneOfKey } from '@/domain/document/document-lifecycle'
 import type { ApprovePhaseResult, DocumentRagPhasePort, RagMeasureReads, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
-import { isAdjacentPhase, ragAdmittedLevels, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
+import type { DocumentLevel } from '@/domain/document/document-classification'
+import { countFlatFilesReadInA, isAdjacentPhase, ragAdmittedLevels, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { catalogRows, loadAllAdoptedLevels } from './PrismaDocumentLifecycleRepository'
 
@@ -88,11 +88,11 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
 
   async countLabelledFlatFiles(htxCode: string, db: Pick<typeof prisma, '$queryRaw'> = prisma): Promise<number> {
     const [labels, adopted] = await Promise.all([
-      db.$queryRaw<{ object_key: string }[]>`
-        SELECT object_key FROM core.document_labels WHERE htx_code = ${htxCode} AND classification::text = ANY(${ragAdmittedLevels('local_model', true)}::text[])`,
+      db.$queryRaw<{ object_key: string; classification: DocumentLevel }[]>`
+        SELECT object_key, classification::text AS classification FROM core.document_labels WHERE htx_code = ${htxCode} AND classification::text = ANY(${ragAdmittedLevels('local_model', true)}::text[])`,
       loadAllAdoptedLevels(htxCode, db),
     ])
-    return labels.filter((label) => { const zone = zoneOfKey(label.object_key, htxCode); return (zone === 'AREAS' || zone === 'RESOURCES') && !adopted.has(label.object_key) }).length
+    return countFlatFilesReadInA(labels, adopted, htxCode)
   }
 
   adoptedFlatLevels(htxCode: string) {

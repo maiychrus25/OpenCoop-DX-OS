@@ -78,4 +78,27 @@ describe('the level of a document', () => {
     const users = sourceFiles(SRC).map(rel).filter((file) => /\bdocumentLabel\.|\bdocument_labels\b/.test(code(file)))
     expect(users.filter((file) => !allowed.includes(file))).toEqual([])
   })
+
+  // PO decision 2026-12-04: from phase B the assistant reads the document lifecycle only. The phase behaviour itself is guarded by the chatbot tests
+  // (`store.listDocuments` is never called in B and C); this test is structural: the flat tree is walked in one file, and only the files below may
+  // list or read flat objects at all, so a new reader that builds model context from the flat tree cannot appear unnoticed. The line-shaped regex
+  // of the first version was removed: it broke on a harmless reformat and said nothing about a reader elsewhere.
+  test('the flat tree is walked by one file, and only the listed files list or read flat objects', () => {
+    const files = sourceFiles(SRC).map(rel)
+    expect(files.filter((file) => /\bcollectFiles\b/.test(code(file)))).toEqual(['application/chatbot/ChatbotUseCase.ts'])
+    const MAY_LIST_OR_READ = new Set([
+      'application/chatbot/ChatbotUseCase.ts', // the assistant: phase A only (chatbot-rag-phase tests)
+      'application/document/list-documents.usecase.ts', // the folder listing of the document screens and the Telegram tool (names, never content)
+      'application/document/generate-document-upload-url.usecase.ts', // the name-exists check before an upload
+      'infrastructure/storage/pdf-text.ts', // reads the text sidecar of a PDF the assistant already chose (phase A keys only)
+      'infrastructure/tts/tts-cache.ts', // the speech cache
+    ])
+    const callers = files.filter((file) => /\.(listDocuments|getDocumentContent)\(/.test(code(file))).filter((file) => !MAY_LIST_OR_READ.has(file))
+    expect(callers).toEqual([])
+    // The same for the other two ways to pull the bytes of a stored object into a process: the store's `download` (the lifecycle service hashes
+    // what it copies and publishes) and `readPdfText` (the chatbot route hands it to the assistant; pdf-text defines it).
+    const pull = (pattern: RegExp, allowed: string[]) => files.filter((file) => pattern.test(code(file))).filter((file) => !allowed.includes(file))
+    expect(pull(/\.download\(/, ['application/document/document-lifecycle.service.ts'])).toEqual([])
+    expect(pull(/\breadPdfText\(/, ['app/api/chatbot/route.ts', 'infrastructure/storage/pdf-text.ts'])).toEqual([])
+  })
 })

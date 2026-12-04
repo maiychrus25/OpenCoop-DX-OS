@@ -314,14 +314,13 @@ export class ChatbotUseCase {
     const phase = rag?.phase ?? 'A'
     // Lifecycle on: a flat file is read only with a label, so a file nobody labelled never reaches the assistant.
     const classify = isDocumentClassificationEnabled() || rag !== null
-    const folders = phase === 'C' ? [] : await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify, rag)))
-    // From phase B a file that a managed document holds a copy of is read through the copy only.
-    const everyFile = folders.flat()
-    const files = everyFile.filter(f => !(rag && phase !== 'A' && rag.adoptedLevels.has(f.key))).sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+    // Phase B and C read the catalogue only (published, effective versions): a flat file is read through its adopted, published copy or not at all.
+    // Phase A, and the lifecycle off, read the flat tree as before the lifecycle.
+    const folders = phase === 'A' ? await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify, rag))) : []
+    const files = folders.flat().sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
     if (rag && phase === 'A') {
       // Shadow run of phase B: numbers only, never names or keys, so the owner can see the change before approving it.
-      const left = everyFile.filter(f => rag.adoptedLevels.has(f.key)).length
-      logger.info('RAG shadow: phase B compared with phase A', { phase, old_set: everyFile.length, new_set: everyFile.length - left + rag.managed.length, would_enter: rag.managed.length, would_leave: left })
+      logger.info('RAG shadow: phase B compared with phase A', { phase, old_set: files.length, new_set: rag.managed.length, would_enter: rag.managed.length, would_leave: files.length })
     }
     const keys = new Set(files.map(f => f.key))
     const candidates = files

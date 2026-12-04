@@ -5,7 +5,7 @@ import { effectiveDocumentLevel } from '@/domain/document/effective-level'
 import { isDocumentStaff } from '@/domain/document/document-lifecycle'
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentLifecyclePort, CatalogRow } from '@/domain/document/ports/document-lifecycle.port'
-import type { DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
+import { isScanClean, type DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
 import type { DocumentRagPhasePort, RagMeasureReads } from '@/domain/document/ports/document-rag-phase.port'
 import { enteringProblem, inRagScope, isAdjacentPhase, ragDifference, type RagAudience, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/domain/errors'
@@ -32,6 +32,8 @@ export interface RagSource {
   internalAllowed: boolean
 }
 
+/** Scan lookups of one measurement run this many at a time (the approval holds the cooperative's row lock). */
+const SCAN_BATCH = 8
 const rowLevel = (row: CatalogRow) => effectiveDocumentLevel({ managed: true, classification: row.classification })
 const isPublished = (row: CatalogRow) => row.state === 'ACTIVE' && row.current !== null
 
@@ -50,13 +52,18 @@ export class DocumentRagService {
    * What a phase change does, for a manager and the cooperative's own model, measured through `reads` (the approving transaction at approval).
    * On a step that adds reading scope the level of every document that would enter, read again through `reads`, must still be PUBLIC or
    * INTERNAL: that includes those the request named, so a document raised after the request blocks the approval. A step that only removes
-   * scope is never refused. The labelled flat files that enter are counted from the same read, so they are exactly those labelled PUBLIC or INTERNAL.
+   * scope is never refused. The flat files that phase A reads (and B and C do not) are counted from the same read; the step A to B shows them as leaving.
    */
   private async differenceFor(from: RagPhase, to: RagPhase, reads: RagMeasureReads, requested: RagDifference | null): Promise<RagDifference> {
     const rows = await reads.catalog()
-    const inScope = rows
-      .filter((row) => inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: 'manager', audience: 'local_model' }))
-      .map((row) => ({ id: row.id, level: rowLevel(row) }))
+    // A version the scanner no longer finds clean is not read, so it does not enter. shortcut: one scan lookup per admitted document, in batches of 8, while the lock is held; add a cache or a bulk verdict read when a cooperative has thousands of published documents.
+    const admitted = rows.filter((row) => row.current && inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: 'manager', audience: 'local_model' }))
+    // A lookup that fails is not "not clean": it throws, the approving transaction rolls back and the request stays pending (a 500 from the route), so a storage outage cannot record a difference that leaves documents out.
+    const clean: boolean[] = []
+    for (let start = 0; start < admitted.length; start += SCAN_BATCH) {
+      clean.push(...await Promise.all(admitted.slice(start, start + SCAN_BATCH).map((row) => isScanClean(this.store, row.current!.storageKey))))
+    }
+    const inScope = admitted.filter((_, index) => clean[index]).map((row) => ({ id: row.id, level: rowLevel(row) }))
     const difference = ragDifference(from, to, inScope, await reads.countLabelledFlatFiles())
     const levels = new Map(rows.map((row) => [row.id, rowLevel(row)]))
     const ids = Array.from(new Set([...difference.entering, ...(requested?.entering ?? [])].map((entry) => entry.id)))
@@ -106,7 +113,7 @@ export class DocumentRagService {
 
   /**
    * What the assistant may read for this reader: the phase, and the catalogue documents the single gate admits. A version whose object
-   * is no longer the one that was hashed (its etag differs) is skipped and logged by id and number only.
+   * is no longer the one that was hashed (its etag differs), or that the scanner no longer finds clean, is skipped and logged by id and number only.
    * shortcut: one stat per admitted document on every question; add a cache when a cooperative has hundreds of published documents.
    */
   async source(reader: { htxProfileId: string; htxCode: string; role: string }, audience: RagAudience): Promise<RagSource> {
@@ -114,9 +121,16 @@ export class DocumentRagService {
     const admitted = rows.filter((row) => row.current && inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: reader.role, audience }))
     const verified = await Promise.all(admitted.map(async (row) => {
       const object = await this.store.stat(row.current!.storageKey).catch(() => null)
-      if (object && row.current!.etag && object.etag === row.current!.etag) return row
-      logger.warn('RAG skipped a version whose bytes changed', { document_id: row.id, version_no: row.current!.versionNo })
-      return null
+      if (!object || !row.current!.etag || object.etag !== row.current!.etag) {
+        logger.warn('RAG skipped a version whose bytes changed', { document_id: row.id, version_no: row.current!.versionNo })
+        return null
+      }
+      // The verdict as it is now: a version quarantined after publication is not read.
+      if (!(await isScanClean(this.store, row.current!.storageKey).catch(() => false))) {
+        logger.warn('RAG skipped a version that is not scanned clean', { document_id: row.id, version_no: row.current!.versionNo })
+        return null
+      }
+      return row
     }))
     const managed = verified.filter((row): row is CatalogRow => row !== null)
       .map((row) => ({ documentId: row.id, title: row.title, versionNo: row.current!.versionNo, key: row.current!.storageKey, fileName: row.current!.fileName, contentType: row.current!.contentType }))

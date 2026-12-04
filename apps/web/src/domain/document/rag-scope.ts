@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { DOCUMENT_LEVELS, type DocumentLevel } from '@/domain/document/document-classification'
-import { isDocumentStaff, type DocumentZone } from '@/domain/document/document-lifecycle'
+import { isDocumentStaff, zoneOfKey, type DocumentZone } from '@/domain/document/document-lifecycle'
+import { effectiveFlatLevel } from '@/domain/document/effective-level'
 
-/** A: the flat files, as before. B: the catalogue and the labelled flat files that are not adopted. C: the catalogue only. */
+/** A: the flat files, as before the lifecycle. B and C: the catalogue only (published, effective versions); a flat file enters only by being adopted into a document and published. */
 export const RAG_PHASES = ['A', 'B', 'C'] as const
 export type RagPhase = (typeof RAG_PHASES)[number]
 
@@ -49,6 +50,17 @@ export function ragAdmittedLevels(audience: RagAudience, internalAllowed: boolea
   return DOCUMENT_LEVELS.filter((level) => levelAdmitted(level, audience, internalAllowed))
 }
 
+/**
+ * How many labelled flat files phase A reads, for a manager with the cooperative's own model: in Areas or Resources (a system folder is no zone),
+ * and still admitted at the stricter level of the label and the document that adopted the file. An upper bound, see the port.
+ */
+export function countFlatFilesReadInA(labels: { object_key: string; classification: DocumentLevel }[], adopted: ReadonlyMap<string, DocumentLevel>, htxCode: string): number {
+  return labels.filter((label) => {
+    const zone = zoneOfKey(label.object_key, htxCode)
+    return (zone === 'AREAS' || zone === 'RESOURCES') && levelAdmitted(effectiveFlatLevel(label.object_key, label.classification, adopted.get(label.object_key)), 'local_model', true)
+  }).length
+}
+
 export interface RagDifferenceEntry { id: string; level: DocumentLevel }
 
 /** What a phase change would add to or take out of the assistant's reach: managed documents by id and level, and a count of flat files. */
@@ -61,24 +73,27 @@ export interface RagDifference {
   legacy_files_leaving: number
 }
 
-/** The difference of a step, from the managed documents in scope (for the cooperative's own model, manager reading) and the count of labelled flat files. */
-export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagDifferenceEntry[], legacyLabelledFiles: number): RagDifference {
+/**
+ * The difference of a step, from the managed documents in scope (for the cooperative's own model, manager reading) and the count of flat
+ * files that phase A reads. Those files leave on A to B and come back on B to A; B and C never read a flat file.
+ */
+export function ragDifference(from: RagPhase, to: RagPhase, managedInScope: RagDifferenceEntry[], flatFilesReadInA: number): RagDifference {
   const managedReadIn = (phase: RagPhase) => phase !== 'A'
-  const legacyReadIn = (phase: RagPhase) => phase !== 'C'
+  const legacyReadIn = (phase: RagPhase) => phase === 'A'
   const sorted = (entries: RagDifferenceEntry[]) => [...entries].sort((a, b) => a.id.localeCompare(b.id))
   return {
     from,
     to,
     entering: !managedReadIn(from) && managedReadIn(to) ? sorted(managedInScope) : [],
     leaving: managedReadIn(from) && !managedReadIn(to) ? sorted(managedInScope) : [],
-    legacy_files_entering: !legacyReadIn(from) && legacyReadIn(to) ? legacyLabelledFiles : 0,
-    legacy_files_leaving: legacyReadIn(from) && !legacyReadIn(to) ? legacyLabelledFiles : 0,
+    legacy_files_entering: !legacyReadIn(from) && legacyReadIn(to) ? flatFilesReadInA : 0,
+    legacy_files_leaving: legacyReadIn(from) && !legacyReadIn(to) ? flatFilesReadInA : 0,
   }
 }
 
-/** A step ADDS reading scope when it opens the catalogue (A to B) or brings the labelled flat files back (C to B); B to A and B to C only remove. */
+/** Only A to B ADDS managed documents to the reading scope. B to C removes nothing and adds nothing (both read the catalogue only); B to A is the rollback to the flat reading that phase A always had, and C to B changes nothing. */
 export function addsReadingScope(from: RagPhase, to: RagPhase): boolean {
-  return (from === 'A' && to === 'B') || (from === 'C' && to === 'B')
+  return from === 'A' && to === 'B'
 }
 
 /**
