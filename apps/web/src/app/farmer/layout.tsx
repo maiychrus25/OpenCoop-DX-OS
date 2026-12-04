@@ -4,6 +4,7 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
+import type { BadgeStatuses } from '@/components/layout/WorkspaceShell/WorkspaceShell'
 import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -33,19 +34,29 @@ export default async function FarmerLayout({ children }: { children: React.React
   let pendingJournals = 0
   let pendingReports = 0
   let unread = 0
+  // Per open-work source: a count the shell may read as zero is 'answered'; a failed or unknown one is 'failed' and never a zero.
+  const badgeStatus: BadgeStatuses = {}
   try {
     const household = await prisma.household.findFirst({ where: { keycloak_user_id: session.user.id }, select: { id: true, phone: true } })
     phone = household?.phone
     if (household) {
-      ;[pendingJournals, pendingReports, unread] = await Promise.all([
+      const [journals, reports, notifications] = await Promise.all([
         prisma.journalEntry.count({ where: { parcel: { household_id: household.id }, status: 'PENDING_APPROVAL' } }),
         prisma.diseaseReport.count({ where: { household_id: household.id, status: 'PENDING' } }),
         // Its own catch: a Hasura hiccup must not blank the other two badges.
-        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? '').catch(() => 0),
+        new GatewayNotificationReader(new CoreGatewayClient('farmer')).countUnread(session.user.id ?? '')
+          .then((count) => ({ count, answered: true }), () => ({ count: 0, answered: false })),
       ])
+      pendingJournals = journals
+      pendingReports = reports
+      unread = notifications.count
+      badgeStatus['/farmer/journal'] = 'answered'
+      badgeStatus['/farmer/diagnosis'] = 'answered'
+      badgeStatus['/farmer/notifications'] = notifications.answered ? 'answered' : 'failed'
     }
   } catch {
-    // no counts on this render
+    // no counts on this render: every open-work source is unknown
+    for (const href of ['/farmer/journal', '/farmer/diagnosis', '/farmer/notifications']) badgeStatus[href] = 'failed'
   }
 
   const navItems = [
@@ -63,6 +74,7 @@ export default async function FarmerLayout({ children }: { children: React.React
       htxCode={session.user.htxCode}
       userName={session.user.name || 'Nông dân'} 
       navItems={navItems}
+      badgeStatus={badgeStatus}
       htxName={htxProfile?.name || 'Chưa cập nhật'}
       htxLocation={htxProfile?.address || ''}
       phone={phone}

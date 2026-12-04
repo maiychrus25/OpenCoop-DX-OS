@@ -4,6 +4,7 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
+import type { BadgeStatuses } from '@/components/layout/WorkspaceShell/WorkspaceShell'
 import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -31,9 +32,13 @@ export default async function OfficerLayout({ children }: { children: React.Reac
   const openProposals = session.user.htxCode ? await new PrismaProposalRepository().countOpen(session.user.htxCode) : 0
 
   const openTasks = await openTaskBadge(session.user.htxCode, session.user.id)
+  // The shell shows "nothing to do" only when every open-work source answered; a failed or unknown count is never a zero.
+  const badgeStatus: BadgeStatuses | undefined = session.user.htxCode && session.user.id
+    ? { '/officer/ai': 'answered', '/officer/tasks': openTasks.answered ? 'answered' : 'failed' }
+    : undefined
 
   const navItems = [
-    ...toNavItems(menuFor('officer', packs), { '/officer/ai': openProposals, '/officer/tasks': openTasks }),
+    ...toNavItems(menuFor('officer', packs), { '/officer/ai': openProposals, '/officer/tasks': openTasks.count }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'officer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 
@@ -47,6 +52,7 @@ export default async function OfficerLayout({ children }: { children: React.Reac
       htxCode={session.user.htxCode}
       userName={session.user.name || 'Cán bộ Kỹ thuật'} 
       navItems={navItems}
+      badgeStatus={badgeStatus}
       htxName={htxProfile?.name || 'Chưa cập nhật'}
       htxLocation={htxProfile?.address || ''}
     >
