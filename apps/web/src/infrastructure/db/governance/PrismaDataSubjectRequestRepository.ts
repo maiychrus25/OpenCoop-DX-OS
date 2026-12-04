@@ -154,6 +154,8 @@ export class PrismaDataSubjectRequestRepository implements DataSubjectRequestPor
   private async activeHoldId(tx: Prisma.TransactionClient, row: Row): Promise<string | null> {
     const scope = holdScopeFor(row.htx_profile_id, row.subject_type as DsrSubjectType, row.subject_id)
     try {
+      // Shared lock on the cooperative row before the hold read: closes the race with a hold placed meanwhile only together with the lock in placeHold (other branch).
+      await tx.$executeRaw`SELECT 1 FROM core.htx_profiles WHERE id = ${row.htx_profile_id} FOR SHARE`
       if (!(await new PrismaLegalHoldRepository(tx as unknown as PrismaClient).isHeld(scope))) return null
       const hold = await tx.legalHold.findFirst({
         where: {

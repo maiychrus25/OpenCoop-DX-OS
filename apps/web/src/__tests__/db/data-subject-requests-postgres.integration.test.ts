@@ -163,6 +163,20 @@ maybe('the data-subject request register on a real Postgres', () => {
       expect((await rowOf(s.fulfilled)).status).toBe('fulfilled')
     })
 
+    it('refuses the moves out of on_hold that are not listed: to verified, to received, and on_hold to on_hold', async () => {
+      const coop = await makeCoop('T')
+      const hh = await makeHousehold(coop)
+      const created = await record(coop, hh, 'delete')
+      await verify(coop, created.id)
+      await holds.placeHold({ htxId: coop.id, scopeType: 'household', scopeId: hh, reason: 'Vu viec 6', placedBy: 'mgr-1' })
+      expect((await decide(coop, created.id)).onHold).toBe(true)
+      const hold = (await rowOf(created.id)).legal_hold_id
+      await expect(move(created.id, `status = 'verified', legal_hold_id = NULL`)).rejects.toThrow(/only the listed/)
+      await expect(move(created.id, `status = 'received', legal_hold_id = NULL, identity_check = NULL, verified_by = NULL, verified_at = NULL`)).rejects.toThrow(/only the listed/)
+      await expect(move(created.id, `status = 'on_hold'`)).rejects.toThrow(/only the listed/)
+      expect(await rowOf(created.id)).toMatchObject({ status: 'on_hold', legal_hold_id: hold })
+    })
+
     it('refuses a change to a column outside the transition, even inside an allowed move', async () => {
       const s = await states(coops.a)
       const decided = `decided_by = 'x', decided_at = now()`
@@ -181,7 +195,7 @@ maybe('the data-subject request register on a real Postgres', () => {
       const s = await states(coops.a)
       await expect(prisma.$executeRawUnsafe(`DELETE FROM core.data_subject_requests WHERE id = '${s.received}'`)).rejects.toThrow(/never deleted/)
       await expect(prisma.$executeRawUnsafe('TRUNCATE core.data_subject_requests')).rejects.toThrow(/never deleted/)
-      await expect(prisma.$executeRawUnsafe(`DELETE FROM core.htx_profiles WHERE id = '${coops.a.id}'`)).rejects.toThrow(/dsr_htx_profile_id_fkey|legal_holds_htx_profile_id_fkey|violates/)
+      await expect(prisma.$executeRawUnsafe(`DELETE FROM core.htx_profiles WHERE id = '${coops.a.id}'`)).rejects.toThrow(/data_subject_requests_htx_profile_id_fkey|violates/)
       await expect(prisma.dataSubjectRequest.findUnique({ where: { id: s.received } })).resolves.not.toBeNull()
     })
 
