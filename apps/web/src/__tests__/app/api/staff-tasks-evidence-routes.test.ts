@@ -18,6 +18,8 @@ jest.mock('@/infrastructure/db/agent/PrismaStaffSyncRepository', () => ({ Prisma
 jest.mock('@/infrastructure/db/auth/keycloak-admin.adapter', () => ({ KeycloakAdminAdapter: jest.fn(() => ({ listUsersByRole })) }))
 
 const ID = '3f2b1c2e-8a5d-4c1b-9d57-0c8e8b0a1f11'
+const PROPOSAL = '9c2d4e6f-1a3b-4c5d-8e7f-0a1b2c3d4e5f'
+const TICKET_SESSION = '5b6c7d8e-9f01-4a2b-8c3d-4e5f6a7b8c9d'
 const SESSION = '7a1f0c52-3b64-4d0e-8a55-1e2f3a4b5c6d'
 const reassignBulk = (request: Request) => reassignBulkRoute(request, {})
 const ctx = { params: Promise.resolve({ id: ID }) }
@@ -49,6 +51,18 @@ describe('source_ref on every task (a read addition, switch or not)', () => {
     ['manager', { subjectKind: 'member_settlement', subjectId: 'ms1' }, { kind: 'settlement', href: '/manager/settlements' }],
     ['accountant', { subjectKind: 'fresh_leaf_ticket', subjectId: 'lt1' }, { kind: 'leaf_ticket', href: '/accountant/leaf-tickets' }],
     ['officer', { subjectKind: 'fresh_leaf_ticket', subjectId: 'lt1' }, null],
+    ['accountant', { subjectKind: 'member_settlement', subjectId: 'ms1' }, { kind: 'settlement', href: '/accountant/settlements' }],
+    ['officer', { subjectKind: 'member_settlement', subjectId: 'ms1' }, null],
+    ['manager', { subjectKind: 'fresh_leaf_ticket', subjectId: 'lt1' }, { kind: 'leaf_ticket', href: '/manager/leaf-tickets' }],
+    // a task made from a care ticket has no source session of its own: the conversation of its ticket is the link
+    ['manager', { ticketSessionId: TICKET_SESSION }, { kind: 'conversation', href: `/manager/conversations/${TICKET_SESSION}` }],
+    ['officer', { ticketSessionId: TICKET_SESSION }, { kind: 'conversation', href: `/officer/conversations/${TICKET_SESSION}` }],
+    ['accountant', { ticketSessionId: TICKET_SESSION, proposalId: PROPOSAL }, null],
+    // the proposal that made the task: its page loads any status by id for manager and officer; the accountant's API hides the kind (404)
+    ['manager', { proposalId: PROPOSAL }, { kind: 'proposal', href: `/manager/ai?proposal=${PROPOSAL}` }],
+    ['officer', { proposalId: PROPOSAL, status: 'done' }, { kind: 'proposal', href: `/officer/ai?proposal=${PROPOSAL}` }],
+    ['accountant', { proposalId: PROPOSAL }, null],
+    ['manager', { sourceSessionId: SESSION, proposalId: PROPOSAL }, { kind: 'conversation', href: `/manager/conversations/${SESSION}` }],
     ['manager', { sourceKind: 'agent.proposal' }, null],
   ])('%s, %j -> %j', async (role, fields, expected) => {
     as(role)
@@ -113,6 +127,20 @@ describe('reason on handover: POST /api/staff-tasks/[id]/reassign', () => {
     expect(repo.reassign).toHaveBeenLastCalledWith(`E${seq}`, ID, { kind: 'user', ref: 'u2', name: 'Bình' }, 'user:m1', code)
   })
 
+  test('switch on: the role comes before the body, so an officer without a reason gets 403, not 400', async () => {
+    on(); as('officer')
+    expect((await reassign(req('/x', ref), ctx)).status).toBe(403)
+    expect((await reassign(req('/x', {}), ctx)).status).toBe(403)
+    expect(repo.find).not.toHaveBeenCalled()
+    expect(repo.reassign).not.toHaveBeenCalled()
+  })
+
+  test('switch off: an officer without a ref is 400 and with one is 403, as before', async () => {
+    as('officer')
+    expect((await reassign(req('/x', {}), ctx)).status).toBe(400)
+    expect((await reassign(req('/x', ref), ctx)).status).toBe(403)
+  })
+
   test('switch on: a non-member is still 422 and an officer still 403', async () => {
     on(); as('manager', 'm1')
     expect((await reassign(req('/x', { assignee_ref: 'user:ghost', reason_code: 'absence' }), ctx)).status).toBe(422)
@@ -146,6 +174,59 @@ describe('reason on bulk handover: POST /api/staff-tasks/reassign-bulk', () => {
   })
 })
 
+describe('what a bulk handover leaves behind is reported, never silent', () => {
+  const body = { from_ref: 'user:gone', to_ref: 'user:u2', reason_code: 'absence' }
+  let n = 0
+  const mk = (o = {}) => row({ id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, assigneeRef: 'gone', ...o })
+
+  test('a task the target cannot hold, a task it must not accept, a task that changed and a moved one: all four are accounted for', async () => {
+    on(); as('manager', 'm1')
+    // officer u2 may hold a plain task, not a step S7 (accountant); an S8-less acceptance case needs a manager target, so use CHANGED for the third
+    const moved = mk()
+    const wrongRole = mk({ stepCode: 'S7', sourceKind: 'pilot.S7', subjectKind: 'settlement_period', subjectId: 'p1', needsAcceptance: true })
+    const changed = mk()
+    repo.listUnfinishedUserTasks.mockResolvedValue([moved, wrongRole, changed])
+    repo.reassignMany.mockResolvedValue([row({ id: moved.id, assigneeRef: 'u2' })])
+    const res = await reassignBulk(req('/x', body))
+    expect(res.status).toBe(200)
+    const out = await res.json()
+    expect(out.moved.map((t: { id: string }) => t.id)).toEqual([moved.id])
+    expect(out.not_moved).toEqual([
+      { task_id: wrongRole.id, title_vi: 'Việc', reason: 'ROLE_CANNOT_HOLD' },
+      { task_id: changed.id, title_vi: 'Việc', reason: 'CHANGED' },
+    ])
+    expect(out.remaining).toBe(0)
+    // every task of the leaver is in exactly one of the three answers
+    const accounted = [...out.moved.map((t: { id: string }) => t.id), ...out.not_moved.map((t: { task_id: string }) => t.task_id)]
+    expect(accounted.sort()).toEqual([moved.id, wrongRole.id, changed.id].sort())
+  })
+
+  test('ACCEPTOR_IS_TARGET is reported: the target holds the step and is also its only acceptor', async () => {
+    on(); as('manager', 'm1')
+    // x1 is both an accountant (holds S7) and the only active manager (the degraded acceptor)
+    listUsersByRole.mockImplementation(async (role: string) => (role === 'manager' || role === 'accountant' ? [{ id: 'x1', full_name: 'Một người', is_active: true }] : []))
+    const t = mk({ stepCode: 'S7', sourceKind: 'pilot.S7', subjectKind: 'settlement_period', subjectId: 'p2', needsAcceptance: true })
+    repo.listUnfinishedUserTasks.mockResolvedValue([t])
+    repo.reassignMany.mockResolvedValue([])
+    const out = await (await reassignBulk(req('/x', { ...body, to_ref: 'user:x1' }))).json()
+    expect(out.moved).toEqual([])
+    expect(out.not_moved).toEqual([{ task_id: t.id, title_vi: 'Việc', reason: 'ACCEPTOR_IS_TARGET' }])
+    expect(out.remaining).toBe(0)
+  })
+
+  test('over the cap of 200: the cut is announced in remaining and only 200 are attempted', async () => {
+    on(); as('manager', 'm1')
+    const all = Array.from({ length: 203 }, () => mk())
+    repo.listUnfinishedUserTasks.mockResolvedValue(all)
+    repo.reassignMany.mockImplementation(async (_h: string, _f: string, ids: string[]) => ids.map((id) => row({ id, assigneeRef: 'u2' })))
+    const out = await (await reassignBulk(req('/x', body))).json()
+    expect(repo.reassignMany.mock.calls[0][2]).toHaveLength(200)
+    expect(out.moved).toHaveLength(200)
+    expect(out.remaining).toBe(3)
+    expect(out.not_moved).toEqual([])
+  })
+})
+
 describe('outcome on completion: POST /api/staff-tasks/[id]/done', () => {
   beforeEach(() => { repo.find.mockResolvedValue(row()); repo.transition.mockResolvedValue(row({ status: 'done' })) })
 
@@ -166,6 +247,26 @@ describe('outcome on completion: POST /api/staff-tasks/[id]/done', () => {
     on(); as('officer')
     expect((await done(req('/x', { outcome_vi: '  Đã gọi lại, khách hài lòng  ' }), ctx)).status).toBe(200)
     expect(repo.transition).toHaveBeenCalledWith(`E${seq}`, ID, 'done', 'user:u1', 'u1', 'Đã gọi lại, khách hài lòng')
+  })
+
+  test('switch on: a task that needs acceptance is still 403 ACCEPTANCE_REQUIRED, with or without an outcome', async () => {
+    on(); as('officer')
+    repo.find.mockResolvedValue(row({ needsAcceptance: true, status: 'in_progress', stepCode: 'S7' }))
+    for (const b of [undefined, {}, { outcome_vi: 'Xong' }]) {
+      const res = await done(req('/x', b), ctx)
+      expect(res.status).toBe(403)
+      expect((await res.json()).error.code).toBe('ACCEPTANCE_REQUIRED')
+    }
+    expect(repo.transition).not.toHaveBeenCalled()
+  })
+
+  test('switch on: another person task and an unknown task answer 403 and 404 before the outcome is looked at', async () => {
+    on(); as('officer')
+    repo.find.mockResolvedValue(row({ assigneeRef: 'u9' }))
+    expect((await done(req('/x', {}), ctx)).status).toBe(403)
+    repo.find.mockResolvedValue(null)
+    expect((await done(req('/x', {}), ctx)).status).toBe(404)
+    expect(repo.transition).not.toHaveBeenCalled()
   })
 
   test('switch on: another person task is still 403 even with an outcome', async () => {

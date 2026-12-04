@@ -44,6 +44,10 @@ export interface StaffTask {
   goalKey: string | null
   /** Whether the content is real, synthetic or without enough evidence; null = not stated (never assumed real). */
   dataStatus: DataProvenance | null
+  /** The `staff.task.create` proposal that made the task (only the source link reads it); absent in older fixtures. */
+  proposalId?: string | null
+  /** The conversation of the task's care ticket, read only with care tickets on; a ticket task has no `sourceSessionId`. */
+  ticketSessionId?: string | null
 }
 
 export interface NewStaffTask {
