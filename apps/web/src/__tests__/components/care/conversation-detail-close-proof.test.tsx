@@ -4,7 +4,7 @@
 import fs from 'fs'
 import path from 'path'
 import React from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { ConversationDetailPanel } from '@/components/features/care/ConversationDetailPanel'
 
@@ -110,10 +110,12 @@ beforeEach(() => {
 })
 
 describe('ConversationDetailPanel: the proof dialog on a live ticket', () => {
-  test('the close action opens the dialog and sends nothing yet', async () => {
+  test('the close action opens the dialog with the proof box focused and sends nothing yet', async () => {
     await renderLive()
     const dialog = openDialog()
     expect(within(dialog).getByRole('textbox', { name: 'Đã xử lý thế nào' })).toBeInTheDocument()
+    await waitFor(() => expect(proofBox()).toHaveFocus())
+    expect(within(dialog).queryByText('Hội thoại vẫn đóng; chỉ phiếu chăm sóc được đóng.')).not.toBeInTheDocument()
     expect(global.fetch).not.toHaveBeenCalled()
   })
 
@@ -366,6 +368,38 @@ describe('ConversationDetailPanel: a closed conversation with a live ticket', ()
     await renderWith({ status: 'open', assigned_to: null, assigned_to_me: false }, { ticket: ticket() }, 'manager', 'm-1')
     expect(screen.getByRole('button', { name: 'Đóng phiên' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Đóng phiếu' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ConversationDetailPanel: a re-read that ends the live ticket closes the dialog', () => {
+  /** Runs the 10-second poll's visible-tab read now. */
+  function readNow() {
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+
+  const closedTicketBody = (sessionOverrides: Record<string, unknown>) =>
+    detailBody(sessionOverrides, { ticket: ticket({ status: 'closed', closeKind: 'resolved' }) })
+
+  test('on an open conversation the next read shows the ticket closed: the dialog is gone and nothing is sent', async () => {
+    await renderLive()
+    openDialog()
+    typeProof(PROOF)
+    fetchJsonMock.mockResolvedValue(closedTicketBody({ status: 'handed_off', assigned_to: 'me', assigned_to_me: true }))
+    readNow()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  test('on a closed conversation the next read shows the ticket closed: the dialog is gone and nothing is sent', async () => {
+    await renderWith({ status: 'closed', assigned_to: null, assigned_to_me: false }, { ticket: ticket() }, 'manager', 'm-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng phiếu' }))
+    typeProof(PROOF)
+    fetchJsonMock.mockResolvedValue(closedTicketBody({ status: 'closed', assigned_to: null, assigned_to_me: false }))
+    readNow()
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(global.fetch).not.toHaveBeenCalled()
   })
 })
 
