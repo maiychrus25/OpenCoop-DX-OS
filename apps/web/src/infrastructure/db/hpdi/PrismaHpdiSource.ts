@@ -44,7 +44,7 @@ export class PrismaHpdiSource implements HpdiSource {
       prisma.processingBatch.count({ where: { htx_profile_id: htxProfileId, status: 'FINISHED', out_of_band: false, finished_at: { gte: since } } }),
       new PrismaAutopilotRepository().matchRates(htxCode, new Date(now.getTime() - MATCH_WINDOW_MS)),
       // P: a ticket passed the withdrawal gate when no counted spraying of its parcel was still running at weighing time.
-      // A refused weighing creates no ticket and no audit row, so the share rests on tickets that exist.
+      // A refused weighing creates no ticket (with DXOS_REJECTION_AUDIT on it leaves one audit event, never a ticket), so the share rests on tickets that exist.
       prisma.$queryRaw<{ total: number; passed: number }[]>`
         SELECT count(*)::int AS total,
                count(*) FILTER (WHERE NOT EXISTS (
