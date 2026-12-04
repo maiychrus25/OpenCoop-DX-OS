@@ -7,7 +7,8 @@
 //
 // RUN BY HAND. CI does not run this spec. It needs the anomaly switch on and a database for the session and tenant lookup:
 //   DXOS_ANOMALY_DRILLDOWN=1 npx playwright test tests/e2e/layout/anomaly-diagnostics.spec.ts
-// Without the database the page cannot render, so the spec fails at the first navigation.
+// Without the database the page cannot render, so the spec fails at the first navigation. playwright.config.ts runs the
+// `setup` project (auth.setup.ts, a real login) before the chromium project, so that stack must be up as well.
 
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
