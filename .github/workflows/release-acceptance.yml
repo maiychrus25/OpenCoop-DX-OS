@@ -463,11 +463,10 @@ jobs:
           SHOTS="$(find test-results/hpdi-mini -name '*.png' | wc -l)"
           if [ "$SHOTS" -eq 24 ]; then echo "PASS 24 screenshots in test-results/hpdi-mini"; else echo "FAIL $SHOTS screenshots in test-results/hpdi-mini, expected 24"; exit 1; fi
           # The one snapshot of cooperative HM, in tenths: P 20, D 10, I 10, H 60 (200,100,100,600), level 2, not official; and its packs are empty (enabled_packs is TEXT[], printed as {}).
-          SNAPSHOT="$("${COMPOSE[@]}" exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
-            "SELECT count(*) || '|' || coalesce(string_agg(p_tenths || ',' || d_tenths || ',' || i_tenths || ',' || h_tenths || ',' || level || ',' || is_official, ';'), '') FROM core.assessment_snapshots WHERE htx_profile_id = (SELECT id FROM htx_profiles WHERE htx_code = 'HM') \
-            UNION ALL SELECT 'packs=' || enabled_packs::text FROM htx_profiles WHERE htx_code = 'HM'")"
-          EXPECTED="$(printf '%s\n%s' '1|200,100,100,600,2,false' 'packs={}')"
-          if [ "$SNAPSHOT" = "$EXPECTED" ]; then echo "PASS cooperative HM has exactly one snapshot (P 20, D 10, I 10, H 60, level 2, not official) and no pack"; else echo "FAIL snapshot and packs of HM were '$SNAPSHOT', expected '$EXPECTED'"; exit 1; fi
+          PSQL=("${COMPOSE[@]}" exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c)
+          SNAPSHOT="$("${PSQL[@]}" "SELECT count(*) || '|' || coalesce(string_agg(p_tenths || ',' || d_tenths || ',' || i_tenths || ',' || h_tenths || ',' || level || ',' || is_official, ';'), '') FROM core.assessment_snapshots WHERE htx_profile_id = (SELECT id FROM htx_profiles WHERE htx_code = 'HM')")"
+          PACKS="$("${PSQL[@]}" "SELECT 'packs=' || enabled_packs::text FROM htx_profiles WHERE htx_code = 'HM'")"
+          if [ "$SNAPSHOT" = "1|200,100,100,600,2,false" ] && [ "$PACKS" = "packs={}" ]; then echo "PASS cooperative HM has exactly one snapshot (P 20, D 10, I 10, H 60, level 2, not official) and no pack"; else echo "FAIL snapshot of HM was '$SNAPSHOT' and its packs '$PACKS', expected '1|200,100,100,600,2,false' and 'packs={}'"; exit 1; fi
           # Off state: recreate the web without the switch (the variable is not in this command's environment) and ask the state route as the signed-in manager.
           docker logs opentea-web >> "$RUNNER_TEMP/web-before-hpdi.log" 2>&1 || true
           "${COMPOSE[@]}" up -d --no-deps --force-recreate --wait web
