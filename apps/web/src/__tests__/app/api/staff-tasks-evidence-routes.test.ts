@@ -65,6 +65,10 @@ describe('source_ref on every task (a read addition, switch or not)', () => {
     ['manager', { sourceSessionId: SESSION, proposalId: PROPOSAL }, { kind: 'conversation', href: `/manager/conversations/${SESSION}` }],
     // a task of any other kind always has its proposal (platform.staff_tasks.proposal_id is NOT NULL), so it links the proposal page
     ['manager', { sourceKind: 'agent.proposal', proposalId: PROPOSAL }, { kind: 'proposal', href: `/manager/ai?proposal=${PROPOSAL}` }],
+    // a task made from a quick note: no notes page exists yet, and its proposal is the owner's own bookkeeping, so no link at all (WP06-02)
+    ['manager', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
+    ['officer', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
+    ['accountant', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
   ])('%s, %j -> %j', async (role, fields, expected) => {
     as(role)
     repo.list.mockResolvedValue([row(fields)])
@@ -73,6 +77,14 @@ describe('source_ref on every task (a read addition, switch or not)', () => {
     expect(task.source_ref).toEqual(expected)
     expect(task).toHaveProperty('conversation_href')
     expect(task).toHaveProperty('subject_href')
+  })
+})
+
+describe('priority on every task (WP06-02)', () => {
+  test.each([[{ priority: 'must' }, 'must'], [{ priority: null }, null], [{}, null]])('%j -> %s', async (fields, expected) => {
+    as('manager')
+    repo.list.mockResolvedValue([row(fields)])
+    expect((await (await list(req('/api/staff-tasks'), {})).json()).tasks[0].priority).toBe(expected)
   })
 })
 
