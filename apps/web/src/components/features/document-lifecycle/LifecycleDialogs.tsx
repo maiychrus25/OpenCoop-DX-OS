@@ -8,7 +8,7 @@ import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/Modal/Modal'
 import styles from './DocumentLifecycle.module.css'
 import { lifecycleApi, LifecycleError, uploadToStorage, type CatalogDocument, type DocumentZone, type SpaceRow } from './lifecycle-api'
-import { errorMessage, ZONE_LABEL } from './lifecycle-copy'
+import { errorMessage, STORE_REFUSED, ZONE_LABEL } from './lifecycle-copy'
 
 const FILE_NAME_MAX = 255
 const ZONES: DocumentZone[] = ['PROJECTS', 'AREAS', 'RESOURCES']
@@ -61,11 +61,16 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
       await lifecycleApi.complete(documentId, grant.version_id)
       onDone(documentId)
     } catch (err) {
-      const message = errorMessage(err)
-      if (stage === 'create') setError(message)
-      else if (!document) setError(`${message} Đã tạo tài liệu nhưng chưa có bản nháp. Bấm Tạo bản nháp để thử lại.`)
-      else if (stage === 'version') setError(`${message} Tài liệu vẫn ở trạng thái cũ; thử lại.`)
-      else setError(`${message} Bản nháp chưa hoàn tất; tải lại tệp để tạo bản mới.`)
+      // The text follows the stage that failed: only an earlier failure leaves no draft at all.
+      if (stage === 'create') setError(errorMessage(err))
+      else if (stage === 'version') {
+        setError(!document
+          ? `${errorMessage(err)} Đã tạo tài liệu nhưng chưa có bản nháp. Bấm Tạo bản nháp để thử lại.`
+          : `${errorMessage(err)} Tài liệu vẫn ở trạng thái cũ; thử lại.`)
+      } else if (stage === 'upload') {
+        const refused = err instanceof LifecycleError && err.code === 'UPLOAD_FAILED'
+        setError(`${refused ? STORE_REFUSED : errorMessage(err)} Bản nháp đã tạo nhưng tệp chưa lên kho; bản nháp trống vẫn nằm trong lịch sử, để yên hoặc tải tệp khác lên để tạo bản mới.`)
+      } else setError(`${errorMessage(err)} Bản nháp đã tạo nhưng chưa hoàn tất; bấm Tạo bản nháp để tạo bản mới.`)
     } finally {
       setBusy(false)
     }
@@ -201,11 +206,13 @@ interface CloseSpaceDialogProps {
   documents: CatalogDocument[]
   onClose: () => void
   onDone: () => void
+  /** Reads the documents again, so one created meanwhile can be decided here. */
+  onRefresh: () => Promise<void>
   notify: (tone: 'ok' | 'error', text: string) => void
 }
 
-/** Manager only. One decision per open document, as the route requires; nothing is deleted. */
-export function CloseSpaceDialog({ space, documents, onClose, onDone, notify }: CloseSpaceDialogProps) {
+/** Manager only. One decision per open document, as the route requires. Closing archives every document; the decision only adds an audit event. */
+export function CloseSpaceDialog({ space, documents, onClose, onDone, onRefresh, notify }: CloseSpaceDialogProps) {
   const [decisions, setDecisions] = useState<Record<string, 'ARCHIVE' | 'DISCARD_REQUEST' | ''>>({})
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -223,8 +230,9 @@ export function CloseSpaceDialog({ space, documents, onClose, onDone, notify }: 
       onDone()
     } catch (err) {
       if (err instanceof LifecycleError && err.code === 'DECISION_MISSING' && Array.isArray(err.details.missing)) {
-        const names = (err.details.missing as string[]).map((id) => documents.find((d) => d.id === id)?.title ?? 'tài liệu chưa rõ')
-        setError(`Còn thiếu quyết định cho: ${names.join(', ')}.`)
+        const names = (err.details.missing as string[]).map((id) => documents.find((d) => d.id === id)?.title ?? 'tài liệu mới')
+        setError(`Còn thiếu quyết định cho: ${names.join(', ')}. Danh sách đã được tải lại; hãy chọn quyết định cho tài liệu mới.`)
+        void onRefresh()
       } else {
         setError(errorMessage(err))
       }
@@ -237,8 +245,8 @@ export function CloseSpaceDialog({ space, documents, onClose, onDone, notify }: 
     <Modal isOpen onClose={() => !busy && onClose()} title={`Đóng dự án: ${space.name}`}>
       <form onSubmit={submit} className={styles.dialogForm}>
         <p>
-          Đóng dự án không xóa gì. Tài liệu chọn <strong>Lưu trữ</strong> chỉ còn để đọc và không công bố được.
-          Chọn <strong>Yêu cầu hủy</strong> thì chỉ ghi một sự kiện kiểm toán; tài liệu vẫn còn nguyên.
+          Đóng dự án sẽ lưu trữ mọi tài liệu trong dự án, kể cả tài liệu chọn Yêu cầu hủy (lựa chọn đó chỉ ghi thêm một yêu cầu vào nhật ký kiểm toán, chưa xoá gì).
+          Tài liệu đã lưu trữ: cán bộ không còn thấy, trợ lý và trang chứng nhận không còn đọc; quản lý vẫn đọc được.
           Sau khi đóng, không thêm được tài liệu hay bản mới vào dự án này.
         </p>
         {documents.length === 0 && <p className={styles.muted}>Dự án này chưa có tài liệu nào cần quyết định.</p>}
@@ -247,8 +255,8 @@ export function CloseSpaceDialog({ space, documents, onClose, onDone, notify }: 
             <span>{document.title}</span>
             <select value={decisions[document.id] ?? ''} onChange={(e) => setDecisions((current) => ({ ...current, [document.id]: e.target.value as 'ARCHIVE' | 'DISCARD_REQUEST' | '' }))} disabled={busy} required>
               <option value="" disabled>Chọn quyết định</option>
-              <option value="ARCHIVE">Lưu trữ</option>
-              <option value="DISCARD_REQUEST">Yêu cầu hủy</option>
+              <option value="ARCHIVE">Lưu trữ (cán bộ và trợ lý không còn đọc)</option>
+              <option value="DISCARD_REQUEST">Yêu cầu hủy (vẫn lưu trữ; chỉ ghi thêm một yêu cầu vào nhật ký)</option>
             </select>
           </label>
         ))}

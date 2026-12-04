@@ -24,7 +24,7 @@ function setup(options: {
   })
   global.fetch = net.fn as unknown as typeof fetch
   render(
-    <ManagedDocumentsPanel role={options.role ?? 'manager'} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} spaces={(options.spaces ?? []) as never} reload={reload} notify={notify} />,
+    <ManagedDocumentsPanel role={options.role ?? 'manager'} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} spaces={(options.spaces ?? []) as never} reload={reload} spacesFailed={false} notify={notify} />,
   )
   return { notify, reload, net }
 }
@@ -234,6 +234,89 @@ describe('a new document that fails after it was created is continued, never cre
   })
 })
 
+describe('the new-document dialog says which stage failed (N2, S1, S3)', () => {
+  const newDocumentRoutes = (after: Record<string, any>) => ({
+    'POST /api/documents/create': json(201, { data: { id: 'd7', title: 'Biên bản', zone: 'AREAS' } }),
+    'POST /api/documents/d7/versions': json(201, { data: { version_id: 'v1', version_no: 1, uploadUrl: UPLOAD_URL, fields: {}, key: 'k', expiresIn: 900 } }),
+    [`POST ${UPLOAD_URL}`]: reply(204),
+    'POST /api/documents/d7/versions/v1/complete': json(200, { data: { sha256: 'e'.repeat(64) } }),
+    ...after,
+  })
+
+  async function fillNewDocument() {
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tài liệu mới' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Tên tài liệu'), { target: { value: 'Biên bản' } })
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [new File(['x'], 'bb.txt', { type: 'text/plain' })] } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
+    return dialog
+  }
+
+  test('a store refusal after the draft exists says the draft is there and the file is not', async () => {
+    const { reload } = setup({ rows: [], versions: [], routes: newDocumentRoutes({ [`POST ${UPLOAD_URL}`]: reply(403) }) })
+    const dialog = await fillNewDocument()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('Kho tài liệu đã từ chối tệp, thường vì tệp quá lớn hoặc thuộc loại không được phép.')
+    expect(alert).toHaveTextContent('Bản nháp đã tạo nhưng tệp chưa lên kho')
+    expect(alert).toHaveTextContent('bản nháp trống vẫn nằm trong lịch sử')
+    expect(alert).not.toHaveTextContent('MB')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }))
+    expect(reload).toHaveBeenCalled()
+  })
+
+  test('a completion that fails after the upload says the draft exists, not that it is missing', async () => {
+    setup({ rows: [], versions: [], routes: newDocumentRoutes({ 'POST /api/documents/d7/versions/v1/complete': apiError(500, 'INTERNAL_ERROR', 'x') }) })
+    const dialog = await fillNewDocument()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('Bản nháp đã tạo nhưng chưa hoàn tất')
+    expect(alert).not.toHaveTextContent('chưa có bản nháp')
+  })
+
+  test('cancelling after a failed step reloads the list, so the empty document shows at once (S3)', async () => {
+    const { reload } = setup({ rows: [], versions: [], routes: newDocumentRoutes({ 'POST /api/documents/d7/versions': apiError(409, 'DOCUMENT_NOT_WRITABLE', 'x') }) })
+    const dialog = await fillNewDocument()
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Đã tạo tài liệu nhưng chưa có bản nháp')
+    reload.mockClear()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the managed rows (S2, m1, m2, m3, m4)', () => {
+  test('a version whose file never arrived (no sha256) is not offered to open', async () => {
+    setup({ versions: [approvedByOther, version({ id: 'v3', version_no: 3, review_state: 'DRAFT', created_by_id: ME, sha256: null })] })
+    await openDetail()
+    expect(screen.getAllByRole('button', { name: 'Mở' })).toHaveLength(1)
+  })
+
+  test('an archived zone is shown in words, never as a raw enum', async () => {
+    setup({ rows: [catalogRow({ state: 'ARCHIVED', zone: 'ARCHIVES' })], versions: [] })
+    expect(await screen.findByText('Lưu trữ')).toBeInTheDocument()
+    expect(screen.queryByText('ARCHIVES')).toBeNull()
+  })
+
+  test('an archived document with a last published version is not called published now', async () => {
+    setup({ rows: [catalogRow({ state: 'ARCHIVED' })], versions: [approvedByOther] })
+    expect(await screen.findByText('Bản công bố cuối: bản 1 (đã lưu trữ)')).toBeInTheDocument()
+    await openDetail()
+    expect(screen.queryByText(/đang công bố/)).toBeNull()
+  })
+
+  test('a draft of an archived document is not offered for review', async () => {
+    setup({ rows: [catalogRow({ state: 'ARCHIVED' })], versions: [version({ id: 'v3', version_no: 3, review_state: 'DRAFT', created_by_id: ME, sha256: 'c'.repeat(64) })] })
+    await openDetail()
+    expect(screen.queryByRole('button', { name: 'Gửi duyệt' })).toBeNull()
+  })
+
+  test('while the history is still loading the lower levels stay disabled', async () => {
+    setup({ versions: [approvedByOther] })
+    fireEvent.click(await screen.findByRole('button', { name: /Chi tiết và thao tác/ }))
+    const form = screen.getByRole('form', { name: 'Mức của Quy trình sấy' })
+    expect(within(form).getByRole('option', { name: 'Công khai' })).toBeDisabled()
+    await waitFor(() => expect(screen.queryByText('Đang tải lịch sử…')).toBeNull())
+  })
+})
+
 describe('spaces', () => {
   test('documents are grouped under their space; the rest under their own group', async () => {
     setup({ spaces: [space], rows: [catalogRow({ space_id: 's1' }), catalogRow({ id: 'd2', title: 'Biên bản rời', space_id: null })], versions: [] })
@@ -272,7 +355,10 @@ describe('spaces', () => {
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Đóng dự án' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/Đóng dự án không xóa gì/)).toBeInTheDocument()
+    // Says what the close really does: every document is archived, and readers lose it (N1).
+    expect(within(dialog).getByText(/lưu trữ mọi tài liệu trong dự án, kể cả tài liệu chọn Yêu cầu hủy/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/cán bộ không còn thấy, trợ lý và trang chứng nhận không còn đọc; quản lý vẫn đọc được/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('option', { name: 'Yêu cầu hủy (vẫn lưu trữ; chỉ ghi thêm một yêu cầu vào nhật ký)' })).toBeInTheDocument()
     const confirm = within(dialog).getByRole('button', { name: 'Đóng dự án' })
     expect(confirm).toBeDisabled()
     fireEvent.change(within(dialog).getAllByRole('combobox')[0], { target: { value: 'ARCHIVE' } })
@@ -282,8 +368,8 @@ describe('spaces', () => {
     expect(net.callsTo('POST /api/documents/spaces/s1/close')[0].body).toEqual({ decisions: [{ document_id: 'd1', decision: 'ARCHIVE' }], note: null })
   })
 
-  test('a DECISION_MISSING answer names the documents still without a decision', async () => {
-    const { notify } = setup({
+  test('a DECISION_MISSING answer names the documents still without a decision, and reloads them (m13)', async () => {
+    const { notify, reload } = setup({
       spaces: [space],
       rows: [catalogRow({ space_id: 's1' })],
       versions: [],
@@ -294,6 +380,7 @@ describe('spaces', () => {
     fireEvent.change(within(dialog).getAllByRole('combobox')[0], { target: { value: 'DISCARD_REQUEST' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng dự án' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Còn thiếu quyết định cho: Quy trình sấy.')
+    expect(reload).toHaveBeenCalledTimes(1)
     expect(notify).not.toHaveBeenCalledWith('ok', expect.anything())
   })
 

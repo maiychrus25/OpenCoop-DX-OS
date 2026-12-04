@@ -16,7 +16,7 @@ function setup(options: { role: 'manager' | 'officer'; rows?: Record<string, unk
   })
   global.fetch = net.fn as unknown as typeof fetch
   const utils = render(
-    <ManagedDocumentsPanel role={options.role} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} spaces={(options.spaces ?? []) as never} reload={reload} notify={notify} />,
+    <ManagedDocumentsPanel role={options.role} userId={ME} documents={(options.rows ?? [catalogRow()]) as never} spaces={(options.spaces ?? []) as never} reload={reload} spacesFailed={false} notify={notify} />,
   )
   return { ...utils, notify, reload, net }
 }
@@ -64,7 +64,7 @@ describe('actions follow who wrote the version and who is looking', () => {
 
   test('while the session is not known yet, a manager sees no review or publish action', async () => {
     global.fetch = fakeFetch({ 'GET /api/documents/d1/history': json(200, { data: historyOf([approvedByOther, version({ id: 'v2', created_by_id: OTHER })]) }) }).fn as unknown as typeof fetch
-    render(<ManagedDocumentsPanel role="manager" userId={null} documents={[catalogRow()] as never} spaces={[]} reload={jest.fn()} notify={jest.fn()} />)
+    render(<ManagedDocumentsPanel role="manager" userId={null} documents={[catalogRow()] as never} spaces={[]} reload={jest.fn()} spacesFailed={false} notify={jest.fn()} />)
     await openDetail()
     expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Từ chối' })).toBeNull()
@@ -243,7 +243,8 @@ describe('uploading a new version', () => {
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [file] } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tải tệp lên kho thất bại. Hãy thử lại. Bản nháp chưa hoàn tất')
+    // Changed (S1): the store refused the file, said in words, without a number the screen cannot read.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Kho tài liệu đã từ chối tệp, thường vì tệp quá lớn hoặc thuộc loại không được phép. Bản nháp đã tạo nhưng tệp chưa lên kho')
   })
 
   test('a refused type is shown from the API, with the document unchanged', async () => {

@@ -36,34 +36,42 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
   const [attempt, setAttempt] = useState(0)
   const [documents, setDocuments] = useState<CatalogDocument[]>([])
   const [spaces, setSpaces] = useState<SpaceRow[]>([])
+  const [spacesFailed, setSpacesFailed] = useState(false)
   const [pendingAdopt, setPendingAdopt] = useState<{ key: string; name: string } | null>(null)
   const [adopting, setAdopting] = useState(false)
 
+  // Error toasts stay until the person dismisses them; success toasts go away by themselves.
   const notify = useCallback((tone: 'ok' | 'error', text: string) => {
     if (tone === 'ok') toast.success(text)
-    else toast.error(text)
+    else toast.error(text, { duration: Infinity, closeButton: true })
+  }, [])
+
+  // The spaces are read on their own: a failure there keeps the catalogue and says so.
+  const loadSpaces = useCallback(async () => {
+    try {
+      setSpaces(await lifecycleApi.spaces())
+      setSpacesFailed(false)
+    } catch {
+      setSpacesFailed(true)
+    }
   }, [])
 
   const reload = useCallback(async () => {
-    try {
-      const [rows, spaceRows] = await Promise.all([lifecycleApi.catalog(), lifecycleApi.spaces()])
-      setDocuments(rows)
-      setSpaces(spaceRows)
-    } catch (error) {
-      notify('error', errorMessage(error))
-    }
-  }, [notify])
+    await Promise.all([
+      lifecycleApi.catalog().then(setDocuments, (error: unknown) => notify('error', errorMessage(error))),
+      loadSpaces(),
+    ])
+  }, [loadSpaces, notify])
 
   useEffect(() => {
     let cancelled = false
     setProbe('checking')
     lifecycleApi.catalog()
-      .then(async (rows) => {
+      .then((rows) => {
         if (cancelled) return
         setDocuments(rows)
         setProbe('on')
-        const spaceRows = await lifecycleApi.spaces().catch(() => null)
-        if (!cancelled && spaceRows) setSpaces(spaceRows)
+        void loadSpaces()
       })
       .catch((error: unknown) => {
         if (cancelled) return
@@ -72,13 +80,15 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
     return () => {
       cancelled = true
     }
-  }, [attempt])
+  }, [attempt, loadSpaces])
 
-  const adoptFile = async (file: { key: string; name: string }) => {
+  const adoptFile = async (file: { key: string; name: string }, archived: boolean) => {
     setAdopting(true)
     try {
       await lifecycleApi.adopt(file.key)
-      notify('ok', `Đã nhận nuôi "${file.name}" thành tài liệu quản lý. Bản 1 là bản nháp; hãy bấm Gửi duyệt.`)
+      notify('ok', archived
+        ? `Đã nhận nuôi "${file.name}" thành tài liệu lưu trữ. Tài liệu này không thể công bố.`
+        : `Đã nhận nuôi "${file.name}" thành tài liệu quản lý. Bản 1 là bản nháp; hãy bấm Gửi duyệt.`)
       setPendingAdopt(null)
       await reload()
     } catch (error) {
@@ -91,7 +101,7 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
   // A file under Archives is adopted as an archived document, so the person is told first.
   const askAdopt = (file: { key: string; name: string }) => {
     if (file.key.startsWith(`${documentRoot(htxCode)}Archives/`)) setPendingAdopt(file)
-    else void adoptFile(file)
+    else void adoptFile(file, false)
   }
 
   const lifecycleOn = probe === 'on'
@@ -111,7 +121,15 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
       )}
       {lifecycleOn && (
         <div className={styles.lifecycle}>
-          <ManagedDocumentsPanel role={role} userId={userId} documents={documents} spaces={spaces} reload={reload} notify={notify} />
+          {spacesFailed && (
+            <section className={styles.panel}>
+              <p role="alert" className={styles.error}>Chưa tải được danh sách không gian, nên tài liệu bên dưới chưa được xếp theo không gian.</p>
+              <div className={styles.rowActions}>
+                <Button variant="secondary" size="sm" onClick={() => void loadSpaces()}>Thử lại</Button>
+              </div>
+            </section>
+          )}
+          <ManagedDocumentsPanel role={role} userId={userId} documents={documents} spaces={spaces} reload={reload} spacesFailed={spacesFailed} notify={notify} />
           {role === 'manager' && <RagPhasePanel userId={userId} documents={documents} notify={notify} />}
         </div>
       )}
@@ -120,7 +138,7 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
           fileName={pendingAdopt.name}
           busy={adopting}
           onClose={() => setPendingAdopt(null)}
-          onConfirm={() => void adoptFile(pendingAdopt)}
+          onConfirm={() => void adoptFile(pendingAdopt, true)}
         />
       )}
     </>

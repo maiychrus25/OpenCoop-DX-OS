@@ -23,6 +23,8 @@ interface ManagedDocumentsPanelProps {
   spaces: SpaceRow[]
   /** Reads the catalogue and the spaces again. */
   reload: () => Promise<void>
+  /** The spaces could not be read: the documents are shown without their spaces, with the screen's message. */
+  spacesFailed: boolean
   notify: Notify
 }
 
@@ -35,7 +37,7 @@ type Dialog =
   | null
 
 /** The managed documents the API returns for this role, grouped under their spaces, with the actions the API will accept. */
-export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload, notify }: ManagedDocumentsPanelProps) {
+export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload, spacesFailed, notify }: ManagedDocumentsPanelProps) {
   const isManager = role === 'manager'
   const [openId, setOpenId] = useState<string | null>(null)
   const [histories, setHistories] = useState<Record<string, DocumentHistory>>({})
@@ -97,6 +99,12 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
     setOpenId(documentId)
   }
 
+  // A cancelled upload may have created the document already (after a failed step): the list is read again at once.
+  const closeUpload = () => {
+    setDialog(null)
+    void reload()
+  }
+
   const openVersion = async (documentId: string, version: HistoryVersion) => {
     try {
       const { url } = await lifecycleApi.versionUrl(documentId, version.id)
@@ -121,20 +129,23 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
           <strong>Bản {version.version_no}</strong> · {version.file_name}
           <div className={styles.muted}>
             {REVIEW_LABEL[version.review_state]}
-            {isCurrent ? ' · đang công bố' : ''}
+            {isCurrent && !archived ? ' · đang công bố' : ''}
             {mine ? ' · do anh/chị soạn' : ''}
           </div>
         </div>
         <div className={styles.rowActions}>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void openVersion(document.id, version)}>
-            Mở
-          </Button>
+          {/* Only a version whose file arrived (it has a hash) has a file to open. */}
+          {version.sha256 && (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void openVersion(document.id, version)}>
+              Mở
+            </Button>
+          )}
           {mine && version.review_state === 'DRAFT' && !version.sha256 && (
             <Button variant="secondary" size="sm" isLoading={busyKey === key('complete')} disabled={busy} onClick={() => act(key('complete'), document.id, () => lifecycleApi.complete(document.id, version.id), `Đã hoàn tất tải lên bản ${version.version_no}.`)}>
               Hoàn tất tải lên
             </Button>
           )}
-          {mine && version.review_state === 'DRAFT' && version.sha256 && (
+          {mine && version.review_state === 'DRAFT' && version.sha256 && !archived && (
             <Button size="sm" isLoading={busyKey === key('submit')} disabled={busy} onClick={() => act(key('submit'), document.id, () => lifecycleApi.submit(document.id, version.id), `Đã gửi bản ${version.version_no} để duyệt.`)}>
               Gửi duyệt
             </Button>
@@ -162,6 +173,8 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
   const renderLevelForm = (document: CatalogDocument, history: DocumentHistory | undefined) => {
     const level = levels[document.id] ?? document.classification
     const authored = history?.versions.some((version) => version.created_by_id === userId) ?? false
+    // Until the history is read, nobody is known not to be the author: the lower levels stay disabled.
+    const lowerLocked = history === undefined || authored
     const raisingToSecret = document.current_version !== null && level === 'SECRET' && document.classification !== 'SECRET'
     return (
       <form
@@ -176,7 +189,7 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
           <span>Mức phân loại</span>
           <select value={level} onChange={(e) => setLevels((current) => ({ ...current, [document.id]: e.target.value as DocumentLevel }))} disabled={busyKey !== null}>
             {DOCUMENT_LEVELS.map((item) => (
-              <option key={item} value={item} disabled={authored && isLowerLevel(item, document.classification)}>{LEVEL_LABEL[item]}</option>
+              <option key={item} value={item} disabled={lowerLocked && isLowerLevel(item, document.classification)}>{LEVEL_LABEL[item]}</option>
             ))}
           </select>
         </label>
@@ -195,7 +208,8 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
     const open = openId === document.id
     const history = histories[document.id]
     const latest = document.latest_version
-    const latestAwaitsPublish = latest?.review_state === 'APPROVED' && latest.id !== document.current_version?.id
+    const archived = document.state === 'ARCHIVED'
+    const latestAwaitsPublish = !archived && latest?.review_state === 'APPROVED' && latest.id !== document.current_version?.id
     return (
       <li key={document.id} className={styles.card}>
         <div className={styles.cardHead}>
@@ -210,7 +224,9 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
         </div>
         <p className={styles.cardLine}>
           {document.current_version
-            ? `Bản đang công bố: bản ${document.current_version.version_no} · ${document.current_version.file_name}`
+            ? archived
+              ? `Bản công bố cuối: bản ${document.current_version.version_no} (đã lưu trữ)`
+              : `Bản đang công bố: bản ${document.current_version.version_no} · ${document.current_version.file_name}`
             : 'Chưa có bản đang công bố.'}
         </p>
         {latestAwaitsPublish && <p className={styles.cardLine}>Đã duyệt, chờ công bố (bản {latest!.version_no}).</p>}
@@ -258,13 +274,13 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
     )
   }
 
-  const renderSpace = (space: SpaceRow | null, rows: CatalogDocument[]) => {
+  const renderSpace = (space: SpaceRow | null, rows: CatalogDocument[], ungroupedLabel = 'Không thuộc không gian nào') => {
     const closed = space?.status === 'CLOSED'
     return (
       <div key={space?.id ?? 'none'} className={styles.group}>
         <div className={styles.panelHead}>
           <h4>
-            {space ? `${space.name} · ${ZONE_LABEL[space.zone]}${space.due_on ? ` · hạn ${space.due_on}` : ''}${closed ? ' · đã đóng' : ''}` : 'Không thuộc không gian nào'}
+            {space ? `${space.name} · ${ZONE_LABEL[space.zone]}${space.due_on ? ` · hạn ${space.due_on}` : ''}${closed ? ' · đã đóng' : ''}` : ungroupedLabel}
           </h4>
           {space && !closed && (
             <div className={styles.rowActions}>
@@ -297,8 +313,10 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
           </Button>
         </div>
       </div>
-      {documents.length === 0 && spaces.length === 0 ? (
+      {documents.length === 0 && spaces.length === 0 && !spacesFailed ? (
         <p className={styles.empty}>Chưa có tài liệu quản lý. Nhận nuôi một tệp phẳng hoặc tạo tài liệu mới.</p>
+      ) : spacesFailed ? (
+        renderSpace(null, documents, 'Chưa xếp theo không gian')
       ) : (
         <>
           {groups}
@@ -306,10 +324,10 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
         </>
       )}
       {dialog?.kind === 'new' && (
-        <UploadDialog space={dialog.space} onClose={() => setDialog(null)} onDone={(documentId) => finishDialog(documentId, 'Đã tạo tài liệu với bản nháp 1. Gửi duyệt khi sẵn sàng.')} />
+        <UploadDialog space={dialog.space} onClose={closeUpload} onDone={(documentId) => finishDialog(documentId, 'Đã tạo tài liệu với bản nháp 1. Gửi duyệt khi sẵn sàng.')} />
       )}
       {dialog?.kind === 'version' && (
-        <UploadDialog document={dialog.document} onClose={() => setDialog(null)} onDone={(documentId) => finishDialog(documentId, 'Đã tạo bản nháp mới. Gửi duyệt khi sẵn sàng.')} />
+        <UploadDialog document={dialog.document} onClose={closeUpload} onDone={(documentId) => finishDialog(documentId, 'Đã tạo bản nháp mới. Gửi duyệt khi sẵn sàng.')} />
       )}
       {dialog?.kind === 'withdraw' && (
         <WithdrawDialog
@@ -334,6 +352,7 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
           documents={documents.filter((document) => document.space_id === dialog.space.id && document.state !== 'ARCHIVED')}
           onClose={() => setDialog(null)}
           onDone={() => { setDialog(null); void reload() }}
+          onRefresh={reload}
           notify={notify}
         />
       )}

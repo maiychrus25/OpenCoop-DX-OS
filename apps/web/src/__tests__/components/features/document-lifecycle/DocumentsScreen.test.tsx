@@ -43,7 +43,8 @@ test('with the switch off (404) the screen is the flat-file list: no managed sec
 
 test.each([[500], [401]])('a probe answer %i is a failure with a retry, never read as off', async (status) => {
   let answer: unknown = apiError(status, 'INTERNAL_ERROR', 'x')
-  const net = setup({ 'GET /api/documents/catalog': () => (answer as never) })
+  // The spaces route is declared too: a spaces failure would be a second alert (fixture completed, no assertion changed).
+  const net = setup({ 'GET /api/documents/catalog': () => (answer as never), 'GET /api/documents/spaces': json(200, { data: [] }) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Chưa kiểm tra được tình trạng tính năng')
   expect(screen.getByText('report.pdf')).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Tài liệu quản lý' })).toBeNull()
@@ -62,6 +63,7 @@ test('with the switch on the managed section and the adopt action appear, and a 
     'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'A' }) }),
   })
   expect(await screen.findByRole('heading', { name: 'Tài liệu quản lý' })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Tài liệu quản lý' })).toBeInTheDocument()
   expect(screen.getByText('Quy trình sấy')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Nhận nuôi report.pdf' })).toBeInTheDocument()
   // The ".pdf.txt" companion of a file is never adopted on its own.
@@ -97,7 +99,8 @@ test('a file adopted before is refused with its own text in a toast', async () =
     'POST /api/documents/adopt': apiError(409, 'ALREADY_ADOPTED', 'x'),
   })
   fireEvent.click(await screen.findByRole('button', { name: 'Nhận nuôi report.pdf' }))
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Tệp này đã được nhận nuôi thành tài liệu quản lý.'))
+  // Changed (m8): an error toast stays until it is dismissed.
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Tệp này đã được nhận nuôi thành tài liệu quản lý.', expect.objectContaining({ duration: Infinity })))
 })
 
 test('a file under Archives asks first: it is archived and cannot be published', async () => {
@@ -114,4 +117,22 @@ test('a file under Archives asks first: it is archived and cannot be published',
   fireEvent.click(within(dialog).getByRole('button', { name: 'Nhận nuôi và lưu trữ' }))
   await waitFor(() => expect(net.callsTo('POST /api/documents/adopt')).toHaveLength(1))
   expect(net.callsTo('POST /api/documents/adopt')[0].body).toEqual({ key: 'para/TC/Archives/old.pdf' })
+  // Changed (m10): an archived adoption does not invite a review request.
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Đã nhận nuôi "old.pdf" thành tài liệu lưu trữ. Tài liệu này không thể công bố.'))
+})
+
+test('a failed spaces call keeps the fresh catalogue, says so with a retry, and does not file documents under "no space" (m9)', async () => {
+  let spacesAnswer: unknown = apiError(500, 'INTERNAL_ERROR', 'x')
+  setup({
+    'GET /api/documents/catalog': json(200, { data: [catalogRow({ space_id: 's1' })] }),
+    'GET /api/documents/spaces': () => spacesAnswer as never,
+    'GET /api/documents/rag-phase': json(200, { data: ragStatus() }),
+  })
+  expect(await screen.findByText('Quy trình sấy')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('Chưa tải được danh sách không gian')
+  expect(screen.queryByRole('heading', { name: 'Không thuộc không gian nào' })).toBeNull()
+  spacesAnswer = json(200, { data: [] })
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+  expect(await screen.findByRole('heading', { name: 'Không thuộc không gian nào' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
