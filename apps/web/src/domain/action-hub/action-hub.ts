@@ -30,7 +30,7 @@ export interface HubItem {
   overdue: boolean
   ownerVi: string | null
   goalKey: string | null
-  /** The name of that goal in the adopted plan of the current season; manager only, null when unknown, unreadable or not allowed. */
+  /** The name of that goal in the adopted plan of the current season; a manager on every item, an officer or accountant on their own tasks only; null when unknown, unreadable or not allowed. */
   goalLabelVi: string | null
   href: string
   action: HubAction
