@@ -244,11 +244,12 @@ jobs:
             if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::kcadm did not finish in 120 s (issue #254)"; fi
             return "$rc"
           }
+          # The 5 s sleeps keep kcadm's input open after the password: an end of input right after it can hang kcadm (issue #254).
           # Login as in platform/tests/release-acceptance.sh: the printf runs inside the container, nothing is piped in from the runner.
           # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD must expand inside the container
-          kcadm sh -c 'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' </dev/null
+          kcadm sh -c '{ printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD"; sleep 5; } | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' </dev/null
           kcadm /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s username=release_admin -s enabled=true
-          printf '%s\n%s\n' "$PW" "$PW" | kcadm /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username release_admin
+          { printf '%s\n%s\n' "$PW" "$PW"; sleep 5; } | kcadm /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username release_admin
           kcadm /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername release_admin --rolename platform_admin
 
       - uses: actions/setup-node@v4
