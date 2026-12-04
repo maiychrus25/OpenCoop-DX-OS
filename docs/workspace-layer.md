@@ -6,6 +6,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github.com/maiychrus25/OpenCoop-DX-OS/blob/main/docs/adr/0007-core-upstream-workspace-downstream.md): liệt kê mã chỉ có ở repo UI và các **điểm móc** (file của Core mà lớp Workspace được phép sửa). Nhánh `integrate/core-1.46.0` = tag Core `v1.46.0` (`87f5e9ee`) + commit "feat(workspace): carry the Workspace v4 layer onto Core 1.46.0" (squash của `git diff v1.45.0 1d6d1197`, ADR 0007 mục 3). Lệnh kiểm: `git diff --name-status v1.46.0 integrate/core-1.46.0`. Khi Core ra tag mới, danh mục này là danh sách cần đối chiếu: file ở mục A và B ở lại repo UI; file ở mục C là nơi dễ conflict. Bản trước (nhánh `integrate/core-1.45.0`, tag `v1.45.0`) được giữ làm rollback.
 
+**Cập nhật 2026-12-05.** Nhánh chính thức của lớp Workspace là `integrate/wave6-ui` (gồm Workspace v5: màn hình OS, studio ba tầng DTI/HPDI/Vitality, trung tâm lệnh AI). Ứng viên kế tiếp `integrate/wave6-ui-candidate` đứng trên commit tích hợp Core `935b4f1c` (nhánh `integrate/wave6` của Core, **không phải tag**). Mục G cuối tài liệu ghi quy tắc menu và danh sách file kiểm thử khác Core đúng như hiện tại.
+
 ## A. File chỉ có ở Workspace (không có ở Core 1.46.0)
 
 **Shell Workspace và giao diện**
@@ -237,3 +239,39 @@ Phân loại: **1** = cần chuyển đổi sang Workspace; **2** = trùng lặp
 Thứ tự chuyển đổi nhóm 1, bảo mật trước: (1) `officer-farmer-dashboard` 05; (2) `story-8-11` SEC-001; (3) `story-8-2` T6; (4) `story-8-6` chặn farmer vào chat; (5) `story-8-8` T9/T10; (6) `story-8-9` role guard; (7) `story-9-1` N1–N3. Sau đó các bài còn lại theo cỡ việc. Sign-out đã xong.
 
 Tất cả 20 spec còn việc nhóm 1 chưa làm trên nhánh này (24 dòng trừ công cụ chụp ảnh, sign-out đã xong, `appshell` và `story-1-3` không tính là class 1). Quyết định PO mục 3 yêu cầu phân loại, còn mục 5 yêu cầu xử lý toàn bộ khác biệt trước khi chuyển về main; việc chuyển đổi cần được lên lịch trước yêu cầu đó.
+
+## G. Nền Core `935b4f1c`, quy tắc menu và khác biệt kiểm thử so với Core (2026-12-05)
+
+**Nền.** `integrate/wave6-ui-candidate` = `integrate/wave6-ui` (`4fcec1db`) hợp với commit tích hợp Core `935b4f1c` (nhánh `integrate/wave6` của Core, không phải tag). Hợp nhất giải tay năm xung đột: ba `layout.tsx` (menu = `menuFor(role, packs, enabledMenuSwitches())` rồi `flagMenuEntriesFor(role)`, giữ huy hiệu và `hpdiPill` của v5), `nav-items.tsx` (hợp hai tập biểu tượng), `platform/tests/test_release_manifest.py` (hợp hai tập tên cờ và các dòng kiểm).
+
+**Quy tắc menu (quyết định của chủ dự án 2026-12-05).** Mười hai dòng chuẩn của Core sau công tắc (ghi chú nhanh, phiếu chăm sóc, lượt chạy workflow, chẩn đoán, hành trình chuyển đổi số) chỉ đến từ `menuFor(role, packs, enabledMenuSwitches())`, nên nhãn, nhóm và biểu tượng là của Core. `flagMenuEntriesFor` chỉ thêm cái Core không có: hai mục chất lượng dữ liệu (cờ `DXOS_METRIC_SHADOW`) và mục Studio DTI · HPDI · Vitality (`DXOS_SHOWCASE_MODE=1`) cho quản lý, nên không href nào hiện hai lần.
+
+**File kiểm thử khác Core.** Danh sách đầy đủ lấy bằng `git diff --diff-filter=M --name-only 935b4f1c HEAD` lọc theo đường dẫn kiểm thử (35 file).
+
+Sửa trong lượt này:
+
+| File | Khác biệt | Lý do |
+|---|---|---|
+| `src/__tests__/app/action-hub-dashboards.test.tsx` | 1 dòng (dòng 125): ô Vitality của khung đọc "Không đọc được dữ liệu sức sống tổ chức" thay cho "Chưa có ở bản này." | Bản Workspace hiện bảng Vitality thật trong khung; khi nguồn không đọc được, bảng nói đúng điều đó. Các dòng khác giống Core |
+| `src/__tests__/app/hpdi-mini-source-watch.test.tsx` | Phân loại truy vấn thô theo SQL: truy vấn `FROM platform.strategy_plans sp` (`defaultFindOpenDraft`, `GenerateVitalityStrategyUseCase.ts`) tính là Vitality và được ghim đúng 1; truy vấn nguồn cũ vẫn đúng 0 | Trang quản lý Workspace đọc thêm Vitality; không thêm mock |
+| `src/__tests__/architecture/browser-storage.test.ts` | Khai báo mọi khoá localStorage của lớp Workspace (palette, tuỳ chọn cửa sổ OS, ghim Dock, ghi chú nhanh, nháp workflow) với số lần nhắc chính xác và `knownGap` | Quyết định 2026-12-05 (câu hỏi 35): giữ nguyên tính năng lưu trạng thái, khai báo giới hạn |
+| `platform/tests/test_release_manifest.py` | Tập tên cờ và các dòng kiểm hợp Core (`DXOS_SOP_LINK`) với Workspace (`DXOS_WORKSPACE_DEMO`, `DXOS_DEPLOYMENT`, `DXOS_WORKSPACE_ENTITY_SEARCH`, bước thử ghi đè demo) | Hợp nhất với Core `935b4f1c` |
+
+Giữ từ các lượt trước (không đổi trong lượt này):
+
+| File | Lý do |
+|---|---|
+| `src/__tests__/app/q/public-page-data.test.ts`, `src/__tests__/app/q/q-page.test.tsx` | Trang truy xuất công khai lấy mã HTX từ cơ sở dữ liệu, hiện kết quả sổ audit và liên kết hồ sơ HTX |
+| `src/__tests__/application/apps/forward-to-app.test.ts` | Chính sách bảo mật và `no-store` của proxy mini-app cho cả trang công khai |
+| `src/__tests__/components/board/director-board-view.test.tsx`, `src/__tests__/components/htx-pack-switch.test.tsx`, `src/__tests__/components/proposal-inbox.test.tsx` | Thẻ HPDI tương tác, làm mới router khi đổi gói, bản tóm tắt kênh và audit của đề xuất |
+| `src/__tests__/design/no-hardcoded-colors.test.ts`, `src/__tests__/design/theme-script.test.ts`, `src/__tests__/design/theme-tokens.test.ts` | Biến chạy của shell, bảng màu graphite và emerald |
+| `src/__tests__/domain/pack-paths.test.ts` | Thư mục API `vitality` là của lõi |
+| `src/__tests__/lib/navigation/role-menus.test.ts` | Các mục menu mà Workspace thêm cho vai trò (kho tài liệu, luồng sự kiện, sơ đồ workflow, bản tin cán bộ) |
+| `src/__tests__/middleware/role-areas.test.ts` | Ảnh `/workspace/*` không cần phiên |
+| `src/__tests__/ui/chat-interface.test.tsx`, `src/__tests__/ui/map-pages.test.tsx` | Giao diện chat gọn của Workspace, bản đồ tắt hiệu ứng zoom |
+| `platform/tests/test_compose_files.py` | Cờ demo và dấu bản phát hành của Workspace |
+| 18 file e2e: `tests/e2e/helpers/keycloak-login.ts`, `signout.spec.ts`, `story/{app-kit,app-store,business-apps,custom-books,dragon-fruit,hello-node,households-core,htx-dashboard,lychee-orchard,rice-coop,shrimp-farm,tea-a3,tea-tour}.spec.ts`, `tools/store-screenshots.spec.ts` | Workspace không có sidebar; chi tiết từng nhóm ở mục F.2 và F.3 |
+
+File kiểm thử chỉ có ở repo UI mới trong lượt này: `src/__tests__/components/WorkspaceShell.app-catalog.test.ts` (mười hai dòng menu của Core mở đúng cửa sổ OS) và phần mới của `src/__tests__/lib/navigation/flag-menus.test.ts` (không href nào hai lần, Studio đúng một lần, bằng `menuFor` khi mọi công tắc tắt). Các assertion cũ của `flag-menus.test.ts` về ghi chú, phiếu chăm sóc, lượt chạy, chẩn đoán và hành trình đã đổi sang danh sách còn lại của `flagMenuEntriesFor` vì quyết định menu ở trên.
+
+**Ba bộ kiểm thử Core còn đỏ (chưa sửa, đã đỏ trước lượt này ở `4fcec1db`).** `architecture/metric-shadow-isolation.test.ts` (hai bài): `lib/navigation/flag-menus.ts` nhập mô-đun cờ metric-shadow cho hai mục chất lượng dữ liệu. `architecture/export-routes.test.ts` và `application/telegram/coverage.test.ts` (mỗi bộ một bài): route `/api/assessments/dti-showcase` của Workspace chưa có trong hai bảng của Core. Cả ba cần quyết định của chủ dự án; không bảng nào được thêm dòng và không assertion nào bị nới.
