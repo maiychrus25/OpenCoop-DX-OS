@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { DOCUMENT_LEVELS, type DocumentLevel } from '@/domain/document/document-classification'
-import { isDocumentStaff, type DocumentZone } from '@/domain/document/document-lifecycle'
+import { isDocumentStaff, zoneOfKey, type DocumentZone } from '@/domain/document/document-lifecycle'
+import { effectiveFlatLevel } from '@/domain/document/effective-level'
 
 /** A: the flat files, as before the lifecycle. B and C: the catalogue only (published, effective versions); a flat file enters only by being adopted into a document and published. */
 export const RAG_PHASES = ['A', 'B', 'C'] as const
@@ -47,6 +48,17 @@ export function levelAdmitted(level: DocumentLevel | null, audience: RagAudience
 /** The levels the gate admits for a reader, for a query that must filter by level in SQL. */
 export function ragAdmittedLevels(audience: RagAudience, internalAllowed: boolean): DocumentLevel[] {
   return DOCUMENT_LEVELS.filter((level) => levelAdmitted(level, audience, internalAllowed))
+}
+
+/**
+ * How many labelled flat files phase A reads, for a manager with the cooperative's own model: in Areas or Resources (a system folder is no zone),
+ * and still admitted at the stricter level of the label and the document that adopted the file. An upper bound, see the port.
+ */
+export function countFlatFilesReadInA(labels: { object_key: string; classification: DocumentLevel }[], adopted: ReadonlyMap<string, DocumentLevel>, htxCode: string): number {
+  return labels.filter((label) => {
+    const zone = zoneOfKey(label.object_key, htxCode)
+    return (zone === 'AREAS' || zone === 'RESOURCES') && levelAdmitted(effectiveFlatLevel(label.object_key, label.classification, adopted.get(label.object_key)), 'local_model', true)
+  }).length
 }
 
 export interface RagDifferenceEntry { id: string; level: DocumentLevel }

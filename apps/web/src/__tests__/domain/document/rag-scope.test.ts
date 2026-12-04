@@ -4,7 +4,7 @@
 
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { DocumentZone } from '@/domain/document/document-lifecycle'
-import { enteringProblem, inRagScope, isAdjacentPhase, ragDifference, RAG_PHASES, type RagAudience, type RagCandidate } from '@/domain/document/rag-scope'
+import { countFlatFilesReadInA, enteringProblem, inRagScope, isAdjacentPhase, ragDifference, RAG_PHASES, type RagAudience, type RagCandidate } from '@/domain/document/rag-scope'
 
 const doc = (over: Partial<RagCandidate> = {}): RagCandidate => ({ zone: 'RESOURCES', level: 'INTERNAL', published: true, aiAllowed: true, ...over })
 const read = (role: string, audience: RagAudience = 'local_model') => ({ role, audience })
@@ -67,6 +67,24 @@ describe('phase steps and differences', () => {
   test('back: C to B changes nothing; B to A takes the catalogue out and the flat files come back', () => {
     expect(ragDifference('C', 'B', inScope, 7)).toMatchObject({ legacy_files_entering: 0, legacy_files_leaving: 0, entering: [], leaving: [] })
     expect(ragDifference('B', 'A', inScope, 7)).toMatchObject({ leaving: [inScope[1], inScope[0]], entering: [], legacy_files_entering: 7, legacy_files_leaving: 0 })
+  })
+  describe('countFlatFilesReadInA: the labelled flat files phase A reads, after the stricter level of an adopting document', () => {
+    const label = (key: string, classification: DocumentLevel) => ({ object_key: `para/TC/${key}`, classification })
+    const labels = [
+      label('Resources/a/open.md', 'PUBLIC'), // counted: PUBLIC, nobody adopted it
+      label('Areas/a/internal.md', 'INTERNAL'), // counted
+      label('Resources/a/into-confidential.md', 'PUBLIC'), // not counted: adopted into a CONFIDENTIAL document, the stricter level
+      label('Resources/a/into-public.md', 'PUBLIC'), // counted: adopted into a PUBLIC document
+      label('Resources/a/into-internal.md', 'PUBLIC'), // counted: the stricter of PUBLIC and INTERNAL is INTERNAL, still read by the own model
+      label('Resources/a/secret.md', 'SECRET'), // not counted
+      label('Projects/a/p.md', 'PUBLIC'), // not counted: Projects
+      label('Areas/Journal/j.md', 'PUBLIC'), // not counted: system folder
+    ]
+    const adopted = new Map<string, DocumentLevel>([
+      ['para/TC/Resources/a/into-confidential.md', 'CONFIDENTIAL'], ['para/TC/Resources/a/into-public.md', 'PUBLIC'], ['para/TC/Resources/a/into-internal.md', 'INTERNAL'],
+    ])
+    test('counts 4 of the 8', () => expect(countFlatFilesReadInA(labels, adopted, 'TC')).toBe(4))
+    test('nothing adopted: the confidential adoption no longer hides its file', () => expect(countFlatFilesReadInA(labels, new Map(), 'TC')).toBe(5))
   })
   describe('enteringProblem looks at the levels that enter, and only on a step that adds scope', () => {
     const levels = new Map<string, DocumentLevel>([['a', 'PUBLIC'], ['b', 'INTERNAL'], ['c', 'CONFIDENTIAL'], ['s', 'SECRET']])

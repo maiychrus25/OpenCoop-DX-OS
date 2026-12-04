@@ -54,7 +54,7 @@ export interface DocumentRagPhasePort {
    * throws, nothing is written.
    */
   approveRequest(input: { htxProfileId: string; requestId: string; approverId: string; measure: (from: RagPhase, to: RagPhase, reads: RagMeasureReads) => Promise<RagDifference> }): Promise<ApprovePhaseResult>
-  /** The flat files that phase A reads: an explicit PUBLIC or INTERNAL label in Areas or Resources, after the stricter level of an adopting document. An upper bound (an `.ai-ignore` folder is not looked at). Phase B and C read none of them. */
+  /** The flat files that phase A reads: an explicit PUBLIC or INTERNAL label in Areas or Resources, after the stricter level of an adopting document. An upper bound: an `.ai-ignore` folder is not looked at, labels of deleted or moved files remain, phase A reads only .pdf/.md/.txt to depth 4 and at most 30 files, and it counts for a manager with the cooperative's own model (an outside model read PUBLIC only). Phase B and C read none of them. */
   countLabelledFlatFiles(htxCode: string): Promise<number>
   /** Flat keys a managed document holds a copy of, with that document's classification: phase A takes the stricter level of the two for the flat file. */
   adoptedFlatLevels(htxCode: string): Promise<ReadonlyMap<string, DocumentLevel>>

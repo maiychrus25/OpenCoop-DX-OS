@@ -2,11 +2,9 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { randomUUID } from 'node:crypto'
-import { zoneOfKey } from '@/domain/document/document-lifecycle'
 import type { ApprovePhaseResult, DocumentRagPhasePort, RagMeasureReads, RagPhaseChange, RagPhaseRequest } from '@/domain/document/ports/document-rag-phase.port'
 import type { DocumentLevel } from '@/domain/document/document-classification'
-import { effectiveFlatLevel } from '@/domain/document/effective-level'
-import { isAdjacentPhase, levelAdmitted, ragAdmittedLevels, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
+import { countFlatFilesReadInA, isAdjacentPhase, ragAdmittedLevels, type RagDifference, type RagPhase } from '@/domain/document/rag-scope'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { catalogRows, loadAllAdoptedLevels } from './PrismaDocumentLifecycleRepository'
 
@@ -94,12 +92,7 @@ export class PrismaDocumentRagPhaseRepository implements DocumentRagPhasePort {
         SELECT object_key, classification::text AS classification FROM core.document_labels WHERE htx_code = ${htxCode} AND classification::text = ANY(${ragAdmittedLevels('local_model', true)}::text[])`,
       loadAllAdoptedLevels(htxCode, db),
     ])
-    return labels.filter((label) => {
-      const zone = zoneOfKey(label.object_key, htxCode)
-      if (zone !== 'AREAS' && zone !== 'RESOURCES') return false
-      // The level phase A applies: the stricter of the label and the document that adopted the file.
-      return levelAdmitted(effectiveFlatLevel(label.object_key, label.classification, adopted.get(label.object_key)), 'local_model', true)
-    }).length
+    return countFlatFilesReadInA(labels, adopted, htxCode)
   }
 
   adoptedFlatLevels(htxCode: string) {

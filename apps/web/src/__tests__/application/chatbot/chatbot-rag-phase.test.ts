@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ChatbotUseCase } from '@/application/chatbot/ChatbotUseCase'
+import { DocumentLifecycleService } from '@/application/document/document-lifecycle.service'
 import { DocumentRagService } from '@/application/document/document-rag.service'
 import type { DocumentLevel } from '@/domain/document/document-classification'
 import type { RagPhase } from '@/domain/document/rag-scope'
@@ -105,22 +106,76 @@ describe('the assistant reads by phase', () => {
     expect(store.getDocumentContent.mock.calls.map(([key]) => key).every((key: string) => key.includes('_store/') && !key.includes('Bản nháp'))).toBe(true)
   })
 
-  test('a labelled PUBLIC flat file that was not adopted is read in phase A and not in B or C; once adopted and published it is read in B and C through its copy', async () => {
-    objects[`${R}guide.md`] = 'Thời gian cách ly thuốc: tệp phẳng.'
-    for (const [phase, flat] of [['A', true], ['B', false], ['C', false]] as const) {
-      phases.changes = []
-      create.mockClear()
-      const { prompt } = await ask('manager', phase, { [`${R}guide.md`]: 'PUBLIC' })
-      expect([phase, prompt.includes('guide.md')]).toEqual([phase, flat])
-    }
-    phases.adopted.set(`${R}guide.md`, 'PUBLIC')
-    await managed('guide', 'PUBLIC', { text: 'Thời gian cách ly thuốc: bản đã công bố.' })
+  /** The flow of a person: adopt (first manager), submit, review (second manager), publish (second manager), through the real service on the fakes. */
+  async function adoptFlat(flatKey: string, flatText: string, publish: boolean) {
+    const m1 = { userId: 'm1', role: 'manager', htxCode: 'TC', htxProfileId: 'htx-tc' }
+    const m2 = { ...m1, userId: 'm2' }
+    const service = new DocumentLifecycleService(lifecycle, objectStore, async () => new Map([[flatKey, 'PUBLIC' as DocumentLevel]]))
+    objects[flatKey] = flatText
+    objectStore.put(flatKey, flatText)
+    const adopted = await service.adopt(m1, { key: flatKey })
+    const copy = (await lifecycle.listVersions('htx-tc', adopted.document_id))[0]
+    objects[copy.storageKey] = flatText // the chatbot's storage fake reads by key
+    objectStore.scans.set(copy.storageKey, 'clean') // the scanner has passed the copy
+    phases.adopted.set(flatKey, 'PUBLIC') // what the phase repository answers once the copy exists
+    await service.submitVersion(m1, adopted.document_id, adopted.version_id)
+    await service.reviewVersion(m2, adopted.document_id, adopted.version_id, { decision: 'APPROVED', note: null })
+    if (publish) await service.publish(m2, adopted.document_id, { versionId: adopted.version_id, expectedCurrentVersionId: null, note: null, idempotencyKey: 'seed-key-1' })
+    objects[flatKey] = 'Tệp phẳng gốc đã bị sửa sau khi nhận: cách ly thuốc 99 ngày.' // the original is never the source in B and C
+    return { copy, adopted }
+  }
+
+  test('a labelled PUBLIC flat file is read in phase A and not in B or C; adopted, reviewed by another person and published, B and C read the COPY, never the original', async () => {
+    const flat = `${R}guide.md`
+    const { adopted } = await adoptFlat(flat, 'Thời gian cách ly thuốc: nội dung của bản sao đã công bố.', true)
+    expect(await lifecycle.findDocument('htx-tc', adopted.document_id)).toMatchObject({ classification: 'PUBLIC', currentVersionId: adopted.version_id })
     for (const phase of ['B', 'C'] as const) {
       phases.changes = []
       create.mockClear()
-      const { prompt } = await ask('manager', phase, { [`${R}guide.md`]: 'PUBLIC' })
-      expect([phase, prompt.includes('[Tài liệu: guide (bản 1)]'), prompt.includes('guide.md')]).toEqual([phase, true, false])
+      const { prompt, store } = await ask('manager', phase, { [flat]: 'PUBLIC' })
+      expect(prompt).toContain('[Tài liệu: guide.md (bản 1)]')
+      expect(prompt).toContain('nội dung của bản sao đã công bố')
+      expect(prompt).not.toContain('99 ngày')
+      expect(store.getDocumentContent.mock.calls.map(([key]) => key).every((key: string) => key.includes('_store/'))).toBe(true)
     }
+  })
+
+  test('an adopted copy that is not published yet is not read in B or C, and the flat original is not read either', async () => {
+    const flat = `${R}guide.md`
+    await adoptFlat(flat, 'Thời gian cách ly thuốc: bản chưa công bố.', false)
+    objects[flat] = 'Thời gian cách ly thuốc: tệp phẳng gốc.'
+    for (const phase of ['B', 'C'] as const) {
+      phases.changes = []
+      create.mockClear()
+      const { prompt, store } = await ask('manager', phase, { [flat]: 'PUBLIC' })
+      expect([phase, /chưa công bố|tệp phẳng gốc|guide\.md/.test(prompt)]).toEqual([phase, false])
+      expect(store.listDocuments).not.toHaveBeenCalled()
+    }
+  })
+
+  test('a version quarantined or not yet scanned after publication is not read in B or C; a clean one is', async () => {
+    const { key } = await managed('Quy trình sao chè', 'PUBLIC')
+    for (const [verdict, read] of [['clean', true], ['quarantined', false], ['pending', false]] as const) {
+      objectStore.scans.set(key, verdict)
+      for (const phase of ['B', 'C'] as const) {
+        phases.changes = []
+        create.mockClear()
+        expect([verdict, phase, (await ask('manager', phase)).prompt.includes('Quy trình sao chè')]).toEqual([verdict, phase, read])
+      }
+    }
+  })
+
+  test('with the lifecycle off the flat tree is read as before (labels as the classification switch says) and nothing is logged as a shadow run', async () => {
+    objects[`${R}plain.md`] = TEXT
+    objects[`${R}other.md`] = TEXT
+    const store = storage()
+    const useCase = new ChatbotUseCase(store as never, undefined, undefined, async () => 'tok-1', 'TC') // no rag source: the switch is off
+    await useCase.execute('cách ly thuốc', [], undefined, undefined, 'technical')
+    const prompt = create.mock.calls[0][0].messages[0].content as string
+    expect(prompt).toContain('plain.md')
+    expect(prompt).toContain('other.md')
+    expect(store.listDocuments).toHaveBeenCalled()
+    expect(logger.info).not.toHaveBeenCalledWith('RAG shadow: phase B compared with phase A', expect.anything())
   })
 
   test('a SECRET or CONFIDENTIAL document is never read, in any phase', async () => {

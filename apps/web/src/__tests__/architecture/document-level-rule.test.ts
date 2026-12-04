@@ -79,13 +79,21 @@ describe('the level of a document', () => {
     expect(users.filter((file) => !allowed.includes(file))).toEqual([])
   })
 
-  // PO decision 2026-12-04: from phase B the assistant reads the document lifecycle only. The flat tree is walked in one place, behind the phase A test,
-  // and the phase count is the only other reader of the labels (it counts what phase A reads, to show it as leaving).
-  test('the assistant walks the flat tree only in phase A, and no RAG code reads a flat file through the labels in phase B or C', () => {
-    const chatbot = fs.readFileSync(path.join(SRC, 'application/chatbot/ChatbotUseCase.ts'), 'utf8')
-    expect(chatbot).toMatch(/const folders = phase === 'A' \? await Promise\.all\(.*collectFiles/)
-    expect(chatbot.match(/this\.collectFiles\(/g)).toHaveLength(2) // the call above and the recursion
-    const ragService = fs.readFileSync(path.join(SRC, 'application/document/document-rag.service.ts'), 'utf8')
-    expect(ragService).not.toMatch(/loadDocumentLabels|loadLabels|documentLabel/)
+  // PO decision 2026-12-04: from phase B the assistant reads the document lifecycle only. The phase behaviour itself is guarded by the chatbot tests
+  // (`store.listDocuments` is never called in B and C); this test is structural: the flat tree is walked in one file, and only the files below may
+  // list or read flat objects at all, so a new reader that builds model context from the flat tree cannot appear unnoticed. The line-shaped regex
+  // of the first version was removed: it broke on a harmless reformat and said nothing about a reader elsewhere.
+  test('the flat tree is walked by one file, and only the listed files list or read flat objects', () => {
+    const files = sourceFiles(SRC).map(rel)
+    expect(files.filter((file) => /\bcollectFiles\b/.test(code(file)))).toEqual(['application/chatbot/ChatbotUseCase.ts'])
+    const MAY_LIST_OR_READ = new Set([
+      'application/chatbot/ChatbotUseCase.ts', // the assistant: phase A only (chatbot-rag-phase tests)
+      'application/document/list-documents.usecase.ts', // the folder listing of the document screens and the Telegram tool (names, never content)
+      'application/document/generate-document-upload-url.usecase.ts', // the name-exists check before an upload
+      'infrastructure/storage/pdf-text.ts', // reads the text sidecar of a PDF the assistant already chose (phase A keys only)
+      'infrastructure/tts/tts-cache.ts', // the speech cache
+    ])
+    const callers = files.filter((file) => /\.(listDocuments|getDocumentContent)\(/.test(code(file))).filter((file) => !MAY_LIST_OR_READ.has(file))
+    expect(callers).toEqual([])
   })
 })

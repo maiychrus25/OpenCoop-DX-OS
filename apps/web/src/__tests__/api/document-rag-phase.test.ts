@@ -107,6 +107,18 @@ describe('changing the phase', () => {
     expect(difference).toMatchObject({ leaving: [], legacy_files_entering: 0, legacy_files_leaving: 4 })
   })
 
+  test('a version that is quarantined or not scanned clean after publication does not enter in the difference', async () => {
+    const clean = await addDocument({ level: 'PUBLIC' })
+    const quarantined = await addDocument({ level: 'PUBLIC' })
+    const pending = await addDocument({ level: 'INTERNAL' })
+    const key = async (doc: { id: string }) => (await lifecycle.listVersions('htx-tc', doc.id))[0].storageKey
+    store.scans.set(await key(quarantined), 'quarantined')
+    store.scans.set(await key(pending), 'pending')
+    const asked = await request('B')
+    expect(asked.status).toBe(201)
+    expect(asked.body!.data.difference.entering).toEqual([{ id: clean.id, level: 'PUBLIC' }])
+  })
+
   test('only one step: A to C is refused, and so is a request to the phase it already is in', async () => {
     const jump = await request('C')
     expect([jump.status, jump.body!.error!.code]).toEqual([409, 'PHASE_STEP_NOT_ALLOWED'])

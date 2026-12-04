@@ -9,7 +9,7 @@ import { isAllowedDocumentType } from '@/domain/document/document-types'
 import { effectiveDocumentLevel, effectiveFlatLevel, isLowerLevel, SEED_TEMPLATE_LEVEL } from '@/domain/document/effective-level'
 import { assertInDocumentRoot } from '@/domain/document/document-namespace'
 import type { CatalogRow, DocumentLifecyclePort, SpaceRecord } from '@/domain/document/ports/document-lifecycle.port'
-import type { DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
+import { isScanClean, type DocumentObjectStore } from '@/domain/document/ports/document-object-store.port'
 import { publishProblem, reviewProblem, submitProblem, type PublicationAction } from '@/domain/document/publication-rules'
 import { isSeedTemplate, seedPathOf } from '@/domain/document/seed-templates'
 import { logger } from '@/lib/logger'
@@ -306,7 +306,7 @@ export class DocumentLifecycleService {
   }
 
   private async assertClean(version: VersionRecord): Promise<void> {
-    if ((await this.store.scanStatus(version.storageKey)) !== 'clean') throw new ConflictError('SCAN_NOT_CLEAN', 'Tệp chưa được quét sạch.')
+    if (!(await isScanClean(this.store, version.storageKey))) throw new ConflictError('SCAN_NOT_CLEAN', 'Tệp chưa được quét sạch.')
   }
 
   async history(actor: LifecycleActor, documentId: string) {
@@ -380,6 +380,6 @@ export class DocumentLifecycleService {
       logger.warn('document version bytes changed', { document_id: found.documentId, version_no: found.versionNo })
       return false
     }
-    return (await this.store.scanStatus(key)) === 'clean'
+    return isScanClean(this.store, key)
   }
 }
