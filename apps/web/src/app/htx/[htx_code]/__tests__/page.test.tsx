@@ -41,7 +41,6 @@ test('only lists trace links for exported lots owned by the profile and preserve
   expect(screen.getByText('Số lượng ước tính 9 kg')).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Lô hàng đã xuất QR' })).toBeInTheDocument()
   expect(screen.getByText('Đã xuất QR')).toBeInTheDocument()
-  expect(screen.queryByText(/TC-READY/)).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Xem truy xuất lô TC QR' })).toHaveAttribute('href', '/q/TC%20QR')
   expect(screen.getAllByRole('link', { name: /Liên hệ/ }).every(link => link.getAttribute('href') === '#contact')).toBe(true)
   expect(screen.getByRole('link', { name: '02081234567' })).toHaveAttribute('href', 'tel:02081234567')

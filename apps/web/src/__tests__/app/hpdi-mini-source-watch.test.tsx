@@ -15,9 +15,9 @@ const LEGACY_SQL_MARKERS = ['fresh_leaf_tickets', 'journal_entries', 'telemetry.
 // Workspace difference from Core (listed in docs/workspace-layer.md): the Workspace manager dashboard also reads Vitality, and one of its reads
 // mentions `agent_proposals`: `defaultFindOpenDraft` in application/vitality/GenerateVitalityStrategyUseCase.ts, whose SQL is
 // `SELECT ... FROM platform.strategy_plans sp WHERE ... EXISTS (SELECT 1 FROM platform.agent_proposals ...)`. It is run by
-// GetOrganizationVitalityUseCase on the dashboard render. A raw read counts as "vitality" only if its SQL contains that FROM clause;
+// GetOrganizationVitalityUseCase on the dashboard render. A raw read counts as "vitality" only if its SQL contains this column list, which only `defaultFindOpenDraft` has (`PrismaStrategyPlanRepository.draftExists` has the same FROM clause but is not a Vitality read);
 // every other raw read stays "legacy". No mock is added: the real code path runs, and the exact number of Vitality reads is pinned.
-const VITALITY_SQL_MARKER = 'FROM platform.strategy_plans sp'
+const VITALITY_SQL_MARKER = 'sp.adopted_at, sp.run_id::text AS run_id'
 
 jest.mock('next/navigation', () => ({ redirect: jest.fn(), useRouter: () => ({ refresh: jest.fn() }) }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
