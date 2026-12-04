@@ -17,7 +17,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 - Bộ kiểm thử điều hướng Workspace (W3-15): `apps/web/tests/e2e/workspace/{launcher,dock,spotlight,permissions,roles-and-plugins}.spec.ts` (36 bài) và `apps/web/tests/e2e/workspace/support.ts` (hằng số, đăng nhập và helper cửa sổ dùng chung của năm file)
 - `apps/web/public/opencoop-mark.svg`, `apps/web/public/workspace/*.svg`
 - `apps/web/src/components/features/agent/AgentNavigation.tsx` và `.module.css` (thanh điều hướng công cụ AI, hỗ trợ tùy chọn `showWorkflowRuns` và `showCareQueue` theo cờ runtime), cùng `AiCommandCenterOverview.{tsx,module.css}` (AI Command Center `UX11` S25–S26 với 4 thẻ điều hành + bảng 14 Agent chuẩn 5 RÕ đọc từ `AGENT_REGISTRY`).
-- `apps/web/src/lib/navigation/flag-menus.ts` (danh mục menu theo cờ runtime cho `WorkspaceShell` OS Desktop: Quick Notes, Care Tickets, Workflow Runs, Metric Shadow/DQ, Anomaly Drilldown, DX Journey, Studio DTI · HPDI · Vitality) và `workspace-app-catalog.ts` (`dx-studio`, ánh xạ `notes` → app `notes` khi `DXOS_QUICK_NOTES=1`).
+- `apps/web/src/lib/navigation/flag-menus.ts` (danh mục menu theo cờ runtime cho `WorkspaceShell` OS Desktop: chỉ còn mục Studio DTI · HPDI · Vitality khi `DXOS_SHOWCASE_MODE=1`; các dòng Quick Notes, Care Tickets, Workflow Runs, Anomaly Drilldown, DX Journey đến từ `menuFor` của Core, và không có mục menu nào dẫn tới trang chất lượng dữ liệu) và `workspace-app-catalog.ts` (`dx-studio`, ánh xạ `notes` → app `notes` khi `DXOS_QUICK_NOTES=1`).
 - `DESIGN.md` (đã sửa nhiều; file này có ở Core, xem mục C)
 
 **Vitality (sức sống tổ chức)**
@@ -52,7 +52,7 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 ## B. Thêm Workspace vào hệ thống đăng ký của Core (điểm móc có chủ đích)
 
 Các test bảo vệ của Core buộc mọi route/thư mục mới phải được khai báo; lớp Workspace khai báo như sau:
-- `apps/web/src/application/telegram/coverage.ts`: hai dòng `GET /api/vitality`, `POST /api/vitality/strategy-propose` trong nhóm `miniApp` (chỉ web).
+- `apps/web/src/application/telegram/coverage.ts`: hai dòng `GET /api/vitality`, `POST /api/vitality/strategy-propose` và hai dòng `GET`, `POST /api/assessments/dti-showcase` (Studio showcase, chỉ web, sau `DXOS_SHOWCASE_MODE`; đề xuất) trong nhóm `miniApp` (chỉ web).
 - `apps/web/src/__tests__/domain/pack-paths.test.ts`: thêm `vitality` vào `CORE_API`.
 - `apps/web/src/domain/agent/strategy.ts`: thêm `VITALITY_GOAL_DEFS` (dạng `GoalDef`, bên cạnh `CORE_GOAL_DEFS`/`TEA_GOAL_DEFS`); không đổi `GoalKey = string` hay `GOAL_KEY_PATTERN` của Core.
 - `apps/web/src/lib/navigation/role-menus.ts`: ba dòng menu manager/officer (`Kho tài liệu P.A.R.A`, `Luồng sự kiện`, `Sơ đồ workflow`) và `Bản tin` cho officer; `nav-items.tsx`: thêm biểu tượng `List`, `Workflow`.
@@ -246,7 +246,7 @@ Tất cả 20 spec còn việc nhóm 1 chưa làm trên nhánh này (24 dòng tr
 
 **Quy tắc menu (quyết định của chủ dự án 2026-12-05).** Mười hai dòng chuẩn của Core sau công tắc (ghi chú nhanh, phiếu chăm sóc, lượt chạy workflow, chẩn đoán, hành trình chuyển đổi số) chỉ đến từ `menuFor(role, packs, enabledMenuSwitches())`, nên nhãn, nhóm và biểu tượng là của Core. `flagMenuEntriesFor` chỉ thêm cái Core không có: mục Studio DTI · HPDI · Vitality (`DXOS_SHOWCASE_MODE=1`) cho quản lý, nên không href nào hiện hai lần. Không có mục menu nào dẫn tới các trang chất lượng dữ liệu khi sổ chỉ số còn chạy ở chế độ bóng (quyết định PO 2026-12-04 mục 11, ruling 95).
 
-**File kiểm thử khác Core.** Danh sách đầy đủ lấy bằng `git diff --diff-filter=M --name-only 935b4f1c HEAD` lọc theo đường dẫn kiểm thử (35 file).
+**File kiểm thử khác Core.** Danh sách đầy đủ lấy bằng `git diff --diff-filter=M --name-only 935b4f1c HEAD` lọc theo đường dẫn kiểm thử (46 file: 18 unit, 26 e2e, 2 platform; vòng sửa 2 thêm 10 spec bố cục).
 
 Sửa trong lượt này:
 
@@ -270,7 +270,7 @@ Giữ từ các lượt trước (không đổi trong lượt này):
 | `src/__tests__/middleware/role-areas.test.ts` | Ảnh `/workspace/*` không cần phiên |
 | `src/__tests__/ui/chat-interface.test.tsx`, `src/__tests__/ui/map-pages.test.tsx` | Giao diện chat gọn của Workspace, bản đồ tắt hiệu ứng zoom |
 | `platform/tests/test_compose_files.py` | Cờ demo và dấu bản phát hành của Workspace |
-| 18 file e2e: `tests/e2e/helpers/keycloak-login.ts`, `signout.spec.ts`, `story/{app-kit,app-store,business-apps,custom-books,dragon-fruit,hello-node,households-core,htx-dashboard,lychee-orchard,rice-coop,shrimp-farm,tea-a3,tea-tour}.spec.ts`, `tools/store-screenshots.spec.ts` | Workspace không có sidebar; chi tiết từng nhóm ở mục F.2 và F.3 |
+| 16 file e2e (cộng 10 spec `layout/` của vòng sửa 2, xem dưới): `tests/e2e/helpers/keycloak-login.ts`, `signout.spec.ts`, `story/{app-kit,app-store,business-apps,custom-books,dragon-fruit,hello-node,households-core,htx-dashboard,lychee-orchard,rice-coop,shrimp-farm,tea-a3,tea-tour}.spec.ts`, `tools/store-screenshots.spec.ts` | Workspace không có sidebar; chi tiết từng nhóm ở mục F.2 và F.3 |
 
 File kiểm thử chỉ có ở repo UI mới trong lượt này: `src/__tests__/components/WorkspaceShell.app-catalog.test.ts` (mười hai dòng menu của Core mở đúng cửa sổ OS) và phần mới của `src/__tests__/lib/navigation/flag-menus.test.ts` (không href nào hai lần, Studio đúng một lần, bằng `menuFor` khi mọi công tắc tắt). Các assertion cũ của `flag-menus.test.ts` về ghi chú, phiếu chăm sóc, lượt chạy, chẩn đoán và hành trình đã đổi sang danh sách còn lại của `flagMenuEntriesFor` vì quyết định menu ở trên.
 
@@ -279,3 +279,5 @@ File kiểm thử chỉ có ở repo UI mới trong lượt này: `src/__tests__
 **Vòng sửa 2: spec bố cục của Core dưới shell OS (đề xuất, chủ dự án chưa xem).** Ruling 97 (của điều phối viên, không phải của chủ dự án; mở rộng quyết định chấp nhận 100% ở mục F.1 từ hạn chế zoom của Playwright sang phép đo kích thước): mọi spec trong `apps/web/tests/e2e/layout/` gọi `setFullInterfaceScale(page)` (`helpers/workspace-menu.ts`) ngay sau mỗi `page.goto(...)`, cùng một điểm trong mọi spec: `action-hub`, `anomaly-diagnostics`, `care-queue`, `conversation-close-proof`, `dx-journey`, `quick-notes`, `schedule-agenda`, `sop-link`, `staff-task-handover`, `topbar-notifications` (`appshell.spec.ts` toàn `test.skip`, không đổi). Không assertion nào đổi: mọi `>= 44` và kiểm tràn giữ nguyên. Ruling 98, `schedule-agenda.spec.ts`: trong shell không có lớp `::before` cố định nào cho phong cảnh (CSS đặt `content: none` dưới `[data-workspace-route]` và vẽ cùng ảnh nền trên khung route), nên phép thăm dò khẳng định đúng 0 (`expect.soft`, kèm lời nhắc đổi điểm kiểm khi lớp xuất hiện); bước tô màu và so ảnh chạy khi số lớp khác 0. Các spec này chưa chạy được ở máy này; CI là phép kiểm.
 
 **Giới hạn đã biết (câu hỏi 39 cho chủ dự án).** Ở tỷ lệ mặc định 80% của shell (CSS `zoom` trên gốc), một điều khiển 44 px được vẽ cao khoảng 35 px trong cửa sổ OS, cả ở chiều rộng 390 px. Chọn: chấp nhận cho buổi trình bày, nâng mặc định lên 100%, hoặc cho các mục tiêu tự bù. Chưa đổi mã sản phẩm.
+
+**Vòng sửa 3 (đề xuất, chủ dự án chưa xem).** Đính chính: ở lượt đầu, mục port e (`3033feed`, chữ khi Vitality không đọc được) bị đóng sai, dựa trên tệp `vitality-frame-slot.test.tsx` không tồn tại ở cây này hay ở Core `935b4f1c`; với cán bộ và kế toán khung nói "Chưa có ở bản này." trong khi thanh nhịp nói không đọc được. Đã làm: `HpdiVitalityFrame` có thêm thuộc tính tuỳ chọn `emptyText` (mặc định đúng chữ cũ "Chưa có ở bản này."), `CoreDashboard` truyền "Không đọc được dữ liệu sức sống tổ chức" khi vai trò không phải quản lý, khung hiện và nguồn không đọc được, và khi đó không vẽ thanh nhịp thứ hai. Trường hợp quản lý, đọc được, hub tắt và không có HPDI-Mini không đổi. Test Workspace mới: `src/__tests__/components/features/vitality/vitality-frame-unreadable.test.tsx`. Không file kiểm thử Core nào đổi. Ngoài ra: thân commit `7cefa723` ghi "Not accepted by the owner yet (question 35)" dù chủ dự án đã quyết định sáng 2026-12-05; commit đã đẩy nên không viết lại, văn bản đúng nằm trong chính các gap của file kiểm thử. Dấu đánh trong `hpdi-mini-source-watch.test.tsx` nay chỉ khớp `defaultFindOpenDraft`.
