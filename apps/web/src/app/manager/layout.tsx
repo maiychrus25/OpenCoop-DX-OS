@@ -15,6 +15,7 @@ import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/p
 import { menuFor } from '@/lib/navigation/role-menus'
 import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
 import { isShowcaseModeEnabled } from '@/lib/flags/showcase-mode'
+import { enabledMenuSwitches } from '@/lib/flags/menu-switches'
 import { openTaskBadge } from '@/lib/navigation/open-task-badge'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
@@ -41,7 +42,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
     : undefined
 
   const navItems = [
-    ...toNavItems([...menuFor('manager', packs), ...flagMenuEntriesFor('manager')], { '/manager/ai': openProposals, '/manager/tasks': openTasks.count }),
+    ...toNavItems([...menuFor('manager', packs, enabledMenuSwitches()), ...flagMenuEntriesFor('manager')], { '/manager/ai': openProposals, '/manager/tasks': openTasks.count }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'manager', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 

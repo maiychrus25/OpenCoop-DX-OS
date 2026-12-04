@@ -243,13 +243,14 @@ phase_prepare() {
 
   # README, "first administrator", exactly as written (username and enabled only); the passwords come from the environment of the
   # step instead of the prompts. If the realm sends that user to an update-profile form, web_login reports it as profile-form.
+  # The 5 s sleeps below keep kcadm's input open after the password: an end of input right after it can hang kcadm (issue #254).
   rnd; local admin_pw="$RND"; save_state ADMIN_PW "$admin_pw"
   # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD expand inside the container, on purpose
-  run compose_old exec -T keycloak sh -c 'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"'
+  run compose_old exec -T keycloak sh -c '{ printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD"; sleep 5; } | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"'
   run compose_old exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$ADMIN_USER" -s enabled=true
   export ADMIN_PW="$admin_pw"
   # shellcheck disable=SC2016  # $ADMIN_PW expands inside the container, on purpose
-  run compose_old exec -T -e ADMIN_PW keycloak sh -c 'printf "%s\n%s\n" "$ADMIN_PW" "$ADMIN_PW" | /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$1"' _ "$ADMIN_USER"
+  run compose_old exec -T -e ADMIN_PW keycloak sh -c '{ printf "%s\n%s\n" "$ADMIN_PW" "$ADMIN_PW"; sleep 5; } | /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$1"' _ "$ADMIN_USER"
   unset ADMIN_PW
   run compose_old exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername "$ADMIN_USER" --rolename platform_admin
   expect_login_ok "1.45.0: web login of the new platform_admin works" "$ADMIN_USER" "$admin_pw"
