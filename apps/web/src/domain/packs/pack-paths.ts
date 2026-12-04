@@ -10,11 +10,11 @@ export const PATHNAME_HEADER = 'x-dxos-pathname'
 const TEA_PAGES: Record<string, readonly string[]> = {
   manager: [
     'schedule', 'journal-approve', 'farm-zones', 'pesticides', 'leaf-prices', 'leaf-tickets', 'inputs', 'settlements',
-    'sales', 'reports', 'processing', 'certificates', 'lots', 'partner-map', 'zalo', 'households', 'partners', 'zones',
+    'sales', 'reports', 'processing', 'certificates', 'lots', 'partner-map', 'zalo', 'households', 'partners', 'zones', 'diagnostics',
   ],
-  officer: ['schedule', 'farm-zones', 'households', 'journal', 'processing', 'certificates', 'lots', 'diseases', 'pesticides'],
+  officer: ['schedule', 'farm-zones', 'households', 'journal', 'processing', 'certificates', 'lots', 'diseases', 'pesticides', 'diagnostics'],
   farmer: ['schedule', 'journal', 'ledger', 'diagnosis', 'handbook', 'leaf-tickets', 'settlements'],
-  accountant: ['weighing', 'leaf-tickets', 'inputs', 'settlements', 'sales', 'reports'],
+  accountant: ['weighing', 'leaf-tickets', 'inputs', 'settlements', 'sales', 'reports', 'diagnostics'],
 }
 
 /** Directories under /api that serve the tea pack. Everything else under /api is core. */
