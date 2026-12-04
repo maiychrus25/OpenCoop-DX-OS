@@ -10,7 +10,7 @@ const proposal = { id: 'p1', kind: 'ticket.void', requestedBy: 'req-1', payload:
 const tenant = (userId: string, role: string) => ({ userId, role, htxCode: 'TC', htxProfileId: 'h' }) as Tenant
 const canDecide = (t: Tenant, p: Proposal = proposal) => proposalItem(p, t, new Map()).canDecide
 
-afterEach(() => { delete process.env.DXOS_EMERGENCY_SELF_APPROVAL; delete process.env.DXOS_TWO_PERSON_MONEY })
+afterEach(() => { delete process.env.DXOS_EMERGENCY_SELF_APPROVAL; delete process.env.DXOS_TWO_PERSON_MONEY; delete process.env.DXOS_DEMO_REALM; delete process.env.DXOS_DEMO_SELF_APPROVAL })
 
 describe('canDecide for a money request', () => {
   it('is false for the requester: the button would only answer SELF_APPROVAL', () => {
@@ -27,6 +27,16 @@ describe('canDecide for a money request', () => {
     expect(canDecide(tenant('req-1', 'manager'))).toBe(false)
     process.env.DXOS_TWO_PERSON_MONEY = '1'
     expect(canDecide(tenant('req-1', 'manager'))).toBe(true)
+  })
+
+  it('is true for the requesting manager under the demo exception only with all three switches', () => {
+    process.env.DXOS_DEMO_SELF_APPROVAL = '1'
+    expect(canDecide(tenant('req-1', 'manager'))).toBe(false)
+    process.env.DXOS_DEMO_REALM = '1'
+    expect(canDecide(tenant('req-1', 'manager'))).toBe(false)
+    process.env.DXOS_TWO_PERSON_MONEY = '1'
+    expect(canDecide(tenant('req-1', 'manager'))).toBe(true)
+    expect(canDecide(tenant('acc-1', 'accountant'))).toBe(false)
   })
 
   it('does not change for a request that is not a human money request', () => {

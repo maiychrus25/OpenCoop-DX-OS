@@ -7,7 +7,7 @@ import type { ActionDefinition } from '../action-catalog'
 
 export const EMERGENCY_REASON_MIN_CHARS = 10
 // Blanks and Unicode format characters (zero-width space and joiners, bidi marks): they never count toward the reason.
-const INVISIBLE = new RegExp('[\\s\\p{Cf}]', 'gu')
+export const INVISIBLE = new RegExp('[\\s\\p{Cf}]', 'gu')
 
 export interface EmergencySelfApproval {
   amountVnd: bigint

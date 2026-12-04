@@ -20,6 +20,7 @@ import type {
 } from '@/domain/agent/proposal'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { moneyExceptionSwitches } from '@/lib/flags/two-person-money'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 
 type ProposalRow = {
@@ -331,9 +332,29 @@ export class PrismaProposalRepository implements ProposalRepository {
           limit_vnd: decision.emergency.limitVnd,
           reason: truncateText(decision.emergency.reason),
           channel: decision.channel,
+          switches: moneyExceptionSwitches(),
         }
         await tx.$executeRaw`
           SELECT audit.record_event('web', 'money.emergency_self_approval', ${id}, ${JSON.stringify(emergencyDetails)}::jsonb)
+        `
+      }
+      if (decision.demo) {
+        // A demo installation: the event says so, and that the money it moves is synthetic, never real.
+        const demoDetails = {
+          actor,
+          requester_id: decision.demo.requesterId,
+          approver_id: decision.userId,
+          kind: row.kind,
+          subject_ids: decision.demo.subjectIds,
+          amount_vnd: decision.demo.amountVnd,
+          reason: truncateText(decision.demo.reason),
+          channel: decision.channel,
+          demo: true,
+          data_status: 'synthetic',
+          switches: moneyExceptionSwitches(),
+        }
+        await tx.$executeRaw`
+          SELECT audit.record_event('web', 'money.demo_self_approval', ${id}, ${JSON.stringify(demoDetails)}::jsonb)
         `
       }
       await emitEvent(tx, {

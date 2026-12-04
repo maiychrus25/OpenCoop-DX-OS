@@ -64,6 +64,8 @@ export interface ProposalDecisionRecord {
   policy?: PolicyAudit
   /** A money request approved by its own requester under the emergency rule: the claim also records `money.emergency_self_approval`. */
   emergency?: { requesterId: string; subjectIds: string[]; amountVnd: string; limitVnd: string; reason: string }
+  /** A money request approved by its own requester under the demo exception: the claim also records `money.demo_self_approval`. */
+  demo?: { requesterId: string; subjectIds: string[]; amountVnd: string; reason: string }
 }
 
 /** Who acted and on what, recorded in the audit details of an execution outcome. */

@@ -34,7 +34,7 @@ maybe('two people for money on a real Postgres', () => {
   let periodId = ''
   let seq = 0
   const saved: Record<string, string | undefined> = {}
-  const KEYS = ['DXOS_MONEY_STEP_UP', 'DXOS_TWO_PERSON_MONEY','DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND']
+  const KEYS = ['DXOS_MONEY_STEP_UP', 'DXOS_TWO_PERSON_MONEY','DXOS_EMERGENCY_SELF_APPROVAL', 'DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND', 'DXOS_DEMO_REALM', 'DXOS_DEMO_SELF_APPROVAL']
 
   const tenant = (userId: string, role: Role) => ({ userId, role, htxCode, htxProfileId: htxId, userName: userId })
   const accountantA = () => tenant('acc-A', 'accountant')
@@ -257,6 +257,7 @@ maybe('two people for money on a real Postgres', () => {
         SELECT new_data FROM audit.events WHERE row_id = ${id} AND op = 'money.emergency_self_approval'`
       expect(event.new_data).toMatchObject({
         requester_id: 'mgr-M', approver_id: 'mgr-M', kind, subject_ids: [s.subjectId], amount_vnd: s.amount.toString(), limit_vnd: s.amount.toString(), reason: REASON,
+        switches: { two_person_money: true, emergency_self_approval: true, emergency_max_vnd: s.amount.toString(), demo_realm: false, demo_self_approval: false },
       })
     })
 
@@ -272,6 +273,44 @@ maybe('two people for money on a real Postgres', () => {
       await expect(decide(accountantA(), mine, 'web', REASON)).rejects.toThrow()
       expect(await s.state()).toMatchObject({ written: false, writes: 0 })
       const events = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE row_id = ${id} AND op = 'money.emergency_self_approval'`
+      expect(events[0].n).toBe(0)
+    })
+  })
+  describe('the demo self-approval', () => {
+    const REASON = 'Bản demo, thử luồng chi tiền'
+    const enable = () => { process.env.DXOS_DEMO_REALM = '1'; process.env.DXOS_DEMO_SELF_APPROVAL = '1' }
+    afterEach(() => { delete process.env.DXOS_DEMO_REALM; delete process.env.DXOS_DEMO_SELF_APPROVAL })
+
+    it.each(['ticket.void', 'settlement.payout', 'ledger.adjust'] as const)('%s: a manager approves their own request; the row and the audit say demo and synthetic', async (kind) => {
+      const s = await subject(kind)
+      const id = await request(managerM(), kind, s.payload)
+      enable()
+      expect((await decide(managerM(), id, 'web', REASON)).outcome).toBe('executed')
+      expect(await s.state()).toEqual({ written: true, by: 'mgr-M', writes: 1 })
+      expect(await row(id)).toMatchObject({ decidedBy: 'mgr-M', requestedBy: 'mgr-M', decisionNote: `Tự duyệt (bản demo): ${REASON}` })
+      const [event] = await prisma.$queryRaw<{ new_data: Record<string, unknown> }[]>`
+        SELECT new_data FROM audit.events WHERE row_id = ${id} AND op = 'money.demo_self_approval'`
+      expect(event.new_data).toMatchObject({
+        requester_id: 'mgr-M', approver_id: 'mgr-M', kind, subject_ids: [s.subjectId], amount_vnd: s.amount.toString(), reason: REASON,
+        demo: true, data_status: 'synthetic',
+        switches: { two_person_money: true, demo_realm: true, demo_self_approval: true, emergency_self_approval: false },
+      })
+      const emergency = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE row_id = ${id} AND op = 'money.emergency_self_approval'`
+      expect(emergency[0].n).toBe(0)
+    })
+
+    it('without the demo marker, a short reason, Telegram and an accountant: refused, nothing written, no demo event', async () => {
+      const s = await subject('ticket.void')
+      const id = await request(managerM(), 'ticket.void', s.payload)
+      process.env.DXOS_DEMO_SELF_APPROVAL = '1'
+      expect(await decide(managerM(), id, 'web', REASON)).toEqual({ outcome: 'self_approval' })
+      enable()
+      expect(await decide(managerM(), id, 'web', 'quá ngắn')).toEqual({ outcome: 'self_approval' })
+      expect(await decide(managerM(), id, 'telegram')).toEqual({ outcome: 'self_approval' })
+      const mine = await request(accountantA(), 'ticket.void', (await subject('ticket.void')).payload)
+      await expect(decide(accountantA(), mine, 'web', REASON)).rejects.toThrow()
+      expect(await s.state()).toMatchObject({ written: false, writes: 0 })
+      const events = await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE row_id = ${id} AND op = 'money.demo_self_approval'`
       expect(events[0].n).toBe(0)
     })
   })

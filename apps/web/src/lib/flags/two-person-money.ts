@@ -29,6 +29,30 @@ export function emergencySelfApprovalMaxVnd(): bigint | null {
   return limit > BigInt(0) ? limit : null
 }
 
+/**
+ * A demo installation: the web server runs with DXOS_DEMO_REALM=1, which only docker/docker-compose.demo.yml sets (exactly "1").
+ * The demo exception needs this marker, the two-person rule and its own switch; any one missing and the exception does not exist.
+ */
+export function isDemoInstallation(): boolean {
+  return (process.env.DXOS_DEMO_REALM ?? '').trim() === '1'
+}
+
+export function isDemoSelfApprovalEnabled(): boolean {
+  return isTwoPersonMoneyEnabled() && isDemoInstallation() && on('DXOS_DEMO_SELF_APPROVAL')
+}
+
+/** What the audit of a self-approval says about the switches: names and non-secret values only. The operator who set them is not recorded. */
+export function moneyExceptionSwitches(): Record<string, string | boolean | null> {
+  const limit = emergencySelfApprovalMaxVnd()
+  return {
+    two_person_money: isTwoPersonMoneyEnabled(),
+    emergency_self_approval: isEmergencySelfApprovalEnabled(),
+    emergency_max_vnd: limit === null ? null : limit.toString(),
+    demo_realm: isDemoInstallation(),
+    demo_self_approval: isDemoSelfApprovalEnabled(),
+  }
+}
+
 // A module-private brand: an object literal written anywhere else is a type error; only `actions/money-grant.ts` casts one.
 declare const grantBrand: unique symbol
 
