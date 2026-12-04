@@ -299,7 +299,7 @@ describe('RecordMetricObservationsUseCase', () => {
     expect(paid[2].source_ref).toMatchObject({ read_at: '2026-11-19T06:00:00.000Z' })
   })
 
-  it('reports a lock wait that timed out (P2028) as a busy incident of that figure, and still writes the others; any other error stops the run', async () => {
+  it('reports a lock wait that timed out (P2028) as a busy not_stored entry of that figure, and still writes the others; any other error stops the run', async () => {
     const { useCase, repository, rows } = build({}, FRESH)
     const real = repository.appendSuperseding
     const busy = jest.spyOn(repository, 'appendSuperseding').mockImplementation(async (row, at) => {
@@ -308,10 +308,10 @@ describe('RecordMetricObservationsUseCase', () => {
       return real(row, at)
     })
     const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    const hash = expect.stringMatching(/^[0-9a-f]{64}$/)
-    expect(result!.changed).toEqual(expect.arrayContaining([
-      { metric_id: 'settlement.period_total_vnd', scope_key: 'period:P1', stored_hash: '', new_hash: hash, reason: 'busy' },
-      { metric_id: 'settlement.close_to_paid_hours', scope_key: 'period:P1', stored_hash: '', new_hash: hash, reason: 'busy' },
+    expect(result!.changed).toEqual([]) // a busy figure is not a hash difference
+    expect(result!.not_stored).toEqual(expect.arrayContaining([
+      { metric_id: 'settlement.period_total_vnd', scope: 'period:P1', reason: 'busy' },
+      { metric_id: 'settlement.close_to_paid_hours', scope: 'period:P1', reason: 'busy' },
     ]))
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ metric: 'settlement.period_total_vnd' }))
     expect(find(rows, 'settlement.period_total_vnd')).toHaveLength(0)

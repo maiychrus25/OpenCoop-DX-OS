@@ -30,9 +30,9 @@ export interface RecordResult {
   existing: number
   /** Rows added because the source changed after the first row (a settlement line paid later): they name the row they replace. */
   superseded: { metric_id: string; scope_key: string; previous_id: string }[]
-  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. `reason: busy`: the lock wait of the figure timed out, so it was not written this run. */
-  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string; reason?: 'busy' }[]
-  /** Not stored: `error` (the source failed, so a later run can try again), `not_due`, `too_late`, or a refusal of the reader. */
+  /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. */
+  changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string }[]
+  /** Not stored: `error` (the source failed, so a later run can try again), `busy` (the lock wait of the figure ran out; the next run repairs it), `not_due`, `too_late`, or a refusal of the reader. */
   not_stored: { metric_id: string; scope: string; reason: string }[]
 }
 
@@ -188,9 +188,9 @@ export class RecordMetricObservationsUseCase {
         try {
           outcome = await this.repository.appendSuperseding(row, readAt)
         } catch (error) {
-          // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's incident, not the run's: the others are still written and the next run repairs it.
+          // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's `not_stored` entry, not the run's incident: the others are still written and the next run repairs it.
           if (!(error instanceof MetricFigureBusyError) && (error as { code?: string }).code !== 'P2028') throw error
-          result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: '', new_hash: hash, reason: 'busy' })
+          skip(job, 'busy')
           logger.warn('Metric figure busy: lock wait timed out, not written', { metric: row.metric_id, scope: row.scope_key })
           continue
         }
