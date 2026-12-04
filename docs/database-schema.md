@@ -21,6 +21,8 @@
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
 | `app_<id>` | `./dxos` khi cài một mini-app | Một schema và một role cho mỗi plugin |
 
+Nhật ký kiểm toán theo dòng che hai cột chữ do nhân viên gõ, vì nhật ký chỉ thêm và không bao giờ xoá được: `core.dq_quarantine_items.resolution_note` và `care_tickets.resolution_proof_vi` được ghi vào `audit.events` là `"<redacted>"` (migration `20261204070500_audit_redact_staff_text`, hàm `audit.redact_row` và `audit.capture_row`); dòng trong bảng vẫn giữ nguyên văn.
+
 Cách viết SQL với bố cục này:
 
 - **SQL không ghi schema vẫn chạy** với role chủ của cơ sở dữ liệu (`agrimarket`), vì migration đặt cho role đó `search_path = "$user", public, core, app_tea`. Tên bảng không trùng nhau giữa ba schema (bộ `database-layout` kiểm), nên không có bảng nào che bảng khác. Role khác (role `app_<id>` của plugin) không thừa hưởng `search_path` này; Hasura và web kết nối bằng role chủ.
