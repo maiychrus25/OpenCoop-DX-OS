@@ -81,46 +81,46 @@ describe('RecordMetricObservationsUseCase', () => {
     expect(result).toMatchObject({ inserted: 10, existing: 0, window: WINDOW, as_of: '2026-11-15T16:59:59.999Z' })
     // The north star has no external ledger count: nothing to store, and it is said so rather than silently dropped.
     expect(result!.not_stored).toEqual([{ metric_id: 'northstar.settlement_line_ok_rate', scope: 'period:P1', reason: 'na' }])
-    expect([...rows.values()].map((r) => `${r.metric_id}@${r.version} ${r.scope_key}`).sort()).toEqual([
+    expect(Array.from(rows.values()).map((r) => `${r.metric_id}@${r.version} ${r.scope_key}`).sort()).toEqual([
       'ai.proposal_approval_rate@1 htx', 'leaf.amount_vnd@1 htx', 'leaf.net_kg@1 htx', 'payable.closed_unpaid_vnd@1 htx', 'payable.open_total_vnd@1 htx',
       'period_closed_on_time_rate@1 htx', 'settlement.close_to_paid_hours@1 period:P1', 'settlement.line_first_pass_rate@1 period:P1', 'settlement.period_total_vnd@1 period:P1', 'ticket.void_rate@1 htx',
     ])
     // Never a deprecated formula.
-    expect([...rows.values()].some((r) => r.metric_id.endsWith('_legacy'))).toBe(false)
+    expect(Array.from(rows.values()).some((r) => r.metric_id.endsWith('_legacy'))).toBe(false)
   })
 
   it('stores every mandatory field: value, unit through the definition, window, method version, source, data status and provenance', async () => {
     const { useCase, rows } = build()
     await useCase.execute(caller(), WINDOW, 'real', 'manager:u1')
-    const kg = [...rows.values()].find((r) => r.metric_id === 'leaf.net_kg')!
+    const kg = Array.from(rows.values()).find((r) => r.metric_id === 'leaf.net_kg')!
     expect(kg).toMatchObject({
       htx_profile_id: 'htx-1', version: 1, scope_key: 'htx', value: '79.4', state: 'ok', data_status: 'real', published_by: 'manager:u1',
       period_from: new Date('2026-10-31T17:00:00Z'), period_to: new Date('2026-11-15T17:00:00Z'), as_of: new Date('2026-11-15T16:59:59.999Z'),
       source_ref: { reader: 'MetricReader', formula_ref: 'leaf.net_kg@1', read_at: NOW.toISOString() },
     })
     expect(kg.source_hash).toMatch(/^[0-9a-f]{64}$/)
-    const rate = [...rows.values()].find((r) => r.metric_id === 'ticket.void_rate')!
+    const rate = Array.from(rows.values()).find((r) => r.metric_id === 'ticket.void_rate')!
     expect(rate).toMatchObject({ value: '0.1429', numerator: '1', denominator: '7' })
     // A settlement figure is keyed by its period and closing, whatever window found it.
-    const paid = [...rows.values()].find((r) => r.metric_id === 'settlement.close_to_paid_hours')!
+    const paid = Array.from(rows.values()).find((r) => r.metric_id === 'settlement.close_to_paid_hours')!
     expect(paid).toMatchObject({ scope_key: 'period:P1', as_of: CLOSED_AT, value: '24.0' })
   })
 
   it('is idempotent: a second run adds nothing and leaves the first rows as they were', async () => {
     const { useCase, rows } = build()
     await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    const first = JSON.stringify([...rows.values()])
+    const first = JSON.stringify(Array.from(rows.values()))
     const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u2')
     expect(again).toMatchObject({ inserted: 0, existing: 10 })
     expect(rows.size).toBe(10)
-    expect(JSON.stringify([...rows.values()])).toBe(first)
+    expect(JSON.stringify(Array.from(rows.values()))).toBe(first)
   })
 
   it('stores a reading with no data as insufficient evidence with a null value, never 0', async () => {
     const { useCase, rows } = build({ ticketCounts: async () => ({ voided: 0, total: 0 }), humanDecisions: async () => ({ decided: 0, approved: 0 }) })
     await useCase.execute(caller(), WINDOW, 'real', 'manager:u1')
     for (const id of ['ticket.void_rate', 'ai.proposal_approval_rate']) {
-      const row = [...rows.values()].find((r) => r.metric_id === id)!
+      const row = Array.from(rows.values()).find((r) => r.metric_id === id)!
       expect(row).toMatchObject({ state: 'missing', value: null, numerator: null, denominator: null, data_status: 'insufficient_evidence' })
     }
   })
@@ -130,7 +130,7 @@ describe('RecordMetricObservationsUseCase', () => {
     const { useCase, rows } = build({ leafBetween: async () => { if (broken) throw new Error('db down'); return { net_kg: '1.0', amount_vnd: big(10), tickets: 1 } } })
     const first = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(first!.not_stored.filter((n) => n.reason === 'error').map((n) => n.metric_id).sort()).toEqual(['leaf.amount_vnd', 'leaf.net_kg'])
-    expect([...rows.values()].some((r) => r.metric_id.startsWith('leaf.'))).toBe(false)
+    expect(Array.from(rows.values()).some((r) => r.metric_id.startsWith('leaf.'))).toBe(false)
     expect(rows.size).toBe(8)
     broken = false
     const second = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
@@ -142,20 +142,20 @@ describe('RecordMetricObservationsUseCase', () => {
     expect(await none.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toMatchObject({ inserted: 7, not_stored: [] })
     const draft = build({ periodsEnding: async () => [{ code: 'P2', date_to: '2026-11-15', status: 'DRAFT', closed_at: null }] })
     const result = await draft.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect([...draft.rows.values()].some((r) => r.scope_key.startsWith('period:'))).toBe(false)
+    expect(Array.from(draft.rows.values()).some((r) => r.scope_key.startsWith('period:'))).toBe(false)
     // As of the end of the window (2026-11-15) the draft is not due yet (its deadline is 2026-11-18 17:00 UTC), so it is not late and the rate is missing, not 0.
     expect(result!.inserted).toBe(7)
-    expect([...draft.rows.values()].find((r) => r.metric_id === 'period_closed_on_time_rate')).toMatchObject({ state: 'missing', value: null })
+    expect(Array.from(draft.rows.values()).find((r) => r.metric_id === 'period_closed_on_time_rate')).toMatchObject({ state: 'missing', value: null })
   })
 
   it('marks an instant figure read long after its day as approximate, and not one read the day after', async () => {
     const late = build()
     await late.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect([...late.rows.values()].find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).toMatchObject({ approximate: true })
-    expect([...late.rows.values()].find((r) => r.metric_id === 'leaf.net_kg')!.quality).not.toHaveProperty('approximate')
+    expect(Array.from(late.rows.values()).find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).toMatchObject({ approximate: true })
+    expect(Array.from(late.rows.values()).find((r) => r.metric_id === 'leaf.net_kg')!.quality).not.toHaveProperty('approximate')
     const fresh = build({}, new Date('2026-11-16T05:00:00Z'))
     await fresh.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect([...fresh.rows.values()].find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).not.toHaveProperty('approximate')
+    expect(Array.from(fresh.rows.values()).find((r) => r.metric_id === 'payable.open_total_vnd')!.quality).not.toHaveProperty('approximate')
   })
 
   it('refuses every role but the manager, an open or invalid window, and a missing provenance, before any read', async () => {
@@ -179,6 +179,6 @@ describe('RecordMetricObservationsUseCase', () => {
   it('writes only for the cooperative of the caller', async () => {
     const { useCase, rows } = build()
     await useCase.execute(caller('manager', 'htx-9'), WINDOW, 'synthetic', 'manager:u1')
-    expect(new Set([...rows.values()].map((r) => r.htx_profile_id))).toEqual(new Set(['htx-9']))
+    expect(new Set(Array.from(rows.values()).map((r) => r.htx_profile_id))).toEqual(new Set(['htx-9']))
   })
 })
