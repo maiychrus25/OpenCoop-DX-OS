@@ -183,7 +183,7 @@ Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `U
 ### `metric_observations`
 **Schema:** `core` (cùng migration; model `MetricObservation`)
 
-Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất là bộ ghi quan sát của WP16-03 (`POST /api/metrics/snapshots`, chỉ `manager`, sau cờ `DXOS_METRIC_SHADOW`, mặc định tắt; xem `docs/rules-and-limits.md` mục 2.5.2): mỗi dòng ghi bằng `INSERT ... ON CONFLICT DO NOTHING` trên khóa duy nhất, nên chạy lại không thêm dòng. `MetricReader` vẫn chỉ tính trực tiếp và không ghi. Không màn hình nào và không agent nào đọc bảng này.
+Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất là bộ ghi quan sát của WP16-03 (`POST /api/metrics/snapshots`, chỉ `manager`, sau cờ `DXOS_METRIC_SHADOW`, mặc định tắt; xem `docs/rules-and-limits.md` mục 2.5.2): mỗi dòng ghi bằng `INSERT ... ON CONFLICT DO NOTHING` trên khóa duy nhất, nên chạy lại không thêm dòng. Khi nguồn của một chỉ số quyết toán đổi sau dòng đầu, bộ ghi thêm một dòng mới có `supersedes_id` trỏ về dòng cũ và `as_of` = lúc đọc (dòng cũ không bao giờ bị sửa); dòng "hiện hành" là dòng không bị dòng nào thay. Quy ước `as_of`: 00:00 giờ VN của ngày kế tiếp với lát cắt ngày, `closed_at` của kỳ với dòng đầu của chỉ số quyết toán. `MetricReader` vẫn chỉ tính trực tiếp và không ghi. Không màn hình nào và không agent nào đọc bảng này.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -197,7 +197,7 @@ Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất l�
 | `state` | text | `ok`, `missing`, `error`, `na` |
 | `data_status` | text | Nguyên tắc 9 của PO: `real`, `synthetic`, `insufficient_evidence` (kiểu `DataProvenance`); có CHECK |
 | `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |
-| `source_hash` | text | SHA-256 của các con số đã đọc (chỉ số, phiên bản, phạm vi, giá trị, tử số, mẫu số, `detail`, `quality`); chưa băm id các dòng nguồn. Không rỗng |
+| `source_hash` | text | SHA-256 (hex) của các con số đã đọc (chỉ số, phiên bản, phạm vi, giá trị, tử số, mẫu số, `detail`, `quality`); chưa băm id các dòng nguồn. Không rỗng |
 | `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
 | `created_at` | timestamptz(3) |  |
 
