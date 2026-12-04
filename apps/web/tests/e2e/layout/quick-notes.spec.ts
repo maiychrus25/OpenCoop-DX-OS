@@ -4,13 +4,14 @@
 // Quick notes screen (WP06-02) at 390 x 844 and 1440 x 900, light and dark: no page-level overflow, capture and the
 // "Chuyển thành việc" dialog operable by keyboard. The session is forged and the notes API is mocked.
 //
-// RUN BY HAND. CI does not run this spec (it is not in any workflow). The page looks up the session and the tenant in the
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: The page looks up the session and the tenant in the
 // database, which a bare machine does not have: run it only where the dev server can reach one.
 // Command (from apps/web, with the switch on for the dev server Playwright starts):
 //   DXOS_QUICK_NOTES=1 npx playwright test tests/e2e/layout/quick-notes.spec.ts
 
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
 
 const note = (overrides: Record<string, unknown> = {}) => ({
@@ -59,6 +60,7 @@ for (const viewport of viewports) {
       await page.goto('/manager/notes')
       await expect(page.getByRole('heading', { name: 'Ghi chú nhanh' })).toBeVisible()
       await expect(page.getByText('Hỏi giá phân bón của đại lý ở Bảo Lộc')).toBeVisible()
+      await shootLayout(page, 'quick-notes', 'list')
       await expectNoOverflow(page)
 
       // Keyboard only: Tab walks to the box, typing fills it, Ctrl+Enter saves, and the box is empty afterwards.
@@ -86,6 +88,7 @@ for (const viewport of viewports) {
       await page.keyboard.type('Đã có báo giá')
       await page.keyboard.press('Shift+Tab')
       await expect(dialog.getByLabel('Xong khi')).not.toBeFocused()
+      await shootLayout(page, 'quick-notes', 'to-task-dialog')
       await expectNoOverflow(page)
       await page.keyboard.press('Escape')
       await expect(dialog).toBeHidden()

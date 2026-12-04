@@ -2,12 +2,13 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 // WP09-03 slice K: the proof dialog on a conversation with a live care ticket, at 390 and 1440, light and dark, by keyboard.
-// Run by hand only: CI does not run this spec. The switch is read by the close route, which this spec mocks, so it is set for realism:
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: The switch is read by the close route, which this spec mocks, so it is set for realism:
 //   cd apps/web && DXOS_CARE_TICKETS=true npx playwright test tests/e2e/layout/conversation-close-proof.spec.ts --project=chromium
 // The API is mocked and the session is forged (tests/e2e/helpers/forged-session.ts); no real Keycloak, no database.
 
 import { test, expect, type Page } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
 
 const ID = 'a1b2c3d4-0000-4000-8000-000000000001'
@@ -59,6 +60,7 @@ for (const viewport of viewports) {
 
       test('the dialog fits, has no page overflow and its targets are at least 44 px', async ({ page }) => {
         await openDialog(page, [])
+        await shootLayout(page, 'conversation-close-proof', 'dialog')
         await expectNoOverflow(page)
         if (viewport.name === 'mobile') {
           for (const name of ['Hủy', 'Đóng phiếu']) {
@@ -73,6 +75,7 @@ for (const viewport of viewports) {
         await openDialog(page, requests)
         await page.keyboard.type(PROOF)
         await expect(page.getByText(`${PROOF.length}/500`)).toBeVisible()
+        await shootLayout(page, 'conversation-close-proof', 'proof-typed')
         await page.getByRole('button', { name: 'Đóng phiếu', exact: true }).focus()
         await page.keyboard.press('Enter')
         await expect(page.getByRole('dialog', { name: 'Đóng phiếu chăm sóc' })).toBeHidden()

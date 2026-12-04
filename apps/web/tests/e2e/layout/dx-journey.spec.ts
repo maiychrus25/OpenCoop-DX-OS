@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 // DX Journey screen (WP10-02): layout at 390 x 844 and 1440 x 900, light and dark, and the pain form by keyboard.
-// Run by hand only: CI does not run this file. Command (from apps/web, with DXOS_DX_JOURNEY=1 for the dev server):
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: Command (from apps/web, with DXOS_DX_JOURNEY=1 for the dev server):
 //   npx playwright test tests/e2e/layout/dx-journey.spec.ts --project=chromium --no-deps
 // The pages look up the session and the tenant in the database, so they cannot render without one; the API is mocked here.
 import { expect, test } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
 
 const VIEWPORTS = [
@@ -63,6 +64,7 @@ test.describe('DX Journey screen layout', () => {
         await page.goto('/manager/dx-journey')
         await expect(page.getByRole('heading', { name: 'Hành trình chuyển đổi số' }).first()).toBeVisible()
         await expect(page.getByText('Mức HPDI-Mini (tự đánh giá)')).toBeVisible()
+        await shootLayout(page, 'dx-journey', 'journey')
         await expectNoOverflow(page)
         await context.close()
       })
@@ -80,6 +82,7 @@ test.describe('DX Journey screen layout', () => {
         await form.getByLabel('Mục tiêu').selectOption('harvest')
         await form.getByLabel('Việc tiếp theo').selectOption('t-1')
         await expect(form.getByRole('button', { name: 'Ghi việc thắng nhanh' })).toBeEnabled()
+        await shootLayout(page, 'dx-journey', 'quick-win-form')
         await expectNoOverflow(page)
         await context.close()
       })
@@ -122,6 +125,7 @@ test.describe('DX Journey screen layout', () => {
     await page.keyboard.press('Enter')
 
     await expect.poll(() => posted).not.toBeNull()
+    await shootLayout(page, 'dx-journey', 'pain-form-sent')
     expect(posted).toEqual({
       stage: 'pain', painVi: 'Sai lệch phiếu cân', metricNameVi: 'Tỷ lệ sai lệch', metricUnit: '%', metricWindowDays: 30, metricSourceVi: 'Sổ cân',
       baselineValue: null, dataStatus: 'insufficient_evidence', stopCriteriaVi: 'Dừng nếu vẫn sai', sponsorUserId: 'officer-user-id',
