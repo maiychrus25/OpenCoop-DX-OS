@@ -3,11 +3,11 @@
 
 'use client'
 
-import React, { useId, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
-import { DECISION_LABEL, dataStatusLabel, REASON_VI, REMEDY_VI, refusalSentence } from './journey-format'
+import { DECISION_LABEL, dataStatusLabel, reasonText, REREAD_CODES, refusalSentence, remedyText } from './journey-format'
 import styles from './dx-journey.module.css'
 
 export type SubmitResult = { ok: true } | { ok: false; code: string; reasons: string[]; remedy: string | null }
@@ -27,10 +27,10 @@ function RefusalAlert({ refused }: { refused: Refused }) {
       <p>Chưa mở rộng được: cổng tăng trưởng đang đóng.</p>
       {refused.reasons.length > 0 && (
         <ul className={styles.plainList}>
-          {refused.reasons.map((reason) => <li key={reason}>{REASON_VI[reason] ?? reason}</li>)}
+          {refused.reasons.map((reason) => <li key={reason}>{reasonText(reason)}</li>)}
         </ul>
       )}
-      {refused.remedy && <p>{REMEDY_VI[refused.remedy] ?? ''}</p>}
+      {refused.remedy && <p>{remedyText(refused.remedy)}</p>}
     </div>
   )
 }
@@ -76,16 +76,20 @@ function StatusSelect({ value, onChange }: { value: DataProvenance; onChange: (v
 /** Assessment: a confirm step only; the server reads the cooperative's latest self-assessment. */
 export function AssessmentForm({ blocked, submit }: { blocked: boolean; submit: Submit }) {
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const [refused, setRefused] = useState<Refused | null>(null)
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy || blocked) return
+    if (inFlight.current || busy || blocked) return
+    inFlight.current = true
     setBusy(true)
     setRefused(null)
     try {
       const result = await submit({ stage: 'assessment' })
-      if (!result.ok) setRefused(result)
+      // A stage or conflict refusal is shown by the panel, which reads the journey again.
+      if (!result.ok && !REREAD_CODES.has(result.code)) setRefused(result)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -104,6 +108,7 @@ export function AssessmentForm({ blocked, submit }: { blocked: boolean; submit: 
 export function PainForm({ people, submit }: { people: Person[]; submit: Submit }) {
   const [v, setV] = useState({ painVi: '', metricNameVi: '', metricUnit: '', metricWindowDays: '', metricSourceVi: '', baselineText: '', dataStatus: 'insufficient_evidence' as DataProvenance, stopCriteriaVi: '', sponsorUserId: '' })
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const [refused, setRefused] = useState<Refused | null>(null)
   const noData = v.dataStatus === 'insufficient_evidence'
   const problems = painProblems(v, noData)
@@ -111,7 +116,8 @@ export function PainForm({ people, submit }: { people: Person[]; submit: Submit 
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy || problems.length > 0) return
+    if (inFlight.current || busy || problems.length > 0) return
+    inFlight.current = true
     setBusy(true)
     setRefused(null)
     try {
@@ -127,8 +133,10 @@ export function PainForm({ people, submit }: { people: Person[]; submit: Submit 
         stopCriteriaVi: v.stopCriteriaVi.trim(),
         sponsorUserId: v.sponsorUserId,
       })
-      if (!result.ok) setRefused(result)
+      // A stage or conflict refusal is shown by the panel, which reads the journey again.
+      if (!result.ok && !REREAD_CODES.has(result.code)) setRefused(result)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -191,6 +199,7 @@ function painProblems(v: { painVi: string; metricNameVi: string; metricUnit: str
 export function ReviewForm({ unit, submit }: { unit: string; submit: Submit }) {
   const [v, setV] = useState({ afterText: '', dataStatus: 'insufficient_evidence' as DataProvenance, decision: '' as '' | 'hold' | 'integrate' | 'stop', note: '' })
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const [refused, setRefused] = useState<Refused | null>(null)
   const noData = v.dataStatus === 'insufficient_evidence'
   const problems = reviewProblems(v, noData)
@@ -199,7 +208,8 @@ export function ReviewForm({ unit, submit }: { unit: string; submit: Submit }) {
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy || problems.length > 0 || v.decision === '') return
+    if (inFlight.current || busy || problems.length > 0 || v.decision === '') return
+    inFlight.current = true
     setBusy(true)
     setRefused(null)
     try {
@@ -210,8 +220,10 @@ export function ReviewForm({ unit, submit }: { unit: string; submit: Submit }) {
         decision: v.decision,
         decisionNoteVi: v.note.trim(),
       })
-      if (!result.ok) setRefused(result)
+      // A stage or conflict refusal is shown by the panel, which reads the journey again.
+      if (!result.ok && !REREAD_CODES.has(result.code)) setRefused(result)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }

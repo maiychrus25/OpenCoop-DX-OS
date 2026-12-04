@@ -45,6 +45,8 @@
 .radio { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13.5px; color: var(--color-ink-primary); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .actions button { min-height: 44px; }
+/* The shared small button is 42 px; the touch target here is 44 px. */
+button.touch { min-height: 44px; }
 
 .input:focus-visible, .textarea:focus-visible, .radio input:focus-visible, .actions button:focus-visible, .body > .block button:focus-visible, .body > section button:focus-visible {
   outline: 2px solid var(--color-border-focus);

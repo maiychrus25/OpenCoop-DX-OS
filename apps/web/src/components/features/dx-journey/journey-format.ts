@@ -26,8 +26,9 @@ const DATA_STATUS_LABEL: Record<DataProvenance, string> = {
 
 export const dataStatusLabel = (status: DataProvenance): string => DATA_STATUS_LABEL[status]
 
-/** A measured value with its unit; a null value is "Chưa đủ dữ liệu", never 0 and never a dash. */
-export const measureText = (value: number | null, unit: string): string => (value === null ? NO_DATA : `${value} ${unit}`)
+/** The baseline or after line: the value with its unit and status once, or the status alone when nothing was measured. */
+export const baselineText = (value: number | null, unit: string, status: DataProvenance): string =>
+  value === null ? `Số ban đầu: ${dataStatusLabel(status)}` : `Số ban đầu: ${value} ${unit} (${dataStatusLabel(status)})`
 
 export const DECISION_LABEL: Record<'hold' | 'integrate' | 'stop', string> = {
   hold: 'Giữ lại và đo tiếp',
@@ -60,6 +61,9 @@ export const refusalSentence = (code: string): string => REFUSAL_VI[code] ?? ACT
 /** Codes after which the screen must read the journey again. */
 export const REREAD_CODES = new Set(['JOURNEY_STAGE_NOT_ALLOWED', 'JOURNEY_CONFLICT'])
 
+const UNKNOWN_REASON_VI = 'Lý do khác, chưa có mô tả.'
+const UNKNOWN_REMEDY_VI = 'Hướng khắc phục: chưa có mô tả, hãy hỏi trưởng HTX.'
+
 export const REASON_VI: Record<string, string> = {
   BASELINE_NOT_REAL: 'Số đo ban đầu chưa phải số thật',
   AFTER_NOT_REAL: 'Số đo sau khi làm chưa phải số thật',
@@ -71,6 +75,9 @@ export const REMEDY_VI: Record<string, string> = {
   strengthen_process: 'Hướng khắc phục: củng cố quy trình trước, hoàn thành và nghiệm thu các bước việc.',
   collect_data: 'Hướng khắc phục: thu thập và làm sạch dữ liệu trước.',
 }
+
+export const reasonText = (code: string): string => REASON_VI[code] ?? UNKNOWN_REASON_VI
+export const remedyText = (code: string): string => REMEDY_VI[code] ?? UNKNOWN_REMEDY_VI
 
 export const EVIDENCE_VI: Record<'verified' | 'missing' | 'stale' | 'error', string> = {
   verified: 'Đã xác minh',
