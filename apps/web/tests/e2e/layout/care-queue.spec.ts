@@ -99,5 +99,6 @@ test('the pause dialog can be operated from the keyboard and closes with focus b
   await expect(page.getByText('Đã tạm dừng phiếu.')).toBeVisible()
   expect(posted).toEqual([{ body: { reason_code: 'waiting_customer' } }])
   await expect(dialog).toBeHidden()
+  await expect(page.locator(`[data-ticket-id="${TICKET.id}"]`)).toBeFocused()
   await context.close()
 })
