@@ -249,6 +249,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'DELETE /api/workspace/notes/[id]',
     // DX Journey (WP10-02): the cooperative's own transformation history; a web screen only, never an assistant tool; behind DXOS_DX_JOURNEY.
     'GET /api/dx-journey',
+    'GET /api/dx-journey/choices',
     'POST /api/dx-journey/records',
   ],
   none: [
