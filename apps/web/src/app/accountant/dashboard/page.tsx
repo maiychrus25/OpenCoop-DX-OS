@@ -14,6 +14,9 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
+import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
 import kit from '@/components/features/dashboard/page-kit.module.css'
@@ -38,12 +41,15 @@ export default async function AccountantDashboard() {
     }
   }
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
+  const userId = session.user.id ?? ''
+  const hpdiMiniOn = isHpdiAssessmentEnabled()
   if (profileId && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} />
+    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} hpdiMini={hpdiMiniOn && userId ? await loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined} />
   }
-  const [board, cards] = await Promise.all([
+  const [board, cards, hpdiMini] = await Promise.all([
     profileId ? loadDirectorBoard(profileId, new Date(), 'accountant') : null,
     profileId && htxCode ? loadDashboardCards('accountant', htxCode) : [],
+    profileId && userId && hpdiMiniOn ? loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined,
   ])
 
   return (
@@ -56,6 +62,7 @@ export default async function AccountantDashboard() {
           <EmptyState icon={<Scale size={32} />} title="Chưa có Hợp tác xã để hiển thị bảng điều hành." />
         </div>
       )}
+      {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
       <AppCards cards={cards} />
     </div>
   )
