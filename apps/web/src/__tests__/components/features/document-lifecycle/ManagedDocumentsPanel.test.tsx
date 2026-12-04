@@ -62,6 +62,14 @@ describe('actions follow who wrote the version and who is looking', () => {
     expect(reload).toHaveBeenCalled()
   })
 
+  test('while the session is not known yet, a manager sees no review or publish action', async () => {
+    global.fetch = fakeFetch({ 'GET /api/documents/d1/history': json(200, { data: historyOf([approvedByOther, version({ id: 'v2', created_by_id: OTHER })]) }) }).fn as unknown as typeof fetch
+    render(<ManagedDocumentsPanel role="manager" userId={null} documents={[catalogRow()] as never} reload={jest.fn()} notify={jest.fn()} />)
+    await openDetail()
+    expect(screen.queryByRole('button', { name: 'Duyệt' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Từ chối' })).toBeNull()
+  })
+
   test('an officer never sees review, publish, withdraw or the level form', async () => {
     setup({ role: 'officer', versions: [approvedByOther] })
     await openDetail()

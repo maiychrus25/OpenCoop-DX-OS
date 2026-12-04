@@ -79,6 +79,8 @@ export function ManagedDocumentsPanel({ role, userId, documents, reload, notify 
 
   const renderVersion = (document: CatalogDocument, history: DocumentHistory, version: HistoryVersion) => {
     const mine = version.created_by_id === userId
+    // Review and publish wait until the session says who is signed in: until then no one may be taken for the author.
+    const canJudge = isManager && userId !== null
     const isCurrent = version.id === history.current_version_id
     const note = notes[document.id]?.trim() || null
     const key = (action: string) => `${action}:${version.id}`
@@ -104,7 +106,7 @@ export function ManagedDocumentsPanel({ role, userId, documents, reload, notify 
               Gửi duyệt
             </Button>
           )}
-          {isManager && !mine && version.review_state === 'SUBMITTED' && (
+          {canJudge && !mine && version.review_state === 'SUBMITTED' && (
             <>
               <Button size="sm" isLoading={busyKey === key('approve')} disabled={busy} onClick={() => act(key('approve'), document.id, () => lifecycleApi.review(document.id, version.id, 'APPROVED', note), `Đã duyệt bản ${version.version_no}.`)}>
                 Duyệt
@@ -114,7 +116,7 @@ export function ManagedDocumentsPanel({ role, userId, documents, reload, notify 
               </Button>
             </>
           )}
-          {isManager && !mine && version.review_state === 'APPROVED' && !isCurrent && (
+          {canJudge && !mine && version.review_state === 'APPROVED' && !isCurrent && (
             <Button size="sm" isLoading={busyKey === key('publish')} disabled={busy} onClick={() => act(key('publish'), document.id, () => lifecycleApi.publish(document.id, version.id, history.current_version_id, note), `Đã công bố bản ${version.version_no}.`)}>
               Công bố bản này
             </Button>

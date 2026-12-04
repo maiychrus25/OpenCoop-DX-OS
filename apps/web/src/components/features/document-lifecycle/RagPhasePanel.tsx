@@ -87,7 +87,8 @@ export function RagPhasePanel({ userId, documents, notify }: RagPhasePanelProps)
         <div className={styles.pendingBox} data-testid="rag-pending">
           <p>
             <strong>Đang chờ duyệt:</strong> chuyển sang {PHASE_LABEL[pending.to_phase]}.
-            {userId !== null && pending.requested_by_id === userId ? ' Anh/chị là người yêu cầu; cần một quản lý khác duyệt.' : ' Người yêu cầu là quản lý khác.'}
+            {userId !== null && pending.requested_by_id === userId && ' Anh/chị là người yêu cầu; cần một quản lý khác duyệt.'}
+            {userId !== null && pending.requested_by_id !== userId && ' Người yêu cầu là quản lý khác.'}
           </p>
           {renderDifference(pending.difference)}
           {userId !== null && pending.requested_by_id !== userId && (
