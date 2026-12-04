@@ -16,6 +16,15 @@ export interface StaffTaskItem {
   source_session_id: string | null
   conversation_href: string | null
   created_at: string
+  /** The result the assignee wrote when handing the task over for acceptance (null before that). */
+  outcome_vi: string | null
+  needs_acceptance: boolean
+  submitted_at: string | null
+  /** In progress, needs acceptance and submitted: waiting for an acceptor. */
+  awaiting_acceptance: boolean
+  /** Manager reading scope=all or accept only; null for everyone else. */
+  acceptance_degraded: boolean | null
+  no_acceptor: boolean | null
 }
 
 export interface AssigneeOption {

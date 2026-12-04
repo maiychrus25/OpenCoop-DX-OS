@@ -10,6 +10,7 @@ import { SegmentedFilter } from '@/components/ui/SegmentedFilter'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { ReassignDialog } from './ReassignDialog'
+import { TaskTextDialog } from './TaskTextDialog'
 import { formatDueDate, isOverdue, sourceLabel, STATUS_LABEL } from './task-format'
 import styles from './staff-tasks.module.css'
 import type { StaffTaskItem, TaskStatus } from './types'
@@ -19,7 +20,11 @@ const STALE_MESSAGE = 'Việc vừa được cập nhật ở nơi khác. Đã t
 const PILL_CLASS: Record<TaskStatus, string> = { open: styles.pillOpen, in_progress: styles.pillProgress, done: styles.pillDone }
 
 type Scope = 'mine' | 'all'
-type View = 'active' | 'done'
+type View = 'active' | 'done' | 'accept'
+type RowAction = 'start' | 'done' | 'accept'
+type TextAction = 'submit' | 'reject'
+interface Failure { message: string; stale: boolean }
+interface Dialog { kind: TextAction; task: StaffTaskItem }
 
 const localToday = (): string => {
   const d = new Date()
@@ -31,7 +36,7 @@ async function errorMessage(response: Response): Promise<string> {
   return json?.error?.message || ACTION_FAILED
 }
 
-/** The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative). */
+/** The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative and at the tasks awaiting acceptance). */
 export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'; viewerId: string }) {
   const [scope, setScope] = useState<Scope>('mine')
   const [view, setView] = useState<View>('active')
@@ -43,10 +48,12 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
   const [notice, setNotice] = useState('')
   const latest = useRef(0)
   const [reassigning, setReassigning] = useState<StaffTaskItem | null>(null)
+  const [dialog, setDialog] = useState<Dialog | null>(null)
   const isManager = role === 'manager'
   const today = localToday()
 
   const load = useCallback(() => {
+    if (view === 'accept') return fetchJson<{ tasks: StaffTaskItem[] }>('/api/staff-tasks?scope=accept')
     const status = view === 'active' ? 'open,in_progress' : 'done'
     return fetchJson<{ tasks: StaffTaskItem[] }>(`/api/staff-tasks?scope=${scope}&status=${status}`)
   }, [scope, view])
@@ -78,23 +85,50 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
     }
   }
 
-  async function act(task: StaffTaskItem, action: 'start' | 'done') {
+  /** One POST of a task action. Resolves to null when it went through, else what to show; a 409 means the task changed elsewhere. */
+  async function post(task: StaffTaskItem, action: RowAction | TextAction, body?: Record<string, string>): Promise<Failure | null> {
+    const init = body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : { method: 'POST' }
+    const response = await fetch(`/api/staff-tasks/${task.id}/${action}`, init)
+    if (response.ok) return null
+    if (response.status === 409) return { message: STALE_MESSAGE, stale: true }
+    return { message: await errorMessage(response), stale: false }
+  }
+
+  async function act(task: StaffTaskItem, action: RowAction) {
     setBusyId(task.id)
     setRowError(null)
     setNotice('')
     try {
-      const response = await fetch(`/api/staff-tasks/${task.id}/${action}`, { method: 'POST' })
-      if (response.ok) await refresh()
-      else if (response.status === 409) {
+      const failure = await post(task, action)
+      if (!failure) await refresh()
+      else if (failure.stale) {
         const fresh = await refresh()
         // A task that left the list takes its row, and the row's message, with it: say it for the whole panel.
         if (fresh && !fresh.some((t) => t.id === task.id)) setNotice(STALE_MESSAGE)
         else if (fresh) setRowError({ id: task.id, message: STALE_MESSAGE })
-      } else setRowError({ id: task.id, message: await errorMessage(response) })
+      } else setRowError({ id: task.id, message: failure.message })
     } catch {
       setRowError({ id: task.id, message: ACTION_FAILED })
     } finally {
       setBusyId(null)
+    }
+  }
+
+  /** The dialog's send: resolves to null when the dialog may close, or the message it shows. */
+  async function sendText(task: StaffTaskItem, action: TextAction, body: Record<string, string>): Promise<string | null> {
+    try {
+      const failure = await post(task, action, body)
+      if (failure) {
+        if (failure.stale) void refresh()
+        return failure.message
+      }
+      setDialog(null)
+      await refresh()
+      return null
+    } catch {
+      return ACTION_FAILED
     }
   }
 
@@ -108,6 +142,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
       })
       if (!response.ok) return await errorMessage(response)
       setReassigning(null)
+      if (task.submitted_at) setNotice('Đã giao lại. Việc đã nộp kết quả được xoá, người nhận cần nộp lại.')
       await refresh()
       return null
     } catch {
@@ -115,7 +150,9 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
     }
   }
 
-  const emptyText = view === 'done' ? 'Chưa có việc nào đã xong' : 'Chưa có việc nào'
+  const emptyText = view === 'accept' ? 'Chưa có việc nào chờ anh/chị nghiệm thu' : view === 'done' ? 'Chưa có việc nào đã xong' : 'Chưa có việc nào'
+  const viewOptions = [{ value: 'active', label: 'Đang cần làm' }, { value: 'done', label: 'Đã xong' }]
+  if (isManager) viewOptions.push({ value: 'accept', label: 'Chờ tôi nghiệm thu' })
 
   return (
     <section className={kit.pn} aria-labelledby="staff-task-title">
@@ -123,7 +160,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
         <h2 id="staff-task-title">Việc cần làm</h2>
       </div>
       <div className={styles.filters}>
-        {isManager && (
+        {isManager && view !== 'accept' && (
           <SegmentedFilter
             label="Phạm vi"
             value={scope}
@@ -135,7 +172,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
           label="Trạng thái"
           value={view}
           onChange={(v) => setView(v as View)}
-          options={[{ value: 'active', label: 'Đang cần làm' }, { value: 'done', label: 'Đã xong' }]}
+          options={viewOptions}
         />
       </div>
 
@@ -152,29 +189,51 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
         <ul className={styles.rows}>
           {tasks.map((task) => {
             const busy = busyId === task.id
+            const own = task.assignee_ref === `user:${viewerId}`
+            const waiting = task.awaiting_acceptance === true
+            const accepting = view === 'accept'
+            const canSubmit = task.needs_acceptance === true && own && task.status === 'in_progress' && !waiting
             return (
               <li key={task.id} className={styles.row}>
                 <div className={styles.rowMain}>
                   <h3 className={styles.title}>{task.title_vi}</h3>
                   {task.note_vi && <p className={styles.note}>{task.note_vi}</p>}
+                  {waiting && task.outcome_vi && <p className={styles.note}>Kết quả nộp: {task.outcome_vi}</p>}
                   <div className={styles.meta}>
                     <span className={styles.badge}>{sourceLabel(task.source_kind)}</span>
                     <span className={isOverdue(task.due_date, task.status, today) ? styles.overdue : undefined}>
                       Hạn {formatDueDate(task.due_date)}{isOverdue(task.due_date, task.status, today) ? ' (quá hạn)' : ''}
                     </span>
-                    {scope === 'all' && <span>Giao cho {task.assignee_name}</span>}
+                    {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
+                    {accepting && <span>Người nộp: {task.assignee_name}</span>}
                     {task.conversation_href && <Link href={task.conversation_href} className={styles.link}>Mở hội thoại</Link>}
                   </div>
+                  {scope === 'all' && !accepting && task.no_acceptor === true && (
+                    <p role="status" className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
+                  )}
+                  {scope === 'all' && !accepting && task.acceptance_degraded === true && (
+                    <p className={styles.note}>Đang do trưởng HTX nghiệm thu tạm: chưa có người phụ trách hoặc người dự phòng đang hoạt động.</p>
+                  )}
                 </div>
                 <div className={styles.rowSide}>
                   <span className={`${styles.pill} ${PILL_CLASS[task.status]}`}>{STATUS_LABEL[task.status]}</span>
-                  {task.status === 'open' && task.assignee_ref === `user:${viewerId}` && (
+                  {!accepting && waiting && <span className={styles.waiting}>Đã nộp, đang chờ nghiệm thu</span>}
+                  {accepting && !own && (
+                    <>
+                      <Button size="sm" isLoading={busy} onClick={() => act(task, 'accept')}>Nghiệm thu</Button>
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => setDialog({ kind: 'reject', task })}>Trả lại</Button>
+                    </>
+                  )}
+                  {!accepting && task.status === 'open' && own && (
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(task, 'start')}>Bắt đầu</Button>
                   )}
-                  {task.status !== 'done' && (
+                  {!accepting && task.status !== 'done' && !task.needs_acceptance && (
                     <Button size="sm" isLoading={busy} onClick={() => act(task, 'done')}>Xong</Button>
                   )}
-                  {isManager && task.status !== 'done' && (
+                  {!accepting && canSubmit && (
+                    <Button size="sm" disabled={busy} onClick={() => setDialog({ kind: 'submit', task })}>Nộp kết quả</Button>
+                  )}
+                  {!accepting && isManager && task.status !== 'done' && (
                     <Button variant="secondary" size="sm" disabled={busy} onClick={() => setReassigning(task)}>Giao lại</Button>
                   )}
                 </div>
@@ -185,6 +244,26 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
         </ul>
       )}
       {reassigning && <ReassignDialog task={reassigning} onClose={() => setReassigning(null)} onSubmit={(ref) => reassign(reassigning, ref)} />}
+      {dialog?.kind === 'submit' && (
+        <TaskTextDialog
+          task={dialog.task}
+          title="Nộp kết quả"
+          label="Kết quả đối chiếu"
+          submitLabel="Nộp kết quả"
+          onClose={() => setDialog(null)}
+          onSubmit={(text) => sendText(dialog.task, 'submit', { outcome_vi: text })}
+        />
+      )}
+      {dialog?.kind === 'reject' && (
+        <TaskTextDialog
+          task={dialog.task}
+          title="Trả lại việc"
+          label="Lý do trả lại"
+          submitLabel="Trả lại việc"
+          onClose={() => setDialog(null)}
+          onSubmit={(text) => sendText(dialog.task, 'reject', { reason_vi: text })}
+        />
+      )}
     </section>
   )
 }
