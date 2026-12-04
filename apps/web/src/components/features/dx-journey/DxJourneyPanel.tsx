@@ -10,18 +10,20 @@ import kit from '@/components/features/farmer-web/kit.module.css'
 import { fetchJson } from '@/lib/api/fetch-json'
 import { AssessmentForm, PainForm, ReviewForm, type Person, type Submit, type SubmitResult } from './DxJourneyForms'
 import {
+  baselineText,
   blockerSentence,
   DECISION_LABEL,
   dataStatusLabel,
   dateText,
   EVIDENCE_VI,
   LOAD_JOURNEY_FAILED,
-  measureText,
+  NO_DATA,
   NO_NAME,
   NO_PERSON,
-  REASON_VI,
-  REMEDY_VI,
+  reasonText,
   REREAD_CODES,
+  refusalSentence,
+  remedyText,
   STAGE_STEPS,
   type StageName,
 } from './journey-format'
@@ -53,7 +55,19 @@ function personText(id: string | null, name: string | null): string {
   return name ?? NO_NAME
 }
 
-function RecordBody({ record, unit }: { record: JourneyRecordView; unit: string }) {
+/** A value with its unit; when the unit is not known the number says so, and a null value is "Chưa đủ dữ liệu". */
+const valueText = (value: number | null, unit: string | null): string => {
+  if (value === null) return NO_DATA
+  return unit ? `${value} ${unit}` : `${value} (chưa rõ đơn vị)`
+}
+
+/** The unit of the pain record of one cycle, when that record is among the ones given. */
+function unitOfCycle(records: JourneyRecordView[], cycleNo: number): string | null {
+  const pain = records.find((r) => r.stage === 'pain' && r.cycleNo === cycleNo)
+  return pain?.stage === 'pain' ? pain.metricUnit : null
+}
+
+function RecordBody({ record, unit }: { record: JourneyRecordView; unit: string | null }) {
   switch (record.stage) {
     case 'assessment':
       return (
@@ -67,7 +81,7 @@ function RecordBody({ record, unit }: { record: JourneyRecordView; unit: string 
         <>
           <p>{record.painVi}</p>
           <p className={styles.note}>
-            Chỉ số: {record.metricNameVi}, {measureText(record.baselineValue, record.metricUnit)} ban đầu ({dataStatusLabel(record.dataStatus)})
+            Chỉ số: {record.metricNameVi}. {baselineText(record.baselineValue, record.metricUnit, record.dataStatus)}
           </p>
           <p className={styles.note}>Đo trong {record.metricWindowDays} ngày, nguồn: {record.metricSourceVi}</p>
           <p className={styles.note}>Điều kiện dừng: {record.stopCriteriaVi}</p>
@@ -79,14 +93,14 @@ function RecordBody({ record, unit }: { record: JourneyRecordView; unit: string 
       return (
         <>
           <p className={styles.strong}>Quyết định: {DECISION_LABEL[record.decision]}</p>
-          <p className={styles.note}>Giá trị sau khi làm: {measureText(record.afterValue, unit)}</p>
+          <p className={styles.note}>Giá trị sau khi làm: {valueText(record.afterValue, unit)}</p>
           <p className={styles.note}>{record.decisionNoteVi}</p>
         </>
       )
   }
 }
 
-function RecordItem({ record, unit, withCycle }: { record: JourneyRecordView; unit: string; withCycle?: boolean }) {
+function RecordItem({ record, unit, withCycle }: { record: JourneyRecordView; unit: string | null; withCycle?: boolean }) {
   const label = STAGE_STEPS.find((s) => s.stage === record.stage)?.label
   return (
     <li className={styles.record}>
@@ -108,6 +122,8 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
   const [people, setPeople] = useState<Person[] | null>(null)
   const [peopleError, setPeopleError] = useState(false)
   const [earlierOpen, setEarlierOpen] = useState(false)
+  // A refusal that says the journey moved on: shown here, because the form may unmount when the journey is read again.
+  const [stateNote, setStateNote] = useState<string | null>(null)
   const latest = useRef(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -144,6 +160,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
 
   /** A written record reads the journey again and returns the focus to its heading; a refusal that names the journey's state reads it again too. */
   const submit: Submit = async (body) => {
+    setStateNote(null)
     let result: SubmitResult
     try {
       const response = await fetch('/api/dx-journey/records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -164,6 +181,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
       await load()
       headingRef.current?.focus()
     } else if (REREAD_CODES.has(result.code)) {
+      setStateNote(refusalSentence(result.code))
       await load()
     }
     return result
@@ -171,7 +189,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
 
   const heading = (
     <div className={kit.ph}>
-      <h2 ref={headingRef} tabIndex={-1} className={styles.heading}>Hành trình chuyển đổi số</h2>
+      <h2 id="dx-journey-title" ref={headingRef} tabIndex={-1} className={styles.heading}>Vòng hiện tại và các bước</h2>
     </div>
   )
 
@@ -181,7 +199,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
         {heading}
         <div className={styles.stateBox}>
           <p role="alert" className={styles.error}>{LOAD_JOURNEY_FAILED}</p>
-          <Button variant="secondary" size="sm" onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
+          <Button variant="secondary" size="sm" className={styles.touch} onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
         </div>
       </section>
     )
@@ -244,7 +262,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
                 <dt>Chỉ số</dt>
                 <dd>
                   {view.current.metric
-                    ? `${view.current.metric.nameVi}, đo trong ${view.current.metric.windowDays} ngày, nguồn: ${view.current.metric.sourceVi}. Số ban đầu: ${measureText(view.current.metric.baselineValue, view.current.metric.unit)} (${dataStatusLabel(view.current.metric.baselineStatus)})`
+                    ? `${view.current.metric.nameVi}, đo trong ${view.current.metric.windowDays} ngày, nguồn: ${view.current.metric.sourceVi}. ${baselineText(view.current.metric.baselineValue, view.current.metric.unit, view.current.metric.baselineStatus)}`
                     : NO_PERSON}
                 </dd>
                 <dt>Việc tiếp theo</dt>
@@ -258,6 +276,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
 
         <section className={styles.block} aria-labelledby="dx-journey-next">
           <h3 id="dx-journey-next" className={styles.blockTitle}>Bước tiếp theo</h3>
+          {stateNote && <p role="alert" className={styles.error}>{stateNote}</p>}
           {!canRecord && <p className={styles.note}>Trưởng HTX ghi các bước của hành trình trên màn hình này.</p>}
           {canRecord && next === 'assessment' && (
             <>
@@ -290,10 +309,10 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
           <p className={styles.strong}>{view.gate.expansionAllowed ? 'Đủ điều kiện để xem xét mở rộng.' : 'Đang đóng: chưa mở rộng.'}</p>
           {view.gate.reasons.length > 0 && (
             <ul className={styles.plainList}>
-              {view.gate.reasons.map((reason) => <li key={reason}>{REASON_VI[reason] ?? reason}</li>)}
+              {view.gate.reasons.map((reason) => <li key={reason}>{reasonText(reason)}</li>)}
             </ul>
           )}
-          {view.gate.remedy && <p className={styles.note}>{REMEDY_VI[view.gate.remedy]}</p>}
+          {view.gate.remedy && <p className={styles.note}>{remedyText(view.gate.remedy)}</p>}
           <p className={styles.note}>
             Bằng chứng quy trình (P): {EVIDENCE_VI[view.gate.evidence.P]}. Bằng chứng dữ liệu (D): {EVIDENCE_VI[view.gate.evidence.D]}.
           </p>
@@ -304,20 +323,20 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
           <section className={styles.block} aria-labelledby="dx-journey-records">
             <h3 id="dx-journey-records" className={styles.blockTitle}>Các bước của vòng {view.cycleNo}</h3>
             <ol className={styles.plainList}>
-              {view.records.map((record) => <RecordItem key={record.id} record={record} unit={view.current.metric?.unit ?? ''} />)}
+              {view.records.map((record) => <RecordItem key={record.id} record={record} unit={view.current.metric?.unit ?? null} />)}
             </ol>
           </section>
         )}
 
         {view.earlier.records.length > 0 && (
           <section className={styles.block}>
-            <Button variant="secondary" size="sm" aria-expanded={earlierOpen} aria-controls="dx-journey-earlier" onClick={() => setEarlierOpen((open) => !open)}>
+            <Button variant="secondary" size="sm" className={styles.touch} aria-expanded={earlierOpen} aria-controls={earlierOpen ? 'dx-journey-earlier' : undefined} onClick={() => setEarlierOpen((open) => !open)}>
               {earlierOpen ? 'Ẩn các vòng trước' : `Xem các vòng trước (${view.earlier.records.length} bước)`}
             </Button>
             {earlierOpen && (
               <div id="dx-journey-earlier">
                 <ol className={styles.plainList}>
-                  {view.earlier.records.map((record) => <RecordItem key={record.id} record={record} unit="" withCycle />)}
+                  {view.earlier.records.map((record) => <RecordItem key={record.id} record={record} unit={unitOfCycle(view.earlier.records, record.cycleNo)} withCycle />)}
                 </ol>
                 {view.earlier.more && <p className={styles.note}>Chỉ hiện {view.earlier.records.length} bước gần nhất của các vòng trước.</p>}
               </div>
