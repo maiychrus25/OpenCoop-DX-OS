@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
-import type { MetricRole } from '@/domain/metrics/catalog'
+import { MIN_AGENT_DECISIONS, type MetricRole } from '@/domain/metrics/catalog'
 import type { MetricSource, PeriodClosing, PeriodFacts } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
 
@@ -224,5 +224,60 @@ describe('MetricReader', () => {
     await expect(reader.read(as('manager'), 'leaf.net_kg', 1, 'htx', DAY, AS_OF, undefined as never)).rejects.toMatchObject({ code: 'METRIC_PROVENANCE_REQUIRED' })
     await expect(reader.read(as('manager'), 'leaf.net_kg', 1, 'htx', DAY, AS_OF, 'official' as never)).rejects.toMatchObject({ code: 'METRIC_PROVENANCE_REQUIRED' })
     expect(source.calls).toEqual([])
+  })
+})
+
+describe('MetricReader: the agent outcome figures (Wave 5 S7, shadow only)', () => {
+  const read = (source: MetricSource, id: string, version: number, scope = 'htx', role: MetricRole = 'manager') =>
+    new MetricReader(source).read(as(role), id, version, scope, null, AS_OF, 'synthetic')
+
+  // Product change that turns this red: version 2 counts a person's draft (the user origin) again, or version 1 starts reading the agent-only set.
+  it('approval v2 ignores user drafts', async () => {
+    const source = fakeSource({ humanDecisions: async () => ({ decided: 40, approved: 40 }), agentDecisions: async () => ({ decided: 12, approved: 9 }) })
+    expect(await read(source, 'ai.proposal_approval_rate', 2)).toMatchObject({ version: 2, state: 'ok', value: '0.7500', numerator: '9', denominator: '12' })
+    expect(await read(source, 'ai.proposal_approval_rate', 1)).toMatchObject({ version: 1, state: 'ok', value: '1.0000', denominator: '40' })
+  })
+
+  // Product change that turns this red: the minimum of decisions is dropped or lowered, or a thin sample is shown as a rate.
+  it('approval v2 is missing below the minimum of decisions, with the count and the threshold in the detail, and na with no agent enabled', async () => {
+    const thin = await read(fakeSource({ agentDecisions: async () => ({ decided: MIN_AGENT_DECISIONS - 1, approved: 9 }) }), 'ai.proposal_approval_rate', 2)
+    expect(thin).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence', quality: { reason: 'below_minimum_decisions' }, detail: { decisions: 9, threshold: 10 } })
+    expect(await read(fakeSource({ agentDecisions: async () => ({ decided: 10, approved: 0 }) }), 'ai.proposal_approval_rate', 2)).toMatchObject({ state: 'ok', value: '0.0000' })
+    expect(await read(fakeSource({ agentEnabled: async () => false }), 'ai.proposal_approval_rate', 2)).toMatchObject({ state: 'na', value: null })
+    await expect(read(fakeSource(), 'ai.proposal_approval_rate', 2, 'agent:A1')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+  })
+
+  // Product change that turns this red: a failed, stale or expired execution is left out of the denominator, or counted in the numerator.
+  it('a failed execution never raises success', async () => {
+    const source = fakeSource({ agentExecutions: async () => ({ run: 8, ok: 5 }) })
+    expect(await read(source, 'ai.execution_success_rate', 1)).toMatchObject({ state: 'ok', value: '0.6250', numerator: '5', denominator: '8' })
+    expect(await read(fakeSource({ agentExecutions: async () => ({ run: 4, ok: 0 }) }), 'ai.execution_success_rate', 1)).toMatchObject({ state: 'ok', value: '0.0000' })
+    // Nothing reached execution: missing, never 0 and never 1.
+    expect(await read(fakeSource({ agentExecutions: async () => ({ run: 0, ok: 0 }) }), 'ai.execution_success_rate', 1)).toMatchObject({ state: 'missing', value: null })
+    expect(await read(fakeSource({ agentEnabled: async () => false }), 'ai.execution_success_rate', 1)).toMatchObject({ state: 'na' })
+  })
+
+  // Product change that turns this red: an unpriced run is summed as 0 and a cost per outcome is shown anyway.
+  it('cost per outcome is unknown with an unpriced run', async () => {
+    const source = fakeSource({ agentCostAndOutcomes: async () => ({ costUsd: '5.0000', unknownCostRuns: 1, achieved: 4 }) })
+    const r = await read(source, 'ai.cost_per_outcome', 1)
+    expect(r).toMatchObject({ state: 'missing', value: null, data_status: 'insufficient_evidence', quality: { reason: 'unpriced_model', unknown_cost_runs: 1 }, detail: { infra_cost: 'not_included', unknown_cost_runs: 1 } })
+  })
+
+  // Product change that turns this red: a division by zero, or a cost per outcome of 0, when nothing was achieved.
+  it('null with wasted spend when nothing is achieved', async () => {
+    const r = await read(fakeSource({ agentCostAndOutcomes: async () => ({ costUsd: '3.2500', unknownCostRuns: 0, achieved: 0 }) }), 'ai.cost_per_outcome', 1)
+    expect(r).toMatchObject({ state: 'missing', value: null, quality: { reason: 'nothing_achieved' }, detail: { infra_cost: 'not_included', wasted_spend_usd: '3.2500' } })
+  })
+
+  // Product change that turns this red: the figure changes its unit or rounding, takes another scope, or is shown to a role other than the manager.
+  it('cost per outcome is dollars with four decimals per achieved outcome, for the cooperative or one agent, for the manager only', async () => {
+    const asked: string[] = []
+    const source = fakeSource({ agentCostAndOutcomes: async (_h, scope) => { asked.push(scope); return { costUsd: '1.0000', unknownCostRuns: 0, achieved: 3 } } })
+    expect(await read(source, 'ai.cost_per_outcome', 1)).toMatchObject({ state: 'ok', value: '0.3333', detail: { infra_cost: 'not_included', cost_usd: '1.0000', achieved: 3 } })
+    expect(await read(source, 'ai.cost_per_outcome', 1, 'agent:field-watch')).toMatchObject({ state: 'ok', value: '0.3333' })
+    expect(asked).toEqual(['htx', 'agent:field-watch'])
+    for (const bad of ['agent:', 'agent:a b', 'period:P1', 'agent:x;drop']) await expect(read(source, 'ai.cost_per_outcome', 1, bad)).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+    for (const role of ['accountant', 'officer'] as const) await expect(read(source, 'ai.cost_per_outcome', 1, 'htx', role)).rejects.toBeInstanceOf(ForbiddenError)
   })
 })
