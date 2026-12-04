@@ -37,15 +37,16 @@ beforeEach(() => {
 })
 
 describe('the kinds no AI number may count', () => {
-  it('are the human-request kinds plus staff.task.self, and nothing else (no number of an existing kind can move)', () => {
-    expect([...noAiCountKinds()].sort()).toEqual([...humanRequestKinds(), 'staff.task.self'].sort())
-    expect(requesterOnlyKinds()).toEqual(['staff.task.self'])
+  it('are the human-request kinds plus the two private kinds, and nothing else (no number of an existing kind can move)', () => {
+    expect([...noAiCountKinds()].sort()).toEqual([...humanRequestKinds(), 'staff.task.self', 'staff.task.verify'].sort())
+    expect(requesterOnlyKinds()).toEqual(['staff.task.self', 'staff.task.verify'])
   })
 
-  it('carries the flag on staff.task.self only, and does not make it a human request', () => {
+  it('carries the flag on the two private kinds only, and does not make them human requests', () => {
     const flagged = Object.values(ACTION_CATALOG).filter((d) => d.requesterOnly === true).map((d) => d.kind)
-    expect(flagged).toEqual(['staff.task.self'])
+    expect(flagged).toEqual(['staff.task.self', 'staff.task.verify'])
     expect(humanRequestKinds()).not.toContain('staff.task.self')
+    expect(humanRequestKinds()).not.toContain('staff.task.verify')
   })
 })
 
@@ -61,7 +62,11 @@ describe('every reader binds the list that holds staff.task.self', () => {
     await read()
     const lists = boundKindLists()
     expect(lists.length).toBeGreaterThan(0)
-    for (const list of lists.filter((l) => l.includes('journal.approve') || l.includes('ticket.void'))) expect(list).toContain('staff.task.self')
+    for (const list of lists.filter((l) => l.includes('journal.approve') || l.includes('ticket.void'))) {
+      expect(list).toContain('staff.task.self')
+      expect(list).toContain('staff.task.verify')
+    }
     expect(lists.some((l) => l.includes('staff.task.self'))).toBe(true)
+    expect(lists.some((l) => l.includes('staff.task.verify'))).toBe(true)
   })
 })
