@@ -62,7 +62,7 @@ describe('a proposal of an app installed after the catalogue was loaded', () => 
   it('reloads at most once in 5 s however many unknown kinds arrive', async () => {
     await appActionCatalog.ensure()
     mockClock += 50_000
-    const unknown = { ...input, kind: 'app.nothing.at_all' }
+    const unknown = { ...input, agent: 'app:nothing', kind: 'app.nothing.at_all' }
     await expect(new CreateProposalUseCase(repo).execute(unknown)).rejects.toThrow('UNKNOWN_KIND')
     await expect(new CreateProposalUseCase(repo).execute(unknown)).rejects.toThrow('UNKNOWN_KIND')
     expect(mockList).toHaveBeenCalledTimes(2)
@@ -75,7 +75,7 @@ describe('a proposal of an app installed after the catalogue was loaded', () => 
     mockList.mockClear()
     await new CreateProposalUseCase(repo).execute(input)
     expect(mockList).not.toHaveBeenCalled()
-    await expect(new CreateProposalUseCase(repo).execute({ ...input, kind: 'lot.delete' })).rejects.toThrow('UNKNOWN_KIND')
+    await expect(new CreateProposalUseCase(repo).execute({ ...input, kind: 'lot.delete', origin: 'user' })).rejects.toThrow('UNKNOWN_KIND')
     expect(mockList).not.toHaveBeenCalled()
   })
 

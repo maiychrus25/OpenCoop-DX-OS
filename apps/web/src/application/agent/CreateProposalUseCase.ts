@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidence'
+import { mayPropose } from '@/domain/agent/agent-registry'
 import type { AutopilotRepository } from '@/domain/agent/ports/AutopilotRepository'
 import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository'
 import type { Evidence, Origin } from '@/domain/agent/proposal'
@@ -47,6 +48,10 @@ export class CreateProposalUseCase {
   ) {}
 
   async execute(input: CreateProposalInput): Promise<{ id: string } | null> {
+    // An agent proposes only the kinds of its own profile; a user draft is judged by `origins`, starters and rbac below.
+    if (input.origin === 'agent' && !mayPropose(input.agent, input.kind)) {
+      throw new ValidationError('AGENT_KIND_NOT_ALLOWED')
+    }
     await ensureAppActions(input.kind)
     let definition = getAction(input.kind, input.htxCode)
     if (!definition && input.kind.startsWith('app.')) {
