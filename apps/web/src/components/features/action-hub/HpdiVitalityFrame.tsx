@@ -22,10 +22,13 @@ export function HpdiVitalityFrame({
   state,
   vitality,
   dtiStudioHref,
+  emptyText = 'Chưa có ở bản này.',
 }: {
   state: HpdiMiniStateView | null
   vitality?: VitalityOverview | VitalityUnavailable | null
   dtiStudioHref?: string
+  /** The text of the Vitality cell when no reading is given. */
+  emptyText?: string
 }) {
   return (
     <div className={styles.section}>
@@ -48,7 +51,7 @@ export function HpdiVitalityFrame({
         ) : (
           <div className={styles.cell}>
             <BoardBlock title={VITALITY_TITLE}>
-              <p className={boardStyles.muted}>Chưa có ở bản này.</p>
+              <p className={boardStyles.muted}>{emptyText}</p>
             </BoardBlock>
           </div>
         )}
