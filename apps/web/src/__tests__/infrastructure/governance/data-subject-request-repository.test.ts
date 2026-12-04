@@ -212,6 +212,25 @@ describe('decide', () => {
     expect(m.dataSubjectRequest.updateMany.mock.calls[0][0]).toMatchObject({ where: { status: 'on_hold' }, data: { status: 'fulfilled', legal_hold_id: null } })
   })
 
+  it('takes a shared lock on the cooperative row before the hold read of a delete request, and not for the other kinds', async () => {
+    const m = makePrisma()
+    const exec = (m.client as unknown as { $executeRaw: jest.Mock }).$executeRaw
+    m.dataSubjectRequest.findFirst.mockResolvedValueOnce(verifiedDelete).mockResolvedValueOnce(row({ status: 'fulfilled' }))
+    m.legalHold.findFirst.mockResolvedValue(null)
+    m.dataSubjectRequest.updateMany.mockResolvedValue({ count: 1 })
+    await decide(m.client)
+    const lockCall = exec.mock.calls.findIndex((c) => String(c[0].join('?')).includes('FOR SHARE'))
+    expect(lockCall).toBeGreaterThan(-1)
+    expect(exec.mock.calls[lockCall][1]).toBe('htx-a')
+    expect(exec.mock.invocationCallOrder[lockCall]).toBeLessThan(m.legalHold.findFirst.mock.invocationCallOrder[0])
+    const other = makePrisma()
+    other.dataSubjectRequest.findFirst.mockResolvedValueOnce(row({ status: 'verified', identity_check: 'account_login' })).mockResolvedValueOnce(row({ status: 'fulfilled' }))
+    other.dataSubjectRequest.updateMany.mockResolvedValue({ count: 1 })
+    await decide(other.client)
+    const execOther = (other.client as unknown as { $executeRaw: jest.Mock }).$executeRaw
+    expect(execOther.mock.calls.some((c) => String(c[0].join('?')).includes('FOR SHARE'))).toBe(false)
+  })
+
   it('a hold that cannot be read is 503 and changes nothing', async () => {
     const m = makePrisma()
     m.dataSubjectRequest.findFirst.mockResolvedValue(verifiedDelete)

@@ -49,8 +49,8 @@ CREATE TABLE core.data_subject_requests (
   CONSTRAINT dsr_decision_pair_check CHECK ((decided_by IS NULL) = (decided_at IS NULL) AND ((decided_by IS NOT NULL) = (status IN ('fulfilled', 'refused')))),
   CONSTRAINT dsr_refusal_reason_status_check CHECK ((refusal_reason IS NOT NULL) = (status = 'refused')),
   CONSTRAINT dsr_legal_hold_status_check CHECK ((legal_hold_id IS NOT NULL) = (status = 'on_hold')),
-  CONSTRAINT dsr_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles (id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT dsr_legal_hold_id_fkey FOREIGN KEY (legal_hold_id) REFERENCES core.legal_holds (id) ON DELETE RESTRICT ON UPDATE CASCADE
+  CONSTRAINT data_subject_requests_htx_profile_id_fkey FOREIGN KEY (htx_profile_id) REFERENCES core.htx_profiles (id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT data_subject_requests_legal_hold_id_fkey FOREIGN KEY (legal_hold_id) REFERENCES core.legal_holds (id) ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- One open request of a kind per subject: two managers recording at once cannot both win.
