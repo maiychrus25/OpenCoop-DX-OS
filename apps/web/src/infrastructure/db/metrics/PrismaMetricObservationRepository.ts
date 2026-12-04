@@ -2,15 +2,24 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { prisma } from '@/infrastructure/db/prisma.client'
-import type { AppendResult, MetricObservationRepository, NewMetricObservation, StoredMetricObservation, SupersedeResult } from '@/domain/metrics/ports/MetricObservationRepository'
+import { MetricFigureBusyError, type AppendResult, type MetricObservationRepository, type NewMetricObservation, type StoredMetricObservation, type SupersedeResult } from '@/domain/metrics/ports/MetricObservationRepository'
 
 type Client = Pick<typeof prisma, '$queryRaw'>
 
-/** Modest: the lock is held for one SELECT and one INSERT; a wait that outlives it fails with P2028, which the writer reports per figure. */
+/**
+ * Modest. Prisma checks `timeout` only between statements, so it cannot cut a wait inside the lock statement: that wait is bounded by
+ * `SET LOCAL lock_timeout` (Postgres, SQLSTATE 55P03). P2028 (transaction expired) can still follow a slow statement; both are `busy`.
+ */
 const TX_OPTIONS = { timeout: 10_000, maxWait: 5_000 }
 
 /** The text the advisory lock of a figure is taken on: one place, so a test builds the very same key. */
 export const metricLockKey = (htxProfileId: string, metricId: string, version: number, scopeKey: string) => `${htxProfileId}|${metricId}@${version}|${scopeKey}`
+
+/** The engine reports a failed raw statement as a known request error P2010 whose `meta.code` is the SQLSTATE (the message also carries it); the exact shape lives in the native engine, so all are checked. */
+export const isLockTimeout = (error: unknown) => {
+  const e = error as { code?: string; message?: string; meta?: { code?: string; message?: string } } | null
+  return e?.code === 'P2010' && (e.meta?.code === '55P03' || /55P03|lock timeout/i.test(`${e.message ?? ''} ${e.meta?.message ?? ''}`))
+}
 
 const json = (value: unknown) => (value === null ? null : JSON.stringify(value))
 
@@ -25,8 +34,18 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
    * two runs at once cannot both supersede the same row, so the chain never forks. One key is locked at a time, so no two writers
    * can wait on each other.
    */
-  appendSuperseding(row: NewMetricObservation, supersedeAsOf: Date): Promise<SupersedeResult> {
+  async appendSuperseding(row: NewMetricObservation, supersedeAsOf: Date): Promise<SupersedeResult> {
+    try {
+      return await this.superseding(row, supersedeAsOf)
+    } catch (error) {
+      if (isLockTimeout(error)) throw new MetricFigureBusyError()
+      throw error
+    }
+  }
+
+  private superseding(row: NewMetricObservation, supersedeAsOf: Date): Promise<SupersedeResult> {
     return prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`
       // $executeRaw: the function returns void, which $queryRaw cannot deserialize (the house pattern of every other advisory lock).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${metricLockKey(row.htx_profile_id, row.metric_id, row.version, row.scope_key)}, 0))`
       const newest = await tx.$queryRaw<{ id: string; source_hash: string; as_of: Date }[]>`

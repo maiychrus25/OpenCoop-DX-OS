@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { DomainError, ForbiddenError, ValidationError } from '@/domain/errors'
 import { METRIC_CATALOG, ON_TIME_CLOSE_DAYS, type MetricCatalogEntry } from '@/domain/metrics/catalog'
-import type { MetricObservationRepository } from '@/domain/metrics/ports/MetricObservationRepository'
+import { MetricFigureBusyError, type MetricObservationRepository } from '@/domain/metrics/ports/MetricObservationRepository'
 import type { MetricSource, PeriodClosing } from '@/domain/metrics/ports/MetricSource'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
@@ -186,8 +186,8 @@ export class RecordMetricObservationsUseCase {
         try {
           outcome = await this.repository.appendSuperseding(row, now)
         } catch (error) {
-          // A lock wait that timed out (Prisma P2028) is this figure's incident, not the run's: the others are still written and the next run repairs it.
-          if ((error as { code?: string }).code !== 'P2028') throw error
+          // A lock wait that timed out (the repository's busy error; P2028, an expired transaction, is the same for the caller) is this figure's incident, not the run's: the others are still written and the next run repairs it.
+          if (!(error instanceof MetricFigureBusyError) && (error as { code?: string }).code !== 'P2028') throw error
           result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: '', new_hash: hash, reason: 'busy' })
           logger.warn('Metric figure busy: lock wait timed out, not written', { metric: row.metric_id, scope: row.scope_key })
           continue

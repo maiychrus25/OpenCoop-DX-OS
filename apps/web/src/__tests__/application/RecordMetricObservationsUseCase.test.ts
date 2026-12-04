@@ -3,7 +3,7 @@
 
 import { ForbiddenError, ValidationError } from '@/domain/errors'
 import type { MetricRole } from '@/domain/metrics/catalog'
-import type { MetricObservationRepository, NewMetricObservation } from '@/domain/metrics/ports/MetricObservationRepository'
+import { MetricFigureBusyError, type MetricObservationRepository, type NewMetricObservation } from '@/domain/metrics/ports/MetricObservationRepository'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
@@ -283,14 +283,20 @@ describe('RecordMetricObservationsUseCase', () => {
     const { useCase, repository, rows } = build({}, FRESH)
     const real = repository.appendSuperseding
     const busy = jest.spyOn(repository, 'appendSuperseding').mockImplementation(async (row, at) => {
-      if (row.metric_id === 'settlement.period_total_vnd') throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
+      if (row.metric_id === 'settlement.period_total_vnd') throw new MetricFigureBusyError()
+      if (row.metric_id === 'settlement.close_to_paid_hours') throw Object.assign(new Error('Transaction already closed'), { code: 'P2028' })
       return real(row, at)
     })
     const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(result!.changed).toEqual([{ metric_id: 'settlement.period_total_vnd', scope_key: 'period:P1', stored_hash: '', new_hash: expect.stringMatching(/^[0-9a-f]{64}$/), reason: 'busy' }])
+    const hash = expect.stringMatching(/^[0-9a-f]{64}$/)
+    expect(result!.changed).toEqual(expect.arrayContaining([
+      { metric_id: 'settlement.period_total_vnd', scope_key: 'period:P1', stored_hash: '', new_hash: hash, reason: 'busy' },
+      { metric_id: 'settlement.close_to_paid_hours', scope_key: 'period:P1', stored_hash: '', new_hash: hash, reason: 'busy' },
+    ]))
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ metric: 'settlement.period_total_vnd' }))
     expect(find(rows, 'settlement.period_total_vnd')).toHaveLength(0)
-    expect(find(rows, 'settlement.close_to_paid_hours')).toHaveLength(1)
+    expect(find(rows, 'settlement.close_to_paid_hours')).toHaveLength(0)
+    expect(find(rows, 'settlement.line_first_pass_rate')).toHaveLength(1)
     expect(find(rows, 'leaf.net_kg')).toHaveLength(1)
     busy.mockImplementation(async () => { throw new Error('db down') })
     await expect(useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).rejects.toThrow('db down')
