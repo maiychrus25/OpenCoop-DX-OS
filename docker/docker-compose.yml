@@ -210,6 +210,8 @@ services:
       DXOS_STAFF_TASK_HANDOVER: ${DXOS_STAFF_TASK_HANDOVER:-}
       # Core-side retry of failed, limited and stalled workflow-core runs. Off unless "1" or "true": the route answers 404.
       DXOS_WORKFLOW_RETRY: ${DXOS_WORKFLOW_RETRY:-}
+      # Manager's read and triage of workflow-core runs. Off unless "1" or "true": the five /api/workflow-runs routes answer 404.
+      DXOS_WORKFLOW_RUNS: ${DXOS_WORKFLOW_RUNS:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
