@@ -287,6 +287,36 @@ export function normalizeDocumentSensitivity(
   return 'CONFIDENTIAL'
 }
 
+/**
+ * The level of each dataset an export may meet, copied from docs/masterplan/wave4/WP22-03-data-lifecycle-policy.md section 2.
+ * This module calls the top level RESTRICTED; the policy and the document rule call it SECRET (`normalizeDocumentSensitivity` maps SECRET to RESTRICTED).
+ * A dataset that is not listed is CONFIDENTIAL (`datasetLevel`).
+ */
+export const EXPORT_DATASET_LEVELS: Readonly<Record<string, NormalizedDocumentSensitivity>> = {
+  public_lot_trace: 'PUBLIC',
+  public_certificate: 'PUBLIC',
+  internal_document: 'INTERNAL',
+  daily_leaf_price: 'INTERNAL',
+  input_item: 'INTERNAL',
+  para_seed_sample: 'INTERNAL',
+  household: 'CONFIDENTIAL',
+  leaf_ticket: 'CONFIDENTIAL',
+  input_advance: 'CONFIDENTIAL',
+  ledger_entry: 'CONFIDENTIAL',
+  settlement_period: 'CONFIDENTIAL',
+  member_settlement: 'CONFIDENTIAL',
+  journal_photo: 'CONFIDENTIAL',
+  disease_photo: 'CONFIDENTIAL',
+  chat_conversation: 'CONFIDENTIAL',
+  unlabelled_file: 'CONFIDENTIAL',
+  bank_account_full: 'RESTRICTED',
+  integration_secret: 'RESTRICTED',
+}
+
+export function datasetLevel(dataset: string): NormalizedDocumentSensitivity {
+  return Object.prototype.hasOwnProperty.call(EXPORT_DATASET_LEVELS, dataset) ? EXPORT_DATASET_LEVELS[dataset] : 'CONFIDENTIAL'
+}
+
 export function canRoleExportRecord(
   role: ExportCallerRole,
   sensitivity: DocumentSensitivity,
