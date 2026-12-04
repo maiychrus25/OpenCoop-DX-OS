@@ -413,6 +413,7 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
         const res = await fetch(`/api/search?q=${encodeURIComponent(trimmedQuery)}`, { signal: controller.signal })
         if (!res.ok) throw new Error(`HTTP error: ${res.status}`)
         const json = await res.json()
+        if (controller.signal.aborted) return
         // Rendered as the server answers it: the server already scopes results to the viewer's cooperative.
         setEntitySearch({ query: trimmedQuery, status: 'ready', items: Array.isArray(json?.data) ? json.data : [] })
       } catch {
@@ -465,6 +466,12 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
     })
     : []
   const options = [...filtered, ...entityEntries]
+  const searchOn = Boolean(searchRole)
+  const statusMessage = entityView?.status === 'loading' ? 'Đang tìm kiếm...'
+    : entityView?.status === 'error' ? 'Lỗi kết nối. Không thể tìm kiếm lúc này.'
+      : entityView?.status === 'ready' && entityEntries.length === 0 ? `Không tìm thấy kết quả nào cho "${trimmedQuery}"`
+        : filtered.length === 0 && !entityView ? 'Không thấy ứng dụng hoặc thao tác phù hợp.'
+          : null
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (isComposing || event.nativeEvent.isComposing) return
@@ -527,12 +534,12 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
             ref={inputRef}
             role="combobox"
             aria-expanded={open}
-            aria-label="Tìm ứng dụng hoặc thao tác"
+            aria-label={searchOn ? 'Tìm ứng dụng, thành viên, thửa đất hoặc lô' : 'Tìm ứng dụng hoặc thao tác'}
             aria-controls="ws-spotlight-list"
             aria-autocomplete="list"
             aria-activedescendant={options[activeIndex] ? `ws-spotlight-option-${activeIndex}` : undefined}
             className={styles.spotlightInput}
-            placeholder="Tìm ứng dụng hoặc thao tác…"
+            placeholder={searchOn ? 'Tìm ứng dụng, thành viên, thửa đất hoặc lô…' : 'Tìm ứng dụng hoặc thao tác…'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -546,24 +553,17 @@ export const SpotlightModal: React.FC<SpotlightModalProps> = ({ open, commands, 
 
         <div className={styles.spotlightSectionLabel}>ỨNG DỤNG &amp; THAO TÁC</div>
         <div id="ws-spotlight-list" role="listbox" className={styles.spotlightList}>
-          {filtered.length === 0 && !entityView ? (
-            <div className={styles.spotlightEmpty}>Không thấy ứng dụng hoặc thao tác phù hợp.</div>
-          ) : (
-            filtered.map(renderRow)
-          )}
-          {entityView && (
-            <>
-              <div className={styles.spotlightSectionLabel}>THÀNH VIÊN &amp; LÔ</div>
-              {entityView.status === 'loading' && <div className={styles.spotlightEmpty} role="status">Đang tìm kiếm...</div>}
-              {entityView.status === 'error' && (
-                <div className={styles.spotlightEmpty} role="status">Lỗi kết nối. Không thể tìm kiếm lúc này.</div>
-              )}
-              {entityView.status === 'ready' && entityEntries.length === 0 && (
-                <div className={styles.spotlightEmpty} role="status">Không tìm thấy kết quả nào cho &quot;{trimmedQuery}&quot;</div>
-              )}
+          {filtered.map(renderRow)}
+          {entityEntries.length > 0 && (
+            <div role="group" aria-label="Thành viên, thửa đất và lô">
+              <div className={styles.spotlightGroupLabel} aria-hidden="true">THÀNH VIÊN, THỬA ĐẤT VÀ LÔ</div>
               {entityEntries.map((cmd, index) => renderRow(cmd, filtered.length + index))}
-            </>
+            </div>
           )}
+        </div>
+        {/* One region for every message, always mounted so a change is announced; nothing is drawn while it is empty. */}
+        <div role="status" aria-live="polite" className={statusMessage ? styles.spotlightEmpty : undefined}>
+          {statusMessage}
         </div>
 
         <div className={styles.spotlightFooter}>
