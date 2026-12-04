@@ -1229,7 +1229,7 @@ Nghiệm thu đạt cách ly cho nương. **Vai:** `officer`, `manager`. Không 
 
 **Response:** 200 `{ "data": { "parcel": { ... } } }`.
 
-Chỉ cho qua khi không còn lần phun chặn theo quy tắc (a) tại thời điểm gọi: mọi lần phun của nương có `entry_date` không sau lúc gọi và `safe_harvest_date` sau lúc gọi đều chặn, bất kể lứa; nhật ký `DRAFT` và `REJECTED` không tính.
+Chỉ cho qua khi không còn lần phun chặn theo quy tắc (a) tại thời điểm gọi: mọi lần phun của nương có `entry_date` không sau lúc gọi và `safe_harvest_date` sau lúc gọi đều chặn, bất kể lứa; nhật ký `DRAFT` và `REJECTED` không tính. Kiểm tra đọc mọi lần phun còn trong cách ly của nương, kể cả khi sau đó có hơn 100 nhật ký khác loại (trước đây chỉ đọc 100 nhật ký mới nhất nên có thể cho qua nhầm). `POST /api/lots` kiểm theo cùng cách với quy tắc (b).
 
 **Errors:** 403 `FORBIDDEN`; 404 `NOT_FOUND` (nương của HTX khác); 422 `DOMAIN_ERROR` ("Chưa qua thời gian cách ly. An toàn thu hoạch từ ngày dd/mm/yyyy").
 
