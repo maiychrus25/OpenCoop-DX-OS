@@ -19,6 +19,9 @@ import type { PilotStepCode } from '@/domain/agent/pilot-raci'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
 
 const LIST_LIMIT = 200
+const BULK_BASE_MS = 15_000
+const BULK_PER_TASK_MS = 100
+const BULK_MAX_MS = 300_000
 
 type TaskRow = {
   id: string
@@ -238,9 +241,12 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
           moved.push(done[0])
         }
         return moved
-      })
+        // Two round trips per task: Prisma's 5 s default would cut a large backlog, so the budget grows with the list (bounded).
+      }, { timeout: Math.min(BULK_MAX_MS, BULK_BASE_MS + taskIds.length * BULK_PER_TASK_MS), maxWait: 10_000 })
       return rows.map(toTask)
     } catch (e) {
+      // P2028: the transaction was cut (time or connection); it is rolled back as a whole.
+      if ((e as { code?: string })?.code === 'P2028') throw new ConflictError('STAFF_TASK_BULK_TIMEOUT', 'Giao lại hàng loạt quá thời gian; chưa việc nào được đổi. Hãy thử lại.')
       if (!isGuardError(e)) throw e
       throw new ConflictError('STAFF_TASK_TRANSITION', 'Không giao lại hàng loạt được; chưa việc nào được đổi.')
     }

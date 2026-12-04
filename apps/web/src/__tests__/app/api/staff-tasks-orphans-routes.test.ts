@@ -42,11 +42,36 @@ const step = (code: string, o: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  process.env.DXOS_STAFF_TASK_HANDOVER = '1'
   htx = `T${++seq}`
   findOwner.mockResolvedValue(null)
   members({ manager: ['m1', 'm2'], officer: ['o1'], accountant: ['a1'] })
 })
+afterEach(() => { delete process.env.DXOS_STAFF_TASK_HANDOVER })
 const untouched = () => Object.values(repo).every((f) => f.mock.calls.length === 0)
+
+describe('the handover switch (DXOS_STAFF_TASK_HANDOVER)', () => {
+  const body = { from_ref: 'user:gone', to_ref: 'user:o1' }
+  test.each([['unset', undefined], ['empty', ''], ['0', '0'], ['no', 'no'], ['off', 'off']])('%s: both routes answer 404 before any session or database read', async (_n, value) => {
+    if (value === undefined) delete process.env.DXOS_STAFF_TASK_HANDOVER
+    else process.env.DXOS_STAFF_TASK_HANDOVER = value
+    as('manager')
+    expect((await orphans()).status).toBe(404)
+    expect((await reassignBulk(post(body))).status).toBe(404)
+    expect(requireTenant).not.toHaveBeenCalled()
+    expect(untouched()).toBe(true)
+    expect(listUsersByRole).not.toHaveBeenCalled()
+  })
+
+  test.each([['1'], ['true'], [' TRUE ']])('%p: both routes work', async (value) => {
+    process.env.DXOS_STAFF_TASK_HANDOVER = value
+    as('manager')
+    repo.listUnfinishedUserTasks.mockResolvedValue([])
+    repo.reassignMany.mockResolvedValue([])
+    expect((await orphans()).status).toBe(200)
+    expect((await reassignBulk(post(body))).status).toBe(200)
+  })
+})
 
 describe('GET /api/staff-tasks/orphans', () => {
   test.each(['farmer', 'officer', 'accountant'])('the %s role gets 403 and nothing is read', async (role) => {
@@ -149,6 +174,33 @@ describe('POST /api/staff-tasks/reassign-bulk', () => {
     expect(body.moved.map((t: { id: string }) => t.id)).toEqual(tasks.map((t) => t.id))
     expect(body.moved[0]).toMatchObject({ assignee_ref: 'user:o1', submitted_at: null })
     expect(body.not_moved).toEqual([])
+  })
+
+  test('the role is checked before the body: an officer with a bad body gets 403, a manager 400', async () => {
+    as('officer')
+    expect((await reassignBulk(post({ nope: 1 }))).status).toBe(403)
+    expect((await reassignBulk(new Request('http://web/x', { method: 'POST' }))).status).toBe(403)
+    as('manager')
+    expect((await reassignBulk(post({ nope: 1 }))).status).toBe(400)
+    expect(repo.reassignMany).not.toHaveBeenCalled()
+  })
+
+  test('degraded acceptance (no owner row): a target who is the only manager keeps the task behind, one of two managers receives it', async () => {
+    as('manager', 'm1')
+    const s7 = step('S7', { assigneeRef: 'gone', status: 'in_progress', submittedAt: new Date('2026-12-04T03:00:00Z') })
+    repo.listUnfinishedUserTasks.mockResolvedValue([s7])
+    repo.reassignMany.mockResolvedValue([])
+    members({ manager: ['m3'], officer: [], accountant: ['m3', 'a1'] }) // findOwner gives null: any manager accepts, and the only one is the target
+    const alone = await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:m3' }))).json()
+    expect(alone.not_moved).toEqual([expect.objectContaining({ task_id: s7.id, reason: 'ACCEPTOR_IS_TARGET' })])
+    expect(repo.reassignMany.mock.calls[0][2]).toEqual([])
+    htx = `T${++seq}` // the directory caches a cooperative's members for minutes
+    as('manager', 'm1')
+    members({ manager: ['m1', 'm3'], officer: [], accountant: ['m3', 'a1'] })
+    repo.reassignMany.mockResolvedValue(movedOf([s7], 'm3'))
+    const two = await (await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:m3' }))).json()
+    expect(two.not_moved).toEqual([])
+    expect(repo.reassignMany.mock.calls[1][2]).toEqual([s7.id])
   })
 
   test('a person with no task moves nothing and is not an error', async () => {
