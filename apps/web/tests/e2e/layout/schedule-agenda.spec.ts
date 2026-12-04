@@ -55,15 +55,20 @@ for (const viewport of viewports) {
         hosts.forEach((el) => el.setAttribute('data-scenery-probe', ''))
         return hosts.length
       })
-      expect(sceneryCount).toBe(1)
+      expect(sceneryCount, 'the probe expects exactly one fixed ::before layer, the calendar scenery; if the scenery moves, re-point this check').toBe(1)
       const box = await heading.boundingBox()
       expect(box).not.toBeNull()
       const withScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
-      await page.addStyleTag({ content: '[data-scenery-probe]::before { display: none !important; }' })
-      const sceneryDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('[data-scenery-probe]')!, '::before').display)
-      expect(sceneryDisplay).toBe('none')
-      const withoutScenery = await page.screenshot({ clip: box!, animations: 'disabled' })
-      expect(Buffer.compare(withScenery, withoutScenery)).toBe(0)
+      // The layer is recoloured, not hidden: hiding it changes text antialiasing on Linux Chromium (CI run 47402290675), which is unrelated to occlusion.
+      await page.addStyleTag({ content: '[data-scenery-probe]::before { background: #ff00ff !important; }' })
+      const recolour = await page.evaluate(() => {
+        const style = getComputedStyle(document.querySelector('[data-scenery-probe]')!, '::before')
+        return { color: style.backgroundColor, image: style.backgroundImage }
+      })
+      expect(recolour.color).toBe('rgb(255, 0, 255)')
+      expect(recolour.image).toBe('none')
+      const withRecolour = await page.screenshot({ clip: box!, animations: 'disabled' })
+      expect(Buffer.compare(withScenery, withRecolour)).toBe(0)
     })
   }
 }
