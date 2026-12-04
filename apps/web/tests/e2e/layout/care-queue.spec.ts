@@ -5,7 +5,8 @@
  * Care queue screen (WP09-03): 390 and 1440 wide, light and dark, no page-level horizontal overflow, and the pause dialog works from the keyboard.
  *
  * Run by hand only: CI does not run this spec. Command, with the dev server started through playwright.config.ts:
- *   npx playwright test tests/e2e/layout/care-queue.spec.ts --project=chromium
+ *   DXOS_CARE_TICKETS=true npx playwright test tests/e2e/layout/care-queue.spec.ts --project=chromium
+ * (the switch must be on, or the pages answer 404).
  * The pages look up the session and the tenant in the database, which a machine without Postgres does not have: there the spec cannot pass.
  * The care API is mocked here; the forged session cookie works only against the Playwright dev server.
  */
