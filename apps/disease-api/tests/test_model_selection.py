@@ -155,8 +155,8 @@ def test_health_reports_both_models(start_client):
         "status": "ok",
         "model_loaded": True,
         "models": {"general": True, "tea": True},
-        "versions": {"tea": TEA_VERSION},
-        "reasons": {"tea": None},
+        "versions": {"general": GENERAL_VERSION, "tea": TEA_VERSION},
+        "reasons": {"general": None, "tea": None},
     }
 
 
@@ -165,14 +165,15 @@ def test_general_keeps_serving_without_tea_files(start_client, model_dir, tmp_pa
     general_only.mkdir()
     for name in ("leaf_disease_model.keras", "class_names.txt"):
         shutil.copy(model_dir / name, general_only / name)
+    shutil.copytree(model_dir / "general", general_only / "general")
     monkeypatch.setattr(main, "MODEL_DIR", general_only)
     with start_client() as client:
         health = client.get("/health").json()
         tea_status = _post(client, "?model=tea").status_code
         default_status = _post(client).status_code
     assert health["models"] == {"general": True, "tea": False}
-    assert health["versions"] == {"tea": None}
-    assert health["reasons"]["tea"]
+    assert health["versions"] == {"general": GENERAL_VERSION, "tea": None}
+    assert health["reasons"] == {"general": None, "tea": "registry.json missing"}
     assert tea_status == 503
     assert default_status == 200
 

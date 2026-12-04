@@ -641,7 +641,7 @@ Báo cáo sâu bệnh của nông dân kèm ảnh, kết quả AI và xác nhậ
 | treatment_notes | TEXT | nullable | Ghi chú nội bộ của cán bộ, không hiện cho nông dân |
 | treatment_recommendation | TEXT | nullable | Lời khuyên điều trị hiện cho nông dân |
 | confirmed_label_code | TEXT | nullable, FK → disease_labels (SET NULL) | Nhãn cán bộ chọn khi duyệt (`20261128180000_disease_labels`, GĐ4-B); bắt buộc ở tầng ứng dụng khi `status = CONFIRMED`. Báo cáo cũ được gán nhãn khi `confirmed_diagnosis` khớp đúng `disease_labels.name_vi`, không khớp thì để trống |
-| model_version | TEXT | nullable | Phiên bản mô hình AI đã dự đoán (ví dụ `tea-2026.11.0`); rỗng với mô hình chung hoặc báo cáo cũ |
+| model_version | TEXT | nullable | Phiên bản mô hình AI đã dự đoán (ví dụ `tea-2026.11.0`); rỗng chỉ với báo cáo tạo trước khi mô hình chung có sổ (`general-2026.11.0`) |
 | status | ENUM `DiseaseReportStatus` | NOT NULL, DEFAULT 'PENDING' | `PENDING` / `CONFIRMED` / `REJECTED` |
 | created_at | TIMESTAMP(3) | NOT NULL, DEFAULT now() |  |
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
