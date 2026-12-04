@@ -153,16 +153,21 @@ maybe('agent outcome metrics on real Postgres', () => {
     await judged({ origin: 'user' }, [{ after: '2w', verdict: 'helped', at: inWindow }])
     // Does not count: another cooperative's proposal.
     await judged({ htx: OTHER }, [{ after: '2w', verdict: 'helped', at: inWindow }], OTHER)
-    // A proposal whose own verdict is outside the window, and another cooperative's improvement that points at it with a verdict inside it: changes nothing.
-    const mine = await judged({}, [{ after: '2w', verdict: 'helped', at: after }])
-    const foreignLink = await improvement(mine, OTHER)
-    await improvements.recordEffect(OTHER, foreignLink, '2w', { value: 1, verdict: 'helped', at: inWindow })
-    // Two improvements of the same cooperative linked to one proposal, both judged inside the window: counted once.
-    const twice = await proposal({})
-    for (let i = 0; i < 2; i += 1) await improvements.recordEffect(HTX, await improvement(twice), '2w', { value: 1, verdict: 'helped', at: inWindow })
-    expect(await source.agentCostAndOutcomes(htxId, 'htx', FROM, TO)).toEqual({ costUsd: '5.0000', unknownCostRuns: 1, achieved: 3 })
-    expect(await source.agentCostAndOutcomes(htxId, 'agent:field-watch', FROM, TO)).toEqual({ costUsd: '2.0000', unknownCostRuns: 1, achieved: 2 })
+    // `platform.improvements.proposal_id` is UNIQUE, so two improvements on one proposal cannot exist: the EXISTS in the statement never sees a proposal twice.
+    // The cooperative scope: linkProposal does not check the cooperative of the proposal, so the product can link an improvement to a proposal of another one.
+    // The two outcome rows below are written by hand (recordEffect refuses to write an outcome across cooperatives, which is pinned in the next describe):
+    // a verified_achieved proposal of HTX whose only improvement belongs to OTHER, and one of OTHER whose only improvement belongs to HTX. Both verdicts are inside the window.
+    const otherId = (await prisma.htxProfile.findFirstOrThrow({ where: { htx_code: OTHER } })).id
+    const mineLinkedAway = await proposal({ outcome: 'verified_achieved' })
+    await improvements.recordEffect(OTHER, await improvement(mineLinkedAway, OTHER), '2w', { value: 1, verdict: 'helped', at: inWindow })
+    const theirsLinkedAway = await proposal({ htx: OTHER, outcome: 'verified_achieved' })
+    await improvements.recordEffect(HTX, await improvement(theirsLinkedAway, HTX), '2w', { value: 1, verdict: 'helped', at: inWindow })
+    // Counted: the 40-days-ago proposal (field-watch) and the assistant one. Not counted: every other fixture above and the two cross-linked rows, for either cooperative.
+    expect(await source.agentCostAndOutcomes(htxId, 'htx', FROM, TO)).toEqual({ costUsd: '5.0000', unknownCostRuns: 1, achieved: 2 })
+    expect(await source.agentCostAndOutcomes(htxId, 'agent:field-watch', FROM, TO)).toEqual({ costUsd: '2.0000', unknownCostRuns: 1, achieved: 1 })
     expect(await source.agentCostAndOutcomes(htxId, 'agent:assistant', FROM, TO)).toEqual({ costUsd: '3.0000', unknownCostRuns: 0, achieved: 1 })
+    // OTHER counts only its own judged proposal (the `judged({ htx: OTHER })` fixture above), never the one linked to an improvement of HTX.
+    expect((await source.agentCostAndOutcomes(otherId, 'htx', FROM, TO)).achieved).toBe(1)
   })
 
   describe('recordEffect sets the outcome of the linked proposal', () => {
@@ -178,6 +183,18 @@ maybe('agent outcome metrics on real Postgres', () => {
       expect(await outcomeOf(p)).toBe('rework_required')
       expect(await improvements.recordEffect(HTX, id, '4w', entry('helped'))).toBe('conflict')
       expect(await outcomeOf(p)).toBe('rework_required')
+    })
+
+    // Red when: a 2-week verdict arriving after the 4-week one is accepted and moves the effect or the outcome back.
+    it('a 2-week verdict after the 4-week one is a conflict: the effect and the outcome stay as the 4-week verdict left them', async () => {
+      const p = await proposal({ exec: 'executed_ok' })
+      const id = await improvement(p)
+      expect(await improvements.recordEffect(HTX, id, '4w', entry('drop'))).toBe('ok')
+      expect(await outcomeOf(p)).toBe('rework_required')
+      expect(await improvements.recordEffect(HTX, id, '2w', entry('helped'))).toBe('conflict')
+      expect(await outcomeOf(p)).toBe('rework_required')
+      const effect = (await prisma.$queryRawUnsafe<{ effect: Record<string, unknown> }[]>('SELECT effect FROM platform.improvements WHERE id = $1::uuid', id))[0].effect
+      expect(Object.keys(effect)).toEqual(['after_4w'])
     })
 
     // Red when: an improvement without a link fails, or a verdict on a link to another cooperative's proposal writes into that proposal.
