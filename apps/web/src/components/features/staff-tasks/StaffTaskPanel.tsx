@@ -215,6 +215,7 @@ export function StaffTaskPanel({ role, viewerId, handoverEnabled = false, sopLin
               const own = task.assignee_ref === `user:${viewerId}`
               const waiting = task.awaiting_acceptance === true
               const accepting = view === 'accept'
+              const sopId = sopLinkEnabled ? sopIdForPilotSource(task.source_kind) : null
               const canSubmit = task.needs_acceptance === true && own && task.status === 'in_progress' && !waiting
               return (
                 <li key={task.id} className={styles.row}>
@@ -230,8 +231,8 @@ export function StaffTaskPanel({ role, viewerId, handoverEnabled = false, sopLin
                       {scope === 'all' && !accepting && <span>Giao cho {task.assignee_name}</span>}
                       {accepting && <span>Người nộp: {task.assignee_name}</span>}
                       {task.source_ref && <Link href={task.source_ref.href} className={`${styles.link} ${styles.metaLink}`}>{sourceLinkLabel(task.source_ref.kind)}</Link>}
-                      {sopLinkEnabled && sopIdForPilotSource(task.source_kind) && (
-                        <Link href={`/${role}/tasks/sop/${sopIdForPilotSource(task.source_kind)}`} className={`${styles.link} ${styles.metaLink}`}>Xem quy trình mẫu</Link>
+                      {sopId && (
+                        <Link href={`/${role}/tasks/sop/${sopId}`} className={`${styles.link} ${styles.metaLink}`}>Xem quy trình mẫu</Link>
                       )}
                       {task.conversation_href && task.source_ref?.kind !== 'conversation' && task.conversation_href !== task.source_ref?.href && (
                         <Link href={task.conversation_href} className={`${styles.link} ${styles.metaLink}`}>Mở hội thoại</Link>
