@@ -447,7 +447,8 @@ jobs:
     name: Platform Smoke Test
     runs-on: ubuntu-latest
     # Stack, realm policy, platform smoke, the web, then the agentic smokes (about 12 min): about 24 min.
-    timeout-minutes: 45
+    # needs about 36 minutes; 45 left too little headroom (2026-12-04)
+    timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
     env:
@@ -689,7 +690,8 @@ jobs:
     name: Browser Smoke (Store & Apps)
     runs-on: ubuntu-latest
     # Stack and web, then the store queue with its worker, the business apps, custom books and htx-dashboard.
-    timeout-minutes: 40
+    # needs 29-38 minutes; 40 cancelled a passing run on 2026-12-04
+    timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
     env:
@@ -909,7 +911,8 @@ jobs:
     name: Mini-app Smoke
     runs-on: ubuntu-latest
     # Stack and web (apps-smoke checks the web proxy only when the web runs), then make apps-smoke: about 27 min.
-    timeout-minutes: 45
+    # needs 35-42 minutes; 45 cancelled a passing run on 2026-12-04
+    timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
     env:
