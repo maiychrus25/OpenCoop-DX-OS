@@ -42,7 +42,14 @@ const overview = (stage: 'assessment' | 'pain') => ({
   },
 })
 
-const people = { assignees: [{ ref: 'user:officer-user-id', name: 'Bình', role: 'officer' }] }
+const choices = {
+  data: {
+    people: [{ userId: 'officer-user-id', name: 'Bình', role: 'officer' }],
+    goals: [{ key: 'harvest', labelVi: 'Thu hoạch đúng hạn' }],
+    tasks: [{ id: 't-1', titleVi: 'Sửa cân', assigneeName: 'Bình', status: 'open', goalKey: 'harvest' }],
+    tasksPartial: false,
+  },
+}
 
 test.describe('DX Journey screen layout', () => {
   for (const viewport of VIEWPORTS) {
@@ -52,10 +59,27 @@ test.describe('DX Journey screen layout', () => {
         const page = await context.newPage()
         await mockSessionCookie(context, 'manager')
         await page.route('**/api/dx-journey', (route) => route.fulfill({ json: overview('assessment') }))
-        await page.route('**/api/staff-tasks/assignees', (route) => route.fulfill({ json: people }))
+        await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
         await page.goto('/manager/dx-journey')
         await expect(page.getByRole('heading', { name: 'Hành trình chuyển đổi số' }).first()).toBeVisible()
         await expect(page.getByText('Mức HPDI-Mini (tự đánh giá)')).toBeVisible()
+        await expectNoOverflow(page)
+        await context.close()
+      })
+
+      test(`${viewport.width} px, ${colorScheme}: the quick win form reads the choices and the page does not overflow`, async ({ browser }) => {
+        const context = await browser.newContext({ viewport, colorScheme, serviceWorkers: 'block' })
+        const page = await context.newPage()
+        await mockSessionCookie(context, 'manager')
+        await page.route('**/api/dx-journey', (route) => route.fulfill({ json: overview('pain') }))
+        await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
+        await page.goto('/manager/dx-journey')
+        const form = page.getByRole('form', { name: 'Ghi việc thắng nhanh' })
+        await expect(form).toBeVisible()
+        await form.getByLabel('Người phụ trách').selectOption('officer-user-id')
+        await form.getByLabel('Mục tiêu').selectOption('harvest')
+        await form.getByLabel('Việc tiếp theo').selectOption('t-1')
+        await expect(form.getByRole('button', { name: 'Ghi việc thắng nhanh' })).toBeEnabled()
         await expectNoOverflow(page)
         await context.close()
       })
@@ -74,7 +98,7 @@ test.describe('DX Journey screen layout', () => {
       stage = 'pain'
       await route.fulfill({ status: 201, json: { data: ASSESSMENT } })
     })
-    await page.route('**/api/staff-tasks/assignees', (route) => route.fulfill({ json: people }))
+    await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
     await page.goto('/manager/dx-journey')
 
     await page.getByLabel('Điểm nghẽn').focus()
