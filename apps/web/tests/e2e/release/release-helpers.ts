@@ -251,7 +251,12 @@ export function watchInFlight(page: Page) {
     /** Resolves when every request in flight now has its response headers (a failed request counts as done); bounded at 10 s. */
     async settle() {
       const seen = Array.from(pending).map((request) => request.response().catch(() => null))
-      await Promise.race([Promise.all(seen), new Promise((resolve) => setTimeout(resolve, 10_000))])
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([Promise.all(seen), new Promise((resolve) => { timer = setTimeout(resolve, 10_000) })])
+      } finally {
+        clearTimeout(timer)
+      }
     },
     stop() {
       page.off('request', track)
