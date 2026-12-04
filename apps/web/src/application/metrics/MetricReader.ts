@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
-import { findMetric, ON_TIME_CLOSE_DAYS, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
+import { findMetric, MIN_AGENT_DECISIONS, ON_TIME_CLOSE_DAYS, type MetricRole, type MetricState } from '@/domain/metrics/catalog'
 import { closedOnTime, closeToPaid, firstPass, openPayable, ratioOf } from '@/domain/metrics/formulas'
+import { KNOWN_AGENTS } from '@/domain/agent/proposal'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
@@ -50,6 +51,19 @@ interface Ask {
   scope: string
   period: MetricPeriod | null
   asOf: Date
+}
+
+const notApplicable = (reason: string): Outcome => ({ state: 'na', value: null, numerator: null, denominator: null, detail: null, quality: { reason } })
+/** `agent:<name>` of a built-in agent, in its stored (lower) case; a mini-app agent (`app:<id>`) has no scope of its own yet. */
+const isAgentScope = (scope: string) => scope.startsWith('agent:') && (KNOWN_AGENTS as readonly string[]).includes(scope.slice('agent:'.length))
+
+/** `sum / count` of a decimal text with four decimals, rounded half up, without a float (money in dollars has four decimals). */
+function divideDecimal(sum: string, count: number): string {
+  const [whole, frac = ''] = sum.split('.')
+  const units = BigInt(whole + frac.padEnd(4, '0').slice(0, 4))
+  const n = BigInt(count)
+  const q = (units * BigInt(2) + n) / (BigInt(2) * n)
+  return `${q / BigInt(10000)}.${(q % BigInt(10000)).toString().padStart(4, '0')}`
 }
 
 const ok = (value: string, quality: Record<string, unknown> = {}, detail: Record<string, unknown> | null = null): Outcome =>
@@ -187,6 +201,36 @@ export class MetricReader {
         const rate = ratioOf(approved, decided)
         if (rate.state === 'missing') return missing('no decision by a person in the window')
         return { state: 'ok', value: rate.value, numerator: String(approved), denominator: String(decided), detail: null, quality: { rows: decided } }
+      }
+      case 'ai.proposal_approval_rate@2': {
+        this.requireScope(scope, 'htx')
+        if (!(await s.agentEnabled(htxProfileId))) return notApplicable('no agent enabled')
+        const { decided, approved } = await s.agentDecisions(htxProfileId, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
+        // Below the minimum a rate is not stated: it would read as a trend that is not there.
+        if (decided < MIN_AGENT_DECISIONS) return { ...missing('below_minimum_decisions'), detail: { decisions: decided, threshold: MIN_AGENT_DECISIONS }, quality: { reason: 'below_minimum_decisions', rows: decided } }
+        const rate = ratioOf(approved, decided)
+        if (rate.state === 'missing') return missing('no decision on an agent proposal in the window')
+        return { state: 'ok', value: rate.value, numerator: String(approved), denominator: String(decided), detail: null, quality: { rows: decided } }
+      }
+      case 'ai.execution_success_rate@1': {
+        this.requireScope(scope, 'htx')
+        if (!(await s.agentEnabled(htxProfileId))) return notApplicable('no agent enabled')
+        const { run, ok: succeeded } = await s.agentExecutions(htxProfileId, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
+        const rate = ratioOf(succeeded, run)
+        if (rate.state === 'missing') return missing('no agent proposal reached execution in the window')
+        return { state: 'ok', value: rate.value, numerator: String(succeeded), denominator: String(run), detail: null, quality: { rows: run } }
+      }
+      case 'ai.cost_per_outcome@1': {
+        if (scope !== 'htx' && !isAgentScope(scope)) throw new ValidationError('Chỉ số này đọc theo phạm vi "htx" hoặc "agent:<tên>".', 'METRIC_SCOPE_UNSUPPORTED')
+        // Not applicable for a cooperative with no agent switched on, as for the two rates above (not a daily `missing` with a wasted spend of 0).
+        if (!(await s.agentEnabled(htxProfileId))) return notApplicable('no agent enabled')
+        const { costUsd, unknownCostRuns, achieved } = await s.agentCostAndOutcomes(htxProfileId, scope, new Date(ask.asOf.getTime() - 28 * DAY_MS), ask.asOf)
+        const infra = { infra_cost: 'not_included' }
+        // One run without a price makes the whole sum unknown: a lower bound shown as a cost would be a lie.
+        if (unknownCostRuns > 0) return { ...missing('unpriced_model'), detail: { ...infra, unknown_cost_runs: unknownCostRuns }, quality: { reason: 'unpriced_model', unknown_cost_runs: unknownCostRuns } }
+        // Nothing achieved: the spend is wasted, and a rate over zero is never made.
+        if (achieved === 0) return { ...missing('nothing_achieved'), detail: { ...infra, wasted_spend_usd: costUsd }, quality: { reason: 'nothing_achieved' } }
+        return { state: 'ok', value: divideDecimal(costUsd, achieved), numerator: null, denominator: null, detail: { ...infra, cost_usd: costUsd, achieved }, quality: { rows: achieved } }
       }
       case 'northstar.settlement_line_ok_rate@1':
         // The count of households by the external ledger (D_ext) does not exist: never a rate of the system alone.

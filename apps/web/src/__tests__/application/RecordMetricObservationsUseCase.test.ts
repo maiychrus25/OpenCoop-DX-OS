@@ -42,6 +42,9 @@ function source(over: Partial<MetricSource> = {}): MetricSource & { reads: strin
     periodsClosedSince: seen('periodsClosedSince', [closing]),
     agentEnabled: seen('agentEnabled', true),
     humanDecisions: seen('humanDecisions', { decided: 6, approved: 4 }),
+    agentDecisions: seen('agentDecisions', { decided: 12, approved: 9 }),
+    agentExecutions: seen('agentExecutions', { run: 8, ok: 5 }),
+    agentCostAndOutcomes: seen('agentCostAndOutcomes', { costUsd: '2.0000', unknownCostRuns: 0, achieved: 3 }),
     ...over,
   }
 }
@@ -105,10 +108,12 @@ describe('RecordMetricObservationsUseCase', () => {
     const { useCase, rows } = build({}, FRESH)
     const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     // as_of is 00:00 Vietnam time of the day after the window; every window is half open [from, to).
-    expect(result).toMatchObject({ inserted: 10, existing: 0, superseded: [], changed: [], window: WINDOW, as_of: AS_OF.toISOString() })
+    // Row counts of this file rose by 3 (10 to 13, 8 to 11, 6 to 9, 5 to 8, 1 to 4 for a cooperative without tea-core): the three Wave 5 agent
+    // definitions (approval v2, execution success, cost per outcome) are 28-day, manager, htx figures, none of them tea, so each stores one row.
+    expect(result).toMatchObject({ inserted: 13, existing: 0, superseded: [], changed: [], window: WINDOW, as_of: AS_OF.toISOString() })
     expect(result!.not_stored).toEqual([{ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' }])
     expect(rows.map((r) => `${r.metric_id}@${r.version} ${r.scope_key}`).sort()).toEqual([
-      'ai.proposal_approval_rate@1 htx', 'leaf.amount_vnd@1 htx', 'leaf.net_kg@1 htx', 'northstar.settlement_line_ok_rate@1 period:P1', 'payable.closed_unpaid_vnd@1 htx', 'payable.open_total_vnd@1 htx',
+      'ai.cost_per_outcome@1 htx', 'ai.execution_success_rate@1 htx', 'ai.proposal_approval_rate@1 htx', 'ai.proposal_approval_rate@2 htx', 'leaf.amount_vnd@1 htx', 'leaf.net_kg@1 htx', 'northstar.settlement_line_ok_rate@1 period:P1', 'payable.closed_unpaid_vnd@1 htx', 'payable.open_total_vnd@1 htx',
       'settlement.close_to_paid_hours@1 period:P1', 'settlement.line_first_pass_rate@1 period:P1', 'settlement.period_total_vnd@1 period:P1', 'ticket.void_rate@1 htx',
     ])
     expect(rows.some((r) => r.metric_id.endsWith('_legacy'))).toBe(false)
@@ -135,8 +140,8 @@ describe('RecordMetricObservationsUseCase', () => {
     await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     const first = JSON.stringify(rows)
     const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u2')
-    expect(again).toMatchObject({ inserted: 0, existing: 10, superseded: [], changed: [] })
-    expect(rows).toHaveLength(10)
+    expect(again).toMatchObject({ inserted: 0, existing: 13, superseded: [], changed: [] })
+    expect(rows).toHaveLength(13)
     expect(JSON.stringify(rows)).toBe(first)
   })
 
@@ -157,20 +162,20 @@ describe('RecordMetricObservationsUseCase', () => {
     const first = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(first!.not_stored.filter((n) => n.reason === 'error').map((n) => n.metric_id).sort()).toEqual(['leaf.amount_vnd', 'leaf.net_kg'])
     expect(rows.some((r) => r.metric_id.startsWith('leaf.'))).toBe(false)
-    expect(rows).toHaveLength(8)
+    expect(rows).toHaveLength(11)
     broken = false
     const second = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-    expect(second).toMatchObject({ inserted: 2, existing: 8 })
+    expect(second).toMatchObject({ inserted: 2, existing: 11 })
   })
 
   it('stores nothing of a settlement metric when no closed period ends in the window, and not a draft period', async () => {
     const none = build({ periodsEnding: async () => [] }, FRESH)
-    expect(await none.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toMatchObject({ inserted: 6 })
+    expect(await none.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')).toMatchObject({ inserted: 9 })
     const draft = build({ periodsEnding: async () => [{ code: 'P2', date_to: '2026-11-15', status: 'DRAFT', closed_at: null }] })
     const result = await draft.useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
     expect(draft.rows.some((r) => r.scope_key.startsWith('period:'))).toBe(false)
     // Read on 2026-11-29 the draft is past its deadline: late, so 0 of 1, and the two instants are too late to store.
-    expect(result!.inserted).toBe(5)
+    expect(result!.inserted).toBe(8)
     expect(find(draft.rows, 'period_closed_on_time_rate')[0]).toMatchObject({ state: 'ok', value: '0.0000', numerator: '0', denominator: '1', as_of: DEADLINE })
   })
 
@@ -333,7 +338,7 @@ describe('RecordMetricObservationsUseCase', () => {
     expect(again!.changed).toEqual([{ metric_id: 'leaf.net_kg', scope_key: 'htx', stored_hash: stored.source_hash, new_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }])
     expect(again!.changed[0].new_hash).not.toBe(stored.source_hash)
     expect(find(rows, 'leaf.net_kg')).toHaveLength(1)
-    expect(rows).toHaveLength(10)
+    expect(rows).toHaveLength(13)
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ metric: 'leaf.net_kg' }))
   })
 
@@ -407,7 +412,7 @@ describe('RecordMetricObservationsUseCase', () => {
     it('files DQ-VAL-06 for a failed reading and still stores the others', async () => {
       const { useCase, rows, items } = withIssues(brokenLeaf)
       const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
-      expect(rows).toHaveLength(8)
+      expect(rows).toHaveLength(11)
       expect(result!.not_stored.filter((n) => n.reason === 'error')).toHaveLength(2)
       expect(result!.issues_filed).toEqual([
         { rule_id: 'DQ-VAL-06', metric_id: 'leaf.net_kg', scope: 'htx' }, { rule_id: 'DQ-VAL-06', metric_id: 'leaf.amount_vnd', scope: 'htx' },
@@ -445,7 +450,7 @@ describe('RecordMetricObservationsUseCase', () => {
       const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
       expect(result!.issues_filed).toEqual([])
       expect(result!.not_stored.filter((n) => n.reason === 'error')).toHaveLength(2)
-      expect(rows).toHaveLength(8)
+      expect(rows).toHaveLength(11)
       expect(logger.error).toHaveBeenCalledWith('Data quality issue not filed', expect.objectContaining({ rule: 'DQ-VAL-06', metric: 'leaf.net_kg' }))
     })
 
@@ -453,14 +458,14 @@ describe('RecordMetricObservationsUseCase', () => {
       const { useCase, rows } = build(brokenLeaf, FRESH)
       const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
       expect(result!.issues_filed).toEqual([])
-      expect(rows).toHaveLength(8)
+      expect(rows).toHaveLength(11)
     })
 
     it('stores no tea figure for a cooperative without tea-core: pack_not_enabled, ai rate still stored', async () => {
       const { useCase, rows, src } = build({}, FRESH)
       const result = await useCase.execute({ ...caller(), packs: [] }, WINDOW, 'synthetic', 'manager:u1')
-      expect(rows.map((r) => r.metric_id)).toEqual(['ai.proposal_approval_rate'])
-      expect(result).toMatchObject({ inserted: 1 })
+      expect(rows.map((r) => r.metric_id)).toEqual(['ai.proposal_approval_rate', 'ai.proposal_approval_rate', 'ai.execution_success_rate', 'ai.cost_per_outcome'])
+      expect(result).toMatchObject({ inserted: 4 })
       expect(result!.not_stored.every((n) => n.reason === 'pack_not_enabled')).toBe(true)
       expect(result!.not_stored).toHaveLength(10)
       // No tea figure is read for it (the lists of periods are still read, to know which exist; no figure of them is stored).
@@ -486,8 +491,8 @@ describe('RecordMetricObservationsUseCase', () => {
       for (const packs of [null, undefined, ['tea-core']]) {
         const { useCase, rows } = build({}, FRESH)
         const result = await useCase.execute({ ...caller(), packs }, WINDOW, 'synthetic', 'manager:u1')
-        expect(result).toMatchObject({ inserted: 10, existing: 0 })
-        expect(rows).toHaveLength(10)
+        expect(result).toMatchObject({ inserted: 13, existing: 0 })
+        expect(rows).toHaveLength(13)
       }
     })
   })
