@@ -57,6 +57,13 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
   const [notice, setNotice] = useState('')
   const [noticeLink, setNoticeLink] = useState(false)
   const [converting, setConverting] = useState<QuickNoteItem | null>(null)
+  // After a task is made the opener button is gone: focus moves to the status line, once per success.
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  const [doneTick, setDoneTick] = useState(0)
+
+  useEffect(() => {
+    if (doneTick > 0) statusRef.current?.focus()
+  }, [doneTick])
 
   /** Reads the first page again; only the newest read may change the list. */
   const refresh = useCallback(async (state: string) => {
@@ -80,16 +87,19 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
     void refresh(filter)
   }, [filter, retryKey, refresh])
 
+  /** Next page of the view on screen. An answer that arrives after the view changed (a filter, a refresh) is dropped. */
   async function loadMore() {
     if (!notes || loadingMore) return
+    const mine = latest.current
     setLoadingMore(true)
     setMoreError('')
     try {
       const page = await readPage(filter, notes.length)
+      if (latest.current !== mine) return
       setNotes((current) => [...(current ?? []), ...page])
       setHasMore(page.length === PAGE_SIZE)
     } catch {
-      setMoreError(LOAD_FAILED)
+      if (latest.current === mine) setMoreError(LOAD_FAILED)
     } finally {
       setLoadingMore(false)
     }
@@ -184,7 +194,7 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
           </select>
         </div>
 
-        <p role="status" className={styles.liveRegion}>
+        <p ref={statusRef} tabIndex={-1} role="status" className={styles.liveRegion}>
           {notice}
           {notice && noticeLink && (
             <>
@@ -210,7 +220,11 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
                 <NoteCard
                   note={note}
                   role={role}
-                  onChanged={() => void refresh(filter)}
+                  onChanged={(message) => {
+                    // A note that is gone takes its card, and the sentence with it: the sentence goes to the status line.
+                    if (message) setNotice(message)
+                    void refresh(filter)
+                  }}
                   onConvert={setConverting}
                 />
               </li>
@@ -233,6 +247,7 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
           setConverting(null)
           setNotice(CONVERTED)
           setNoticeLink(true)
+          setDoneTick((tick) => tick + 1)
           void refresh(filter)
         }}
       />
