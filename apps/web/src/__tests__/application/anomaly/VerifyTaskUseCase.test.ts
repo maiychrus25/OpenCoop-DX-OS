@@ -133,10 +133,21 @@ describe('VerifyTaskUseCase', () => {
     expect(deps.actions.find).toHaveBeenCalledWith('TC', HYPOTHESIS_ID)
   })
 
+  it('a request that finds a waiting proposal without a task waits for the winner and names its task, with no second proposal', async () => {
+    const waiting = row({ proposalStatus: 'proposed', task: null })
+    const { deps, useCase } = setup([waiting, waiting, row()])
+    expect(await useCase.execute(tenant, input)).toMatchObject({ created: false, task: { id: 'task-1' } })
+    expect(deps.create.execute).not.toHaveBeenCalled()
+    expect(deps.decide.execute).not.toHaveBeenCalled()
+    expect(deps.sleep).toHaveBeenCalledTimes(2)
+  })
+
   it('answers a proposal still waiting as the existing one, without a second proposal', async () => {
     const { deps, useCase } = setup([row({ proposalStatus: 'proposed', task: null })])
     expect(await useCase.execute(tenant, input)).toMatchObject({ created: false, proposal: { status: 'proposed' }, task: null })
     expect(deps.create.execute).not.toHaveBeenCalled()
+    // A leftover row is waited for as long as a race, then answered as it stands: no 409, no second proposal.
+    expect(deps.sleep).toHaveBeenCalledTimes(10)
   })
 
   it('a proposed row is waiting until its expiry and not a moment longer (fixed clock on each side)', async () => {
@@ -144,6 +155,7 @@ describe('VerifyTaskUseCase', () => {
     const before = setup([stuck('2026-12-05T05:00:00.001Z')])
     expect(await before.useCase.execute(tenant, input)).toMatchObject({ created: false, task: null })
     expect(before.deps.create.execute).not.toHaveBeenCalled()
+    expect(before.deps.sleep).toHaveBeenCalledTimes(10)
     // At the expiry instant and after it the row waits for nothing: the request goes on to create, which expires it, and makes the task.
     for (const at of ['2026-12-05T05:00:00.000Z', '2026-12-05T04:00:00Z']) {
       const after = setup([stuck(at), row()])

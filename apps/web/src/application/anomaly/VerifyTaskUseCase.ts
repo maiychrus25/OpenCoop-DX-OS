@@ -77,7 +77,10 @@ export class VerifyTaskUseCase {
     if (hypothesis.state !== 'ok' || hypothesis.verification_action === null) throw new UnprocessableError('ANOMALY_THIN_EVIDENCE', THIN_EVIDENCE_MESSAGE)
     const existing = await this.deps.actions.find(tenant.htxCode, hypothesisId)
     // An overdue `proposed` row waits for nothing: the request goes on to `create`, which expires it the existing way.
-    if (existing && (existing.task || isProposalWaiting(existing, new Date()))) return this.answer(hypothesisId, existing, false)
+    if (existing?.task) return this.answer(hypothesisId, existing, false)
+    // A proposal still waiting without a task is the winner of a race between its create and its decide: wait for its task like the loser at `create`.
+    // A row a crash left behind never gets one: it is answered as it stands (waiting), not as an error.
+    if (existing && isProposalWaiting(existing, new Date())) return this.waitForWinner(tenant.htxCode, hypothesisId, existing)
     if (!(await this.deps.holdsRole(tenant.htxCode, input.assignee_ref, hypothesis.verification_action.owner_role))) {
       throw new UnprocessableError('ANOMALY_ASSIGNEE_ROLE', ASSIGNEE_ROLE_MESSAGE)
     }
@@ -116,12 +119,16 @@ export class VerifyTaskUseCase {
     return { created, hypothesisId, proposal: { id: row.proposalId, status: row.proposalStatus }, task: row.task ? { id: row.task.id, status: row.task.status } : null }
   }
 
-  private async waitForWinner(htxCode: string, hypothesisId: string): Promise<VerifyTaskResult> {
+  /** With `leftover` (the waiting row already read), no task after the wait answers that row; without it the wait ends in a 409. */
+  private async waitForWinner(htxCode: string, hypothesisId: string, leftover?: VerifyActionRow): Promise<VerifyTaskResult> {
+    let last = leftover
     for (let step = 0; step < WAIT_STEPS; step++) {
       await this.sleep(WAIT_MS)
       const row = await this.deps.actions.find(htxCode, hypothesisId)
       if (row?.task) return this.answer(hypothesisId, row, false)
+      if (row) last = row
     }
+    if (last) return this.answer(hypothesisId, last, false)
     throw new ConflictError('ANOMALY_VERIFY_IN_PROGRESS', 'Đang mở việc kiểm chứng. Vui lòng thử lại sau ít giây.')
   }
 
