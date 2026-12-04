@@ -54,6 +54,7 @@ describe('ChatSessionService', () => {
       recentMessages: jest.fn().mockResolvedValue(prior),
       clearFlowState: jest.fn(),
       eraseForUser: jest.fn(),
+      countHeldMessagesForUser: jest.fn(),
       deleteMessagesOlderThan: jest.fn(),
       closeIdleSession: jest.fn(),
       listUnsummarized: jest.fn(),
@@ -98,6 +99,7 @@ describe('ChatSessionService', () => {
       recentMessages: jest.fn(),
       clearFlowState: jest.fn(),
       eraseForUser: jest.fn(),
+      countHeldMessagesForUser: jest.fn(),
       deleteMessagesOlderThan: jest.fn(),
       closeIdleSession: jest.fn(),
       listUnsummarized: jest.fn().mockResolvedValue([]),
@@ -143,6 +145,7 @@ describe('ChatSessionService', () => {
       recentMessages: jest.fn().mockResolvedValue([]),
       clearFlowState: jest.fn().mockResolvedValue(undefined),
       eraseForUser: jest.fn().mockResolvedValue(0),
+      countHeldMessagesForUser: jest.fn().mockResolvedValue(0),
       deleteMessagesOlderThan: jest.fn().mockResolvedValue(0),
       closeIdleSession: jest.fn().mockResolvedValue(undefined),
       listUnsummarized: jest.fn(),
@@ -195,6 +198,12 @@ describe('ChatSessionService', () => {
       const repo = makeRepo()
       await new ChatSessionService(repo).eraseForUser('telegram', { userId: 'u-1' })
       expect(repo.eraseForUser).toHaveBeenCalledWith('telegram', { userId: 'u-1' })
+    })
+
+    it('heldMessageCount delegates the count of messages kept for a legal hold', async () => {
+      const repo = makeRepo({ countHeldMessagesForUser: jest.fn().mockResolvedValue(3) })
+      await expect(new ChatSessionService(repo).heldMessageCount('zalo', { userId: 'u-1' })).resolves.toBe(3)
+      expect(repo.countHeldMessagesForUser).toHaveBeenCalledWith('zalo', { userId: 'u-1' })
     })
   })
 })
