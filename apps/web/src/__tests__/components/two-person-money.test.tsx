@@ -350,3 +350,18 @@ describe('SettlementPeriodView: a payout sent to the second person', () => {
     expect(screen.queryByText(PENDING)).not.toBeInTheDocument()
   })
 })
+
+describe('round 1: a 409 reads the waiting rows again', () => {
+  test('after REQUEST_ALREADY_OPEN the ticket rows are read again and show the open request', async () => {
+    responses['/api/leaf-tickets/t1/void'] = [() => {
+      mine = [mineItem('p-1', 'ticket.void', { ticket_id: 't1', reason: 'x' })]
+      return refused(409, 'REQUEST_ALREADY_OPEN', 'Đã có một đề nghị huỷ phiếu này đang chờ người khác duyệt.')
+    }]
+    render(<TodayTickets revision={0} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Huỷ phiếu HTX-PC-20261128-001' }))
+    fireEvent.change(screen.getByLabelText('Lý do huỷ'), { target: { value: 'Nhập sai số kg' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ' }))
+    expect(await screen.findByText(PENDING)).toBeInTheDocument()
+    expect(screen.getByLabelText('Lý do huỷ')).toHaveValue('Nhập sai số kg')
+  })
+})
