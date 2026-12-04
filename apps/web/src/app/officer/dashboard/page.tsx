@@ -86,7 +86,6 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
   const urgentCount = unsafe.length + pendingDiseases.length
 
   return <main className={styles.page}>
-    {actionHubOn && <ActionHubPanel />}
     <WeatherHero eyebrow={['Cán bộ kỹ thuật', htx?.name].filter(Boolean).join(' · ')} title={`${greeting}, ${session.user.name || 'Cán bộ KT'}`}
       subtitle={`${date} · ${pendingEntries.length} nhật ký và ${pendingDiseases.length} ca bệnh chờ xử lý`}
       place={htx?.address || htx?.name || ''} cached={null} forecastHref="/officer/bulletin?category=weather"
@@ -96,6 +95,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
         { href: '/officer/journal?create=1', label: 'Tạo nhật ký', icon: <Plus size={16} aria-hidden="true" /> },
       ]} />
 
+      {actionHubOn && <ActionHubPanel />}
     <section className={styles.metrics} data-testid="officer-metric-grid" aria-label="Tổng quan công việc">
       {metrics.map((metric, index) => <Link key={metric.label} href={metric.href} className={styles.metricLink} aria-label={`Xem ${metric.label}`}>
         <MetricCard icon={metric.icon} label={metric.label} value={metric.value} detail={metricDetails[index]} tone={metric.tone} />

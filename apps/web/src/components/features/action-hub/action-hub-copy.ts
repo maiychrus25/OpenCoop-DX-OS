@@ -34,4 +34,7 @@ export function fullPageHref(key: BlockKey, role: string): string | null {
   return null
 }
 
+/** Where the list of the top three is read: a label without a count, since the list holds one to three items. */
+export const TOP_LABEL = 'Danh sách việc ưu tiên'
+
 export const KIND_LABEL: Record<'leading' | 'lagging', string> = { leading: 'Chỉ số dẫn dắt', lagging: 'Chỉ số kết quả' }
