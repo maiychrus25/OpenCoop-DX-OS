@@ -209,11 +209,23 @@ describe('ReadMetricFigureUseCase', () => {
   it('lists one figure per readable active metric, the settlement ones from the newest period, a missing one as missing', async () => {
     const { useCase, calls } = build([stored()])
     const views = await useCase.list(caller())
-    expect(views.map((v) => v.metric_id)).toEqual(['leaf.net_kg', 'leaf.amount_vnd', 'ticket.void_rate', 'payable.closed_unpaid_vnd', 'payable.open_total_vnd', 'settlement.period_total_vnd', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'period_closed_on_time_rate', 'northstar.settlement_line_ok_rate', 'ai.proposal_approval_rate'])
+    expect(views.map((v) => v.metric_id)).toEqual(['leaf.net_kg', 'leaf.amount_vnd', 'ticket.void_rate', 'payable.closed_unpaid_vnd', 'payable.open_total_vnd', 'settlement.period_total_vnd', 'settlement.close_to_paid_hours', 'settlement.line_first_pass_rate', 'period_closed_on_time_rate', 'northstar.settlement_line_ok_rate', 'ai.proposal_approval_rate', 'ai.proposal_approval_rate', 'ai.execution_success_rate', 'ai.cost_per_outcome'])
     expect(views[0].published).toBe(true)
     expect(views[1]).toMatchObject({ value: null, state: 'missing' })
     expect(calls).toContain('latest:settlement.period_total_vnd:null:null')
     expect(views.every((v) => v.lineage === undefined)).toBe(true)
+  })
+
+  // Product change that turns this red: the agent cost, success or approval v2 figure becomes readable by an accountant or an officer.
+  it('lists the Wave 5 agent figures for the manager only: an accountant and an officer do not see them', async () => {
+    const { useCase } = build([stored()])
+    expect((await useCase.list(caller())).map((v) => `${v.metric_id}@${v.version}`)).toEqual(expect.arrayContaining(['ai.proposal_approval_rate@2', 'ai.execution_success_rate@1', 'ai.cost_per_outcome@1']))
+    for (const role of ['accountant', 'officer'] as const) {
+      const ids = (await useCase.list(caller(role))).map((v) => `${v.metric_id}@${v.version}`)
+      expect(ids.filter((id) => id.startsWith('ai.'))).toEqual([])
+    }
+    await expect(useCase.one(caller('accountant'), { metric_id: 'ai.cost_per_outcome', version: 1, scope: 'htx' }, 'accountant')).rejects.toMatchObject({ code: 'METRIC_FORBIDDEN' })
+    await expect(useCase.one(caller('officer'), { metric_id: 'ai.cost_per_outcome', version: 1, scope: 'htx' }, 'officer')).rejects.toMatchObject({ code: 'METRIC_FORBIDDEN' })
   })
 
   it('a lineage carries the definition, the hash, the writer and the chain, the redacted source for an officer', async () => {

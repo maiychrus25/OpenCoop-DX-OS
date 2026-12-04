@@ -12,7 +12,7 @@ export function formatVnDateTime(iso: string): string {
   return `${vn.slice(8, 10)}/${vn.slice(5, 7)}/${vn.slice(0, 4)} ${vn.slice(11, 16)}`
 }
 
-export const UNIT_LABEL: Record<FigureView['unit'], string> = { VND: 'VND', kg: 'kg', ratio: 'tỷ lệ', hours: 'giờ' }
+export const UNIT_LABEL: Record<FigureView['unit'], string> = { VND: 'VND', kg: 'kg', ratio: 'tỷ lệ', hours: 'giờ', USD: 'USD' }
 
 /** Labels for the aggregation codes the catalog holds; a code not listed here is shown as it is. */
 export const AGGREGATION_LABEL: Record<string, string> = { sum: 'Cộng dồn', ratio: 'Tỷ lệ', median_p90: 'Trung vị và phân vị 90' }

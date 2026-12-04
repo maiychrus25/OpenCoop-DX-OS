@@ -139,4 +139,63 @@ export class PrismaMetricSource implements MetricSource {
         AND kind <> ALL(${humanRequestKinds()}::text[])`
     return rows[0] ?? { decided: 0, approved: 0 }
   }
+
+  async agentDecisions(htxProfileId: string, from: Date, to: Date) {
+    const htxCode = await this.htxCode(htxProfileId)
+    if (!htxCode) return { decided: 0, approved: 0 }
+    // `humanDecisions` restricted to the agent origin: an assistant or MCP draft (the user origin) is a person's request, not an AI proposal.
+    const rows = await prisma.$queryRaw<{ decided: number; approved: number }[]>`
+      SELECT count(*)::int AS decided, count(*) FILTER (WHERE status <> 'rejected')::int AS approved
+      FROM platform.agent_proposals
+      WHERE htx_code = ${htxCode} AND decided_at >= ${from} AND decided_at < ${to}
+        AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
+        AND origin = 'agent'
+        AND decision_channel IS DISTINCT FROM 'autopilot'
+        AND kind <> ALL(${humanRequestKinds()}::text[])`
+    return rows[0] ?? { decided: 0, approved: 0 }
+  }
+
+  async agentExecutions(htxProfileId: string, from: Date, to: Date) {
+    const htxCode = await this.htxCode(htxProfileId)
+    if (!htxCode) return { run: 0, ok: 0 }
+    // A proposal enters when it was decided (or, for an expired one, when it expired); only `executed_ok` is a success.
+    const rows = await prisma.$queryRaw<{ run: number; ok: number }[]>`
+      SELECT count(*)::int AS run, count(*) FILTER (WHERE execution_status = 'executed_ok')::int AS ok
+      FROM platform.agent_proposals
+      WHERE htx_code = ${htxCode} AND origin = 'agent'
+        AND execution_status IN ('executed_ok', 'exec_failed', 'stale', 'expired', 'bookkeeping_pending')
+        AND COALESCE(decided_at, expires_at) >= ${from} AND COALESCE(decided_at, expires_at) < ${to}
+        AND kind <> ALL(${humanRequestKinds()}::text[])`
+    return rows[0] ?? { run: 0, ok: 0 }
+  }
+
+  async agentCostAndOutcomes(htxProfileId: string, scope: string, from: Date, to: Date) {
+    const htxCode = await this.htxCode(htxProfileId)
+    if (!htxCode) return { costUsd: '0.0000', unknownCostRuns: 0, achieved: 0 }
+    const agent = scope.startsWith('agent:') ? scope.slice('agent:'.length) : null
+    // Same unknown predicate as the budget guard: a finished run with a paid call and no cost. A running run has no cost yet and is not counted.
+    const runs = await prisma.$queryRaw<{ cost: string; unknown: number }[]>`
+      SELECT coalesce(sum(cost_estimate), 0)::numeric(14,4)::text AS cost,
+             count(*) FILTER (WHERE cost_status = 'unknown' AND cost_estimate IS NULL)::int AS unknown
+      FROM platform.agent_runs
+      WHERE htx_code = ${htxCode} AND status <> 'running' AND finished_at >= ${from} AND finished_at < ${to}
+        AND (${agent}::text IS NULL OR agent = ${agent})`
+    // Windowed by the time of the LATEST verdict of a linked improvement of the same cooperative (after_4w if present, else after_2w: the
+    // expressions of `measuredBetween`), not by the time of the execution: a verdict comes 14 and 28 days after it. EXISTS counts a proposal once.
+    const outcomes = await prisma.$queryRaw<{ achieved: number }[]>`
+      SELECT count(*)::int AS achieved
+      FROM platform.agent_proposals p
+      WHERE p.htx_code = ${htxCode} AND p.origin = 'agent' AND p.outcome_status = 'verified_achieved' AND p.execution_status = 'executed_ok'
+        AND EXISTS (
+          SELECT 1 FROM platform.improvements i
+          WHERE i.htx_code = p.htx_code AND i.proposal_id = p.id
+            AND COALESCE((i.effect->'after_4w'->>'at')::timestamptz, (i.effect->'after_2w'->>'at')::timestamptz) >= ${from}
+            AND COALESCE((i.effect->'after_4w'->>'at')::timestamptz, (i.effect->'after_2w'->>'at')::timestamptz) < ${to})
+        AND (${agent}::text IS NULL OR p.agent = ${agent})`
+    return { costUsd: runs[0]?.cost ?? '0.0000', unknownCostRuns: runs[0]?.unknown ?? 0, achieved: outcomes[0]?.achieved ?? 0 }
+  }
+
+  private async htxCode(htxProfileId: string): Promise<string | null> {
+    return (await prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } }))?.htx_code ?? null
+  }
 }
