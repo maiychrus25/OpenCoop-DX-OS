@@ -40,7 +40,9 @@ const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith
 // The only files outside the registry that may import it: the two manager-only routes and the agent's daily route, all behind the shadow flag. Nothing else, ever.
 const MANAGER_ROUTES = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
 const AGENT_ROUTE = 'app/api/internal/agent/metrics/snapshots/route.ts'
-const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE]
+// The data quality queue routes (WP17-02): they import the flag module only, check it first, and let each role in as the queue rules say.
+const DQ_ROUTES = ['app/api/data-quality/issues/route.ts', 'app/api/data-quality/issues/[id]/acknowledge/route.ts', 'app/api/data-quality/issues/[id]/resolve/route.ts']
+const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE, ...DQ_ROUTES]
 
 /** Where an agent's or a goal's code lives, under `srcRoot` (and the Python agent under `platformAgent`): the files that must not name the on-time rate. */
 function agentFiles(srcRoot: string, platformAgent: string | null): string[] {
@@ -88,6 +90,16 @@ describe('the metric registry stays beside the Dashboard and A10', () => {
     // The cooperative comes from the token alone.
     expect(agent).toContain('findByCode(caller.htxCode)')
     expect(agent).not.toMatch(/body\.(htx|htxCode|htx_code|htx_profile_id)/)
+  })
+
+  it('has the data quality routes check the flag before the session, and take the cooperative from the session alone', () => {
+    for (const route of DQ_ROUTES) {
+      const text = fs.readFileSync(path.join(SRC, route), 'utf8')
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+      expect(text.indexOf('isMetricShadowEnabled()')).toBeLessThan(text.indexOf('requireTenant()'))
+      expect(text).toContain('tenant.htxProfileId')
+      expect(text).not.toMatch(/searchParams\.get\(['"](htx|htx_code|htx_profile_id)|body\.(htx|htxCode|htx_code|htx_profile_id)/)
+    }
   })
 
   // PO decision 2026-12-04, item 8: K = 3 days and a baseline first. The metric must not be a goal or an agent's input yet.
