@@ -28,3 +28,8 @@ export function isDataProvenance(value: unknown): value is DataProvenance {
     (value === 'real' || value === 'synthetic' || value === 'insufficient_evidence')
   )
 }
+
+/** What a stored row says about itself: a demo installation is synthetic whatever the row says; a row with no value is insufficient evidence. */
+export function rowProvenance(demo: boolean, stored: DataProvenance | null | undefined): DataProvenance {
+  return demo ? 'synthetic' : (stored ?? 'insufficient_evidence')
+}
