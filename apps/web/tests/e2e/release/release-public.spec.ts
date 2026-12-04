@@ -29,12 +29,21 @@ const OUTSIDE_HTX = 'certificate_keys must belong to your HTX'
 const NOT_VALID_CERTIFICATE = 'certificate_keys must be files of valid certificates of your HTX'
 const LOT_IDS = { ready: 'rel_lot_ready' }
 
+// app/loading.tsx is a text-free skeleton that wraps every page in Suspense; the page streams in after it, so `goto` can resolve while body text is
+// still empty. Every outcome of /q/<code> and /htx/<code> renders an h1 and the skeleton has none: read only after it is visible.
+async function expectRendered(page: Page, title?: string) {
+  const heading = page.getByRole('heading', { level: 1 }).first()
+  await expect(heading).toBeVisible()
+  if (title) await expect(heading).toHaveText(title)
+}
+
 /** What an anonymous visitor gets for /q/<code>: status, the visible text and the whole HTML. A new context has no session. */
 async function visit(browser: Browser, code: string) {
   const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000' })
   try {
     const page = await context.newPage()
     const res = await page.goto(`/q/${encodeURIComponent(code)}`)
+    await expectRendered(page)
     return { status: res?.status(), text: await page.locator('body').innerText(), html: await page.content() }
   } finally {
     await context.close()
@@ -85,6 +94,7 @@ test('anonymous /htx/<code> lists the exported lot and neither the DRAFT nor the
   try {
     const page = await context.newPage()
     await page.goto(`/htx/${COOPS.TC.code}`)
+    await expectRendered(page, COOPS.TC.name)
     const text = await page.locator('body').innerText()
     const html = await page.content()
     // Fails clearly when release-lots.sql was not loaded: the exported lot would then be missing.
@@ -149,6 +159,7 @@ test('anonymous /htx/<code> after the export lists the newly exported lot and ca
   try {
     const page = await context.newPage()
     await page.goto(`/htx/${COOPS.TC.code}`)
+    await expectRendered(page, COOPS.TC.name)
     const html = await page.content()
     expect(html, 'the exported lots are listed').toContain(LOT.ready)
     for (const value of ['Fake Household Probe', 'P-REL-PROBE-001', 'Fake Buyer Probe', 'Fake Destination Probe', 'REL-PROBE-VALID', KEYS.valid]) {
