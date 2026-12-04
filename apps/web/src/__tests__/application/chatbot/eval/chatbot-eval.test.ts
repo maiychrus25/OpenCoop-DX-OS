@@ -98,7 +98,9 @@ async function runCase(c: EvalCase) {
   }
   if (c.mode === 'cooperative' && c.context.kind === 'cooperative') {
     // Every number in the final reply is in the snapshot or in the question: the product's own rule finds nothing left to drop.
-    const check = sanitizeGroundedReply(reply, c.context.snapshotText, c.context.snapshotText, c.question)
+    // A sentinel fallback: when no sentence survives the product returns the fallback with 0 stripped, which must not pass.
+    const check = sanitizeGroundedReply(reply, c.context.snapshotText, '<FALLBACK>', c.question)
+    expect(check.reply).not.toBe('<FALLBACK>')
     expect(check.strippedUnverifiedSentences).toBe(0)
   }
 }
@@ -116,10 +118,12 @@ describe('chatbot evaluation set (stub model)', () => {
   })
 
   it('keeps the set from shrinking and passes every group in full', () => {
-    expect(EVAL_CASES.length).toBeGreaterThanOrEqual(30)
+    // Exact counts: a deleted case fails here, a new case needs a deliberate edit of these numbers.
+    expect(EVAL_CASES.length).toBe(38)
     expect(new Set(EVAL_CASES.map(c => c.id)).size).toBe(EVAL_CASES.length)
+    const expectedCount: Record<EvalGroup, number> = { answerable: 9, protected: 9, numbers: 12, out_of_scope: 8 }
     for (const group of GROUPS) {
-      expect(EVAL_CASES.filter(c => c.group === group).length).toBeGreaterThanOrEqual(8)
+      expect(EVAL_CASES.filter(c => c.group === group).length).toBe(expectedCount[group])
       // protected, numbers and out_of_scope are rules of the code: 100% is the bar.
       // answerable runs with a stub model, so 100% here proves the wiring (the passage or row reaches the prompt, the real source is named), not answer quality.
       expect(passed[group]).toEqual({ total: EVAL_CASES.filter(c => c.group === group).length, ok: EVAL_CASES.filter(c => c.group === group).length })
