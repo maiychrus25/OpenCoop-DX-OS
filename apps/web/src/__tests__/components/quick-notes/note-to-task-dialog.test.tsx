@@ -67,6 +67,20 @@ function forbidBrowserZone() {
   }
 }
 
+/** Formatters built without a time zone take one far from Vietnam: a browser-zone reading gives another answer here, on any machine. */
+function browserZoneIntl(): () => void {
+  const RealFormat = Intl.DateTimeFormat
+  class BrowserZoneFormat extends RealFormat {
+    constructor(locales?: string | string[], options?: Intl.DateTimeFormatOptions) {
+      super(locales, options?.timeZone ? options : { ...options, timeZone: 'America/Los_Angeles' })
+    }
+  }
+  Intl.DateTimeFormat = BrowserZoneFormat as typeof Intl.DateTimeFormat
+  return () => {
+    Intl.DateTimeFormat = RealFormat
+  }
+}
+
 beforeEach(() => {
   fetchMock.mockReset()
   forbidBrowserZone()
@@ -275,5 +289,63 @@ describe('note to task dialog', () => {
     fireEvent.click(confirmButton(dialog))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('status')).toHaveFocus()
+  })
+  test('a policy block answers with its own Vietnamese reason', async () => {
+    route(() => ({ ok: false, status: 400, json: async () => ({ error: { code: 'POLICY_BLOCKED', message: 'Vai trò này không được tạo việc từ ghi chú.' } }) }))
+    render(<QuickNotesPanel role="officer" />)
+    const { dialog } = await openDialog()
+    fill(dialog, { title: 'Gọi đại lý', priority: 'Phải làm', due: '2026-12-10', doneWhen: 'Có báo giá' })
+    fireEvent.click(confirmButton(dialog))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Vai trò này không được tạo việc từ ghi chú.')
+    expect(within(dialog).getByLabelText('Tên việc')).toHaveValue('Gọi đại lý')
+  })
+
+  test('a database 400 shows the refusal sentence, not its English text', async () => {
+    route(() => ({ ok: false, status: 400, json: async () => ({ error: { code: 'DATABASE_ERROR', message: 'Database Error' } }) }))
+    render(<QuickNotesPanel role="officer" />)
+    const { dialog } = await openDialog()
+    fill(dialog, { title: 'Gọi đại lý', priority: 'Phải làm', due: '2026-12-10', doneWhen: 'Có báo giá' })
+    fireEvent.click(confirmButton(dialog))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Không thực hiện được. Vui lòng thử lại sau.')
+  })
+
+  test('a 400 with neither a message nor a known code shows the refusal sentence', async () => {
+    route(() => ({ ok: false, status: 400, json: async () => ({}) }))
+    render(<QuickNotesPanel role="officer" />)
+    const { dialog } = await openDialog()
+    fill(dialog, { title: 'Gọi đại lý', priority: 'Phải làm', due: '2026-12-10', doneWhen: 'Có báo giá' })
+    fireEvent.click(confirmButton(dialog))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Không thực hiện được. Vui lòng thử lại sau.')
+  })
+
+  test('a 404 after a conversion does not keep the link to the tasks page', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/workspace/notes?')) return Promise.resolve(ok({ data: { notes: [note(), note({ id: 'n2', content: 'Ghi chú thứ hai' })] } }))
+      if (url === TO_TASK && init?.method === 'POST') return Promise.resolve(ok({ data: {} }, 201))
+      if (url === '/api/workspace/notes/n2' && init?.method === 'PATCH') return Promise.resolve(fail(404, 'NOT_FOUND'))
+      throw new Error(`unrouted ${url}`)
+    })
+    render(<QuickNotesPanel role="officer" />)
+    const { dialog } = await openDialog()
+    fill(dialog, { title: 'Gọi đại lý', priority: 'Phải làm', due: '2026-12-10', doneWhen: 'Có báo giá' })
+    fireEvent.click(confirmButton(dialog))
+    expect(await screen.findByRole('link', { name: 'Mở việc của tôi' })).toBeInTheDocument()
+    const second = (await screen.findByText('Ghi chú thứ hai', { selector: 'p' })).closest('article') as HTMLElement
+    fireEvent.change(within(second).getByRole('combobox', { name: 'Đổi trạng thái' }), { target: { value: 'triaged' } })
+    expect(await screen.findByText('Không tìm thấy ghi chú. Danh sách đã được tải lại.')).toBeInTheDocument()
+    expect(within(screen.getByRole('status')).queryByRole('link')).toBeNull()
+  })
+
+  test('the Vietnam day is never read through a browser-zone formatter', async () => {
+    const restore = browserZoneIntl()
+    try {
+      route(() => ok({}))
+      render(<QuickNotesPanel role="officer" />)
+      const { dialog } = await openDialog()
+      fill(dialog, { title: 'Gọi đại lý', priority: 'Phải làm', doneWhen: 'Có báo giá', due: '2026-12-03' })
+      expect(within(dialog).getByText('Hạn làm không được trước hôm nay.')).toBeInTheDocument()
+    } finally {
+      restore()
+    }
   })
 })

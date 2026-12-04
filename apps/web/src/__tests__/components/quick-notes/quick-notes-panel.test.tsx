@@ -79,10 +79,10 @@ describe('QuickNotesPanel: reading the list', () => {
     let page = 0
     api({ 'GET /api/workspace/notes': () => (page++ === 0 ? listOk(full) : listOk([note({ id: 'p2', content: 'Trang hai' })])) })
     render(<QuickNotesPanel role="manager" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }))
+    fireEvent.click(await screen.findByText('Xem thêm'))
     expect(await screen.findByText('Trang hai')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenLastCalledWith('/api/workspace/notes?limit=50&offset=50', undefined)
-    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Xem thêm')).not.toBeInTheDocument()
   })
 
   test('"Xem thêm" asks from the number of notes on screen: after two full pages the offset is 100', async () => {
@@ -90,18 +90,18 @@ describe('QuickNotesPanel: reading the list', () => {
     const pages = [pageOf('a', 50), pageOf('b', 50), pageOf('c', 3)]
     api({ 'GET /api/workspace/notes': () => listOk(pages.shift() ?? []) })
     render(<QuickNotesPanel role="manager" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }))
+    fireEvent.click(await screen.findByText('Xem thêm'))
     expect(await screen.findByText('b 49', { selector: 'p' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Xem thêm' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Xem thêm' }))
+    await waitFor(() => expect(screen.getByText('Xem thêm').closest('button')).toBeEnabled())
+    fireEvent.click(screen.getByText('Xem thêm'))
     expect(await screen.findByText('c 2', { selector: 'p' })).toBeInTheDocument()
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       '/api/workspace/notes?limit=50&offset=0',
       '/api/workspace/notes?limit=50&offset=50',
       '/api/workspace/notes?limit=50&offset=100',
     ])
-    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
-  }, 15000)
+    expect(screen.queryByText('Xem thêm')).not.toBeInTheDocument()
+  })
 
   test('a page that arrives after the filter changed is dropped: no rows, no "Xem thêm" from it', async () => {
     const firstPage = Array.from({ length: 50 }, (_, i) => note({ id: `f${i}`, content: `Mặc định ${i}` }))
@@ -114,14 +114,14 @@ describe('QuickNotesPanel: reading the list', () => {
       throw new Error(`unrouted ${url}`)
     })
     render(<QuickNotesPanel role="manager" />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }))
+    fireEvent.click(await screen.findByText('Xem thêm'))
     fireEvent.change(screen.getByLabelText('Trạng thái'), { target: { value: 'archived' } })
     expect(await screen.findByText('Đã lưu trữ một', { selector: 'p' })).toBeInTheDocument()
     await act(async () => answerLate(listOk(latePage)))
     expect(screen.queryByText('Trang trễ 0', { selector: 'p' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(1)
-  }, 15000)
+    expect(screen.queryByText('Xem thêm')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('article')).toHaveLength(1)
+  })
 
   test('a converted note offers its tasks link, no state change and no archive, but its text can be edited', async () => {
     api({ 'GET /api/workspace/notes': () => listOk([note({ id: 'c1', triageState: 'converted', content: 'Ghi chú đã thành việc' })]) })
@@ -266,6 +266,34 @@ describe('QuickNotesPanel: triage and edit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
     await waitFor(() => expect(calls('PATCH', '/api/workspace/notes/n1')).toHaveLength(1))
     expect(bodyOf(calls('PATCH', '/api/workspace/notes/n1')[0][1])).toEqual({ content: 'Sửa lại', tags: ['vật tư'] })
+  })
+
+  test('the edit counter counts the way the server does: trimmed, so the limit plus trailing whitespace is accepted', async () => {
+    api({
+      'GET /api/workspace/notes': () => listOk([note()]),
+      'PATCH /api/workspace/notes/n1': () => ok({ data: note({ content: 'x' }) }),
+    })
+    render(<QuickNotesPanel role="manager" />)
+    await screen.findByText('Hỏi giá phân bón', { selector: 'p' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }))
+    const area = screen.getByLabelText('Nội dung ghi chú')
+    fireEvent.change(area, { target: { value: 'a'.repeat(1000) + '\n  ' } })
+    const counter = screen.getByText('1000/1000 ký tự')
+    expect(area.getAttribute('aria-describedby')).toBe(counter.id)
+    expect(screen.getByRole('button', { name: 'Lưu' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }))
+    await waitFor(() => expect(calls('PATCH', '/api/workspace/notes/n1')).toHaveLength(1))
+    expect(bodyOf(calls('PATCH', '/api/workspace/notes/n1')[0][1])).toEqual({ content: 'a'.repeat(1000), tags: ['vật tư'] })
+  })
+
+  test('the edit counter refuses the limit plus one character', async () => {
+    api({ 'GET /api/workspace/notes': () => listOk([note()]) })
+    render(<QuickNotesPanel role="manager" />)
+    await screen.findByText('Hỏi giá phân bón', { selector: 'p' })
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa' }))
+    fireEvent.change(screen.getByLabelText('Nội dung ghi chú'), { target: { value: 'a'.repeat(1001) } })
+    expect(screen.getByText('Ghi chú tối đa 1000 ký tự.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled()
   })
 
   test('a refusal shows its Vietnamese sentence on the card; an unknown code gets the fallback', async () => {
