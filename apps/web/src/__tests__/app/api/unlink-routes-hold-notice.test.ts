@@ -6,40 +6,41 @@ import { DELETE as deleteTelegram } from '@/app/api/telegram/link/route'
 import { DELETE as deleteZalo } from '@/app/api/zalo/link/route'
 import { MESSAGES_KEPT_FOR_HOLD_VI } from '@/application/agent/session/held-messages-notice'
 
-const heldMessageCount = jest.fn()
+const telegramUnlink = jest.fn()
+const zaloUnlink = jest.fn()
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn(async () => ({ userId: 'u1', htxCode: 'TC' })) }))
-jest.mock('@/application/telegram/telegram-services', () => ({ telegramLinkService: () => ({ unlink: jest.fn(async () => undefined) }) }))
-jest.mock('@/application/zalo/zalo-services', () => ({ zaloCredentials: jest.fn(), zaloLinkService: () => ({ unlink: jest.fn(async () => true) }) }))
+jest.mock('@/application/telegram/telegram-services', () => ({ telegramLinkService: () => ({ unlink: (...a: unknown[]) => telegramUnlink(...a) }) }))
+jest.mock('@/application/zalo/zalo-services', () => ({ zaloCredentials: jest.fn(), zaloLinkService: () => ({ unlinkWithNotice: (...a: unknown[]) => zaloUnlink(...a) }) }))
 jest.mock('@/application/zalo/inbound-availability', () => ({ zaloInboundAvailable: jest.fn() }))
-jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({
-  PostgresChatSessionRepository: jest.fn(() => ({ countHeldMessagesForUser: (...a: unknown[]) => heldMessageCount(...a) })),
-}))
+
+const call = (handler: typeof deleteTelegram) => handler(new Request('http://x', { method: 'DELETE' }), undefined)
 
 beforeEach(() => jest.clearAllMocks())
 
-describe.each([
-  ['telegram', deleteTelegram, { unlinked: true }],
-  ['zalo', deleteZalo, { unlinked: true }],
-])('DELETE the %s link', (channel, handler, plain) => {
+describe('DELETE the Telegram link', () => {
   it('answers exactly as before when no message was kept', async () => {
-    heldMessageCount.mockResolvedValue(0)
-    expect((await (await handler(new Request('http://x', { method: 'DELETE' }), undefined)).json()).data).toEqual(plain)
-    expect(heldMessageCount).toHaveBeenCalledWith(channel, { userId: 'u1' })
+    telegramUnlink.mockResolvedValue(null)
+    expect((await (await call(deleteTelegram)).json()).data).toEqual({ unlinked: true })
   })
 
-  it('adds the plain Vietnamese notice when messages were kept because of a hold, and still unlinks', async () => {
-    heldMessageCount.mockResolvedValue(4)
-    const res = await handler(new Request('http://x', { method: 'DELETE' }), undefined)
-    expect(res.status).toBe(200)
-    expect((await res.json()).data).toEqual({ ...plain, notice: MESSAGES_KEPT_FOR_HOLD_VI })
+  it('adds the notice the unlink returned (messages kept for a hold, or for now)', async () => {
+    telegramUnlink.mockResolvedValue(MESSAGES_KEPT_FOR_HOLD_VI)
+    expect((await (await call(deleteTelegram)).json()).data).toEqual({ unlinked: true, notice: MESSAGES_KEPT_FOR_HOLD_VI })
+  })
+})
+
+describe('DELETE the Zalo link', () => {
+  it('answers exactly as before when no message was kept', async () => {
+    zaloUnlink.mockResolvedValue({ unlinked: true, notice: null })
+    expect((await (await call(deleteZalo)).json()).data).toEqual({ unlinked: true })
   })
 
-  it('a failing hold lookup never fails the unlink', async () => {
-    heldMessageCount.mockRejectedValue(new Error('db down'))
-    const res = await handler(new Request('http://x', { method: 'DELETE' }), undefined)
-    expect(res.status).toBe(200)
-    expect((await res.json()).data).toEqual(plain)
+  it('adds the notice only as the service gave it, and says unlinked false when nothing was linked', async () => {
+    zaloUnlink.mockResolvedValue({ unlinked: true, notice: MESSAGES_KEPT_FOR_HOLD_VI })
+    expect((await (await call(deleteZalo)).json()).data).toEqual({ unlinked: true, notice: MESSAGES_KEPT_FOR_HOLD_VI })
+    zaloUnlink.mockResolvedValue({ unlinked: false, notice: null })
+    expect((await (await call(deleteZalo)).json()).data).toEqual({ unlinked: false })
   })
 })

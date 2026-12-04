@@ -5,9 +5,6 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { telegramLinkService } from '@/application/telegram/telegram-services'
 import { isTelegramConfigured, telegramBotUsername } from '@/application/telegram/telegram-config'
-import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
-import { keptForHoldNotice } from '@/application/agent/session/held-messages-notice'
-import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -35,8 +32,7 @@ async function postTelegramLink() {
 
 async function deleteTelegramLink() {
   const tenant = await requireTenant()
-  await telegramLinkService().unlink(tenant.userId)
-  const notice = await keptForHoldNotice(new ChatSessionService(new PostgresChatSessionRepository()), 'telegram', { userId: tenant.userId })
+  const notice = await telegramLinkService().unlink(tenant.userId)
   return NextResponse.json({ data: { unlinked: true, ...(notice ? { notice } : {}) } })
 }
 

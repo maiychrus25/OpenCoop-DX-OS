@@ -8,7 +8,7 @@ import {
   type TelegramUpdateInput,
 } from '@/application/telegram/TelegramUpdateHandler'
 import { TELEGRAM_TEXT } from '@/application/telegram/messages'
-import { MESSAGES_KEPT_FOR_HOLD_VI } from '@/application/agent/session/held-messages-notice'
+import { MESSAGES_KEPT_FOR_HOLD_VI, MESSAGES_KEPT_FOR_NOW_VI } from '@/application/agent/session/held-messages-notice'
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { Proposal } from '@/domain/agent/proposal'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
@@ -168,7 +168,7 @@ function build(options: {
   }
   const decide = jest.fn(async () => options.outcome ?? { outcome: 'executed', result: { approved_count: 1 } })
   const notifier = { syncDecision: jest.fn(async () => undefined) }
-  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async () => 0) }
+  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async () => ({ deleted: 0, keptForHold: 0 })) }
   const handler = new TelegramUpdateHandler({
     repo: repo as unknown as TelegramRepository,
     proposals: {
@@ -447,14 +447,14 @@ describe('TelegramUpdateHandler', () => {
     expect(decide).not.toHaveBeenCalled()
   })
 
-  test('/stop adds the legal hold sentence only when messages were kept because of a hold', async () => {
+  test('/stop adds the legal hold sentence when messages were kept, the "kept for now" sentence when the hold could not be read, and nothing otherwise', async () => {
     const { handler, repo, sessions } = build()
     await linkManager(handler, repo)
-    const heldMessageCount = jest.fn(async () => 2)
-    Object.assign(sessions, { heldMessageCount })
-    const stopped = await handler.handle(text('/stop'))
-    expect(stopped.replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_HOLD_VI}`)
-    expect(heldMessageCount).toHaveBeenCalledWith('telegram', { externalUserId: expect.any(String) })
+    sessions.eraseForUser.mockResolvedValueOnce({ deleted: 0, keptForHold: 2 })
+    expect((await handler.handle(text('/stop'))).replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_HOLD_VI}`)
+    await linkManager(handler, repo)
+    sessions.eraseForUser.mockResolvedValueOnce({ deleted: 0, keptForHold: 4, holdCheckFailed: true })
+    expect((await handler.handle(text('/stop'))).replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_NOW_VI}`)
   })
 
   test('/nhom links a group chat only from a group, and a private /nhom is ignored', async () => {

@@ -4,7 +4,9 @@
 import type { Prisma } from '@prisma/client'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { businessMinutesBetween } from '@/domain/care/care-sla'
+import { notHeldSql } from '@/infrastructure/db/governance/held-cooperatives'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
+import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
 
 type Tx = Prisma.TransactionClient
 
@@ -68,6 +70,17 @@ export const ERASED_PROOF_VI = '[Đã xoá theo yêu cầu của khách]'
 export async function redactProofsOfCustomer(tx: Tx, channel: string, externalUserId: string | null, userId: string | null): Promise<void> {
   const present = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass('platform.care_tickets') IS NOT NULL AS ok`
   if (!present[0]?.ok) return
+  if (isDataLifecycleEnabled()) {
+    // The proof of a cooperative under a legal hold is evidence: it is not overwritten (the cooperatives were locked FOR SHARE by the caller's transaction).
+    await tx.$executeRaw`
+    UPDATE platform.care_tickets SET resolution_proof_vi = ${ERASED_PROOF_VI}, updated_at = now()
+    WHERE resolution_proof_vi IS NOT NULL AND resolution_proof_vi <> ${ERASED_PROOF_VI}
+      AND ${notHeldSql('platform.care_tickets.htx_code')}
+      AND session_id IN (SELECT id FROM platform.chat_sessions
+                         WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId}))
+  `
+    return
+  }
   await tx.$executeRaw`
     UPDATE platform.care_tickets SET resolution_proof_vi = ${ERASED_PROOF_VI}, updated_at = now()
     WHERE resolution_proof_vi IS NOT NULL AND resolution_proof_vi <> ${ERASED_PROOF_VI}
