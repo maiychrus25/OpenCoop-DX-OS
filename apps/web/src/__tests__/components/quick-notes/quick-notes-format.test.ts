@@ -3,6 +3,19 @@
 
 import { changedAt, isContentValid, isTagValid, refusalMessage } from '@/components/features/quick-notes/quick-notes-format'
 
+/**
+ * The browser's own zone must never decide a Vietnam answer. Setting the process zone does not work inside this Jest worker,
+ * so instead every local-zone getter throws for the test's duration: code that reads the browser's zone fails on any machine.
+ */
+function forbidBrowserZone() {
+  const names = ['getHours', 'getMinutes', 'getDate', 'getMonth', 'getFullYear', 'getDay', 'getTimezoneOffset', 'toLocaleDateString', 'toLocaleTimeString']
+  for (const name of names) {
+    jest.spyOn(Date.prototype, name as keyof Date).mockImplementation(() => {
+      throw new Error(`browser zone read: ${name}`)
+    })
+  }
+}
+
 const FALLBACK = 'Không thực hiện được. Vui lòng thử lại sau.'
 const response = (body: unknown) => ({ json: async () => body }) as unknown as Response
 
@@ -46,6 +59,9 @@ describe('limits as the contract counts them', () => {
 })
 
 describe('times', () => {
+  beforeEach(() => forbidBrowserZone())
+  afterEach(() => jest.restoreAllMocks())
+
   test('a change is shown in Vietnam time whatever the browser zone is', () => {
     // 17:30 UTC is 00:30 the next day in Vietnam (UTC+7).
     expect(changedAt('2026-12-03T17:30:00Z')).toBe('00:30 04/12/2026')
