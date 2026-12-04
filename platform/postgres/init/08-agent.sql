@@ -660,3 +660,28 @@ BEGIN
     CREATE INDEX IF NOT EXISTS agent_runs_running ON platform.agent_runs (htx_code, started_at) WHERE status = 'running';
   END IF;
 END $$;
+
+-- WP06-02: personal quick notes, one row per note, private to (cooperative, user, role in use). Written only when DXOS_QUICK_NOTES is on.
+-- The same statements as migration 20261204081000_user_quick_notes. Nothing is hard-deleted: the API's DELETE sets triage_state = 'archived'.
+-- linked_task_id is empty until the later note-to-task slice; it has no foreign key, so no task delete can touch a note. Free text (content, tags)
+-- is masked in the audit log (audit.redact_row, 03-audit-triggers.sql).
+CREATE OR REPLACE FUNCTION platform.quick_note_tags_valid(tags text[]) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT cardinality(tags) <= 5 AND coalesce((SELECT bool_and(t IS NOT NULL AND char_length(btrim(t)) BETWEEN 1 AND 32) FROM unnest(tags) AS t), true)
+$fn$;
+CREATE TABLE IF NOT EXISTS platform.user_quick_notes (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code       text        NOT NULL,
+  owner_user_id  text        NOT NULL,
+  owner_role     text        NOT NULL CHECK (owner_role IN ('manager', 'officer', 'accountant')),
+  content        text        NOT NULL CHECK (char_length(btrim(content)) BETWEEN 1 AND 1000),
+  tags           text[]      NOT NULL DEFAULT '{}' CHECK (platform.quick_note_tags_valid(tags)),
+  triage_state   text        NOT NULL DEFAULT 'inbox' CHECK (triage_state IN ('inbox', 'triaged', 'waiting', 'converted', 'archived')),
+  linked_task_id uuid        NULL,
+  data_status    text        NOT NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence')),
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS user_quick_notes_owner ON platform.user_quick_notes (htx_code, owner_user_id, owner_role, updated_at DESC);
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.user_quick_notes
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
