@@ -151,7 +151,7 @@ export default async function ManagerDashboard() {
           {htxName && <span className={styles.fieldSign} aria-hidden="true"><span>{htxName}</span></span>}
         </header>
       )}
-      {actionHubOn && hasProfile && <ActionHubPanel />}
+      {actionHubOn && hasProfile && <ActionHubPanel kpiRow />}
       {hasProfile && board ? (
         <>
           <RainAlert />

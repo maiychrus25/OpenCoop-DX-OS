@@ -59,7 +59,7 @@ export default async function AccountantDashboard() {
   return (
     <div className={kit.page}>
       <PageHeader icon={<Scale size={28} />} title={`Xin chào, ${session.user.name || 'Kế toán'}`} description="Tiền của HTX: búp thu hôm nay, giá, số tiền phải trả xã viên và cảnh báo về tiền." />
-      {actionHubOn && <ActionHubPanel />}
+      {actionHubOn && <ActionHubPanel kpiRow />}
       {board ? (
         <DirectorBoardView board={board} role="accountant" />
       ) : (

@@ -33,7 +33,7 @@ export function CoreDashboard({ role, userName, htxName, cards, hpdiMini, action
         <p className={styles.date}>{date}</p>
       </header>
 
-      {actionHubOn && <ActionHubPanel />}
+      {actionHubOn && <ActionHubPanel kpiRow={false} />}
       {hpdiMini !== undefined && (actionHubOn ? <HpdiVitalityFrame state={hpdiMini} /> : <HpdiMiniCard state={hpdiMini} />)}
       <AppCards cards={cards} />
       {cards.length === 0 && (
