@@ -341,3 +341,19 @@ Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói côn
     - việc và tiền: thêm việc `stays` vào danh sách id của test giao lại thứ nhất, để test đó cũng chứng minh rào "việc của người khác"; test thứ hai đã chứng minh rào này;
     - sổ chỉ số M1: khi hai lượt ghi chạy cùng lúc và nguồn đổi giữa hai lần đọc, số mới hơn của lượt chậm bị bỏ và tính là `existing` cho tới lượt chạy sau (tự lành; chỉ là số chạy bóng). Cách sửa gợi ý: lấy thời điểm đọc của từng chỉ số làm mốc thay thế;
     - sổ chỉ số M3: mục "busy" nên nằm trong `not_stored` thay vì `changed`.
+
+### 5.8. Kết quả cổng của ứng viên thứ hai (10:01)
+
+56. Điều kiện của PO đã đủ trên đúng commit `1309a864`, nên `integrate/wave4` được nâng `a4a2388b → 1309a864` (fast-forward, không force). PR #293–#298 hiện MERGED; mỗi PR có một bình luận bằng chứng.
+    - CI Quality Gate, lần 47250417564, lần chạy 1: 22/22 job xanh. Mini-app Smoke (job 144764951527) in "apps smoke: all checks passed" sau 36 phút. Database Integration (job 144764951517): 37 bộ, 404 test.
+    - Release Acceptance, lần 47251405806, lần chạy 2 (job 144775008435): "all probes passed"; probe trình duyệt 9, 7, 4, 15; probe step-up 6; probe nhãn tài liệu 7, phép đếm kiểm toán 4|4|2.
+    - Lần chạy 1 của Release Acceptance đỏ vì lỗi chập chờn #254 ở bước `kcadm` có từ trước đợt này; hai probe step-up và nhãn tài liệu không chạy trong lần đó. Chỉ job hỏng được chạy lại, trên cùng commit và cùng image. Dữ kiện mới đã ghi lên #254: mật khẩu qua ống dẫn tới nơi một phần (18/48 ký tự, lần trước 7/48) rồi dừng.
+    - Repo UI: PR #4 (tìm kiếm thực thể, trạng thái "Chưa có việc cần xử lý") vào `integrate/wave4-ui` sau khi CI xanh 22/22 trên `b067b150`; commit gộp `b354f65a`.
+57. Những việc **chưa xong**, không đánh dấu hoàn tất:
+    - chưa bật công tắc nào; `DXOS_DOC_LIFECYCLE` và `DXOS_TWO_PERSON_MONEY` vẫn tắt với dữ liệu thật;
+    - **chạy bóng một kỳ quyết toán (WP16-03) chưa bắt đầu**: mã đã vào nhánh tích hợp, nhưng chưa stack nào bật `DXOS_METRIC_SHADOW` với dữ liệu của một kỳ; cần PO chọn stack và nhãn dữ liệu (câu hỏi 53);
+    - chưa có kiểm tra hiển thị cho ba làn UI (390 px và 1280 px, sáng/tối);
+    - kiểm tra dung lượng/loại tệp ở trình duyệt vẫn dừng (câu hỏi 41);
+    - issue #280 còn mở: probe mới chỉ là một trong các điểm của nó, và probe chưa có trên `main`;
+    - giới hạn 45 phút của Mini-app Smoke (job cần 36–42 phút) và lỗi #254 chưa được sửa;
+    - chưa có gì được duyệt để vào `main` hay production.
