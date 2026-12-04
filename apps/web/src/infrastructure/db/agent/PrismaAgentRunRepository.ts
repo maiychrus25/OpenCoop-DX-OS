@@ -7,9 +7,10 @@ import type {
   FinishAgentRunInput,
   FinishRunResult,
   PeriodSpend,
+  RecentSpend,
   StartAgentRunInput,
 } from '@/domain/agent/ports/AgentRunRepository'
-import { RESERVATION_TTL_MINUTES, RUN_RESERVE_USD } from '@/domain/agent/budget'
+import { RESERVATION_TTL_MINUTES, RUN_RESERVE_USD, SPIKE_BASELINE_DAYS } from '@/domain/agent/budget'
 import { EXTERNAL_PROVIDERS } from '@/domain/agent/settings'
 import { ValidationError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -122,6 +123,25 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
         AND started_at < ${end}
     `
     return { spent: rows[0]?.spent ?? 0, reserved: rows[0]?.reserved ?? 0 }
+  }
+
+  async recentSpend(htxCode: string, now: Date): Promise<RecentSpend> {
+    const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    const weekBefore = new Date(now.getTime() - (1 + SPIKE_BASELINE_DAYS) * 24 * 60 * 60 * 1000)
+    // Measured cost only: an unknown-cost run has no cost_estimate and is left out of both sums, never counted as 0.
+    const rows = await prisma.$queryRaw<{ last24h: number; baseline: number }[]>`
+      SELECT
+        COALESCE(SUM(cost_estimate) FILTER (WHERE finished_at > ${dayAgo}), 0)::float8 AS last24h,
+        COALESCE(SUM(cost_estimate) FILTER (WHERE finished_at <= ${dayAgo}), 0)::float8 AS baseline
+      FROM platform.agent_runs
+      WHERE htx_code = ${htxCode}
+        AND status <> 'running'
+        AND cost_estimate IS NOT NULL
+        AND cost_status IS DISTINCT FROM 'unknown'
+        AND finished_at > ${weekBefore}
+        AND finished_at <= ${now}
+    `
+    return { last24h: rows[0]?.last24h ?? 0, baseline: rows[0]?.baseline ?? 0 }
   }
 
   async existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean> {

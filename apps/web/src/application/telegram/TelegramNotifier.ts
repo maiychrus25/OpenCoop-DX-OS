@@ -13,7 +13,7 @@ import type { Proposal } from '@/domain/agent/proposal'
 import type { StopReason } from '@/domain/agent/autopilot'
 import type { ImprovementRepository } from '@/domain/agent/ports/ImprovementRepository'
 import { signCallbackData } from '@/domain/telegram/callback-data'
-import type { OutboxInsert, OutboxRow, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
+import type { OutboxAudit, OutboxInsert, OutboxRow, TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxProfileRepository'
 import { accountantInboxButton, detailButton } from './chat/mini-app'
 import type { ReplyButton } from './TelegramUpdateHandler'
@@ -548,7 +548,23 @@ export class TelegramNotifier {
     const [title, detail] = percent === 100
       ? ['Ngân sách AI đã hết', `${usage}. Agent dùng Ollama đến hết tháng.`]
       : ['Ngân sách AI sắp hết', `${usage}, đã qua 80% ngân sách.`]
-    await this.queueHealth(healthKey, htxCode, title, detail, this.now(), false)
+    // Numbers and codes only: the audit row carries no text of the message.
+    const audit = { op: 'agent.budget.alert', subject: htxCode, details: { htx_code: htxCode, threshold: percent, month, spent, limit }, since: monthStart }
+    await this.queueHealth(healthKey, htxCode, title, detail, this.now(), false, audit)
+  }
+
+  /** The spending-spike warning: once per cooperative and Vietnam day. `last24h` and `dailyMean` are measured USD only. */
+  async queueSpikeAlert(htxCode: string, day: string, last24h: number, dailyMean: number, dayStart: Date): Promise<void> {
+    const healthKey = `budget:${htxCode}:${day}:spike`
+    if (await this.repo.healthRecentlyQueued(healthKey, dayStart)) return
+    const detail = `Trong 24 giờ qua đã dùng ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó.`
+    const audit = {
+      op: 'agent.budget.alert',
+      subject: htxCode,
+      details: { htx_code: htxCode, threshold: 'spike', day, last_24h_usd: last24h, baseline_daily_mean_usd: dailyMean },
+      since: dayStart,
+    }
+    await this.queueHealth(healthKey, htxCode, 'Chi tiêu AI tăng đột biến', detail, this.now(), false, audit)
   }
 
   /** Managers of the cooperative (all cooperatives when htxCode is null), at most once per condition per six hours. */
@@ -558,20 +574,21 @@ export class TelegramNotifier {
     title: string,
     detail: string,
     now: Date,
-    repeatable = true
+    repeatable = true,
+    audit?: OutboxAudit
   ): Promise<void> {
     if (repeatable && (await this.repo.healthRecentlyQueued(healthKey, new Date(now.getTime() - HEALTH_REPEAT_MS)))) return
     const recipients = await this.repo.userLinkRecipients(htxCode, ['manager'])
     if (recipients.length === 0) return
-    await this.repo.enqueue(
-      recipients.map((link) => ({
-        htxCode,
-        chatId: link.chatId,
-        op: 'send' as const,
-        text: healthText(title, detail),
-        purpose: 'health' as const,
-        healthKey,
-      }))
-    )
+    const rows = recipients.map((link) => ({
+      htxCode,
+      chatId: link.chatId,
+      op: 'send' as const,
+      text: healthText(title, detail),
+      purpose: 'health' as const,
+      healthKey,
+    }))
+    // The second argument is passed only when there is an audit event, so every other health call keeps its exact shape.
+    await (audit ? this.repo.enqueue(rows, audit) : this.repo.enqueue(rows))
   }
 }

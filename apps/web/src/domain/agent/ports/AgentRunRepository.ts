@@ -54,6 +54,12 @@ export interface PeriodSpend {
   reserved: number
 }
 
+/** Measured cost of runs finished in the last 24 hours, and in the seven days before them. Unknown-cost runs are in neither. */
+export interface RecentSpend {
+  last24h: number
+  baseline: number
+}
+
 export interface AgentRunRepository {
   start(input: StartAgentRunInput): Promise<{ id: string; correlationId: string }>
   finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<FinishRunResult>
@@ -63,4 +69,6 @@ export interface AgentRunRepository {
   existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean>
   /** What the cooperative's runs started in [start, end) count against the month. */
   spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend>
+  /** Measured cost finished in (now - 24h, now] and in (now - 8d, now - 24h]; a run with an unknown cost counts as neither 0 nor anything. */
+  recentSpend(htxCode: string, now: Date): Promise<RecentSpend>
 }
