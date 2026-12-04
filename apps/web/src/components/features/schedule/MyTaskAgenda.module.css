@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* SPDX-FileCopyrightText: 2026 OpenTea Developers */
 
-.agenda { display: flex; min-width: 0; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--rounded-lg); background: var(--color-surface-card); box-shadow: var(--shadow-card); }
+.agenda { display: flex; min-width: 0; flex-direction: column; gap: 10px; margin-top: var(--spacing-4); padding: 14px; border: 1px solid var(--color-border-default); border-radius: var(--rounded-lg); background: var(--color-surface-card); box-shadow: var(--shadow-card); }
 .heading { margin: 0; font-size: 15px; font-weight: 800; color: var(--color-ink-primary); overflow-wrap: anywhere; }
 
 .state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
