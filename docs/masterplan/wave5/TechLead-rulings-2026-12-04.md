@@ -1,0 +1,92 @@
+<!--
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: 2026 OpenTea Developers
+-->
+# Wave 5 — Phán quyết của Tech Lead và câu hỏi còn mở (2026-12-04)
+
+- **Người ghi:** Tech Lead (làn Claude), theo lời PO trưa 2026-12-04: làm tiếp 15 task Wave 5 sau khi xong Wave 4, không cần chờ PO duyệt từng bước.
+- **Căn cứ:** [PR-breakdown.md](./PR-breakdown.md), [PO-decision-2026-12-04.md](../wave3/PO-decision-2026-12-04.md), [phán quyết Wave 4](../wave4/TechLead-rulings-2026-12-04.md).
+- **Phạm vi:** bốn làn "Claude Dev 1–4" của Wave 5. Mọi PR Core vào `integrate/wave5` (tạo từ `c00f98df`, commit đã qua cổng của Wave 4). Không có gì vào `main`, không triển khai production, không công tắc nào được bật.
+- **Cách đọc:** mục 1 là những điều Tech Lead đã tự quyết vì kế hoạch chưa nói rõ; **PO có thể đảo bất kỳ điều nào**. Mục 2 là câu hỏi cần PO quyết; trong lúc chờ, Tech Lead dùng một giá trị tạm và ghi rõ. Mục 3 là trạng thái. Chỗ nào ghi "chưa" thì chưa xong, không được đọc thành xong.
+
+## 1. Phán quyết đã áp dụng
+
+### 1.0. Chung cho cả bốn làn
+
+1. **Màn hình của Wave 5 nằm trong Core (`apps/web`), không vào `integrate/wave5-ui`.** Điều này **khác** [PR-breakdown.md](./PR-breakdown.md). Lý do: repo UI Workspace đang đứng trên Core 1.46.0 và, theo ADR 0007, chỉ nhận mã Core qua một tag; API của Wave 5 chưa có trong tag nào, nên màn hình đặt ở repo UI sẽ không gọi được gì. Cái giá: khi Core có tag chứa Wave 5, phần đặt vào Workspace phải làm thêm một lượt. Hai việc **không làm được trong wave này** vì lý do đó: đặt HPDI-Mini vào Workspace, và mọi màn hình cần dữ liệu Wave 5 bên repo UI (trừ dải nhãn "chỉ là bản nháp" của trình soạn workflow, không cần API mới).
+2. Mỗi làn chia thành lát nhỏ, mỗi lát một nhánh từ đúng commit gốc (hoặc từ lát trước của chính làn đó), một người làm, một reviewer độc lập, rồi một lượt `ci.yml` trên nhánh để có kết quả Postgres thật trước khi mở PR. Cổng đầy đủ (CI Quality Gate và Release Acceptance trên đúng commit) chạy trên nhánh ứng viên của Wave 5, như Wave 4.
+3. Khung số migration mỗi làn: làn 1 `20261204071000..071900`, làn 2 `072000..072900`, làn 3 `073000..073900`, làn 4 `074000..074900`.
+4. Không lát nào sửa `CHANGELOG.md`; changelog viết một lần khi gộp, để các làn không xung đột.
+
+### 1.1. Làn 1 — độ tin cậy của workflow và Chăm sóc → Phiếu → Việc (WP12-02..04, WP09-01 BE, WP09-02)
+
+5. **Sổ lượt chạy không có công tắc.** Nó sửa hai lỗi đã ghi (sập sau khi nhận việc thì mất sự kiện; gửi lại toàn bộ thông báo sau khi mới gửi được một phần). Điều kiện đi kèm: **không bao giờ chặt hơn hay mất nhiều hơn hiện nay**; mọi test cũ của `WorkflowCoreService` và route workflow phải xanh mà không đổi assertion nào.
+6. **Ngưỡng bỏ cuộc là 12 lần lỗi, không phải 5** như bản kế hoạch: bộ phát outbox hiện nay giao lại tới 12 lần, nên sổ không được bỏ sớm hơn.
+7. **Chỉ lỗi thật mới tính vào ngưỡng.** Reviewer chỉ ra: nếu đếm theo số lần nhận việc thì 11 lần "bỏ qua" hay "hết hạn mức" rồi một lỗi thoáng qua sẽ thành dead letter, trong khi mã cũ vẫn chạy lại. Tech Lead quyết thêm cột `failures`, chỉ tăng khi lỗi; `attempts` vẫn là số lần nhận việc và là số chống ghi đè. Cái giá nếu sai: thừa một cột.
+8. Ngữ nghĩa giao là **ít nhất một lần cho mỗi bước thông báo**; không nơi nào được viết "đúng một lần". Một lượt chạy lâu hơn hạn giữ 300 giây có thể gửi lặp một bước; không bao giờ gửi thiếu.
+9. Sổ chỉ lưu `error_code` (mã hoặc tên lỗi), không lưu thông điệp lỗi. Không thêm cột `correlation_id` vào `core.outbox`; mã tương quan được suy ra (`outbox:<event_id>` hoặc `schedule:<op>:<ngày>`).
+10. Bộ quét chạy lại nằm sau công tắc mới `DXOS_WORKFLOW_RETRY` (mặc định tắt). Khi chạy lại một việc theo lịch của ngày cũ, **không được gửi số liệu hôm nay dưới khoá của hôm qua**: hoặc cửa sổ dữ liệu đi theo ngày được chạy lại, hoặc lượt đó kết thúc là "bỏ qua".
+11. API xem lượt chạy nằm sau `DXOS_WORKFLOW_RUNS`; phiếu chăm sóc sau `DXOS_CARE_TICKETS`; đều mặc định tắt. Tấm phiếu trong màn hội thoại (WP09-03) **không thuộc phần được giao**, không làm.
+
+### 1.2. Làn 2 — chất lượng dữ liệu và hợp đồng sổ chỉ số (WP16-04, WP17-01 phần CSDL, WP17-02, WP17-03)
+
+12. Dùng lại công tắc `DXOS_METRIC_SHADOW`; không thêm công tắc. Mọi thứ của làn này là chạy bóng: **không con số nào người dùng đang thấy được đổi**.
+13. Cửa đọc chỉ trả chỉ số đã phát hành. Huy hiệu chất lượng và trang sự cố nằm ở một trang riêng `/manager/data-quality`; **không gắn huy hiệu lên bảng của giám đốc** trong wave này.
+14. Vai "người giữ dữ liệu" (`data_steward`) hiện là quản lý. Không sửa tay một con số đã lưu; một con số bị đổi ở nguồn chỉ sinh sự cố `DQ-VAL-07` và không ghi đè. Sự cố không tự đóng. Không thêm dòng mô tả vào CSV.
+15. Cổng gói chè đặt ở cả bộ ghi và cửa đọc: HTX **đã biết là không có** `tea-core` thì không có chỉ số chè (`pack_not_enabled`); HTX chưa rõ gói thì đọc như chè, như hiện nay.
+16. Ràng buộc CSDL của bảng cách ly chặt hơn kế hoạch sau review: mục đang mở không mang dấu đã nhận; mục chưa đóng không mang trường xử lý; ghi chú toàn khoảng trắng, tab hay xuống dòng bị từ chối.
+17. Lỗi ghi sự cố không được làm hỏng lượt ghi chỉ số: ghi log rồi đi tiếp.
+
+### 1.3. Làn 3 — an toàn và đo lường AI (WP19-02, WP19-03, WP21-02)
+
+18. Sổ đăng ký agent nằm trong mã (`domain/agent/agent-registry.json`), không phải bảng CSDL.
+19. **Danh sách loại đề xuất được phép luôn bật, không có công tắc**, vì nó chỉ làm chặt thêm. Hệ quả: một dòng sai trong danh sách là hồi quy của tính năng đang chạy; vì vậy danh sách phải được đối chiếu với mã của từng agent và có test tự lấy cặp (agent, loại) từ chính mã agent.
+20. `run_id` bắt buộc chỉ ở route nội bộ tạo đề xuất. Lỗi `AGENT_KIND_NOT_ALLOWED` và `RUN_AGENT_MISMATCH` là 400. Bản nháp của người dùng (`origin: 'user'`) không bị danh sách của agent xét.
+21. Phạm vi truy xuất của mỗi agent được **khai báo và kiểm bằng test**, chưa bị chặn lúc chạy.
+22. Bộ tóm tắt phiên ghi lượt chạy dưới tên `session-summarizer`, vẫn dùng lựa chọn nhà cung cấp và mô hình của trợ lý.
+23. Phiên bản chính sách cũ chỉ chặn chế độ tự chạy, không chặn đề xuất chờ người duyệt. Giữ chỗ ngân sách 0,05 USD trong 60 phút; cửa sổ đo kết quả 14 ngày.
+24. Việc người duyệt tiền và an toàn thực phẩm **không bị đụng tới** ở bất kỳ lát nào.
+
+### 1.4. Làn 4 — HPDI-Mini (WP03-03..05)
+
+25. Không sửa `hpdi-mini.ts`, không viết lại công thức. Không có chế độ FULL, không điểm chính thức, không TOPSIS; ràng buộc CSDL làm cho một dòng như vậy không thể tồn tại.
+26. "360" của bản Mini nghĩa là: các vai nhân sự trả lời cùng ba câu hỏi, **quản lý chọn câu trả lời cuối; không lấy trung bình**. Người trả lời: quản lý, cán bộ, kế toán; không có nông hộ. Không có người duyệt thứ hai.
+27. Kết quả cũ hơn 90 ngày thì **ẩn số** (điểm, mức, radar đều rỗng), trạng thái dữ liệu là "chưa đủ bằng chứng".
+28. Nguồn dữ liệu chỉ được ghi là "thật" khi `DXOS_DEPLOYMENT=production`; ngoài ra là "tổng hợp".
+29. Thẻ HPDI chè cũ chỉ đổi tên khi công tắc `DXOS_HPDI_ASSESSMENT` bật. Test "100/100" của WP03-01 không bị đụng.
+30. Mã xung đột trả ra ngoài là mã của kho lưu: `ASSESSMENT_COLLECTING` (bắt đầu lần hai) và `ASSESSMENT_SUPERSEDED` (thua khi hai người cùng chốt), đều 409. Kho lưu tự đóng băng các câu trả lời từ dòng đã lưu; nơi gọi không truyền bản sao của mình.
+
+## 2. Câu hỏi cần PO quyết (đang dùng giá trị tạm)
+
+| # | Câu hỏi | Giá trị tạm đang dùng |
+|---|---|---|
+| 1 | Lịch làm việc và hạn SLA của phiếu chăm sóc | Thứ Hai–Thứ Bảy, 07:30–17:30; phản hồi đầu 4 giờ làm việc, xử lý xong 16 giờ làm việc |
+| 2 | Hỏi mức hài lòng (CSAT) qua kênh nào, mấy lần | Telegram, thang 1–5, một lần cho mỗi phiếu |
+| 3 | Trục "I" của HPDI có nên lấy thêm tín hiệu từ agent không | Không đổi: công thức đang đóng băng |
+| 4 | Bộ đọc A10 chỉ đếm đề xuất `origin='agent'` (đúng nguyên tắc 2 của PO: việc người yêu cầu không bao giờ tính vào tỷ lệ chấp nhận AI). Đây là **thay đổi con số nhìn thấy được** | Sẽ làm ở lát S7 của làn 3 thành một commit riêng và ghi rõ là thay đổi nhìn thấy; **chưa làm** |
+| 5 | "360" cho HPDI-Mini có đúng ý PO không (phán quyết 26) | Như phán quyết 26 |
+| 6 | Màn hình Wave 5 ở Core thay vì repo UI (phán quyết 1) | Như phán quyết 1 |
+
+## 3. Trạng thái lúc 12:17 ngày 2026-12-04
+
+**Chưa lát nào được gộp vào `integrate/wave5`. Chưa có ứng viên, chưa có cổng. Chưa có màn hình nào.**
+
+| Làn | Lát | Nhánh | Review | Postgres thật |
+|---|---|---|---|---|
+| 1 | BE-1 sổ lượt chạy | `feat/w5-workflow-run-ledger` `c3b76b16` | Duyệt sau một vòng sửa | Xanh ở bản trước `a1483aa6`; bản mới đang chạy |
+| 1 | BE-2 bộ quét chạy lại | `feat/w5-workflow-retry-sweeper` | Đang làm | Chưa |
+| 2 | S1 test hợp đồng sổ chỉ số | `test/w5-metric-registry-contract` `331977fb` | Duyệt sau hai vòng sửa | Đang chạy |
+| 2 | S2 bảng cách ly và miền DQ | `feat/w5-dq-schema-and-domain` `121196fa` (PR #302) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 419 test |
+| 2 | S3 bộ ghi tạo sự cố DQ | `feat/w5-dq-writer-wiring` `0b09e52b` | Đang review | Đang chạy |
+| 3 | S1 sổ đăng ký agent và danh sách được phép | `feat/w5-agent-registry-and-allowlist` `63bfb069` | Đang review | Đang chạy (CI đầy đủ) |
+| 4 | BE-1 lưu trữ HPDI-Mini | `feat/w5-hpdi-mini-core` `a80379c2` | Duyệt sau một vòng sửa | Bản trước đỏ 3 test đúng như reviewer chỉ; bản sửa đang chạy |
+| 4 | BE-2 use case, 5 route, CSV | cùng nhánh | Đang làm | Chưa |
+
+Chưa bắt đầu: làn 1 BE-3 (API xem lượt chạy), QA-4 (15 kịch bản hỗn loạn), màn hình lượt chạy, BE-6 và BE-7 (phiếu chăm sóc); làn 2 S4, S5 và hai màn hình; làn 3 S2–S7; làn 4 ba lát giao diện.
+
+## 4. Lỗ hổng đã biết, chưa xử lý
+
+- **Bảng của giám đốc và sổ chỉ số lệch nhau trên cùng dữ liệu mẫu:** bảng ra 1.845.000 đ phải trả, sổ ra 1.875.000 đ. Test hợp đồng C12 ghim con số của bảng và ghi rõ chỗ lệch; nguyên nhân chưa được điều tra. Đây là đúng loại việc mà nguyên tắc "chạy bóng ít nhất một kỳ rồi PO duyệt đối soát" sinh ra để bắt.
+- **Không test nào phủ bộ lọc phiên bản của bộ ghi chỉ số** (`PrismaMetricObservationRepository.ts:53`): bảng định nghĩa chỉ số không cho xoá, nên không tạo được một định nghĩa v2 thật trong test mà không làm hỏng test khác.
+- Nhánh `publish` trả `ASSESSMENT_SUPERSEDED` của HPDI-Mini chưa có test; đã giao trong lát BE-2.
+- `replayDay` của sổ lượt chạy hiện chỉ đổi khoá, chưa đổi cửa sổ dữ liệu; chưa nơi nào dùng. Đã giao trong lát BE-2 của làn 1 (phán quyết 10).
