@@ -114,7 +114,8 @@ def fetch_settings(gateway: CoreGatewayClient, default_provider: str = OLLAMA) -
 
 def budget_preflight(gateway: CoreGatewayClient) -> Callable[[], bool]:
     """The per-call budget check of one cooperative: reads the settings again for every call and allows only an explicitly open
-    budget. A failed read, a missing budget block, `exhausted` (an unreadable budget is sent as exhausted) all deny; no limit set sends
+    budget. A missing budget block or `exhausted: true` (the web sends an unreadable budget as exhausted) answer False. A failed read raises out of this
+    function: the provider turns any exception of the check into a refusal (`LLMProvider._budget_allows_call`). No limit set sends
     `exhausted: false`, so a cooperative without a limit still may call."""
 
     def allowed() -> bool:

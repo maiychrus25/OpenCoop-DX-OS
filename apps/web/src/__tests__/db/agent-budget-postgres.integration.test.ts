@@ -183,26 +183,28 @@ maybe('agent budget: reservation, repeated finish and unknown cost on real Postg
     }
   })
 
-  // Red when: an unknown-cost run adds to a sum or is not counted in its window, the windows move (24 h; the 7 days before), or the baseline
-  // day count stops being distinct Vietnam days with spending.
-  it('recentSpend sums stored costs, counts unknown-cost runs apart, and counts distinct baseline days', async () => {
-    const at = async (hoursAgo: number, cost: number | null) => {
+  // Red when: an unknown-cost run adds to a sum or is not counted in its window, a window moves, or baselineDays stops being the distinct VIETNAM days.
+  // The four measured baseline runs are laid so that counting runs gives 4, UTC days gives 2 (15th and 16th) and Vietnam days gives 3 (15th, 16th, 17th):
+  // 11-15T10:00Z is Vietnam 15th, 11-15T18:00Z is Vietnam 16th (same UTC day, two Vietnam days), 11-16T05:00Z is Vietnam 16th (same Vietnam day as the
+  // run before, another UTC day), 11-16T23:00Z is Vietnam 17th. Only the value 3 passes. finished_at is set with an UPDATE on the rows this test
+  // created, to fixed instants and with a fixed `now`: the real route only stamps now(), and the test only chooses when those rows finished.
+  it('recentSpend sums stored costs, counts unknown-cost runs apart, and counts distinct Vietnam baseline days', async () => {
+    const NOW_FIXED = new Date('2026-11-20T12:00:00.000Z')
+    const at = async (finishedAt: string, cost: number | null) => {
       const id = await startRun('openai')
       await patch(id, { status: 'ok', provider: 'openai', model: cost === null ? 'mystery-model' : 'gpt-5-mini', external_calls: 1, cost_estimate_usd: cost })
-      await prisma.$executeRawUnsafe(`UPDATE platform.agent_runs SET finished_at = now() - ($2 || ' hours')::interval WHERE id = $1::uuid`, id, String(hoursAgo))
+      await prisma.$executeRawUnsafe(`UPDATE platform.agent_runs SET finished_at = $2::timestamptz WHERE id = $1::uuid`, id, finishedAt)
     }
-    await at(1, 0.5) // last 24 h
-    await at(2, null) // unknown cost: adds nothing to a sum, exactly 1 to the last-24h count
-    await at(30, 1) // baseline
-    await at(31, 1) // baseline, the same day as the run above or the next one: still at most two days with these two
-    await at(24 * 7, 2) // baseline (inside the 8 days)
-    await at(24 * 6 + 5, null) // unknown cost in the baseline: exactly 1 to the baseline count
-    await at(24 * 9, 5) // older than 8 days: in nothing
-    const spend = await repo.recentSpend(HTX, new Date())
-    expect(spend).toMatchObject({ last24h: 0.5, baseline: 4, unknownLast24h: 1, unknownBaseline: 1 })
-    expect(spend.baselineDays).toBeGreaterThanOrEqual(2)
-    expect(spend.baselineDays).toBeLessThanOrEqual(3)
-    expect(await repo.recentSpend(OTHER, new Date())).toEqual({ last24h: 0, baseline: 0, baselineDays: 0, unknownLast24h: 0, unknownBaseline: 0 })
+    await at('2026-11-20T11:00:00Z', 0.5) // last 24 h
+    await at('2026-11-20T10:00:00Z', null) // unknown cost, last 24 h: adds nothing to a sum, exactly 1 to the last-24h count
+    await at('2026-11-15T10:00:00Z', 1) // baseline
+    await at('2026-11-15T18:00:00Z', 1) // baseline
+    await at('2026-11-16T05:00:00Z', 1) // baseline
+    await at('2026-11-16T23:00:00Z', 1) // baseline
+    await at('2026-11-14T10:00:00Z', null) // unknown cost in the baseline: exactly 1 to the baseline count, and no day of its own
+    await at('2026-11-10T00:00:00Z', 5) // older than 8 days: in nothing
+    expect(await repo.recentSpend(HTX, NOW_FIXED)).toEqual({ last24h: 0.5, baseline: 4, baselineDays: 3, unknownLast24h: 1, unknownBaseline: 1 })
+    expect(await repo.recentSpend(OTHER, NOW_FIXED)).toEqual({ last24h: 0, baseline: 0, baselineDays: 0, unknownLast24h: 0, unknownBaseline: 0 })
   })
 
   // Red when: a queued budget alert leaves no audit event, leaves two, or two racing finishes queue the alert twice.
