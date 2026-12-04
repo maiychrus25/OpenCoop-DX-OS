@@ -32,6 +32,8 @@ export interface RagSource {
   internalAllowed: boolean
 }
 
+/** Scan lookups of one measurement run this many at a time (the approval holds the cooperative's row lock). */
+const SCAN_BATCH = 8
 const rowLevel = (row: CatalogRow) => effectiveDocumentLevel({ managed: true, classification: row.classification })
 const isPublished = (row: CatalogRow) => row.state === 'ACTIVE' && row.current !== null
 
@@ -54,9 +56,13 @@ export class DocumentRagService {
    */
   private async differenceFor(from: RagPhase, to: RagPhase, reads: RagMeasureReads, requested: RagDifference | null): Promise<RagDifference> {
     const rows = await reads.catalog()
-    // A version the scanner no longer finds clean is not read, so it does not enter. shortcut: one scan lookup per admitted document, inside the approving transaction.
+    // A version the scanner no longer finds clean is not read, so it does not enter. shortcut: one scan lookup per admitted document, in batches of 8, while the lock is held; add a cache or a bulk verdict read when a cooperative has thousands of published documents.
     const admitted = rows.filter((row) => row.current && inRagScope({ zone: row.zone, level: rowLevel(row), published: isPublished(row), aiAllowed: row.aiAllowed }, { role: 'manager', audience: 'local_model' }))
-    const clean = await Promise.all(admitted.map((row) => isScanClean(this.store, row.current!.storageKey).catch(() => false)))
+    // A lookup that fails is not "not clean": it throws, the approving transaction rolls back and the request stays pending (a 500 from the route), so a storage outage cannot record a difference that leaves documents out.
+    const clean: boolean[] = []
+    for (let from = 0; from < admitted.length; from += SCAN_BATCH) {
+      clean.push(...await Promise.all(admitted.slice(from, from + SCAN_BATCH).map((row) => isScanClean(this.store, row.current!.storageKey))))
+    }
     const inScope = admitted.filter((_, index) => clean[index]).map((row) => ({ id: row.id, level: rowLevel(row) }))
     const difference = ragDifference(from, to, inScope, await reads.countLabelledFlatFiles())
     const levels = new Map(rows.map((row) => [row.id, rowLevel(row)]))

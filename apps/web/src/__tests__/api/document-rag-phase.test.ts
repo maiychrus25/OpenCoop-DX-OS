@@ -119,6 +119,29 @@ describe('changing the phase', () => {
     expect(asked.body!.data.difference.entering).toEqual([{ id: clean.id, level: 'PUBLIC' }])
   })
 
+  test('a store that fails while the approval measures leaves the request pending and the phase unchanged (the failure is not read as "not clean")', async () => {
+    await addDocument({ level: 'PUBLIC' })
+    const asked = await request('B')
+    expect(asked.status).toBe(201)
+    store.scanStatus = async () => { throw new Error('storage outage') }
+    asUser('manager', 'mgr-2')
+    const refused = await approve(asked.body!.data.id)
+    expect(refused.status).toBe(500) // withErrorHandler: an unhandled Error is a 500 INTERNAL_ERROR; nothing is written
+    expect(phases.changes).toHaveLength(0)
+    expect(phases.requests[0].status).toBe('PENDING')
+    expect((await call(phaseRoute.GET)).body!.data.phase).toBe('A')
+  })
+
+  test('the scan lookups of an approval run in small batches, never all at once', async () => {
+    for (let i = 0; i < 20; i++) await addDocument({ level: 'PUBLIC' })
+    let running = 0
+    let most = 0
+    store.scanStatus = async () => { running++; most = Math.max(most, running); await new Promise((resolve) => setTimeout(resolve, 2)); running--; return 'clean' }
+    expect((await request('B')).body!.data.difference.entering).toHaveLength(20)
+    expect(most).toBeGreaterThan(1)
+    expect(most).toBeLessThanOrEqual(8)
+  })
+
   test('only one step: A to C is refused, and so is a request to the phase it already is in', async () => {
     const jump = await request('C')
     expect([jump.status, jump.body!.error!.code]).toEqual([409, 'PHASE_STEP_NOT_ALLOWED'])

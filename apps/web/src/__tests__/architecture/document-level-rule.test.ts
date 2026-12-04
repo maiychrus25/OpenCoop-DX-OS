@@ -95,5 +95,10 @@ describe('the level of a document', () => {
     ])
     const callers = files.filter((file) => /\.(listDocuments|getDocumentContent)\(/.test(code(file))).filter((file) => !MAY_LIST_OR_READ.has(file))
     expect(callers).toEqual([])
+    // The same for the other two ways to pull the bytes of a stored object into a process: the store's `download` (the lifecycle service hashes
+    // what it copies and publishes) and `readPdfText` (the chatbot route hands it to the assistant; pdf-text defines it).
+    const pull = (pattern: RegExp, allowed: string[]) => files.filter((file) => pattern.test(code(file))).filter((file) => !allowed.includes(file))
+    expect(pull(/\.download\(/, ['application/document/document-lifecycle.service.ts'])).toEqual([])
+    expect(pull(/\breadPdfText\(/, ['app/api/chatbot/route.ts', 'infrastructure/storage/pdf-text.ts'])).toEqual([])
   })
 })
