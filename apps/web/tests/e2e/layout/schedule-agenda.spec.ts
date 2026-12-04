@@ -1,0 +1,48 @@
+// Copyright (c) 2026 OpenTea Developers
+// Licensed under the MIT License. See LICENSE file in the project root for full license information.
+
+// Run by hand only: CI does not run this spec. It needs a dev server started with DXOS_QUICK_NOTES=true (the switch is read on the
+// server) and a database for the session and tenant lookup, so it cannot run on a machine without one. Command:
+//   cd apps/web && DXOS_QUICK_NOTES=true npx playwright test tests/e2e/layout/schedule-agenda.spec.ts
+// Layout checks on the manager schedule page (the agenda under the harvest calendar) at 390 x 844 and 1440 x 900, light and dark.
+
+import { test, expect } from '@playwright/test'
+import { mockSessionCookie } from '../helpers/forged-session'
+import { expectNoOverflow } from '../helpers/app-kit'
+
+// Due days are computed from the Vietnam day at run time, so the overdue group and the today group exist on any day the spec runs.
+const vietnamDayOffset = (days: number) => new Date(Date.now() + days * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10)
+
+const tasks = [
+  { id: 't-late', title_vi: 'Gọi lại hộ chè Tuyết Mai có tiêu đề rất dài để kiểm tra việc xuống dòng trên màn hình nhỏ', note_vi: null, due_date: vietnamDayOffset(-2), status: 'open', assignee_ref: 'user:manager-user-id', assignee_name: 'Quản lý', source_kind: 'care.handoff', source_session_id: null, conversation_href: null, created_at: '2026-11-30T00:00:00Z', outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, acceptance_degraded: null, no_acceptor: null, priority: null },
+  { id: 't-today', title_vi: 'Kiểm tra nương chè khu B', note_vi: null, due_date: vietnamDayOffset(0), status: 'in_progress', assignee_ref: 'user:manager-user-id', assignee_name: 'Quản lý', source_kind: 'disease.inspection', source_session_id: null, conversation_href: null, created_at: '2026-12-02T00:00:00Z', outcome_vi: null, needs_acceptance: true, submitted_at: '2026-12-04T10:00:00Z', awaiting_acceptance: true, acceptance_degraded: null, no_acceptor: null, priority: null },
+]
+
+const viewports = [
+  { name: 'mobile', width: 390, height: 844 },
+  { name: 'desktop', width: 1440, height: 900 },
+]
+
+for (const viewport of viewports) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`manager schedule agenda fits at ${viewport.name} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height })
+      await page.emulateMedia({ colorScheme: scheme })
+      await mockSessionCookie(page, 'manager')
+
+      await page.route('**/api/schedule/harvest*', (r) => r.fulfill({ status: 200, json: { data: [] } }))
+      await page.route('**/api/schedule/unscheduled*', (r) => r.fulfill({ status: 200, json: { data: [] } }))
+      await page.route('**/api/staff-tasks*', (r) => r.fulfill({ status: 200, json: { tasks } }))
+      await page.route('**/api/notifications*', (r) => r.fulfill({ status: 200, json: { data: { notifications: [], unreadCount: 0 } } }))
+      await page.route('**/api/notifications/stream*', (r) => r.abort())
+
+      await page.goto('/manager/schedule')
+
+      const heading = page.getByRole('heading', { name: 'Việc của tôi theo ngày' })
+      await expect(heading).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Quá hạn' })).toBeVisible()
+      await expect(page.getByText('Gọi lại hộ chè Tuyết Mai', { exact: false })).toBeVisible()
+      await expectNoOverflow(page)
+    })
+  }
+}
