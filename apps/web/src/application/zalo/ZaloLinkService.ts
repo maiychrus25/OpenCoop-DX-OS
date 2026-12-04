@@ -3,6 +3,7 @@
 
 import { hashLinkCode, LINK_CODE_TTL_MS, newLinkCode } from '@/domain/telegram/link-code'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { keptNotice } from '@/application/agent/session/held-messages-notice'
 import { logger } from '@/lib/logger'
 import type { ZaloInboundRepository } from '@/domain/zalo/ports/ZaloInboundRepository'
 
@@ -35,8 +36,16 @@ export class ZaloLinkService {
   }
 
   async unlink(userId: string): Promise<boolean> {
-    const removed = (await this.repo.unlinkUser(userId, this.now())) > 0
-    await this.sessions?.eraseForUser('zalo', { userId }).catch((err) => logger.error('Zalo: could not erase the chat messages of an unlinked member', { err }))
-    return removed
+    return (await this.unlinkWithNotice(userId)).unlinked
+  }
+
+  /** Same, and the sentence for the person when messages were kept (legal hold). Nothing is announced when nothing was unlinked. */
+  async unlinkWithNotice(userId: string): Promise<{ unlinked: boolean; notice: string | null }> {
+    const unlinked = (await this.repo.unlinkUser(userId, this.now())) > 0
+    const erased = await this.sessions?.eraseForUser('zalo', { userId }).catch((err) => {
+      logger.error('Zalo: could not erase the chat messages of an unlinked member', { err })
+      return null
+    })
+    return { unlinked, notice: unlinked ? keptNotice(erased) : null }
   }
 }

@@ -95,7 +95,8 @@ maybeChatSessions('chat sessions on a real Postgres', () => {
     expect(await service.purgeExpired('OTHER', new Date())).toBe(0)
 
     // Unlink: the raw messages of the user are erased, the summary and the closed session stay.
-    expect(await service.eraseForUser('telegram', { externalUserId: 't-200' })).toBe(1)
+    // The switch is off here: one message left in the second session (the first one's was purged above), nothing kept for a hold.
+    expect(await service.eraseForUser('telegram', { externalUserId: 't-200' })).toEqual({ deleted: 1, keptForHold: 0 })
     const left = await prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM platform.chat_messages WHERE htx_code = ${htxCode} AND session_id IN (${first.sessionId}::uuid, ${next.sessionId}::uuid)`
     expect(Number(left[0].n)).toBe(0)

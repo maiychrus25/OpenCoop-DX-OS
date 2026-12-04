@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import { DeleteJournalEntryUseCase } from '@/application/journal/DeleteJournalEntryUseCase'
+import { deleteHoldFor } from '@/infrastructure/db/governance/held-cooperatives'
 import { PrismaJournalRepository } from '@/infrastructure/db/journal/PrismaJournalRepository'
 import type { ChatAction } from '../types'
 import { entryLabel, ownEntryChoices, scopedEntry } from './journal-entries'
@@ -28,7 +29,7 @@ export const journalDeleteAction: ChatAction<JournalDeletePayload> = {
   },
   async execute(payload, user) {
     await scopedEntry(user, payload.entry_id)
-    await new DeleteJournalEntryUseCase(new PrismaJournalRepository()).execute(payload.entry_id, 'FARMER', user.householdId ?? undefined)
+    await new DeleteJournalEntryUseCase(new PrismaJournalRepository(), deleteHoldFor(user.tenant.htxProfileId)).execute(payload.entry_id, 'FARMER', user.householdId ?? undefined)
     return 'Đã rút lại nhật ký.'
   },
 }
