@@ -21,7 +21,7 @@ FLAG_NAMES = {
     "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION", "DXOS_DOC_LIFECYCLE", "DXOS_HPDI_ASSESSMENT", "DXOS_MONEY_STEP_UP",
     "DXOS_TWO_PERSON_MONEY", "DXOS_EMERGENCY_SELF_APPROVAL", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND",
     "DXOS_DEMO_SELF_APPROVAL", "DXOS_STAFF_TASK_HANDOVER", "DXOS_WORKFLOW_RETRY", "DXOS_WORKFLOW_RUNS", "DXOS_CARE_TICKETS",
-    "DXOS_QUICK_NOTES",
+    "DXOS_QUICK_NOTES", "DXOS_DX_JOURNEY",
 }
 CANARY = "canary-secret-value-9f3a"
 BASE = ("--environment", "ci-release-acceptance", "--version", "1.46.0", "--commit", "a" * 40)
@@ -183,7 +183,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
         ("web", "DXOS_TWO_PERSON_MONEY"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND"),
         ("web", "DXOS_DEMO_REALM"), ("web", "DXOS_DEMO_SELF_APPROVAL"), ("web", "DXOS_STAFF_TASK_HANDOVER"), ("web", "DXOS_WORKFLOW_RETRY"), ("web", "DXOS_WORKFLOW_RUNS"),
-        ("web", "DXOS_CARE_TICKETS"), ("web", "DXOS_QUICK_NOTES"),
+        ("web", "DXOS_CARE_TICKETS"), ("web", "DXOS_QUICK_NOTES"), ("web", "DXOS_DX_JOURNEY"),
         ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
     }
     # the container says "true" where the compose config says "1": the container wins
