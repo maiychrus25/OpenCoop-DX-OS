@@ -94,7 +94,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     await expect(repo.putResponse(htx, id, response('u9'))).resolves.toBe('closed')
     await expect(repo.publish(htx, id, rowVersion + 1, snapshot())).resolves.toBe('closed')
     await expect(repo.publish(await newHtx(), id, rowVersion, snapshot())).resolves.toBe('not_found')
-    expect(await attempt('UPDATE core.assessments SET created_by = $1 WHERE id = $2', 'x', id)).toMatch(/never changes|restrict/i)
+    expect(await attempt('UPDATE core.assessments SET created_by = $1 WHERE id = $2', 'x', id)).toMatch(/a published assessment never changes/)
     expect(await attempt('DELETE FROM core.assessments WHERE id = $1', id)).toMatch(/append-only/)
     expect(await attempt('TRUNCATE core.assessments CASCADE')).toMatch(/append-only/)
   })
@@ -158,7 +158,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
       `INSERT INTO core.assessments (htx_profile_id, mode, method_id, status, created_by, published_at) VALUES ($1, 'mini', 'hpdi-mini@1.0.0', 'published', 'u1', now()) RETURNING id`, htx)
     expect(await attempt(
       `INSERT INTO core.assessment_snapshots (htx_profile_id, assessment_id, mode, mini_method_id, formula_method_id, p_tenths, d_tenths, i_tenths, h_tenths, level, answers, responses, respondent_count, input_hash, data_status, assessed_at, published_by, supersedes_id)
-       VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', 200, 100, 100, 600, 2, '{}', '{}', 0, '${'c'.repeat(64)}', 'synthetic', now(), 'u', $3)`, htx, raw[0].id, s1.id)).toMatch(/supersedes_id_key|unique/i)
+       VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', 200, 100, 100, 600, 2, '{}', '{}', 0, '${'c'.repeat(64)}', 'synthetic', now(), 'u', $3)`, htx, raw[0].id, s1.id)).toMatch(/23505[\s\S]*\(supersedes_id\)/)
   })
 
   it('snapshot FK refuses another cooperative\'s assessment id (composite FK)', async () => {
