@@ -91,9 +91,9 @@ export function TodayTickets({ revision, twoPersonMoney = false }: Props) {
       const body = await res.json().catch(() => ({}))
       const proposalId = pendingProposalId(res.status, body)
       if (proposalId) {
-        restoreSeq.current++
         setPending(p => ({ ...p, [voiding.id]: proposalId }))
         setVoiding(null)
+        void restore()
         return
       }
       // A 2xx that is neither "sent" nor "done" is not shown as done: the list and the waiting rows are read again.
@@ -128,7 +128,6 @@ export function TodayTickets({ revision, twoPersonMoney = false }: Props) {
   }
 
   async function withdraw(ticketId: string, proposalId: string) {
-    restoreSeq.current++
     setWithdrawing(ticketId)
     setRowError('')
     const result = await withdrawRequest(proposalId)

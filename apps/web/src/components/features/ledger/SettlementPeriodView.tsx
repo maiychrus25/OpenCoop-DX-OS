@@ -207,7 +207,6 @@ export function SettlementPeriodView({ periodId, canClose, basePath, twoPersonMo
   async function withdrawPayout(lineId: string) {
     const proposalId = pendingLines[lineId]
     if (!proposalId) return
-    restoreSeq.current++
     setWithdrawingLine(lineId)
     setPayMessage('')
     const result = await withdrawRequest(proposalId)
@@ -235,10 +234,10 @@ export function SettlementPeriodView({ periodId, canClose, basePath, twoPersonMo
       if (proposalId) {
         // Two-person mode: nothing is paid yet, the row waits for the second person.
         discardDraft(payoutKey)
-        restoreSeq.current++
         setPendingLines(p => ({ ...p, [lineId]: proposalId }))
         setPayMessage('')
         setPaying(null)
+        void restore()
         return
       }
       // A 2xx that is neither "sent" nor "done" is not shown as done: the period and the waiting lines are read again.

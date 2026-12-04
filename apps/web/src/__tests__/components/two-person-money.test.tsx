@@ -77,7 +77,20 @@ beforeEach(() => {
     if (method === 'POST') {
       posts.push({ url, body })
       const next = responses[url]?.shift()
-      if (next) return next() as any
+      if (next) {
+        const answer = await (next() as any)
+        // The fake server keeps what the real one keeps: a 202 opens a request, a successful withdraw closes it.
+        if (answer.status === 202) {
+          const { proposal_id: id } = await answer.json()
+          const voided = url.match(/^\/api\/leaf-tickets\/([^/]+)\/void$/)
+          const paid = url.match(/^\/api\/settlements\/p1\/lines\/([^/]+)\/payout$/)
+          if (id && voided) mine = [...mine, mineItem(id, 'ticket.void', { ticket_id: voided[1], reason: body?.reason })]
+          if (id && paid) mine = [...mine, mineItem(id, 'settlement.payout', { period_id: 'p1', line_id: paid[1], method: body?.method })]
+        }
+        const withdrawn = url.match(/^\/api\/agent\/proposals\/([^/]+)\/withdraw$/)
+        if (withdrawn && (answer.ok || answer.status === 409)) mine = mine.filter((m) => m.item.id !== withdrawn[1])
+        return answer
+      }
     }
     return { ok: false, status: 404, json: async () => ({}) }
   }) as unknown as typeof fetch
@@ -513,5 +526,76 @@ describe('round 2: a restore read that lands late cannot undo a newer answer', (
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.queryByText(PENDING)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ghi đã trả Nguyễn Văn A' })).toBeInTheDocument()
+  })
+})
+
+describe('round 3: a 202 re-reads the waiting rows; a failed withdraw keeps them', () => {
+  test('TodayTickets: a mount read still in flight cannot hide a row that was already waiting after the reload', async () => {
+    tickets = [ticket, ticket2]
+    mine = [mineItem('p-1', 'ticket.void', { ticket_id: 't1', reason: 'x' }), mineItem('p-2', 'ticket.void', { ticket_id: 't2', reason: 'Nhập sai số kg' })]
+    responses['/api/leaf-tickets/t2/void'] = [() => pending202('p-2')]
+    let release: () => void = () => undefined
+    mineQueue.push({ hold: new Promise<void>((r) => (release = r)), list: [mineItem('p-1', 'ticket.void', { ticket_id: 't1', reason: 'x' })] })
+    render(<TodayTickets revision={0} twoPersonMoney />)
+    await screen.findByRole('button', { name: 'Huỷ phiếu HTX-PC-20261128-002' })
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ phiếu HTX-PC-20261128-002' }))
+    fireEvent.change(screen.getByLabelText('Lý do huỷ'), { target: { value: 'Nhập sai số kg' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ' }))
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu huỷ phiếu HTX-PC-20261128-002' })).toBeInTheDocument()
+    release()
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu huỷ phiếu HTX-PC-20261128-001' })).toBeInTheDocument()
+  })
+
+  test('TodayTickets: a failed withdraw does not drop a read in flight, which still brings a row the screen does not know', async () => {
+    const ticket3 = { ...ticket, id: 't3', ticket_no: 'HTX-PC-20261128-003' }
+    tickets = [ticket, ticket2, ticket3]
+    mine = [mineItem('p-1', 'ticket.void', { ticket_id: 't1', reason: 'x' })]
+    responses['/api/leaf-tickets/t2/void'] = [() => pending202('p-2')]
+    responses['/api/agent/proposals/p-1/withdraw'] = [() => refused(404, 'NOT_FOUND', 'Không tìm thấy đề nghị.')]
+    render(<TodayTickets revision={0} twoPersonMoney />)
+    await screen.findByRole('button', { name: 'Rút yêu cầu huỷ phiếu HTX-PC-20261128-001' })
+    let release: () => void = () => undefined
+    mineQueue.push({ hold: new Promise<void>((r) => (release = r)), list: [mineItem('p-1', 'ticket.void', { ticket_id: 't1', reason: 'x' }), mineItem('p-2', 'ticket.void', { ticket_id: 't2', reason: 'x' }), mineItem('p-3', 'ticket.void', { ticket_id: 't3', reason: 'x' })] })
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ phiếu HTX-PC-20261128-002' }))
+    fireEvent.change(screen.getByLabelText('Lý do huỷ'), { target: { value: 'Nhập sai số kg' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ' }))
+    expect(await screen.findByText(PENDING)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Rút yêu cầu huỷ phiếu HTX-PC-20261128-001' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy đề nghị.')
+    release()
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu huỷ phiếu HTX-PC-20261128-003' })).toBeInTheDocument()
+  })
+})
+
+describe('round 3: settlement lines, a 202 re-reads the waiting lines; a failed withdraw keeps them', () => {
+  test('SettlementPeriodView: a mount read still in flight cannot hide a line that was already waiting after the reload', async () => {
+    mine = [mineItem('p-2', 'settlement.payout', { period_id: 'p1', line_id: 'l1', method: 'TRANSFER' }), mineItem('p-3', 'settlement.payout', { period_id: 'p1', line_id: 'l2', method: 'TRANSFER' })]
+    responses['/api/settlements/p1/lines/l2/payout'] = [() => pending202('p-3')]
+    let release: () => void = () => undefined
+    mineQueue.push({ hold: new Promise<void>((r) => (release = r)), list: [mineItem('p-2', 'settlement.payout', { period_id: 'p1', line_id: 'l1', method: 'TRANSFER' })] })
+    render(<SettlementPeriodView periodId="p1" canClose={false} basePath="/accountant" twoPersonMoney />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Ghi đã trả Trần Thị B' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi đã trả' }))
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu chi trả Trần Thị B' })).toBeInTheDocument()
+    release()
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu chi trả Nguyễn Văn A' })).toBeInTheDocument()
+  })
+
+  test('SettlementPeriodView: a failed withdraw does not drop a read in flight, which still brings a line the screen does not know', async () => {
+    lines = [line('l1', 'Nguyễn Văn A', '1000000'), line('l2', 'Trần Thị B', '500000'), line('l3', 'Lê Văn C', '300000')]
+    mine = [mineItem('p-2', 'settlement.payout', { period_id: 'p1', line_id: 'l1', method: 'TRANSFER' })]
+    responses['/api/settlements/p1/lines/l2/payout'] = [() => pending202('p-3')]
+    responses['/api/agent/proposals/p-2/withdraw'] = [() => refused(404, 'NOT_FOUND', 'Không tìm thấy đề nghị.')]
+    render(<SettlementPeriodView periodId="p1" canClose={false} basePath="/accountant" twoPersonMoney />)
+    await screen.findByRole('button', { name: 'Rút yêu cầu chi trả Nguyễn Văn A' })
+    let release: () => void = () => undefined
+    mineQueue.push({ hold: new Promise<void>((r) => (release = r)), list: [mineItem('p-2', 'settlement.payout', { period_id: 'p1', line_id: 'l1', method: 'TRANSFER' }), mineItem('p-3', 'settlement.payout', { period_id: 'p1', line_id: 'l2', method: 'TRANSFER' }), mineItem('p-4', 'settlement.payout', { period_id: 'p1', line_id: 'l3', method: 'TRANSFER' })] })
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi đã trả Trần Thị B' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi đã trả' }))
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu chi trả Trần Thị B' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Rút yêu cầu chi trả Nguyễn Văn A' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy đề nghị.')
+    release()
+    expect(await screen.findByRole('button', { name: 'Rút yêu cầu chi trả Lê Văn C' })).toBeInTheDocument()
   })
 })
