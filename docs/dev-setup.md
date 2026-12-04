@@ -68,6 +68,10 @@ docker exec -it opentea-n8n n8n import:workflow --input=/tmp/system-error-alert.
 
 Cờ chỉ có tác dụng khi `DXOS_DEPLOYMENT` đúng là `dev` hoặc `demo`; thiếu, rỗng hoặc bất kỳ giá trị nào khác (kể cả `production`) đều là tắt (fail closed). Lý do: một stack thiếu dấu hiệu không được mở dữ liệu mẫu. `docker/docker-compose.yml` đặt `dev` cho `web` (lệnh `make web-up`, `make platform-up`); `docker/docker-compose.release.yml` đặt `production` như một giá trị cứng, thắng `env_file`, nên `.env.local` không gỡ được; `make demo-up` (thứ tự `docker-compose.yml`, `docker-compose.release.yml`, `docker-compose.demo.yml`) đặt `demo` và `DXOS_WORKSPACE_DEMO=1`. Chỉ bật trên máy trình diễn cô lập, không có dữ liệu thật: một stack có dữ liệu thật được khởi động từ tệp dev hoặc demo sẽ hiện dải.
 
+### Công tắc `DXOS_WORKSPACE_ENTITY_SEARCH`
+
+`DXOS_WORKSPACE_ENTITY_SEARCH` (trong `docker/.env.local`, mẫu ở `docker/.env.local.example`) mặc định trống, tức tắt. Đặt `1` hoặc `true` để Spotlight của Workspace tìm thành viên, thửa đất và lô cho quản lý và cán bộ (qua `/api/search`, có phân quyền riêng). Khi tắt, Spotlight như trước: không gọi `/api/search`, không có mục thành viên và lô. Cờ đọc ở phía server (`isWorkspaceEntitySearchEnabled()` trong `lib/workspace-demo.ts`) và được truyền xuống shell; cũng như cờ trình diễn, đổi giá trị chỉ cần tạo lại container `web`. Hợp tác xã không có gói `tea-core` không có mục nào để tìm, nên Spotlight không gửi yêu cầu.
+
 ### Việc còn lại đã biết
 
 Ảnh cửa hàng của `custom-books` (`miniapps/custom-books/store/*.png`) vẫn chụp một mẫu sổ đã gỡ ở GĐ0. Cần chụp lại bằng `apps/web/tests/tools/store-screenshots.spec.ts` khi có stack đang chạy.
