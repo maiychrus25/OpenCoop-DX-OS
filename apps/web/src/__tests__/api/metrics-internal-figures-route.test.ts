@@ -30,7 +30,7 @@ describe('GET /api/internal/agent/metrics/figures', () => {
   })
   afterAll(() => { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before })
 
-  it.each(['unset', '0', 'false', ''])('answers 404 with the switch %p, before the gateway check and before anything is read', async (value) => {
+  it.each(['unset', '0', 'false', ''])('404 with the flag off for everyone, before the gateway check and before anything is read (switch %p)', async (value) => {
     if (value === 'unset') delete process.env.DXOS_METRIC_SHADOW
     else process.env.DXOS_METRIC_SHADOW = value
     expect((await get()).status).toBe(404)
@@ -55,10 +55,23 @@ describe('GET /api/internal/agent/metrics/figures', () => {
     expect((ReadMetricFigureUseCase as unknown as jest.Mock).mock.calls[0][1]).toBeInstanceOf(PrismaDataQualityIssueRepository)
   })
 
-  it('takes the cooperative from the token, never from the query: another key is a 400 and nothing is read', async () => {
+  it('the cooperative comes from the session/token, never from the query', async () => {
     for (const q of ['?metric=ai.proposal_approval_rate&version=1&htx_code=OTHER', '?metric=ai.proposal_approval_rate&version=1&htx_profile_id=htx-x']) expect((await get(q)).status).toBe(400)
     expect(findByCode).not.toHaveBeenCalled()
     expect(one).not.toHaveBeenCalled()
+    await get()
+    expect(findByCode).toHaveBeenCalledWith('ST')
+  })
+
+  it('400 on an unknown query key', async () => {
+    expect((await get('?metric=ai.proposal_approval_rate&version=1&unknown=1')).status).toBe(400)
+    expect(one).not.toHaveBeenCalled()
+  })
+
+  it('both doors call ReadMetricFigureUseCase', async () => {
+    await get()
+    expect(ReadMetricFigureUseCase).toHaveBeenCalledTimes(1)
+    expect(one).toHaveBeenCalledTimes(1)
   })
 
   it('needs a metric and an integer version', async () => {

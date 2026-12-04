@@ -794,10 +794,11 @@ maybe('metric registry on a real Postgres', () => {
       const code = `RD-${tag}-${run}`
       const period = await prisma.settlementPeriod.create({ data: { htx_profile_id: htx.id, code, date_from: at('2026-11-01T00:00:00Z'), date_to: at('2026-11-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-11-11T03:00:00Z') } })
       const line = await prisma.memberSettlement.create({ data: { period_id: period.id, household_id: hh.id, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(100000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(100000), debt_out_vnd: BigInt(0), paid_at: null } })
-      const ticket = (n: string, net: string) => prisma.freshLeafTicket.create({ data: { htx_profile_id: htx.id, ticket_no: `${n}-${tag}-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: at('2026-11-05T03:00:00Z'), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(Number(net) * 10000), status: 'VALID', created_by_id: 'u1' } })
-      return { htx: htx.id, code: htx.htx_code, period: code, line: line.id, ticket }
+      // Weighed inside the day the writer runs over (2026-11-10 in Vietnam: [11-09 17:00Z, 11-10 17:00Z)), or the figure would read 0.
+      const ticket = (n: string, net: string) => prisma.freshLeafTicket.create({ data: { htx_profile_id: htx.id, ticket_no: `${n}-${tag}-${run}`, household_id: hh.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: at('2026-11-10T03:00:00Z'), gross_kg: net, deduction_pct: '0', net_kg: net, price_vnd_per_kg: 10000, amount_vnd: BigInt(Number(net) * 10000), status: 'VALID', created_by_id: 'u1' } })
+      return { htx: htx.id, hh: hh.id, code: htx.htx_code, period: code, line: line.id, ticket }
     }
-    const write = async (htx: string, now: Date) => {
+    const write = async (htx: string, now: Date, day = DAY_ONLY) => {
       const { RecordMetricObservationsUseCase } = require('@/application/metrics/RecordMetricObservationsUseCase')
       const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
       const { PrismaMetricObservationRepository } = require('@/infrastructure/db/metrics/PrismaMetricObservationRepository')
@@ -806,7 +807,7 @@ maybe('metric registry on a real Postgres', () => {
       const useCase = new RecordMetricObservationsUseCase(reader, source, new PrismaMetricObservationRepository(), () => now, new PrismaDataQualityIssueRepository())
       const before = process.env.DXOS_METRIC_SHADOW
       process.env.DXOS_METRIC_SHADOW = '1'
-      try { return await useCase.execute(caller(htx), DAY_ONLY, 'synthetic', 'manager:r1') as import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult }
+      try { return await useCase.execute(caller(htx), day, 'synthetic', 'manager:r1') as import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult }
       finally { if (before === undefined) delete process.env.DXOS_METRIC_SHADOW; else process.env.DXOS_METRIC_SHADOW = before }
     }
     const doors = (now: Date = RUN_AT) => {
@@ -850,7 +851,7 @@ maybe('metric registry on a real Postgres', () => {
       expect({ ...al, published_by: null }).toEqual({ ...ml, published_by: null })
     })
 
-    it('replay: the source changes after the first run, the badge still reads the first snapshot, flagged by the open item of that window only; a settlement figure shows the superseding row with a chain of 2', async () => {
+    it('replay: the writer run twice, the source changed, then the badge still reads the first snapshot\'s value and source_hash; a settlement figure shows the superseding row with a chain of 2', async () => {
       const x = await coop('P', 7)
       await x.ticket('p1', '30.0')
       await write(x.htx, RUN_AT)
@@ -873,6 +874,39 @@ maybe('metric registry on a real Postgres', () => {
       expect(paid.lineage!.chain).toHaveLength(2)
       expect(paid.lineage!.chain[0].id).toBe(paid.observation_id)
     })
+    it('the list takes the newest period, not the one re-read last: an older period superseded later does not win', async () => {
+      const x = await coop('O', 8)
+      const oldCode = `RD-OLD-${run}`
+      const oldPeriod = await prisma.settlementPeriod.create({ data: { htx_profile_id: x.htx, code: oldCode, date_from: at('2026-10-01T00:00:00Z'), date_to: at('2026-10-10T00:00:00Z'), status: 'CLOSED', created_by_id: 'u1', closed_at: at('2026-10-11T03:00:00Z') } })
+      const oldLine = await prisma.memberSettlement.create({ data: { period_id: oldPeriod.id, household_id: x.hh, leaf_net_kg: '1.0', leaf_amount_vnd: BigInt(50000), advances_vnd: BigInt(0), debt_in_vnd: BigInt(0), payable_vnd: BigInt(50000), debt_out_vnd: BigInt(0), paid_at: null } })
+      const OLD_DAY = { from: '2026-10-10', to: '2026-10-10' }
+      await write(x.htx, new Date('2026-10-12T05:00:00Z'), OLD_DAY)
+      await write(x.htx, RUN_AT)
+      // The old period's line is paid late: its figures get a superseding row stamped with this much later read time.
+      await prisma.memberSettlement.update({ where: { id: oldLine.id }, data: { paid_at: at('2026-10-12T03:00:00Z') } })
+      const late = await write(x.htx, new Date('2026-11-14T05:00:00Z'), OLD_DAY)
+      expect(late.superseded.map((n) => n.metric_id)).toContain('settlement.period_total_vnd')
+      const total = (await doors(new Date('2026-11-14T06:00:00Z')).list(caller(x.htx))).find((f) => f.metric_id === 'settlement.period_total_vnd')!
+      expect(total.scope).toBe(`period:${x.period}`)
+      // The older period still reads as itself, with its chain of two.
+      const old = await doors(new Date('2026-11-14T06:00:00Z')).one(caller(x.htx), { metric_id: 'settlement.period_total_vnd', version: 1, scope: `period:${oldCode}` }, 'manager')
+      expect(old.lineage!.chain).toHaveLength(2)
+    })
+
+    it('a source failure that stored no row flags the figure of its cooperative only, found by the prefix of its record id', async () => {
+      const { PrismaDataQualityIssueRepository } = require('@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository')
+      const { metricRecordId } = require('@/domain/metrics/quality')
+      const x = await coop('F', 9)
+      const y = await coop('G', 10)
+      const issues = new PrismaDataQualityIssueRepository()
+      const day = [new Date('2026-11-09T17:00:00Z'), new Date('2026-11-10T17:00:00Z')]
+      await issues.file({ htx_profile_id: x.htx, rule_id: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner_role: 'manager', source_table: 'core.metric_observations', source_record_id: metricRecordId('leaf.net_kg', 1, 'htx', day[0], day[1]), data_status: 'synthetic', detail: null })
+      const seen = await doors().one(caller(x.htx), HTX_SCOPE('leaf.net_kg'), 'manager')
+      expect(seen).toMatchObject({ published: false, state: 'missing' })
+      expect(seen.badge).toMatchObject({ level: 'bad', open_issues: [{ rule_id: 'DQ-VAL-06' }] })
+      expect((await doors().one(caller(y.htx), HTX_SCOPE('leaf.net_kg'), 'manager')).badge.open_issues).toEqual([])
+    })
+
   })
 
   describe('reading never writes', () => {
