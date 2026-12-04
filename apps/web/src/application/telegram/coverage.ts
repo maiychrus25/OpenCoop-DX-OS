@@ -217,6 +217,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/staff-tasks/[id]/submit',
     'POST /api/staff-tasks/[id]/accept',
     'POST /api/staff-tasks/[id]/reject',
+    'GET /api/staff-tasks/orphans',
+    'POST /api/staff-tasks/reassign-bulk',
     'GET /api/step-owners',
     'PUT /api/step-owners/[stepCode]',
   ],
