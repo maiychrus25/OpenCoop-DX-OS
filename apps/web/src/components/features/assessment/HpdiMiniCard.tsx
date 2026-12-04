@@ -17,7 +17,7 @@ const EXPECTED_ROLES = 3
 
 const dateVi = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(iso))
 
-/** The HPDI-Mini card: a self-assessment region of its own, separate from the tea H-P-D-I card. Read-only; its buttons have no dialog yet. */
+/** The HPDI-Mini card: a self-assessment region of its own, separate from the tea H-P-D-I card. Its action buttons come from HpdiMiniActions. */
 export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
   // The title comes from the view's labelVi; the constant is the fallback for the error and not-assessed states and for an empty label.
   const title = state?.latest?.labelVi || HPDI_MINI_SELF_ASSESSMENT_LABEL_VI

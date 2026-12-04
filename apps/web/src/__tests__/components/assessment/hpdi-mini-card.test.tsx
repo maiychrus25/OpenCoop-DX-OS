@@ -66,6 +66,8 @@ describe('HpdiMiniCard', () => {
     expect(screen.getByText('Chưa đánh giá')).toBeInTheDocument()
     const start = screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })
     expect(start).toBeEnabled()
+    // The start button is live now, so no "coming later" tooltip is left on it.
+    expect(start).not.toHaveAttribute('title')
     expect(container.querySelector('svg')).toBeNull()
     expect(container.textContent).not.toMatch(/Mức \d/)
     expect(screen.getByText(LOCKED)).toBeInTheDocument()
@@ -103,6 +105,17 @@ describe('HpdiMiniCard', () => {
     expect(container.querySelector('svg')).toBeNull()
     expect(container).not.toHaveTextContent('H: 60')
     expect(container.textContent).not.toMatch(/Mức \d/)
+    expect(screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })).toBeEnabled()
+  })
+
+  it('a fresh result has no start button, even when the state allows a start', () => {
+    render(<HpdiMiniCard state={state({ canStart: true, latest: fresh })} />)
+    expect(screen.queryByRole('button', { name: 'Bắt đầu tự đánh giá' })).toBeNull()
+  })
+
+  it('a stale result has the start button', () => {
+    const stale = { ...fresh, freshness: 'stale' as const, dataStatus: 'insufficient_evidence' as const, scores: null, level: null, radar: null }
+    render(<HpdiMiniCard state={state({ canStart: true, latest: stale })} />)
     expect(screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })).toBeEnabled()
   })
 
