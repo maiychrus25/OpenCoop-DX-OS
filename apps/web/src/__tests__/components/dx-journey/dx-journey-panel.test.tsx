@@ -19,6 +19,7 @@ const WARNING_VI = 'Tự đánh giá nhanh — không phải DTI/HPDI thực ch�
 const FORBIDDEN = [/DTI/, /quốc gia/i, /chính thức/i, /vitality/i]
 const GATE_REASONS = ['BASELINE_NOT_REAL', 'AFTER_NOT_REAL', 'P_EVIDENCE_NOT_VERIFIED', 'D_EVIDENCE_NOT_VERIFIED']
 const TIME = '2026-12-01T03:00:00.000Z'
+const SECTION_NAME = 'Vòng hiện tại và các bước'
 
 const gate = (o: Partial<JourneyOverview['gate']> = {}): JourneyOverview['gate'] => ({
   expansionAllowed: false,
@@ -63,14 +64,32 @@ const ASSIGNEES = { assignees: [{ ref: 'user:u-2', name: 'Bình', role: 'officer
 
 let current: JourneyOverview
 const respond = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body })
+const pendingForever = () => new Promise<never>(() => undefined)
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // A queued answer that a test did not use must not leak into the next test.
+  fetchMock.mockReset()
+  fetchJsonMock.mockReset()
   current = overview()
   fetchJsonMock.mockImplementation(async (url: string) => (url === '/api/dx-journey' ? { data: current } : ASSIGNEES))
 })
 
-const pendingForever = () => new Promise<never>(() => undefined)
+/** The only text allowed to hold a forbidden word is the API's warning, and only that exact string. */
+function expectNoForbiddenWords() {
+  const text = (document.body.textContent ?? '').split(WARNING_VI).join('')
+  for (const word of FORBIDDEN) expect(text).not.toMatch(word)
+}
+
+const fillPain = (sponsor = 'u-2') => {
+  fireEvent.change(screen.getByLabelText('Điểm nghẽn'), { target: { value: 'Sai' } })
+  fireEvent.change(screen.getByLabelText('Chỉ số đo'), { target: { value: 'Tỷ lệ' } })
+  fireEvent.change(screen.getByLabelText('Đơn vị'), { target: { value: '%' } })
+  fireEvent.change(screen.getByLabelText('Thời gian đo (ngày)'), { target: { value: '30' } })
+  fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ' } })
+  fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng' } })
+  fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: sponsor } })
+}
 
 describe('read view states', () => {
   test('loading, then an error with a retry that loads again', async () => {
@@ -104,9 +123,9 @@ describe('read view states', () => {
     render(<DxJourneyPanel canRecord={false} />)
     const steps = await screen.findByRole('list', { name: 'Các bước hành trình' })
     expect(within(steps).getByText('Đánh giá').closest('li')).toHaveTextContent('Đã ghi')
-    const current_ = within(steps).getByText('Điểm nghẽn').closest('li')
-    expect(current_).toHaveTextContent('Bước vừa ghi')
-    expect(current_).toHaveAttribute('aria-current', 'step')
+    const currentStep = within(steps).getByText('Điểm nghẽn').closest('li')
+    expect(currentStep).toHaveTextContent('Bước vừa ghi')
+    expect(currentStep).toHaveAttribute('aria-current', 'step')
     expect(within(steps).getByText('Rà soát').closest('li')).toHaveTextContent('Chưa ghi')
   })
 
@@ -168,42 +187,100 @@ describe('read view states', () => {
     expect(screen.getByText('Chỉ hiện 1 bước gần nhất của các vòng trước.')).toBeInTheDocument()
   })
 
-  test('each data status is worded, and a null baseline is never shown as 0', async () => {
+  test('each data status is worded; a null baseline reads as the status alone, never as 0', async () => {
     current = overview({
       cycleNo: 1, stage: 'pain',
-      records: [
-        assessmentRecord({ dataStatus: 'synthetic' }),
-        painRecord({ dataStatus: 'insufficient_evidence', baselineValue: null }),
-      ],
+      records: [assessmentRecord({ dataStatus: 'synthetic' }), painRecord({ dataStatus: 'insufficient_evidence', baselineValue: null })],
     })
     render(<DxJourneyPanel canRecord={false} />)
     expect(await screen.findByText('Dữ liệu mẫu')).toBeInTheDocument()
-    expect(screen.getAllByText('Chưa đủ dữ liệu').length).toBeGreaterThan(0)
-    expect(screen.queryByText(/^0 %/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/^0$/)).not.toBeInTheDocument()
+    expect(screen.getByText('Chỉ số: Tỷ lệ sai lệch. Số ban đầu: Chưa đủ dữ liệu')).toBeInTheDocument()
+    expect(screen.queryByText(/Chưa đủ dữ liệu \(Chưa đủ/)).not.toBeInTheDocument()
+    const text = document.body.textContent ?? ''
+    expect(text).not.toMatch(/0 %/)
+    expect(text).not.toMatch(/Số ban đầu: 0\b/)
   })
 
-  test('the assessment record shows the fixed label and warning, and the forbidden words never appear', async () => {
-    const states: JourneyOverview[] = [
-      overview(),
-      overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()], blockers: ['ASSESSMENT_REQUIRED'] }),
-      overview({ cycleNo: 1, stage: 'pain', records: [assessmentRecord(), painRecord({ baselineValue: 3, dataStatus: 'real' })], current: { owner: 'u-1', ownerName: 'An', backup: null, backupName: null, sponsor: 'u-2', sponsorName: 'Bình', goal: { key: 'harvest', labelVi: 'Thu hoạch đúng hạn' }, metric: { nameVi: 'Tỷ lệ', unit: '%', windowDays: 30, sourceVi: 'Sổ cân', baselineValue: 3, baselineStatus: 'real' }, nextAction: null } }),
-      overview({ cycleNo: 1, stage: 'review', records: [assessmentRecord(), reviewRecord()] }),
-      overview({ cycleNo: 1, stage: 'quick_win', reviewDue: true, records: [assessmentRecord()], earlier: { records: [assessmentRecord({ cycleNo: 0 })], more: false } }),
-    ]
-    for (const state of states) {
-      current = state
-      const { unmount } = render(<DxJourneyPanel canRecord />)
-      await screen.findByRole('heading', { name: 'Hành trình chuyển đổi số' })
-      await waitFor(() => expect(screen.queryByText('Đang tải hành trình...')).not.toBeInTheDocument())
-      const text = (document.body.textContent ?? '').split(WARNING_VI).join('')
-      for (const word of FORBIDDEN) expect(text).not.toMatch(word)
-      unmount()
-    }
+  test('a measured baseline reads with its unit and its status once; "Số thật" is the real wording', async () => {
+    current = overview({
+      cycleNo: 1, stage: 'pain',
+      records: [painRecord({ baselineValue: 0, dataStatus: 'real', metricUnit: '%' })],
+    })
+    render(<DxJourneyPanel canRecord={false} />)
+    expect(await screen.findByText('Chỉ số: Tỷ lệ sai lệch. Số ban đầu: 0 % (Số thật)')).toBeInTheDocument()
+    expect(screen.getByText('Số thật', { selector: 'span' })).toBeInTheDocument()
+  })
+
+  test('the assessment record shows the fixed label and warning exactly as the API gives them', async () => {
     current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
     render(<DxJourneyPanel canRecord={false} />)
     expect(await screen.findByText('Mức HPDI-Mini (tự đánh giá)')).toBeInTheDocument()
     expect(screen.getByText(WARNING_VI)).toBeInTheDocument()
+  })
+})
+
+describe('forbidden words in every state', () => {
+  const pain = (o: Record<string, unknown> = {}) => painRecord({ baselineValue: 3, dataStatus: 'real', ...o })
+
+  test.each([
+    ['manager, empty', () => overview(), true],
+    ['manager, assessment with its warning', () => overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] }), true],
+    ['manager, pain with the metric and the goal', () => overview({
+      cycleNo: 1, stage: 'pain', records: [assessmentRecord(), pain()],
+      current: { owner: 'u-1', ownerName: 'An', backup: null, backupName: null, sponsor: 'u-2', sponsorName: 'Bình', goal: { key: 'harvest', labelVi: 'Thu hoạch đúng hạn' }, metric: { nameVi: 'Tỷ lệ', unit: '%', windowDays: 30, sourceVi: 'Sổ cân', baselineValue: 3, baselineStatus: 'real' }, nextAction: null },
+    }), true],
+    ['manager, review stage', () => overview({ cycleNo: 1, stage: 'review', records: [assessmentRecord(), reviewRecord({ afterValue: 5 })] }), true],
+    ['manager, quick win with review due', () => overview({ cycleNo: 1, stage: 'quick_win', reviewDue: true, records: [assessmentRecord()] }), true],
+    ['officer, with records and earlier cycles opened', () => overview({
+      cycleNo: 2, stage: 'assessment', records: [assessmentRecord({ cycleNo: 2 })],
+      earlier: { records: [pain({ cycleNo: 1 }), reviewRecord({ cycleNo: 1, afterValue: 5 })], more: true },
+    }), false],
+    ['accountant, closed gate with reasons', () => overview({ cycleNo: 1, stage: 'pain', records: [pain()] }), false],
+  ])('%s has no forbidden word', async (_name, build, manager) => {
+    current = build()
+    const { unmount } = render(<DxJourneyPanel canRecord={manager} />)
+    await screen.findByRole('region', { name: SECTION_NAME })
+    const toggle = screen.queryByRole('button', { name: /Xem các vòng trước/ })
+    if (toggle) fireEvent.click(toggle)
+    expect(await screen.findByRole('region', { name: 'Cổng mở rộng' })).toBeInTheDocument()
+    expectNoForbiddenWords()
+    unmount()
+  })
+
+  test('the load-error state has no forbidden word', async () => {
+    fetchJsonMock.mockRejectedValueOnce(new Error('x'))
+    render(<DxJourneyPanel canRecord />)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expectNoForbiddenWords()
+  })
+
+  test.each([
+    ['ASSESSMENT_REQUIRED', 422],
+    ['JOURNEY_CONFLICT', 409],
+    ['JOURNEY_STAGE_NOT_ALLOWED', 422],
+    ['MEASURE_INCONSISTENT', 422],
+    ['VALIDATION_ERROR', 400],
+    ['SOMETHING_ELSE', 500],
+  ])('the refusal %s has no forbidden word', async (code, status) => {
+    current = overview()
+    render(<DxJourneyPanel canRecord />)
+    fetchMock.mockResolvedValueOnce(respond(status, { error: { code, message: 'x' } }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ghi bước tự đánh giá' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0))
+    expectNoForbiddenWords()
+  })
+
+  test('the growth gate refusal has no forbidden word', async () => {
+    current = overview({ cycleNo: 1, stage: 'quick_win', reviewDue: true, records: [assessmentRecord()] })
+    render(<DxJourneyPanel canRecord />)
+    const form = await screen.findByRole('form', { name: 'Rà soát việc thắng nhanh' })
+    fireEvent.click(within(form).getByLabelText('Mở rộng (cần đủ bằng chứng)'))
+    fireEvent.change(within(form).getByLabelText('Ghi chú quyết định'), { target: { value: 'Muốn mở rộng' } })
+    fetchMock.mockResolvedValueOnce(respond(422, { error: { code: 'GROWTH_GATE_CLOSED', message: 'x', reasons: ['P_EVIDENCE_NOT_VERIFIED'], remedy: 'strengthen_process' } }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Ghi rà soát' }))
+    await within(form).findByRole('alert')
+    expectNoForbiddenWords()
   })
 })
 
@@ -262,8 +339,7 @@ describe('recording by role', () => {
     fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ cân' } })
     fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng nếu vẫn sai' } })
     fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: 'u-2' } })
-    const baseline = screen.getByLabelText(/Giá trị ban đầu/)
-    expect(baseline).toBeDisabled()
+    expect(screen.getByLabelText(/Giá trị ban đầu/)).toBeDisabled()
     fetchMock.mockResolvedValueOnce(respond(201, { data: painRecord() }))
     fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -277,38 +353,26 @@ describe('recording by role', () => {
     current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
     render(<DxJourneyPanel canRecord />)
     await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
-    fireEvent.change(screen.getByLabelText('Điểm nghẽn'), { target: { value: 'Sai' } })
-    fireEvent.change(screen.getByLabelText('Chỉ số đo'), { target: { value: 'Tỷ lệ' } })
-    fireEvent.change(screen.getByLabelText('Đơn vị'), { target: { value: '%' } })
-    fireEvent.change(screen.getByLabelText('Thời gian đo (ngày)'), { target: { value: '30' } })
-    fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ' } })
+    fillPain()
     fireEvent.change(screen.getByLabelText('Loại số liệu'), { target: { value: 'real' } })
     fireEvent.change(screen.getByLabelText(/Giá trị ban đầu/), { target: { value: '12.5' } })
-    fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng' } })
-    fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: 'u-2' } })
     fetchMock.mockResolvedValueOnce(respond(201, { data: painRecord() }))
     fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ dataStatus: 'real', baselineValue: 12.5 })
   })
 
-  test('a 201 reads the journey again and returns the focus to its heading', async () => {
+  test('a 201 reads the journey again and returns the focus to the section heading', async () => {
     current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
     render(<DxJourneyPanel canRecord />)
     await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
-    fireEvent.change(screen.getByLabelText('Điểm nghẽn'), { target: { value: 'Sai' } })
-    fireEvent.change(screen.getByLabelText('Chỉ số đo'), { target: { value: 'Tỷ lệ' } })
-    fireEvent.change(screen.getByLabelText('Đơn vị'), { target: { value: '%' } })
-    fireEvent.change(screen.getByLabelText('Thời gian đo (ngày)'), { target: { value: '30' } })
-    fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ' } })
-    fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng' } })
-    fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: 'u-2' } })
+    fillPain()
     current = overview({ cycleNo: 1, stage: 'pain', records: [assessmentRecord(), painRecord()] })
     fetchMock.mockResolvedValueOnce(respond(201, { data: painRecord() }))
     const before = fetchJsonMock.mock.calls.filter(([url]) => url === '/api/dx-journey').length
     fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
     await waitFor(() => expect(fetchJsonMock.mock.calls.filter(([url]) => url === '/api/dx-journey').length).toBeGreaterThan(before))
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Hành trình chuyển đổi số' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('heading', { name: SECTION_NAME })).toHaveFocus())
     expect(await screen.findByText(/chưa ghi được ở màn hình này/)).toBeInTheDocument()
   })
 
@@ -316,13 +380,7 @@ describe('recording by role', () => {
     current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
     render(<DxJourneyPanel canRecord />)
     await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
-    fireEvent.change(screen.getByLabelText('Điểm nghẽn'), { target: { value: 'Sai' } })
-    fireEvent.change(screen.getByLabelText('Chỉ số đo'), { target: { value: 'Tỷ lệ' } })
-    fireEvent.change(screen.getByLabelText('Đơn vị'), { target: { value: '%' } })
-    fireEvent.change(screen.getByLabelText('Thời gian đo (ngày)'), { target: { value: '30' } })
-    fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ' } })
-    fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng' } })
-    fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: 'u-2' } })
+    fillPain()
     fetchMock.mockResolvedValueOnce(respond(422, { error: { code: 'JOURNEY_STAGE_NOT_ALLOWED', message: 'x' } }))
     const before = fetchJsonMock.mock.calls.filter(([url]) => url === '/api/dx-journey').length
     fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
@@ -334,17 +392,11 @@ describe('recording by role', () => {
     current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
     render(<DxJourneyPanel canRecord />)
     await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
-    fireEvent.change(screen.getByLabelText('Điểm nghẽn'), { target: { value: 'Sai lệch' } })
-    fireEvent.change(screen.getByLabelText('Chỉ số đo'), { target: { value: 'Tỷ lệ' } })
-    fireEvent.change(screen.getByLabelText('Đơn vị'), { target: { value: '%' } })
-    fireEvent.change(screen.getByLabelText('Thời gian đo (ngày)'), { target: { value: '30' } })
-    fireEvent.change(screen.getByLabelText('Nguồn số liệu'), { target: { value: 'Sổ' } })
-    fireEvent.change(screen.getByLabelText('Điều kiện dừng'), { target: { value: 'Dừng' } })
-    fireEvent.change(screen.getByLabelText('Người bảo trợ'), { target: { value: 'u-2' } })
+    fillPain()
     fetchMock.mockResolvedValueOnce(respond(422, { error: { code: 'SPONSOR_NOT_ELIGIBLE', message: 'x' } }))
     fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Người bảo trợ phải là trưởng HTX')
-    expect(screen.getByLabelText('Điểm nghẽn')).toHaveValue('Sai lệch')
+    expect(screen.getByLabelText('Điểm nghẽn')).toHaveValue('Sai')
   })
 
   test('a review refused by the growth gate shows the reasons and the remedy inside the form', async () => {
@@ -384,5 +436,129 @@ describe('recording by role', () => {
     render(<DxJourneyPanel canRecord />)
     expect(await screen.findByText(/Bước Việc thắng nhanh chưa ghi được ở màn hình này/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Ghi/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('refusals that move the journey on', () => {
+  test('a 409 conflict is shown even when the re-read shows another stage and the form unmounts', async () => {
+    current = overview()
+    render(<DxJourneyPanel canRecord />)
+    fetchMock.mockImplementationOnce(async () => {
+      current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
+      return respond(409, { error: { code: 'JOURNEY_CONFLICT', message: 'x' } })
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ghi bước tự đánh giá' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Có người vừa ghi cùng lúc')
+    expect(await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ghi bước tự đánh giá' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Có người vừa ghi cùng lúc')
+  })
+
+  test('a 422 stage refusal is shown when the re-read moves the journey on', async () => {
+    current = overview()
+    render(<DxJourneyPanel canRecord />)
+    fetchMock.mockImplementationOnce(async () => {
+      current = overview({ cycleNo: 1, stage: 'pain', records: [assessmentRecord()] })
+      return respond(422, { error: { code: 'JOURNEY_STAGE_NOT_ALLOWED', message: 'x' } })
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ghi bước tự đánh giá' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bước này chưa đến lúc')
+  })
+})
+
+describe('form refusals and double submit', () => {
+  test('MEASURE_INCONSISTENT and VALIDATION_ERROR are plain sentences and the values stay', async () => {
+    current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
+    render(<DxJourneyPanel canRecord />)
+    await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
+    fillPain()
+    fetchMock.mockResolvedValueOnce(respond(422, { error: { code: 'MEASURE_INCONSISTENT', message: 'x' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Số liệu chưa khớp')
+    fetchMock.mockResolvedValueOnce(respond(400, { error: { code: 'VALIDATION_ERROR', message: 'Validation Error' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Thông tin chưa đúng quy định'))
+    expect(screen.getByLabelText('Điểm nghẽn')).toHaveValue('Sai')
+  })
+
+  test('two fast submits of the assessment send one request', async () => {
+    current = overview()
+    render(<DxJourneyPanel canRecord />)
+    const button = await screen.findByRole('button', { name: 'Ghi bước tự đánh giá' })
+    let finish: (v: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    finish(respond(201, { data: assessmentRecord() }))
+  })
+
+  test('two fast submits of the pain form send one request', async () => {
+    current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
+    render(<DxJourneyPanel canRecord />)
+    const button = await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
+    fillPain()
+    let finish: (v: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    finish(respond(201, { data: painRecord() }))
+  })
+
+  test('two fast submits of the review form send one request', async () => {
+    current = overview({ cycleNo: 1, stage: 'quick_win', reviewDue: true, records: [assessmentRecord()] })
+    render(<DxJourneyPanel canRecord />)
+    const form = await screen.findByRole('form', { name: 'Rà soát việc thắng nhanh' })
+    fireEvent.click(within(form).getByLabelText('Dừng'))
+    fireEvent.change(within(form).getByLabelText('Ghi chú quyết định'), { target: { value: 'Dừng lại' } })
+    const button = within(form).getByRole('button', { name: 'Ghi rà soát' })
+    let finish: (v: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    finish(respond(201, { data: reviewRecord({ decision: 'stop' }) }))
+  })
+})
+
+describe('copy and accessibility', () => {
+  test('the section is named by its heading, and the earlier toggle names its region only while open', async () => {
+    current = overview({ cycleNo: 2, stage: 'assessment', records: [assessmentRecord({ cycleNo: 2 })], earlier: { records: [painRecord({ cycleNo: 1 })], more: false } })
+    render(<DxJourneyPanel canRecord={false} />)
+    expect(await screen.findByRole('region', { name: SECTION_NAME })).toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: 'Xem các vòng trước (1 bước)' })
+    expect(toggle).not.toHaveAttribute('aria-controls')
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'Ẩn các vòng trước' })).toHaveAttribute('aria-controls', 'dx-journey-earlier')
+  })
+
+  test('an unknown gate reason and an unknown remedy get one plain sentence each', async () => {
+    current = overview({ cycleNo: 1, stage: 'pain', records: [painRecord()], gate: gate({ reasons: ['SOMETHING_NEW'], remedy: 'something_new' as never }) })
+    render(<DxJourneyPanel canRecord={false} />)
+    const gateSection = await screen.findByRole('region', { name: 'Cổng mở rộng' })
+    expect(within(gateSection).getByText('Lý do khác, chưa có mô tả.')).toBeInTheDocument()
+    expect(within(gateSection).getByText('Hướng khắc phục: chưa có mô tả, hãy hỏi trưởng HTX.')).toBeInTheDocument()
+    expect(within(gateSection).queryByText('SOMETHING_NEW')).not.toBeInTheDocument()
+  })
+
+  test('a review value in an earlier cycle takes the unit of that cycle pain record, or says the unit is unknown', async () => {
+    current = overview({
+      cycleNo: 3, stage: 'assessment', records: [assessmentRecord({ cycleNo: 3 })],
+      earlier: { records: [painRecord({ cycleNo: 2, metricUnit: 'kg' }), reviewRecord({ cycleNo: 2, seq: 4, afterValue: 5 }), reviewRecord({ id: 'r-r9', cycleNo: 1, seq: 4, afterValue: 6 })], more: false },
+    })
+    render(<DxJourneyPanel canRecord={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem các vòng trước (3 bước)' }))
+    expect(await screen.findByText('Giá trị sau khi làm: 5 kg')).toBeInTheDocument()
+    expect(screen.getByText('Giá trị sau khi làm: 6 (chưa rõ đơn vị)')).toBeInTheDocument()
+  })
+
+  test('a 201 returns the focus to the section heading', async () => {
+    current = overview()
+    render(<DxJourneyPanel canRecord />)
+    fetchMock.mockResolvedValueOnce(respond(201, { data: assessmentRecord() }))
+    current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Ghi bước tự đánh giá' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: SECTION_NAME })).toHaveFocus())
   })
 })
