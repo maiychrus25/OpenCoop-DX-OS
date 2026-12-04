@@ -78,10 +78,12 @@ it('shows the draft-only notice before the controls, empty and filled, and no co
   const expectNoRunControl = () => {
     const matches: string[] = []
     for (const role of ['button', 'link', 'switch', 'checkbox', 'menuitem'] as const) {
-      for (const control of screen.queryAllByRole(role)) {
-        const name = (control.getAttribute('aria-label') ?? control.textContent ?? '').replace(/\s+/g, ' ').trim()
-        if (runWords.test(name) && !exemptNames.some((exempt) => exempt === name)) matches.push(`${role}: ${name}`)
-      }
+      screen.queryAllByRole(role, {
+        name: (accessibleName) => {
+          if (runWords.test(accessibleName) && !exemptNames.some((exempt) => exempt === accessibleName)) matches.push(`${role}: ${accessibleName}`)
+          return false
+        },
+      })
     }
     expect(matches).toEqual([])
   }
