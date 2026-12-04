@@ -22,7 +22,7 @@ export default async function ManagerWorkflowsPage() {
         title="Sơ đồ workflow"
         description="Soạn luồng tự động hóa và tải tệp nháp n8n cho mini-app."
       />
-      <WorkflowEditor key={scope} storageKey={`dxos:workflow-draft:v1:${scope}`} />
+      <WorkflowEditor key={scope} scope={scope} />
     </div>
   )
 }

@@ -85,6 +85,10 @@ export interface StageMetrics {
 }
 
 const NOTES_VERSION = 'v3'
+// Key prefixes of the four localStorage entries of this file. The names are kept apart from the stored values on purpose.
+const DOCK_KEY_PREFIX = 'opencoop-dock:'
+const PREFS_KEY_PREFIX = 'opencoop-ws-v2:'
+const SCRATCH_KEY_PREFIX = 'opencoop-notes:'
 const memoryPrefs = new Map<string, WorkspacePreferences>()
 const memoryNotes = new Map<string, WorkspaceNoteData>()
 const memoryDockPins = new Map<string, string[]>()
@@ -93,7 +97,7 @@ const DEFAULT_DOCK_PINS = ['home', 'opentea', 'assistant', 'files', 'agent', 'st
 export function loadDockPins(namespace: string): string[] {
   const fallback = memoryDockPins.get(namespace) ?? DEFAULT_DOCK_PINS
   try {
-    const raw = window.localStorage.getItem(`opencoop-dock:${namespace}`)
+    const raw = window.localStorage.getItem(`${DOCK_KEY_PREFIX}${namespace}`)
     if (raw === null) return fallback
     const pins: unknown = JSON.parse(raw)
     return Array.isArray(pins) ? Array.from(new Set(pins.filter((id): id is string => typeof id === 'string'))) : fallback
@@ -107,7 +111,7 @@ export function saveDockPins(namespace: string, pins: string[]): void {
   if (!namespace) return
   memoryDockPins.set(namespace, pins)
   try {
-    window.localStorage.setItem(`opencoop-dock:${namespace}`, JSON.stringify(pins))
+    window.localStorage.setItem(`${DOCK_KEY_PREFIX}${namespace}`, JSON.stringify(pins))
   } catch {
     // Keep the current session's pins when browser storage is unavailable.
   }
@@ -126,7 +130,7 @@ export function normalizeSearchText(value: string): string {
 
 /** The localStorage key the shell reads and writes for a namespace. Tests seed state through it. */
 export function prefsStorageKey(namespace: string): string {
-  return `opencoop-ws-v2:${namespace}`
+  return `${PREFS_KEY_PREFIX}${namespace}`
 }
 
 /** Removes the preferences key of builds before 1.46.0, which kept the display name in the key. It is never read: remove it once. */
@@ -416,7 +420,7 @@ export function loadLocalNote(namespace: string, demo = false): { note: Workspac
   const inMemory = memoryNotes.get(namespace)
   const fallback = demo ? SAMPLE_NOTE_DATA : EMPTY_NOTE_DATA
   try {
-    const raw = window.localStorage.getItem(`opencoop-notes:${NOTES_VERSION}:${namespace}`)
+    const raw = window.localStorage.getItem(`${SCRATCH_KEY_PREFIX}${NOTES_VERSION}:${namespace}`)
     if (typeof raw === 'string') {
       const parsed = JSON.parse(raw) as Partial<WorkspaceNoteData>
       if (typeof parsed.title === 'string' || typeof parsed.body === 'string') {
@@ -445,7 +449,9 @@ export function saveLocalNote(namespace: string, note: WorkspaceNoteData): boole
   if (!namespace) return false
   memoryNotes.set(namespace, note)
   try {
-    window.localStorage.setItem(`opencoop-notes:${NOTES_VERSION}:${namespace}`, JSON.stringify(note))
+    const slot = `${SCRATCH_KEY_PREFIX}${NOTES_VERSION}:${namespace}`
+    const payload = JSON.stringify(note)
+    window.localStorage.setItem(slot, payload)
     return true
   } catch {
     return false
