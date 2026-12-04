@@ -293,7 +293,7 @@ Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc ph
 
 36. Câu "Không thấy ứng dụng hoặc thao tác phù hợp." chuyển vào vùng trạng thái cho mọi vai trò (sửa trợ năng). Đây là khác biệt có chủ ý so với trước.
 37. Layout của nông dân không tra hộ khi thiếu mã người dùng. Việc này đóng một lỗ rò có từ trước: tra với khoá rỗng có thể khớp một hộ bất kỳ. Trạng thái nhật ký và chẩn đoán chỉ hiện khi HTX có gói tea-core.
-38. `DXOS_WORKSPACE_ENTITY_SEARCH` trong compose được nội suy như `DXOS_LABS`. Stack dev lấy giá trị ở cùng nơi với `DXOS_LABS`; stack release và demo lấy từ `docker/.env.local` vì Makefile truyền tệp này bằng `--env-file`.
+38. `DXOS_WORKSPACE_ENTITY_SEARCH` trong compose được nội suy (`${DXOS_WORKSPACE_ENTITY_SEARCH:-}`) như `DXOS_LABS`. Nguồn giá trị, đã thử bằng một dự án compose giả (Docker Compose v5.6.1, lệnh `docker compose -f docker/docker-compose.yml config` chạy từ gốc repo): stack dev đọc biến môi trường của shell hoặc tệp `docker/.env`, **không** đọc `.env` ở gốc repo; stack release và demo đọc `docker/.env.local` vì lệnh chạy truyền tệp này bằng `--env-file`. Chỉ dẫn đầu tiên của Tech Lead cho làn này (đặt dòng mẫu ở `.env.example` gốc) là sai và đã được rút lại.
 
 **Release Acceptance**
 
@@ -308,4 +308,4 @@ Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc ph
 44. Chưa có route xoá hay lưu trữ **một** tài liệu. Hệ quả: tài liệu rỗng do tạo lỗi nằm lại; bản nháp mà `para seed` từ chối vì sai mã băm nằm lại cho tới khi một quản lý khác trả lại. Có cần route này trong Wave 4 không?
 45. Ở giai đoạn B/C trợ lý mới đọc `.md` và `.txt` trong danh mục; PDF đã quản lý chưa được đọc (theo tài liệu của làn giai đoạn B, reviewer đã đối chiếu mã). Màn hình sẽ nói rõ điều này. Có cần đọc PDF trước khi cho HTX chuyển sang B không?
 
-Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói công tắc vòng đời được kiểm sau khi đăng nhập, mã kiểm trước; cần sửa câu trong tài liệu khi làn tài liệu vào nhánh tích hợp.
+Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói công tắc vòng đời được kiểm sau khi đăng nhập, mã kiểm trước; cần sửa câu trong tài liệu khi làn tài liệu vào nhánh tích hợp. Thêm một lỗi tài liệu có từ trước, ở cả repo Core và repo UI: `docs/dev-setup.md` nói `DXOS_LABS` đặt "trong `.env`, mẫu ở `.env.example`" (tệp ở gốc), trong khi compose của stack dev chỉ đọc shell hoặc `docker/.env` (cùng phép thử ở phán quyết 38). Chưa sửa; cần một PR tài liệu riêng.
