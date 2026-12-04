@@ -72,6 +72,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/data-subject-requests',
     'POST /api/data-subject-requests/[id]/verify',
     'POST /api/data-subject-requests/[id]/decision',
+    'POST /api/data-subject-requests/[id]/export',
     'GET /api/agent/proposals/mine',
     'POST /api/agent/proposals/[id]/withdraw',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.

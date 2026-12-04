@@ -129,6 +129,12 @@ export class PrismaDataSubjectRequestRepository implements DataSubjectRequestPor
     return row
   }
 
+  async find(input: { htxId: string; id: string }): Promise<DataSubjectRequestRecord> {
+    const row = await this.prisma.dataSubjectRequest.findFirst({ where: { id: input.id, htx_profile_id: input.htxId } })
+    if (!row) throw new NotFoundError()
+    return toRecord(row)
+  }
+
   private async reload(tx: Prisma.TransactionClient, htxId: string, id: string): Promise<DataSubjectRequestRecord> {
     return toRecord(await this.load(tx, htxId, id))
   }
