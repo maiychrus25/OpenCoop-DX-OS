@@ -118,11 +118,31 @@ describe('list and stats', () => {
     ownerNames.mockResolvedValue(new Map([['u1', 'Lan']]))
     const body = await (await list(get(), none)).json()
     expect(body.data.items.map((i: { ownerName: string | null }) => i.ownerName)).toEqual(['Lan', null, null])
-    expect(ownerNames).toHaveBeenCalledWith('TC')
+    expect(ownerNames).toHaveBeenCalledWith('TC', { id: 'u1', role: 'manager' })
     ownerNames.mockClear()
     ops.list.mockResolvedValue({ items: [item()], nextCursor: null })
     await list(get(), none)
     expect(ownerNames).not.toHaveBeenCalled()
+  })
+
+  it('an officer gets ownerName only for tickets they own; the others are null and the owner id is unchanged', async () => {
+    as('officer')
+    ops.list.mockResolvedValue({ items: [item({ id: 'a', ownerUserId: 'u1' }), item({ id: 'b', ownerUserId: 'u2' })], nextCursor: null })
+    ownerNames.mockResolvedValue(new Map([['u1', 'Lan'], ['u2', 'Mai']]))
+    const items = (await (await list(get(), none)).json()).data.items
+    expect(items.map((i: { ownerName: string | null }) => i.ownerName)).toEqual(['Lan', null])
+    expect(items.map((i: { ownerUserId: string }) => i.ownerUserId)).toEqual(['u1', 'u2'])
+    expect(ownerNames).toHaveBeenCalledWith('TC', { id: 'u1', role: 'officer' })
+    ownerNames.mockClear()
+    ops.list.mockResolvedValue({ items: [item({ ownerUserId: 'u2' })], nextCursor: null })
+    expect((await (await list(get(), none)).json()).data.items[0].ownerName).toBeNull()
+    expect(ownerNames).not.toHaveBeenCalled() // nobody of this page is theirs: the directory is not asked
+  })
+
+  it('a missing name stays null (the directory gave none)', async () => {
+    ops.list.mockResolvedValue({ items: [item({ ownerUserId: 'u1' })], nextCursor: null })
+    ownerNames.mockResolvedValue(new Map())
+    expect((await (await list(get(), none)).json()).data.items[0].ownerName).toBeNull()
   })
 
   it('topic and owner=me reach the service; the caller id is the token user, a bad topic or owner is 400', async () => {

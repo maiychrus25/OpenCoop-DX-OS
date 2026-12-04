@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { CareSessionListItem, ChatMessage, ChatSession } from '@/domain/agent/chat-session'
+import { customerLabelOf, type CareSessionListItem, type ChatMessage, type ChatSession } from '@/domain/agent/chat-session'
 
 /** What the screens see of a session. The customer's channel id is never sent; the label is "Khách #xxxx" from the session id. */
 export function sessionView(s: ChatSession, viewerId: string) {
@@ -10,7 +10,7 @@ export function sessionView(s: ChatSession, viewerId: string) {
     channel: s.channel,
     kind: s.workflowKind,
     status: s.status,
-    customer_label: `Khách #${s.id.replace(/-/g, '').slice(0, 4)}`,
+    customer_label: customerLabelOf(s.id),
     assigned_to: s.assignedTo,
     assigned_to_me: s.assignedTo !== null && s.assignedTo === viewerId,
     handed_off_at: s.handedOffAt,

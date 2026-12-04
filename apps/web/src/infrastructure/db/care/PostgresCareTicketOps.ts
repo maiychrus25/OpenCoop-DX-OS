@@ -7,7 +7,7 @@ import { businessMinutesBetween, careSlaState, type CareSlaTicket, type SlaClock
 import { ConflictError, NotFoundError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { toTicketView, type TicketRow } from '@/infrastructure/db/care/PostgresCareTicketReader'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
-import { HANDOFF_REASONS, type HandoffReason } from '@/domain/agent/chat-session'
+import { customerLabelOf, HANDOFF_REASONS, type HandoffReason } from '@/domain/agent/chat-session'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -43,9 +43,6 @@ const COLUMN_LIST = ['id::text AS id', 'session_id::text AS session_id', 'status
 const COLUMNS = Prisma.raw(COLUMN_LIST.join(', '))
 /** The same columns qualified with the ticket alias `t`, for the queries that join the session. */
 const T_COLUMNS = Prisma.raw(COLUMN_LIST.map((c) => `t.${c}`).join(', '))
-
-/** The conversation label of `sessionView` (application/care/conversation-view.ts): the same rule, so the queue and the conversations list agree. */
-export const customerLabelOf = (sessionId: string): string => `Khách #${sessionId.replace(/-/g, '').slice(0, 4)}`
 
 /** The topic condition on the joined session `s`; it runs in SQL, so before every limit. */
 const topicCondition = (topic: TopicFilter | undefined) =>
@@ -165,6 +162,7 @@ export class PostgresCareTicketOps {
    * tickets only; `partial` says the scan was cut). Counts only: no average, no percentage, no score.
    */
   async summary(htxCode: string) {
+    // Two statements, two moments (no transaction: READ COMMITTED would not give one snapshot): the counts and the scan may differ by a ticket that changed in between.
     const now = new Date()
     const [groups, rows] = await Promise.all([
       prisma.$queryRaw<{ topic: string | null; n: number; synthetic: boolean | null; unknown: boolean | null }[]>`
