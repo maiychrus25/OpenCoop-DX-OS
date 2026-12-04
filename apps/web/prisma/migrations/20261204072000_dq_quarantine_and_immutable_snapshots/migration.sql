@@ -60,9 +60,13 @@ ALTER TABLE "core"."dq_quarantine_items" ADD CONSTRAINT "dq_quarantine_items_che
   AND "source_table" <> '' AND "source_record_id" <> ''
   -- A P0 item that is still open keeps its figure out of every KPI; nothing else does.
   AND "exclude_from_kpi" = ("severity" = 'P0_BLOCKER' AND "status" IN ('OPEN', 'ACKNOWLEDGED'))
-  -- A closed item says who closed it, when, and why (at least 10 characters); an open one carries none of it.
+  -- A closed item says who closed it, when, and why (at least 10 characters once spaces, tabs and line breaks are trimmed); one that
+  -- is not closed carries no part of a resolution, and an OPEN one no acknowledgement (so none can be pre-filled and survive).
   AND (("status" IN ('RESOLVED', 'DISMISSED'))
-       = ("resolved_at" IS NOT NULL AND "resolved_by_id" IS NOT NULL AND length(btrim(coalesce("resolution_note", ''))) >= 10))
+       = ("resolved_at" IS NOT NULL AND "resolved_by_id" IS NOT NULL AND length(btrim(coalesce("resolution_note", ''), E' \t\r\n')) >= 10))
+  AND ("status" IN ('RESOLVED', 'DISMISSED')
+       OR ("resolved_at" IS NULL AND "resolved_by_id" IS NULL AND "resolution_note" IS NULL AND "resolution_ref" IS NULL))
+  AND ("status" <> 'OPEN' OR ("acknowledged_at" IS NULL AND "acknowledged_by_id" IS NULL))
   AND ("status" <> 'ACKNOWLEDGED' OR ("acknowledged_at" IS NOT NULL AND "acknowledged_by_id" IS NOT NULL)));
 
 -- One open item per problem. Prisma cannot express a partial index, so this one lives only here (the drift test names it).

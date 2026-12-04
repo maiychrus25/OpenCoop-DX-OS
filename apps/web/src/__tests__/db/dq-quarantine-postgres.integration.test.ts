@@ -152,6 +152,30 @@ maybe('data quality quarantine on a real Postgres', () => {
     expect(Number(events[0].n)).toBe(1)
   })
 
+  it('an OPEN row with an acknowledgement is refused', async () => {
+    expect(await attempt(rawInsert(A.htx, { acknowledged_at: 'now()', acknowledged_by_id: `'u'` }))).toMatch(/dq_quarantine_items_check/)
+    const { id } = await repo.file(issue(A.htx))
+    expect(await attempt(`UPDATE core.dq_quarantine_items SET acknowledged_at = now(), acknowledged_by_id = 'u' WHERE id = '${id}'`)).toMatch(/cannot move from OPEN to OPEN/)
+  })
+
+  it('an open row with a resolution_ref is refused', async () => {
+    expect(await attempt(rawInsert(A.htx, { resolution_ref: `'x'` }))).toMatch(/dq_quarantine_items_check/)
+    expect(await attempt(rawInsert(A.htx, { resolution_note: `'a long enough note'` }))).toMatch(/dq_quarantine_items_check/)
+  })
+
+  it('a note of ten tabs is refused', async () => {
+    const { id } = await repo.file(issue(A.htx))
+    expect(await attempt(`UPDATE core.dq_quarantine_items SET status = 'RESOLVED', exclude_from_kpi = false, resolved_at = now(), resolved_by_id = 'u', resolution_note = repeat(chr(9), 10) WHERE id = '${id}'`)).toMatch(/dq_quarantine_items_check/)
+    expect(await attempt(`UPDATE core.dq_quarantine_items SET status = 'RESOLVED', exclude_from_kpi = false, resolved_at = now(), resolved_by_id = 'u', resolution_note = repeat(chr(10), 12) WHERE id = '${id}'`)).toMatch(/dq_quarantine_items_check/)
+  })
+
+  it('a limit of 0 is raised to 1 instead of failing', async () => {
+    await repo.file(issue(A.htx))
+    const page = await repo.list(A.htx, ['manager'], null, 0, null)
+    expect(page.items).toHaveLength(1)
+    expect(page.next_cursor).toBe(page.items[0].id)
+  })
+
   it('lists only the caller\'s cooperative and roles, newest first, with a cursor', async () => {
     const own = await repo.file(issue(A.htx, { rule_id: 'DQ-COMP-01', severity: 'P2_INFO', owner_role: 'accountant' }))
     const foreign = await repo.file(issue(B.htx))
@@ -180,25 +204,32 @@ maybe('data quality quarantine on a real Postgres', () => {
     })
 
     it('the documented rollback SQL runs inside a transaction and the Wave 4 observation reader statements still run after it', async () => {
-      let after: unknown = null
+      const present = `SELECT to_regclass('core.dq_quarantine_items') IS NOT NULL AS present`
+      const counts = `SELECT (SELECT count(*) FROM core.metric_definitions) AS defs,
+        (SELECT count(*) FROM core.metric_observations o WHERE NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)) AS obs`
+      let seen: { before: unknown; after: unknown; presentBefore: boolean; presentAfter: boolean } | null = null
       class Roll extends Error {}
       try {
         await prisma.$transaction(async (tx) => {
           await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '5s'`)
+          const before = (await tx.$queryRawUnsafe<{ defs: bigint; obs: bigint }[]>(counts))[0]
+          const presentBefore = (await tx.$queryRawUnsafe<{ present: boolean }[]>(present))[0].present
           for (const statement of ROLLBACK) await tx.$executeRawUnsafe(statement)
-          const gone = await tx.$queryRawUnsafe<{ t: string | null }[]>(`SELECT to_regclass('core.dq_quarantine_items')::text AS t`)
           // The reader statements of the observation repository and the writer's lookups, as they are after a rollback.
-          const observations = await tx.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM core.metric_observations o WHERE NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)`)
-          const definitions = await tx.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM core.metric_definitions`)
-          after = { gone: gone[0].t, observations: Number(observations[0].n) >= 0, definitions: Number(definitions[0].n) }
+          const after = (await tx.$queryRawUnsafe<{ defs: bigint; obs: bigint }[]>(counts))[0]
+          const presentAfter = (await tx.$queryRawUnsafe<{ present: boolean }[]>(present))[0].present
+          seen = { before: { defs: Number(before.defs), obs: Number(before.obs) }, after: { defs: Number(after.defs), obs: Number(after.obs) }, presentBefore, presentAfter }
           throw new Roll('always roll back')
         })
       } catch (error) {
         if (!(error instanceof Roll)) throw error
       }
-      expect(after).toEqual({ gone: null, observations: true, definitions: 13 })
+      expect(seen).not.toBeNull()
+      expect(seen!.presentBefore).toBe(true)
+      expect(seen!.presentAfter).toBe(false)
+      expect(seen!.after).toEqual(seen!.before)
       // Rolled back: the table and its trigger are still there.
-      expect((await prisma.$queryRawUnsafe<{ t: string | null }[]>(`SELECT to_regclass('core.dq_quarantine_items')::text AS t`))[0].t).toBe('core.dq_quarantine_items')
+      expect((await prisma.$queryRawUnsafe<{ present: boolean }[]>(present))[0].present).toBe(true)
     })
   })
 })

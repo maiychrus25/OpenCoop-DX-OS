@@ -47,6 +47,7 @@ export class PrismaDataQualityIssueRepository implements DataQualityIssueReposit
 
   async list(htxProfileId: string, roles: readonly DqOwnerRole[], status: DqStatus | null, limit: number, cursor: string | null): Promise<DataQualityPage> {
     if (roles.length === 0) return { items: [], next_cursor: null }
+    limit = Math.max(1, Math.trunc(limit))
     const rows = await prisma.$queryRaw<DataQualityIssue[]>`
       SELECT ${COLUMNS} FROM core.dq_quarantine_items i
       WHERE i.htx_profile_id = ${htxProfileId} AND i.owner_role = ANY(${[...roles]}::text[])

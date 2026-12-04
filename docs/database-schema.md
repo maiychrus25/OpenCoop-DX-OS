@@ -214,7 +214,7 @@ Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là m�
 | --- | --- | --- |
 | `id` | text | Khóa chính UUID do ứng dụng cấp (`gen_random_uuid()::text`) |
 | `htx_profile_id` | text | FK `core.htx_profiles(id)`, `ON DELETE RESTRICT`; khóa tenant |
-| `rule_id` | text | `DQ-(COMP|FRESH|VAL)-NN` (CHECK). Tuần này dùng `DQ-VAL-06` (lỗi nguồn), `DQ-VAL-07` (snapshot lệch), `DQ-FRESH-06` (số theo ngày quá cũ) |
+| `rule_id` | text | `DQ-(COMP\|FRESH\|VAL)-NN` (CHECK). Tuần này dùng `DQ-VAL-06` (lỗi nguồn), `DQ-VAL-07` (snapshot lệch), `DQ-FRESH-06` (số theo ngày quá cũ) |
 | `severity` | text | `P0_BLOCKER`, `P1_WARN`, `P2_INFO` |
 | `source_table`, `source_record_id` | text | Bản ghi nguồn gây lỗi; không rỗng |
 | `data_status` | text | `real`, `synthetic`, `insufficient_evidence` |
@@ -223,8 +223,8 @@ Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là m�
 | `exclude_from_kpi` | boolean | Đúng khi và chỉ khi `P0_BLOCKER` đang `OPEN` hoặc `ACKNOWLEDGED` (CHECK) |
 | `detail` | jsonb | Nullable: băm và id quan sát làm bằng chứng |
 | `detected_at` | timestamptz(3) | |
-| `acknowledged_at`, `acknowledged_by_id` | timestamptz(3), text | Bắt buộc khi `ACKNOWLEDGED`; ghi một lần |
-| `resolved_at`, `resolved_by_id`, `resolution_note`, `resolution_ref` | timestamptz(3), text | Có đủ (ghi chú từ 10 ký tự) khi `RESOLVED` hoặc `DISMISSED`, và chỉ khi đó (CHECK) |
+| `acknowledged_at`, `acknowledged_by_id` | timestamptz(3), text | Bắt buộc khi `ACKNOWLEDGED`, phải trống khi `OPEN`; ghi một lần |
+| `resolved_at`, `resolved_by_id`, `resolution_note`, `resolution_ref` | timestamptz(3), text | Có đủ (ghi chú từ 10 ký tự sau khi bỏ khoảng trắng, tab, xuống dòng; `resolution_ref` tuỳ chọn) khi `RESOLVED` hoặc `DISMISSED`, và không có gì khi chưa đóng (CHECK) |
 | `created_at` | timestamptz(3) | |
 
 Chỉ mục duy nhất riêng phần `dq_quarantine_items_open_key` trên `(htx_profile_id, rule_id, source_table, source_record_id) WHERE status IN ('OPEN', 'ACKNOWLEDGED')`: một vấn đề mở một dòng. Chỉ mục này chỉ có trong SQL (Prisma không nhìn thấy chỉ mục riêng phần; phép kiểm drift nêu tên nó). Chỉ mục thường `(htx_profile_id, status, detected_at DESC)`.
