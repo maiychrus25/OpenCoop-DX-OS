@@ -85,14 +85,17 @@ maybe('personal quick notes on a real Postgres', () => {
     expect(await repo.update(owner(htx, 'user-a', 'officer'), note.id, { content: 'đè' })).toBeNull()
   })
 
-  it('an update by a non-owner changes 0 rows and leaves the note as it was', async () => {
+  it.each([
+    ['another user', (htx: string) => owner(htx, 'user-b')],
+    ['another cooperative', (htx: string) => owner(`${htx}X`)],
+    ['another role', (htx: string) => owner(htx, 'user-a', 'accountant')],
+  ])('an update through the repository by %s returns null and leaves the note as it was', async (_label, other) => {
     const htx = newHtx()
-    const note = await service.create(owner(htx), { content: 'giữ nguyên' })
-    const changed = await prisma.$executeRaw`
-      UPDATE platform.user_quick_notes SET content = 'đã đổi'
-      WHERE id = ${note.id}::uuid AND htx_code = ${htx} AND owner_user_id = 'user-b' AND owner_role = 'manager'`
-    expect(changed).toBe(0)
-    expect((await repo.find(owner(htx), note.id))!.content).toBe('giữ nguyên')
+    const note = await service.create(owner(htx), { content: 'giữ nguyên', tags: ['cũ'] })
+    expect(await repo.update(other(htx), note.id, { content: 'đã đổi', tags: ['mới'], triageState: 'archived' })).toBeNull()
+    const back = (await repo.find(owner(htx), note.id))!
+    expect(back).toMatchObject({ content: 'giữ nguyên', tags: ['cũ'], triageState: 'inbox' })
+    expect(back.updatedAt).toBe(note.updatedAt)
   })
 
   it('archives instead of deleting, and the default list leaves archived notes out', async () => {

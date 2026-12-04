@@ -18,6 +18,18 @@ describe('normalizeContent', () => {
   })
 })
 
+describe('characters are code points, as char_length counts them', () => {
+  const emoji = '\u{1F375}'
+  it('accepts 1000 emoji as content and refuses 1001', () => {
+    expect(Array.from(normalizeContent(emoji.repeat(1000)))).toHaveLength(1000)
+    expect(() => normalizeContent(emoji.repeat(1001))).toThrow(ValidationError)
+  })
+  it('accepts a tag of 32 non-BMP characters and refuses 33', () => {
+    expect(normalizeTags([emoji.repeat(32)])).toHaveLength(1)
+    expect(() => normalizeTags([emoji.repeat(33)])).toThrow(ValidationError)
+  })
+})
+
 describe('normalizeTags', () => {
   it('trims, allows none and allows 5 of 32 characters', () => {
     expect(normalizeTags([])).toEqual([])
