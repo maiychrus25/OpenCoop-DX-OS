@@ -4,7 +4,7 @@
 import React from 'react'
 import fs from 'fs'
 import path from 'path'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import type { JourneyChoices, JourneyOverview, JourneyRecordView } from '@/application/dx-journey/DxJourneyService'
 import { DxJourneyPanel } from '@/components/features/dx-journey/DxJourneyPanel'
@@ -270,6 +270,10 @@ describe('forbidden words in every state', () => {
       earlier: { records: [pain({ cycleNo: 1 }), reviewRecord({ cycleNo: 1, afterValue: 5 })], more: true },
     }), false],
     ['accountant, closed gate with reasons', () => overview({ cycleNo: 1, stage: 'pain', records: [pain()] }), false],
+    ['manager, quick win form shown', () => quickWinStage(), true],
+    ['manager, quick win with no adopted plan', () => { choices = { ...CHOICES, goals: null }; return quickWinStage() }, true],
+    ['manager, quick win with the partial task list', () => { choices = { ...CHOICES, tasksPartial: true }; return quickWinStage() }, true],
+    ['manager, quick win with the choices read failed', () => { choicesFail = true; return quickWinStage() }, true],
   ])('%s has no forbidden word', async (_name, build, manager) => {
     current = build()
     const { unmount } = render(<DxJourneyPanel canRecord={manager} />)
@@ -572,7 +576,7 @@ describe('copy and accessibility', () => {
     render(<DxJourneyPanel canRecord={false} />)
     const gateSection = await screen.findByRole('region', { name: 'Cổng mở rộng' })
     expect(within(gateSection).getByText('Lý do khác, chưa có mô tả.')).toBeInTheDocument()
-    expect(within(gateSection).getByText('Hướng khắc phục: chưa có mô tả; hãy báo người quản trị hệ thống.')).toBeInTheDocument()
+    expect(within(gateSection).getByText('Hướng khắc phục: chưa có mô tả. Hãy báo người quản trị hệ thống.')).toBeInTheDocument()
     expect(within(gateSection).queryByText('SOMETHING_NEW')).not.toBeInTheDocument()
   })
 
@@ -661,13 +665,18 @@ describe('the quick win form', () => {
     current = quickWinStage()
     render(<DxJourneyPanel canRecord />)
     await quickWinForm()
+    fireEvent.change(screen.getByLabelText('Người phụ trách'), { target: { value: 'u-2' } })
     fireEvent.change(screen.getByLabelText('Mục tiêu'), { target: { value: 'harvest' } })
     const tasks = within(screen.getByLabelText('Việc tiếp theo'))
     expect(tasks.getByRole('option', { name: /Sửa cân/ })).toBeInTheDocument()
     expect(tasks.queryByRole('option', { name: /Kiểm nhiệt/ })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Việc tiếp theo'), { target: { value: 't-1' } })
+    expect(submitButton()).toBeEnabled()
     fireEvent.change(screen.getByLabelText('Mục tiêu'), { target: { value: 'dry' } })
-    expect(screen.getByLabelText('Việc tiếp theo')).toHaveValue('')
+    expect(submitButton()).toBeDisabled()
+    // Going back to the first goal does not bring its old task back: the task was cleared on the change.
+    fireEvent.change(screen.getByLabelText('Mục tiêu'), { target: { value: 'harvest' } })
+    expect(submitButton()).toBeDisabled()
   })
 
   test('the submit button stays disabled until owner, goal and task are all chosen', async () => {
@@ -804,6 +813,148 @@ describe('the correction B: a refusal that moves the journey stays on screen whe
     journeyFail = false
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(await screen.findByRole('region', { name: SECTION_NAME })).toBeInTheDocument()
+  })
+})
+
+describe('a choice the current choices no longer offer is not sent', () => {
+  const refuseWith = (code: string, change: () => void) => {
+    fetchMock.mockImplementationOnce(async () => {
+      change()
+      return respond(422, { error: { code, message: 'x' } })
+    })
+  }
+
+  test('an owner who is no longer offered: the button is disabled and nothing more is sent', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    const form = await quickWinForm()
+    pickQuickWin('u-2', 'harvest', 't-1')
+    refuseWith('OWNER_NOT_ELIGIBLE', () => { choices = { ...CHOICES, people: CHOICES.people.filter((p) => p.userId !== 'u-2') } })
+    fireEvent.click(submitButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Người phụ trách phải là trưởng HTX')
+    await waitFor(() => expect(choicesCalls()).toBe(2))
+    expect(submitButton()).toBeDisabled()
+    fireEvent.submit(form)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  test('a task that is no longer offered: the button is disabled', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    pickQuickWin('u-2', 'harvest', 't-1')
+    refuseWith('NEXT_ACTION_INVALID', () => { choices = { ...CHOICES, tasks: CHOICES.tasks.filter((t) => t.id !== 't-1') } })
+    fireEvent.click(submitButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Việc này đã xong')
+    await waitFor(() => expect(choicesCalls()).toBe(2))
+    expect(submitButton()).toBeDisabled()
+  })
+
+  test('a backup who is no longer offered is sent as null', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    pickQuickWin('u-2', 'harvest', 't-1')
+    fireEvent.change(screen.getByLabelText('Người dự phòng'), { target: { value: 'u-1' } })
+    refuseWith('BACKUP_NOT_ELIGIBLE', () => { choices = { ...CHOICES, people: CHOICES.people.filter((p) => p.userId !== 'u-1') } })
+    fireEvent.click(submitButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Người dự phòng phải là trưởng HTX')
+    await waitFor(() => expect(choicesCalls()).toBe(2))
+    fetchMock.mockResolvedValueOnce(respond(201, { data: {} }))
+    fireEvent.click(submitButton())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ stage: 'quick_win', ownerUserId: 'u-2', backupUserId: null, goalKey: 'harvest', nextActionTaskId: 't-1' })
+  })
+
+  test('a goal that is no longer adopted: the button is disabled', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    pickQuickWin('u-2', 'harvest', 't-1')
+    refuseWith('GOAL_NOT_ADOPTED', () => { choices = { ...CHOICES, goals: (CHOICES.goals ?? []).filter((g) => g.key !== 'harvest') } })
+    fireEvent.click(submitButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mục tiêu này không còn')
+    await waitFor(() => expect(choicesCalls()).toBe(2))
+    expect(submitButton()).toBeDisabled()
+  })
+})
+
+describe('the quick-win states: forbidden words, a failed re-read, and a late older answer', () => {
+  test.each(['OWNER_NOT_ELIGIBLE', 'BACKUP_NOT_ELIGIBLE', 'BACKUP_IS_OWNER', 'GOAL_NOT_ADOPTED', 'NEXT_ACTION_INVALID'])('the refusal %s has no forbidden word', async (code) => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    pickQuickWin()
+    fetchMock.mockResolvedValueOnce(respond(422, { error: { code, message: 'x' } }))
+    fireEvent.click(submitButton())
+    await screen.findByRole('alert')
+    await waitFor(() => expect(choicesCalls()).toBe(2))
+    expectNoForbiddenWords()
+  })
+
+  test('a goal without an open task has no forbidden word', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    fireEvent.change(screen.getByLabelText('Mục tiêu'), { target: { value: 'store' } })
+    expect(screen.getByText(/Chưa có việc đang mở/)).toBeInTheDocument()
+    expectNoForbiddenWords()
+  })
+
+  test('a failed re-read after a refused quick win hides the form and shows the retry', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    pickQuickWin()
+    fetchMock.mockImplementationOnce(async () => {
+      choicesFail = true
+      return respond(422, { error: { code: 'GOAL_NOT_ADOPTED', message: 'x' } })
+    })
+    fireEvent.click(submitButton())
+    expect(await screen.findByText(CHOICES_FAILED)).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Ghi việc thắng nhanh' })).not.toBeInTheDocument()
+    choicesFail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(await quickWinForm()).toBeInTheDocument()
+  })
+
+  test('a failed re-read after a written assessment hides the pain form', async () => {
+    current = overview({ cycleNo: 1, stage: 'assessment', records: [assessmentRecord()] })
+    render(<DxJourneyPanel canRecord />)
+    await screen.findByRole('button', { name: 'Ghi điểm nghẽn' })
+    fillPain()
+    fetchMock.mockImplementationOnce(async () => {
+      choicesFail = true
+      return respond(201, { data: painRecord() })
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi điểm nghẽn' }))
+    expect(await screen.findByText(CHOICES_FAILED)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ghi điểm nghẽn' })).not.toBeInTheDocument()
+  })
+
+  test('an older choices answer that arrives after a newer one is dropped', async () => {
+    // Two overlapping reads: a double click on Thử lại while the first retry is still pending.
+    choicesFail = true
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await screen.findByText(CHOICES_FAILED)
+    choicesFail = false
+    let late: (v: unknown) => void = () => undefined
+    fetchJsonMock.mockImplementationOnce(() => new Promise((resolve) => (late = resolve)))
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(await quickWinForm()).toBeInTheDocument()
+    await act(async () => late({ data: { ...CHOICES, tasksPartial: true } }))
+    expect(screen.queryByText('Chỉ có 200 việc đầu tiên được hiện ở đây.')).not.toBeInTheDocument()
+  })
+
+  test('a manager load never asks for the assignees list', async () => {
+    current = quickWinStage()
+    render(<DxJourneyPanel canRecord />)
+    await quickWinForm()
+    const urls = [...fetchJsonMock.mock.calls.map(([url]) => url), ...fetchMock.mock.calls.map(([url]) => url)]
+    expect(urls).toContain('/api/dx-journey/choices')
+    expect(urls).not.toContain('/api/staff-tasks/assignees')
   })
 })
 

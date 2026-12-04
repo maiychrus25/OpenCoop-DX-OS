@@ -305,7 +305,7 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
               <p className={styles.strong}>Điểm nghẽn</p>
               {choicesError && choicesRetry}
               {!choicesError && people === null && <p role="status" className={styles.note}>Đang tải danh sách...</p>}
-              {people && <PainForm people={people} submit={submit} />}
+              {!choicesError && people && <PainForm people={people} submit={submit} />}
             </>
           )}
           {canRecord && next === 'quick_win' && (
@@ -313,10 +313,10 @@ export function DxJourneyPanel({ canRecord }: { canRecord: boolean }) {
               <p className={styles.strong}>Việc thắng nhanh</p>
               {choicesError && choicesRetry}
               {!choicesError && choices === null && <p role="status" className={styles.note}>Đang tải danh sách...</p>}
-              {choices && choices.goals === null && (
+              {!choicesError && choices && choices.goals === null && (
                 <p className={styles.note}>Chưa có kế hoạch mùa vụ được thông qua cho mùa này, nên chưa chọn được mục tiêu.</p>
               )}
-              {choices && choices.goals !== null && <QuickWinForm choices={choices} submit={submit} />}
+              {!choicesError && choices && choices.goals !== null && <QuickWinForm choices={choices} submit={submit} />}
             </>
           )}
           {canRecord && next === 'review' && (

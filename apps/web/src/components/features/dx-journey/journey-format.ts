@@ -41,7 +41,7 @@ const BLOCKER_VI: Record<string, string> = {
   GOAL_NOT_ADOPTED: 'Chưa có kế hoạch mùa vụ đã thông qua cho quý này, nên chưa chọn được mục tiêu.',
   NEXT_ACTION_NOT_DONE: 'Việc thắng nhanh chưa xong hoặc chưa được nghiệm thu. Hoàn thành và nghiệm thu việc đó trước khi rà soát.',
 }
-const UNKNOWN_BLOCKER_VI = 'Còn một điều kiện chưa đủ để đi tiếp; chưa có mô tả; hãy báo người quản trị hệ thống.'
+const UNKNOWN_BLOCKER_VI = 'Còn một điều kiện chưa đủ để đi tiếp nhưng chưa có mô tả. Hãy báo người quản trị hệ thống.'
 
 export const blockerSentence = (code: string): string => BLOCKER_VI[code] ?? UNKNOWN_BLOCKER_VI
 
@@ -67,7 +67,7 @@ export const refusalSentence = (code: string): string => REFUSAL_VI[code] ?? ACT
 export const REREAD_CODES = new Set(['JOURNEY_STAGE_NOT_ALLOWED', 'JOURNEY_CONFLICT'])
 
 const UNKNOWN_REASON_VI = 'Lý do khác, chưa có mô tả.'
-const UNKNOWN_REMEDY_VI = 'Hướng khắc phục: chưa có mô tả; hãy báo người quản trị hệ thống.'
+const UNKNOWN_REMEDY_VI = 'Hướng khắc phục: chưa có mô tả. Hãy báo người quản trị hệ thống.'
 
 export const REASON_VI: Record<string, string> = {
   BASELINE_NOT_REAL: 'Số đo ban đầu chưa phải số thật',
