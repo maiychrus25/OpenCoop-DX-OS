@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { FEEDBACK_ASKED_OP } from '@/domain/workflow-core/ops'
-import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { FEEDBACK_ASKED_OP, MAX_RUN_ATTEMPTS, RUN_LEASE_SECONDS } from '@/domain/workflow-core/ops'
+import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, RunClaim, RunMeta, RunOutcome, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
 import { CUSTOMER_CARE_AGENT } from '@/domain/agent/settings'
 import { demandCounts } from '@/infrastructure/db/workflow-core/demand-signals'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -12,7 +12,60 @@ const DIGEST_LINE_MAX = 110
 
 /** Raw SQL over `platform.workflow_core_runs` and the care tables; every query is scoped by `htx_code`. */
 export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
-  async claim(key: WorkflowRunKey): Promise<boolean> {
+  async claim(key: WorkflowRunKey, meta: RunMeta, leaseSeconds = RUN_LEASE_SECONDS): Promise<RunClaim | null> {
+    // A run that is done, dead, dismissed or leased, and a row of an older build (no status, read as done), is not taken: the caller answers duplicate.
+    const rows = await prisma.$queryRaw<{ attempts: number; effects_done: number }[]>`
+      INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day, status, attempts, lease_until, event_id, app_id, app_version)
+      VALUES (${key.op}, ${key.htxCode}, ${key.subject}, ${key.day}::date, 'running', 1, now() + make_interval(secs => ${leaseSeconds}::double precision),
+              ${meta.eventId}::bigint, ${meta.appId}, (SELECT version FROM platform.installed_apps WHERE id = ${meta.appId}))
+      ON CONFLICT (op, htx_code, subject, day) DO UPDATE
+        SET status = 'running', attempts = platform.workflow_core_runs.attempts + 1, lease_until = EXCLUDED.lease_until,
+            next_attempt_at = NULL, finished_at = NULL, updated_at = now()
+        WHERE platform.workflow_core_runs.status IN ('skipped', 'limited', 'failed')
+           OR (platform.workflow_core_runs.status = 'running' AND platform.workflow_core_runs.lease_until < now())
+      RETURNING attempts, effects_done
+    `
+    return rows[0] ? { attempt: rows[0].attempts, effectsDone: rows[0].effects_done } : null
+  }
+
+  async markEffect(key: WorkflowRunKey, attempt: number, effectsDone: number): Promise<boolean> {
+    const n = await prisma.$executeRaw`
+      UPDATE platform.workflow_core_runs SET effects_done = ${effectsDone}::smallint, updated_at = now()
+      WHERE op = ${key.op} AND htx_code = ${key.htxCode} AND subject = ${key.subject} AND day = ${key.day}::date
+        AND attempts = ${attempt} AND status = 'running'
+    `
+    return n === 1
+  }
+
+  async finish(key: WorkflowRunKey, attempt: number, outcome: RunOutcome): Promise<boolean> {
+    const reason = outcome.status === 'done' ? null : outcome.reason
+    // A limited run may be tried again in 15 minutes; a redelivery does not wait for that (the claim takes it at once).
+    const n = await prisma.$executeRaw`
+      UPDATE platform.workflow_core_runs
+      SET status = ${outcome.status}::text, outcome_reason = ${reason}, lease_until = NULL, finished_at = now(), updated_at = now(),
+          next_attempt_at = CASE WHEN ${outcome.status}::text = 'limited' THEN now() + interval '15 minutes' ELSE NULL END
+      WHERE op = ${key.op} AND htx_code = ${key.htxCode} AND subject = ${key.subject} AND day = ${key.day}::date
+        AND attempts = ${attempt} AND status = 'running'
+    `
+    return n === 1
+  }
+
+  async fail(key: WorkflowRunKey, attempt: number, errorCode: string): Promise<'failed' | 'dead_letter' | 'fenced'> {
+    const rows = await prisma.$queryRaw<{ status: 'failed' | 'dead_letter' }[]>`
+      UPDATE platform.workflow_core_runs
+      SET status = CASE WHEN attempts >= ${MAX_RUN_ATTEMPTS} THEN 'dead_letter' ELSE 'failed' END,
+          error_code = ${errorCode}, lease_until = NULL, finished_at = now(), updated_at = now(),
+          next_attempt_at = CASE WHEN attempts >= ${MAX_RUN_ATTEMPTS} THEN NULL
+                                 ELSE now() + least(interval '2 hours', interval '5 minutes' * power(2, attempts - 1)) END
+      WHERE op = ${key.op} AND htx_code = ${key.htxCode} AND subject = ${key.subject} AND day = ${key.day}::date
+        AND attempts = ${attempt} AND status = 'running'
+      RETURNING status
+    `
+    return rows[0]?.status ?? 'fenced'
+  }
+
+  async claimMarker(key: WorkflowRunKey): Promise<boolean> {
+    // The column defaults make this row status 'done', attempts 1: never claimed again, exactly as before the ledger.
     const rows = await prisma.$queryRaw<{ op: string }[]>`
       INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day)
       VALUES (${key.op}, ${key.htxCode}, ${key.subject}, ${key.day}::date)

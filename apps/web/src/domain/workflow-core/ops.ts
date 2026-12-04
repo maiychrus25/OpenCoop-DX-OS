@@ -34,6 +34,22 @@ export interface WorkflowRunKey {
   day: string
 }
 
+/** A lease that is not renewed: a run that sends nothing for this long is taken over by the next delivery. */
+export const RUN_LEASE_SECONDS = 300
+/** Equal to the outbox dispatcher's 12 transient tries (`platform/outbox`, `classify.go`): a run is never given up earlier than the dispatcher. */
+export const MAX_RUN_ATTEMPTS = 12
+/** What a claim hands back: this attempt's number (the fence) and how many notification steps an earlier attempt already sent. */
+export interface RunClaim {
+  attempt: number
+  effectsDone: number
+}
+/** What the ledger records about who asked: the outbox event id (null for a schedule) and the app. */
+export interface RunMeta {
+  eventId: number | null
+  appId: string
+}
+export type RunOutcome = { status: 'done' } | { status: 'skipped' | 'limited'; reason: string }
+
 export interface CareSessionFacts {
   id: string
   status: 'open' | 'handed_off' | 'closed'
@@ -58,8 +74,20 @@ export interface DemandSignals {
 }
 
 export interface WorkflowCoreStore {
-  /** True when this call made the run; false when it already existed (a duplicate). */
-  claim(key: WorkflowRunKey): Promise<boolean>
+  /**
+   * Takes the run: a new row, or a skipped, limited, failed or lease-expired one (attempt + 1). Null when the run is done, dead, dismissed,
+   * or held by a live lease: the caller answers `duplicate`.
+   */
+  claim(key: WorkflowRunKey, meta: RunMeta, leaseSeconds?: number): Promise<RunClaim | null>
+  /** Records that notification steps `0..effectsDone-1` are sent. Fenced: false when another attempt owns the run now. */
+  markEffect(key: WorkflowRunKey, attempt: number, effectsDone: number): Promise<boolean>
+  /** Ends the attempt as done, skipped or limited. Fenced: false when another attempt owns the run now. */
+  finish(key: WorkflowRunKey, attempt: number, outcome: RunOutcome): Promise<boolean>
+  /** Ends the attempt with an error: `failed` (retry later) or `dead_letter` once `MAX_RUN_ATTEMPTS` is reached. */
+  fail(key: WorkflowRunKey, attempt: number, errorCode: string): Promise<'failed' | 'dead_letter' | 'fenced'>
+  /** The old run-once marker (`care.feedback_asked`): true when this call made it. It has no lease and no attempts. */
+  claimMarker(key: WorkflowRunKey): Promise<boolean>
+  /** Frees a marker taken by `claimMarker`. */
   release(key: WorkflowRunKey): Promise<void>
   /** Cooperatives whose `customer_care` switch is on. */
   careHtxCodes(): Promise<string[]>
