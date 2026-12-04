@@ -8,7 +8,7 @@ import React, { useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import type { QuickNoteRole, TriageState } from '@/domain/notes/quick-note-rules'
 import { TagField } from './TagField'
-import { SETTABLE_STATES, STATE_LABEL, changedAt, isContentValid, refusalMessage } from './quick-notes-format'
+import { CONTENT_MAX, SETTABLE_STATES, STATE_LABEL, changedAt, isContentValid, refusalMessage } from './quick-notes-format'
 import styles from './quick-notes.module.css'
 
 /** One note as `GET /api/workspace/notes` returns it (the contract's QuickNote). */
@@ -27,7 +27,7 @@ interface Props {
   note: QuickNoteItem
   role: QuickNoteRole
   /** Called after a change went through: the list is read again. */
-  onChanged: () => void
+  onChanged: (message?: string) => void
   onConvert: (note: QuickNoteItem) => void
 }
 
@@ -44,6 +44,8 @@ export function NoteCard({ note, role, onChanged, onConvert }: Props) {
   const converted = note.triageState === 'converted'
   const archived = note.triageState === 'archived'
   const stateOptions: readonly TriageState[] = archived ? [...SETTABLE_STATES, 'archived'] : SETTABLE_STATES
+  const draftLength = Array.from(draftContent).length
+  const draftTooLong = draftLength > CONTENT_MAX
 
   /** One request on this note. A refusal shows its sentence in the card; the list is read again only when the change went through. */
   async function send(url: string, init: RequestInit): Promise<boolean> {
@@ -55,9 +57,10 @@ export function NoteCard({ note, role, onChanged, onConvert }: Props) {
         onChanged()
         return true
       }
-      // 404: the note is gone or not this person's; the refusal sentence says the list was read again.
-      if (response.status === 404) onChanged()
-      setError(await refusalMessage(response))
+      const sentence = await refusalMessage(response)
+      // 404: the note is gone or not this person's, so its card leaves with the re-read; the panel shows the sentence instead.
+      if (response.status === 404) onChanged(sentence)
+      else setError(sentence)
       return false
     } catch {
       setError(ACTION_FAILED)
@@ -114,9 +117,12 @@ export function NoteCard({ note, role, onChanged, onConvert }: Props) {
             aria-invalid={!isContentValid(draftContent)}
             onChange={(event) => setDraftContent(event.target.value)}
           />
+          <span className={draftTooLong ? styles.error : styles.hint}>
+            {draftTooLong ? `Ghi chú tối đa ${CONTENT_MAX} ký tự.` : `${draftLength}/${CONTENT_MAX} ký tự`}
+          </span>
           <TagField tags={draftTags} onChange={setDraftTags} />
           <div className={styles.actions}>
-            <Button type="submit" size="md" className={styles.touch} disabled={!isContentValid(draftContent)} isLoading={busy}>Lưu</Button>
+            <Button type="submit" size="md" className={styles.touch} disabled={!isContentValid(draftContent) || draftTooLong} isLoading={busy}>Lưu</Button>
             <Button variant="secondary" size="md" className={styles.touch} disabled={busy} onClick={() => setEditing(false)}>Hủy</Button>
           </div>
         </form>
