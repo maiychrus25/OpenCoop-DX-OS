@@ -63,8 +63,8 @@ test('with the switch on the managed section and the adopt action appear, and a 
     'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'A' }) }),
   })
   expect(await screen.findByRole('heading', { name: 'Tài liệu quản lý' })).toBeInTheDocument()
-  expect(screen.getByRole('region', { name: 'Tài liệu quản lý' })).toBeInTheDocument()
-  expect(screen.getByText('Quy trình sấy')).toBeInTheDocument()
+  // The managed content is tied to the named region, not only to the page (R6).
+  expect(within(screen.getByRole('region', { name: 'Tài liệu quản lý' })).getByText('Quy trình sấy')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Nhận nuôi report.pdf' })).toBeInTheDocument()
   // The ".pdf.txt" companion of a file is never adopted on its own.
   expect(screen.queryByRole('button', { name: 'Nhận nuôi report.pdf.txt' })).toBeNull()
@@ -117,8 +117,36 @@ test('a file under Archives asks first: it is archived and cannot be published',
   fireEvent.click(within(dialog).getByRole('button', { name: 'Nhận nuôi và lưu trữ' }))
   await waitFor(() => expect(net.callsTo('POST /api/documents/adopt')).toHaveLength(1))
   expect(net.callsTo('POST /api/documents/adopt')[0].body).toEqual({ key: 'para/TC/Archives/old.pdf' })
-  // Changed (m10): an archived adoption does not invite a review request.
+  // Changed (R7): an officer is told that only managers still see the archived document.
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Đã nhận nuôi "old.pdf" thành tài liệu lưu trữ. Tài liệu này không thể công bố; chỉ quản lý còn thấy tài liệu này.'))
+})
+
+test('a manager adopting an archived file keeps the short text (R7)', async () => {
+  const archives = json(200, { data: { documents: [{ key: 'para/TC/Archives/old.pdf', name: 'old.pdf', size: 5, uploadDate: '2026-12-01T00:00:00.000Z' }], count: 1 } })
+  setup({
+    'GET /api/documents/catalog': json(200, { data: [] }),
+    'GET /api/documents/spaces': json(200, { data: [] }),
+    'GET /api/documents/rag-phase': json(200, { data: ragStatus() }),
+    'POST /api/documents/adopt': json(201, { data: { document_id: 'd9', version_no: 1, classification: 'CONFIDENTIAL', review_state: 'DRAFT' } }),
+  }, 'manager', archives)
+  fireEvent.click(await screen.findByRole('button', { name: 'Nhận nuôi old.pdf' }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Nhận nuôi và lưu trữ' }))
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Đã nhận nuôi "old.pdf" thành tài liệu lưu trữ. Tài liệu này không thể công bố.'))
+})
+
+test('the same error twice replaces the earlier toast: one id per text (R5)', async () => {
+  setup({
+    'GET /api/documents/catalog': json(200, { data: [] }),
+    'GET /api/documents/spaces': json(200, { data: [] }),
+    'POST /api/documents/adopt': apiError(409, 'ALREADY_ADOPTED', 'x'),
+  }, 'officer')
+  fireEvent.click(await screen.findByRole('button', { name: 'Nhận nuôi report.pdf' }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Nhận nuôi report.pdf' }))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+  const [first, second] = (toast.error as jest.Mock).mock.calls
+  expect(first[1]).toEqual(expect.objectContaining({ id: 'Tệp này đã được nhận nuôi thành tài liệu quản lý.' }))
+  expect(second[1]).toEqual(first[1])
 })
 
 test('a failed spaces call keeps the fresh catalogue, says so with a retry, and does not file documents under "no space" (m9)', async () => {

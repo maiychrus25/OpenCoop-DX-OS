@@ -17,7 +17,8 @@ function setup(options: {
   routes?: Record<string, any>
 }) {
   const notify = jest.fn()
-  const reload = jest.fn(async () => undefined)
+  // The screen's reload resolves to whether the catalogue was read again (R2).
+  const reload = jest.fn(async () => true)
   const net = fakeFetch({
     'GET /api/documents/d1/history': json(200, { data: historyOf(options.versions ?? [approvedByOther]) }),
     ...(options.routes ?? {}),
@@ -268,7 +269,8 @@ describe('the new-document dialog says which stage failed (N2, S1, S3)', () => {
     setup({ rows: [], versions: [], routes: newDocumentRoutes({ 'POST /api/documents/d7/versions/v1/complete': apiError(500, 'INTERNAL_ERROR', 'x') }) })
     const dialog = await fillNewDocument()
     const alert = await within(dialog).findByRole('alert')
-    expect(alert).toHaveTextContent('Bản nháp đã tạo nhưng chưa hoàn tất')
+    // Changed (R1): the file is in the store; the text says to complete it, not to create a new draft.
+    expect(alert).toHaveTextContent('Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.')
     expect(alert).not.toHaveTextContent('chưa có bản nháp')
   })
 
@@ -279,6 +281,105 @@ describe('the new-document dialog says which stage failed (N2, S1, S3)', () => {
     reload.mockClear()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }))
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test('a failed completion is retried by completing the same version only (R1)', async () => {
+    let completeTries = 0
+    const { net } = setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({
+        'POST /api/documents/d7/versions/v1/complete': () => {
+          completeTries += 1
+          return completeTries === 1 ? apiError(500, 'INTERNAL_ERROR', 'x') : json(200, { data: { sha256: 'e'.repeat(64) } })
+        },
+      }),
+    })
+    const dialog = await fillNewDocument()
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.')
+    const before = net.calls.length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hoàn tất tải lên' }))
+    await waitFor(() => expect(completeTries).toBe(2))
+    const posts = net.calls.slice(before).filter((c) => c.method === 'POST').map((c) => c.url.split('?')[0])
+    expect(posts).toEqual(['/api/documents/d7/versions/v1/complete'])
+    expect(net.callsTo('POST /api/documents/create')).toHaveLength(1)
+    expect(net.callsTo('POST /api/documents/d7/versions')).toHaveLength(1)
+  })
+
+  test('a completion already done on the retry counts as done (R1)', async () => {
+    let completeTries = 0
+    const { notify, net } = setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({
+        'POST /api/documents/d7/versions/v1/complete': () => {
+          completeTries += 1
+          return completeTries === 1 ? apiError(500, 'INTERNAL_ERROR', 'x') : apiError(409, 'ALREADY_COMPLETED', 'x')
+        },
+      }),
+    })
+    const dialog = await fillNewDocument()
+    await within(dialog).findByRole('alert')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hoàn tất tải lên' }))
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('ok', 'Đã tạo tài liệu với bản nháp 1. Gửi duyệt khi sẵn sàng.'))
+    expect(net.callsTo('POST /api/documents/d7/versions')).toHaveLength(1)
+  })
+
+  test('picking another file after a failed completion starts the normal flow again (R1)', async () => {
+    let completeTries = 0
+    const { net } = setup({
+      rows: [],
+      versions: [],
+      routes: newDocumentRoutes({
+        'POST /api/documents/d7/versions/v1/complete': () => {
+          completeTries += 1
+          return completeTries === 1 ? apiError(500, 'INTERNAL_ERROR', 'x') : json(200, { data: { sha256: 'e'.repeat(64) } })
+        },
+      }),
+    })
+    const dialog = await fillNewDocument()
+    await within(dialog).findByRole('alert')
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [new File(['y'], 'other.txt', { type: 'text/plain' })] } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
+    await waitFor(() => expect(net.callsTo('POST /api/documents/d7/versions')).toHaveLength(2))
+    expect(net.callsTo('POST /api/documents/create')).toHaveLength(1)
+  })
+
+  test('a storage failure other than a 4xx answer keeps the generic text (R4)', async () => {
+    setup({ rows: [], versions: [], routes: newDocumentRoutes({ [`POST ${UPLOAD_URL}`]: reply(500) }) })
+    const dialog = await fillNewDocument()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent('Tải tệp lên kho thất bại. Hãy thử lại.')
+    expect(alert).not.toHaveTextContent('Kho tài liệu đã từ chối tệp')
+    expect(alert).toHaveTextContent('Bản nháp đã tạo nhưng tệp chưa lên kho')
+  })
+
+  test('a plain cancel sends no request and reads nothing (R3)', async () => {
+    const { net, reload } = setup({ rows: [], versions: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tài liệu mới' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hủy' }))
+    expect(net.calls).toHaveLength(0)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  test('cancelling after a failed upload into an existing document reads its history again (R3)', async () => {
+    const { net } = setup({
+      role: 'officer',
+      versions: [approvedByOther],
+      routes: {
+        'POST /api/documents/d1/versions': json(201, { data: { version_id: 'v9', version_no: 3, uploadUrl: UPLOAD_URL, fields: {}, key: 'k9', expiresIn: 900 } }),
+        [`POST ${UPLOAD_URL}`]: reply(403),
+      },
+    })
+    await openDetail()
+    fireEvent.click(screen.getByRole('button', { name: 'Tải bản mới lên' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(/Tệp/), { target: { files: [new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo bản nháp' }))
+    await within(dialog).findByRole('alert')
+    const reads = net.callsTo('GET /api/documents/d1/history').length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }))
+    await waitFor(() => expect(net.callsTo('GET /api/documents/d1/history')).toHaveLength(reads + 1))
   })
 })
 
@@ -381,7 +482,24 @@ describe('spaces', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng dự án' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Còn thiếu quyết định cho: Quy trình sấy.')
     expect(reload).toHaveBeenCalledTimes(1)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Danh sách đã được tải lại; hãy chọn quyết định cho tài liệu mới.')
     expect(notify).not.toHaveBeenCalledWith('ok', expect.anything())
+  })
+
+  test('when the reload fails the dialog says so, and does not claim the list was read again (R2)', async () => {
+    const { reload } = setup({
+      spaces: [space],
+      rows: [catalogRow({ space_id: 's1' })],
+      versions: [],
+      routes: { 'POST /api/documents/spaces/s1/close': apiError(409, 'DECISION_MISSING', 'x', { missing: ['d1'] }) },
+    })
+    reload.mockResolvedValueOnce(false)
+    fireEvent.click(await screen.findByRole('button', { name: 'Đóng dự án' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getAllByRole('combobox')[0], { target: { value: 'DISCARD_REQUEST' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng dự án' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Chưa tải lại được danh sách; đóng rồi mở lại hộp thoại.')
+    expect(within(dialog).getByRole('alert')).not.toHaveTextContent('đã được tải lại')
   })
 
   test('a closed space takes no new document, and an officer gets no space actions', async () => {

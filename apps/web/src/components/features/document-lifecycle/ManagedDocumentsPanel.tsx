@@ -21,8 +21,8 @@ interface ManagedDocumentsPanelProps {
   userId: string | null
   documents: CatalogDocument[]
   spaces: SpaceRow[]
-  /** Reads the catalogue and the spaces again. */
-  reload: () => Promise<void>
+  /** Reads the catalogue and the spaces again. Resolves to whether the catalogue was read (it never rejects). */
+  reload: () => Promise<boolean>
   /** The spaces could not be read: the documents are shown without their spaces, with the screen's message. */
   spacesFailed: boolean
   notify: Notify
@@ -99,10 +99,13 @@ export function ManagedDocumentsPanel({ role, userId, documents, spaces, reload,
     setOpenId(documentId)
   }
 
-  // A cancelled upload may have created the document already (after a failed step): the list is read again at once.
-  const closeUpload = () => {
+  // Closing an upload dialog reads again only what it changed (R3): nothing when it created nothing; for a new version, that document's history too.
+  const closeUpload = (changed: boolean) => {
+    const versionOf = dialog?.kind === 'version' ? dialog.document.id : null
     setDialog(null)
+    if (!changed) return
     void reload()
+    if (versionOf) void loadHistory(versionOf).catch(() => undefined)
   }
 
   const openVersion = async (documentId: string, version: HistoryVersion) => {

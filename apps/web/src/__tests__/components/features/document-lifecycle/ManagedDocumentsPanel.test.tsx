@@ -9,7 +9,7 @@ const UPLOAD_URL = 'https://storage.test/upload'
 
 function setup(options: { role: 'manager' | 'officer'; rows?: Record<string, unknown>[]; spaces?: Record<string, unknown>[]; versions: Record<string, unknown>[]; current?: string | null; routes?: Record<string, any> }) {
   const notify = jest.fn()
-  const reload = jest.fn(async () => undefined)
+  const reload = jest.fn(async () => true)
   const net = fakeFetch({
     'GET /api/documents/d1/history': json(200, { data: historyOf(options.versions, options.current === undefined ? 'v1' : options.current) }),
     ...(options.routes ?? {}),

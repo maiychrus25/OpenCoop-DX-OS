@@ -18,7 +18,8 @@ interface UploadDialogProps {
   document?: CatalogDocument
   /** Given: the new document goes into this space; its zone is the space's zone. */
   space?: SpaceRow
-  onClose: () => void
+  /** `changed` is true when this dialog created a document or a version before it was closed. */
+  onClose: (changed: boolean) => void
   /** Called once the draft is stored and complete; the caller says so and reloads. */
   onDone: (documentId: string) => void
 }
@@ -34,6 +35,11 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const createdIdRef = useRef<string | null>(null)
+  // A document or a version was created here: a cancel then tells the caller that something changed (R3).
+  const sentRef = useRef(false)
+  // The file is in the store but its complete call failed: the retry completes this version only (R1).
+  const storedRef = useRef<{ documentId: string; versionId: string } | null>(null)
+  const [completeOnly, setCompleteOnly] = useState(false)
   const heading = document ? `Tải bản mới lên: ${document.title}` : space ? `Tạo tài liệu trong ${space.name}` : 'Tạo tài liệu mới'
   const effectiveZone = space ? space.zone : zone
 
@@ -46,19 +52,43 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
     }
     setBusy(true)
     setError(null)
+    const stored = storedRef.current
+    if (stored) {
+      // Only the complete call again: no create, no new version, no upload. A repeated complete that says it is already done is done.
+      try {
+        try {
+          await lifecycleApi.complete(stored.documentId, stored.versionId)
+        } catch (err) {
+          if (!(err instanceof LifecycleError && err.code === 'ALREADY_COMPLETED')) throw err
+        }
+        storedRef.current = null
+        setCompleteOnly(false)
+        onDone(stored.documentId)
+      } catch (err) {
+        setError(`${errorMessage(err)} Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.`)
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     let stage: 'create' | 'version' | 'upload' | 'complete' = 'create'
+    let documentId = ''
     try {
       if (!document && !createdIdRef.current) {
         const spaceFields = space ? { space_id: space.id } : {}
         createdIdRef.current = (await lifecycleApi.createDocument({ title: title.trim(), zone: effectiveZone, ...spaceFields })).id
+        sentRef.current = true
       }
-      const documentId = document?.id ?? createdIdRef.current!
+      documentId = document?.id ?? createdIdRef.current!
       stage = 'version'
       const grant = await lifecycleApi.startVersion(documentId, { fileName: file.name, contentType: file.type || 'application/octet-stream' })
+      sentRef.current = true
       stage = 'upload'
       await uploadToStorage(grant, file)
       stage = 'complete'
+      storedRef.current = { documentId, versionId: grant.version_id }
       await lifecycleApi.complete(documentId, grant.version_id)
+      storedRef.current = null
       onDone(documentId)
     } catch (err) {
       // The text follows the stage that failed: only an earlier failure leaves no draft at all.
@@ -68,9 +98,13 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
           ? `${errorMessage(err)} Đã tạo tài liệu nhưng chưa có bản nháp. Bấm Tạo bản nháp để thử lại.`
           : `${errorMessage(err)} Tài liệu vẫn ở trạng thái cũ; thử lại.`)
       } else if (stage === 'upload') {
-        const refused = err instanceof LifecycleError && err.code === 'UPLOAD_FAILED'
+        // Only a 4xx answer is the store refusing the file; anything else (5xx, no answer) keeps the generic text (R4).
+        const refused = err instanceof LifecycleError && err.status >= 400 && err.status <= 499
         setError(`${refused ? STORE_REFUSED : errorMessage(err)} Bản nháp đã tạo nhưng tệp chưa lên kho; bản nháp trống vẫn nằm trong lịch sử, để yên hoặc tải tệp khác lên để tạo bản mới.`)
-      } else setError(`${errorMessage(err)} Bản nháp đã tạo nhưng chưa hoàn tất; bấm Tạo bản nháp để tạo bản mới.`)
+      } else {
+        setCompleteOnly(true)
+        setError(`${errorMessage(err)} Tệp đã lên kho nhưng chưa hoàn tất; bấm lại để hoàn tất.`)
+      }
     } finally {
       setBusy(false)
     }
@@ -79,7 +113,7 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
   const createdAlready = createdIdRef.current !== null
 
   return (
-    <Modal isOpen onClose={() => !busy && onClose()} title={heading}>
+    <Modal isOpen onClose={() => !busy && onClose(sentRef.current)} title={heading}>
       <form onSubmit={submit} className={styles.dialogForm}>
         {!document && (
           <>
@@ -101,12 +135,21 @@ export function UploadDialog({ document, space, onClose, onDone }: UploadDialogP
         )}
         <label className={styles.field}>
           <span>Tệp (tối đa {FILE_NAME_MAX} ký tự tên)</span>
-          <input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} disabled={busy} />
+          <input
+            type="file"
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null)
+              // A different file starts the normal flow again: the stored version is not completed with it (R1).
+              storedRef.current = null
+              setCompleteOnly(false)
+            }}
+            disabled={busy}
+          />
         </label>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Hủy</Button>
-          <Button type="submit" disabled={!file || (!document && !title.trim())} isLoading={busy}>Tạo bản nháp</Button>
+          <Button variant="secondary" type="button" onClick={() => onClose(sentRef.current)} disabled={busy}>Hủy</Button>
+          <Button type="submit" disabled={!file || (!document && !title.trim())} isLoading={busy}>{completeOnly ? 'Hoàn tất tải lên' : 'Tạo bản nháp'}</Button>
         </div>
       </form>
     </Modal>
@@ -206,8 +249,8 @@ interface CloseSpaceDialogProps {
   documents: CatalogDocument[]
   onClose: () => void
   onDone: () => void
-  /** Reads the documents again, so one created meanwhile can be decided here. */
-  onRefresh: () => Promise<void>
+  /** Reads the documents again, so one created meanwhile can be decided here. Resolves to whether the catalogue was read (it never rejects). */
+  onRefresh: () => Promise<boolean>
   notify: (tone: 'ok' | 'error', text: string) => void
 }
 
@@ -231,8 +274,10 @@ export function CloseSpaceDialog({ space, documents, onClose, onDone, onRefresh,
     } catch (err) {
       if (err instanceof LifecycleError && err.code === 'DECISION_MISSING' && Array.isArray(err.details.missing)) {
         const names = (err.details.missing as string[]).map((id) => documents.find((d) => d.id === id)?.title ?? 'tài liệu mới')
-        setError(`Còn thiếu quyết định cho: ${names.join(', ')}. Danh sách đã được tải lại; hãy chọn quyết định cho tài liệu mới.`)
-        void onRefresh()
+        const reloaded = await onRefresh()
+        setError(`Còn thiếu quyết định cho: ${names.join(', ')}. ${reloaded
+          ? 'Danh sách đã được tải lại; hãy chọn quyết định cho tài liệu mới.'
+          : 'Chưa tải lại được danh sách; đóng rồi mở lại hộp thoại.'}`)
       } else {
         setError(errorMessage(err))
       }

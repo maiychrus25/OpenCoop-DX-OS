@@ -41,9 +41,10 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
   const [adopting, setAdopting] = useState(false)
 
   // Error toasts stay until the person dismisses them; success toasts go away by themselves.
+  // The id is the text: the same error again replaces the earlier toast instead of stacking (R5).
   const notify = useCallback((tone: 'ok' | 'error', text: string) => {
     if (tone === 'ok') toast.success(text)
-    else toast.error(text, { duration: Infinity, closeButton: true })
+    else toast.error(text, { id: text, duration: Infinity, closeButton: true })
   }, [])
 
   // The spaces are read on their own: a failure there keeps the catalogue and says so.
@@ -56,11 +57,19 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
     }
   }, [])
 
+  // Resolves to whether the catalogue was read; it never rejects, so a dialog can say what happened.
   const reload = useCallback(async () => {
-    await Promise.all([
-      lifecycleApi.catalog().then(setDocuments, (error: unknown) => notify('error', errorMessage(error))),
+    const [read] = await Promise.all([
+      lifecycleApi.catalog().then((rows) => {
+        setDocuments(rows)
+        return true
+      }, (error: unknown) => {
+        notify('error', errorMessage(error))
+        return false
+      }),
       loadSpaces(),
     ])
+    return read
   }, [loadSpaces, notify])
 
   useEffect(() => {
@@ -87,7 +96,7 @@ export function DocumentsScreen({ htxCode, role, canLabel, variant }: DocumentsS
     try {
       await lifecycleApi.adopt(file.key)
       notify('ok', archived
-        ? `Đã nhận nuôi "${file.name}" thành tài liệu lưu trữ. Tài liệu này không thể công bố.`
+        ? `Đã nhận nuôi "${file.name}" thành tài liệu lưu trữ. Tài liệu này không thể công bố${role === 'manager' ? '.' : '; chỉ quản lý còn thấy tài liệu này.'}`
         : `Đã nhận nuôi "${file.name}" thành tài liệu quản lý. Bản 1 là bản nháp; hãy bấm Gửi duyệt.`)
       setPendingAdopt(null)
       await reload()
