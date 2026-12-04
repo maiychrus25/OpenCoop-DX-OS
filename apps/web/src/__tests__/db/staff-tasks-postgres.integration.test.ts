@@ -497,7 +497,8 @@ maybe('staff tasks on a real Postgres', () => {
         const submitted = await submittedTask(ref)
         const finished = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
         await tasks.transition(HTX, finished, 'done', `user:${ref}`)
-        const stays = (await makeStepTask({ assigneeRef: `other${seq}`, assigneeName: 'Người khác' })).id
+        const other = `other${seq}` // fixed before makeStepTask, which advances seq
+        const stays = (await makeStepTask({ assigneeRef: other, assigneeName: 'Người khác' })).id
         const moved = await tasks.reassignMany(HTX, ref, [plain, submitted, finished], TO, 'user:m1')
         expect(moved.map((t) => t.id).sort()).toEqual([plain, submitted].sort())
         for (const id of [plain, submitted]) {
@@ -507,7 +508,7 @@ maybe('staff tasks on a real Postgres', () => {
         expect(await tasks.find(HTX, submitted)).toMatchObject({ status: 'in_progress', outcomeVi: 'Khớp' })
         expect(await tasks.find(HTX, finished)).toMatchObject({ status: 'done', assigneeRef: ref })
         expect(await eventsOf(finished, 'staff.task.reassigned')).toEqual([])
-        expect(await tasks.find(HTX, stays)).toMatchObject({ assigneeRef: `other${seq}` })
+        expect(await tasks.find(HTX, stays)).toMatchObject({ assigneeRef: other })
         // the trigger still refuses a change of hands while submitted: the new assignee submits, then nobody can move it by a plain UPDATE
         await tasks.submit(HTX, submitted, 'o9', 'Làm lại', 'user:o9')
         await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_ref = 'x1' WHERE id = ${submitted}::uuid`).rejects.toThrow(/DX409|submitted/)
@@ -516,10 +517,11 @@ maybe('staff tasks on a real Postgres', () => {
       it('only moves tasks of the named person in this cooperative: another cooperative, or a task that changed hands, is left alone', async () => {
         const ref = `own${++seq}`
         const mine = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
-        const handedOver = (await makeStepTask({ assigneeRef: `new${seq}`, stepCode: 'S8', needsAcceptance: false })).id
+        const newOwner = `new${seq}` // fixed before makeStepTask, which advances seq
+        const handedOver = (await makeStepTask({ assigneeRef: newOwner, stepCode: 'S8', needsAcceptance: false })).id
         expect(await tasks.reassignMany('OTHER', ref, [mine], TO, 'user:m9')).toEqual([])
         expect((await tasks.reassignMany(HTX, ref, [mine, handedOver], TO, 'user:m1')).map((t) => t.id)).toEqual([mine])
-        expect(await tasks.find(HTX, handedOver)).toMatchObject({ assigneeRef: `new${seq}` })
+        expect(await tasks.find(HTX, handedOver)).toMatchObject({ assigneeRef: newOwner })
         expect(await tasks.reassignMany(HTX, ref, [], TO, 'user:m1')).toEqual([])
       })
 
