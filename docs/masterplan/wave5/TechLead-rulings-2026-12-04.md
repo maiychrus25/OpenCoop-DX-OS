@@ -70,6 +70,10 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 39. **Làn 3 — bốn khoá audit cũ vẫn mang chữ, và tài liệu phải nói đúng như vậy.** Sự kiện của đề xuất AI từ trước tới nay vẫn ghi `result` (kết quả thực thi), `note` (ghi chú khi từ chối), `error` (lỗi) và `edited` (giá trị người duyệt đã sửa). Lát S2 không đổi bốn khoá này vì mã khác đang đọc chúng; nhưng test phải ghim rằng chữ chỉ xuất hiện dưới đúng bốn khoá đó, và tài liệu không được viết "audit chỉ chứa định danh". Tương tự, sổ audit theo dòng của `staff_tasks` đang giữ nguyên ghi chú của nhân viên. Xem câu hỏi 7.
 40. **Làn 3 — mã tương quan do bên gọi đưa vào chỉ được nhận khi chính HTX đó đã có lượt chạy hoặc đề xuất mang mã ấy.** Mã lạ và mã của HTX khác nhận cùng một câu trả lời 400, để không ai dò được mã nào đang được HTX khác dùng.
 41. **Làn 2 — nguồn đọc lỗi phải hiện ra trên huy hiệu.** Một sự cố "không đọc được nguồn" đang mở cho đúng chỉ số và phạm vi đó, có kỳ đo mới hơn con số mới nhất đã lưu (hoặc bất kỳ, khi chưa có con số nào), làm con số chuyển sang trạng thái lỗi. Trước phán quyết này cửa đọc chỉ nhìn kỳ đo của con số đã lưu, nên đúng trường hợp nguồn hỏng lại hiện là "thiếu" hoặc vẫn "tốt" của hôm qua. Danh sách các kỳ chọn kỳ mới nhất theo ngày kết kỳ, không theo lúc ghi.
+42. **Làn 1 — tạm dừng và mở lại phiếu chăm sóc nhận mã lý do, không nhận chữ tự do.** Cùng lý do với phán quyết 36–38. Tạm dừng: `waiting_customer`, `waiting_third_party`, `waiting_internal`, `other`. Mở lại: `not_resolved`, `customer_returned`, `closed_by_mistake`, `other`. Cột `reopen_reason_vi` của bảng phiếu (chưa phát hành ở đâu) được đổi thành `reopen_reason_code` có ràng buộc danh sách; tạm dừng không có cột, mã chỉ nằm trong sự kiện. Cái giá nếu sai: muốn ghi chú tự do thì phải thêm cột có che trong audit.
+43. **Làn 1 — xoá dữ liệu khách luôn thay bằng chứng của phiếu, kể cả khi cờ `DXOS_CARE_TICKETS` đang tắt.** Bản sửa đầu chỉ chạy câu lệnh xoá khi cờ bật, nên khách bị xoá lúc cờ tắt vẫn còn bằng chứng có tên mình. Đây là ngoại lệ duy nhất của quy tắc "tắt cờ thì câu SQL giống hệt trước đây": nó là đường quyền riêng tư và không đổi câu trả lời của route nào. Câu lệnh tự kiểm bảng có tồn tại, để một cơ sở dữ liệu đã gỡ bảng không làm hỏng cả giao dịch xoá.
+44. **Làn 1 — phiếu đã đóng giữ nguyên lịch sử.** Trigger bảo vệ trước đây chỉ khoá các cột của việc đóng; nay khoá cả người phụ trách, lúc mở, lúc phản hồi đầu, nguồn, phiếu trước, số lần mở lại, mã lý do, các cột tạm dừng và trạng thái dữ liệu. Vẫn cho đổi: lúc hỏi mức hài lòng, điểm hài lòng (một lần), và bằng chứng sang câu cố định khi xoá khách. Lý do: sửa được lúc phản hồi đầu sau khi đóng thì số liệu SLA không còn là bằng chứng.
+45. **Một bộ kiểm không được hẹp đi khi sửa.** Vòng sửa của lát BE-3 viết lại mẫu của bộ kiểm "tác nhân chỉ được tạo bản nháp workflow" để bắt thêm trường hợp nối chuỗi, nhưng làm rơi hai dạng trước đây vẫn bắt (`/workflows/activate`, `/workflows/bulk-activate`). Reviewer duyệt; Tech Lead trả lại: mẫu mới phải là hợp của mẫu cũ và phần thêm, mỗi dạng có một dòng test. Cùng quy tắc cho hai assertion bị nới ở lát S2 của làn 3 (đã trả lại để khôi phục).
 
 ## 2. Câu hỏi cần PO quyết (đang dùng giá trị tạm)
 
@@ -83,27 +87,28 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 6 | Màn hình Wave 5 ở Core thay vì repo UI (phán quyết 1) | Như phán quyết 1 |
 | 7 | Có che chữ do người gõ trong sổ audit **đã có từ trước** không: bốn khoá `result`, `note`, `error`, `edited` của sự kiện đề xuất AI, và ghi chú của nhân viên trong audit theo dòng của `staff_tasks` (phán quyết 39). Sổ audit không xoá được, nên chữ có tên khách nằm đó vĩnh viễn | Giữ nguyên hiện trạng trong Wave 5; chỉ các cột mới của Wave 5 được che (phán quyết 37) |
 
-## 3. Trạng thái lúc 12:36 ngày 2026-12-04
+## 3. Trạng thái lúc 13:08 ngày 2026-12-04
 
-**Chưa lát nào được gộp vào `integrate/wave5`. Chưa có ứng viên, chưa có cổng. Chưa có màn hình nào được người nhìn.** Một PR đã mở nghĩa là: reviewer độc lập đã duyệt và bộ test Postgres thật xanh trên đúng commit đó; các bài smoke cả hệ thống chỉ chạy ở ứng viên.
+**Chưa lát nào được gộp vào `integrate/wave5`. Chưa có ứng viên, chưa có cổng. Chưa có màn hình nào được người nhìn.** Một PR đã mở nghĩa là: reviewer độc lập đã duyệt và bộ test Postgres thật xanh trên đúng commit đó; các bài smoke cả hệ thống chỉ chạy ở ứng viên. PR vào `integrate/*` không tự chạy CI; mỗi con số dưới đây là của một lần chạy do Tech Lead kích bằng tay trên đúng commit.
 
 | Làn | Lát | Nhánh | Review | Postgres thật |
 |---|---|---|---|---|
 | 1 | BE-1 sổ lượt chạy | `feat/w5-workflow-run-ledger` `c3b76b16` (PR #304) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 413 test |
-| 1 | BE-2 bộ quét chạy lại | `feat/w5-workflow-retry-sweeper` `8e25b51f` | Duyệt sau một vòng sửa | Đang chạy |
-| 1 | BE-3 API xem và xử lý lượt chạy | `feat/w5-workflow-runs-api` | Đang làm | Chưa |
-| 1 | BE-6 vòng đời phiếu chăm sóc | `feat/w5-care-ticket-lifecycle` | Đang làm | Chưa |
+| 1 | BE-2 bộ quét chạy lại | `feat/w5-workflow-retry-sweeper` `8e25b51f` (PR #307) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 415 test |
+| 1 | BE-3 API xem và xử lý lượt chạy | `feat/w5-workflow-runs-api` `7b7926a5` | Duyệt sau hai vòng sửa (vòng hai do Tech Lead trả lại, phán quyết 45) | Chưa có kết quả |
+| 1 | BE-6 vòng đời phiếu chăm sóc | `feat/w5-care-ticket-lifecycle` `a8513c3c` | Chưa duyệt sau vòng một; vòng hai (phán quyết 42–44) đang được soát lại | Chưa có kết quả; SQL của trigger bảo vệ chưa từng chạy |
 | 2 | S1 test hợp đồng sổ chỉ số | `test/w5-metric-registry-contract` `331977fb` (PR #305) | Duyệt sau hai vòng sửa | Xanh: 38 bộ, 420 test |
 | 2 | S2 bảng cách ly và miền DQ | `feat/w5-dq-schema-and-domain` `121196fa` (PR #302) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 419 test |
-| 2 | S3 bộ ghi tạo sự cố DQ | `feat/w5-dq-writer-wiring` `f2d38776` | Duyệt sau một vòng sửa | Đang chờ máy chạy |
-| 2 | S4 cửa đọc chỉ số, huy hiệu, nguồn gốc | `feat/w5-metric-read-doors` | Đang làm | Chưa |
-| 2 | S5 API hàng đợi xử lý sự cố DQ | `feat/w5-dq-remediation-queue` | Đang làm | Chưa |
-| 3 | S1 sổ đăng ký agent và danh sách được phép | `feat/w5-agent-registry-and-allowlist` `0571fb45` | Duyệt sau một vòng sửa | Đang chạy (CI đầy đủ, vì lát này sửa ba kịch bản smoke) |
-| 3 | S2 mã tương quan và phiên bản chính sách | `feat/w5-agent-correlation-and-policy-version` | Đang làm | Chưa |
-| 4 | BE-1 lưu trữ, BE-2 use case + 5 route + CSV, bộ test QA | `feat/w5-hpdi-mini-core` `9efef97e` | Duyệt (BE-1 và BE-2 mỗi lát một vòng sửa; bộ test QA duyệt ngay) | Đang chạy. Lần chạy gần nhất có kết quả (`a80379c2`) là 412/413: một test viết sai mẫu thông báo lỗi, sản phẩm từ chối đúng; đã sửa test, chưa có kết quả mới |
-| 4 | FE-1 thẻ HPDI-Mini và radar | `feat/w5-hpdi-mini-card` | Đang làm (Codex; sẽ review chặt) | Chưa |
+| 2 | S3 bộ ghi tạo sự cố DQ | `feat/w5-dq-writer-wiring` `f2d38776` (PR #306) | Duyệt sau một vòng sửa | Xanh: 38 bộ, 421 test |
+| 2 | S4 cửa đọc chỉ số, huy hiệu, nguồn gốc | `feat/w5-metric-read-doors` `a6e40426` | Duyệt sau hai vòng sửa (vòng hai: kỳ chưa có con số trả 404 trước khi nhìn sự cố nguồn) | Chưa có kết quả |
+| 2 | S5 API hàng đợi xử lý sự cố DQ | `feat/w5-dq-remediation-queue` `fca80122` | Duyệt sau một vòng sửa | Chưa có kết quả trên commit này |
+| chung | Che chữ nhân viên gõ trong audit theo dòng | `feat/w5-audit-redact-staff-text` `971a64f2` | Người soát riêng duyệt phần SQL và yêu cầu bốn sửa nhỏ ở tài liệu, chú thích và mã dòng của test; Tech Lead đã đối chiếu diff sửa với danh sách đó (không có lượt soát lại độc lập cho diff sửa) | Chưa có kết quả; SQL mới chưa từng chạy |
+| 3 | S1 sổ đăng ký agent và danh sách được phép | `feat/w5-agent-registry-and-allowlist` `0571fb45` | Duyệt sau một vòng sửa | CI đầy đủ đang chạy (lát này sửa ba kịch bản smoke) |
+| 3 | S2 mã tương quan và phiên bản chính sách | `feat/w5-agent-correlation-and-policy-version` `2ee2d20c` | Duyệt sau một vòng sửa; hai assertion bị nới đã được khôi phục (Tech Lead đọc diff) | Chưa có kết quả |
+| 4 | BE-1 lưu trữ, BE-2 use case + 5 route + CSV, bộ test QA | `feat/w5-hpdi-mini-core` `9efef97e` (PR #308) | Duyệt (BE-1 và BE-2 mỗi lát một vòng sửa; bộ test QA duyệt ngay) | Xanh: 38 bộ, 414 test |
+| 4 | FE-1 thẻ HPDI-Mini và radar | `feat/w5-hpdi-mini-card` `216fb6f1` | Duyệt sau hai vòng sửa (Codex; vòng một có hai test rỗng) | Chưa có kết quả; chưa ai nhìn thẻ trên trình duyệt |
 
-Chưa bắt đầu: làn 1 QA-4 (15 kịch bản hỗn loạn), màn hình lượt chạy, BE-7 (lịch SLA, CSAT); làn 2 hai màn hình; làn 3 S3–S7; làn 4 FE-2 (trình trả lời và bảng 360) và phần e2e.
+Đang làm: làn 1 QA-4 (16 kịch bản hỗn loạn); làn 3 S3 (ghi nhận sau khi thực thi); làn 4 FE-2 (hộp trả lời và bảng duyệt của quản lý, Codex). Chưa bắt đầu: làn 1 màn hình lượt chạy, BE-7 (lịch SLA, CSAT); làn 2 hai màn hình; làn 3 S4–S7; làn 4 phần e2e.
 
 ## 4. Lỗ hổng đã biết, chưa xử lý
 
