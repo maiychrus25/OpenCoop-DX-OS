@@ -1478,6 +1478,7 @@ Ghi một phiếu ứng vật tư. **Vai:** `accountant`, `manager`.
 Phiếu ứng của HTX, mới nhất trước, 50 phiếu mỗi trang. **Vai:** `manager`, `accountant`, `officer`. **Query (tuỳ chọn):** `household_id`, `from`, `to` (ngày, gồm cả hai đầu), `status` (`VALID` hoặc `VOIDED`), `cursor`. **Response:** `{ "data": [ <phiếu ứng> ], "next_cursor": "cuid|null", "totals": { "amount_vnd": "126000" } }`; `totals` cộng mọi phiếu `VALID` khớp bộ lọc.
 
 ### `POST /api/input-advances/[id]/void`
+**Đăng nhập lại (chỉ khi bật `DXOS_MONEY_STEP_UP`):** `401 REAUTH_REQUIRED` khi `auth_time` của phiên cũ hơn 15 phút hoặc không có, đúng như `POST /api/settlements/[id]/lines/[lineId]/payout`; kiểm sau vai và trước khi đọc thân, không ghi gì. Tắt thì không đổi.
 **Vai:** `accountant`, `manager`. **Request:** `{ "reason": "..." }` (3 đến 200 ký tự). **Response:** `{ "data": <phiếu ứng> }` với `status` `VOIDED`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `ADVANCE_SETTLED` (đã vào quyết toán); 409 `ADVANCE_VOIDED`.
 
 ### `GET /api/input-advances/export.csv`
@@ -1553,6 +1554,7 @@ Phiếu quyết toán của một dòng. **Vai:** `manager`, `accountant`, `farm
 `qr` là `null` khi hộ chưa có ngân hàng và tài khoản hoặc `payable_vnd` bằng 0. `account_full` chỉ có với `manager` và `accountant`; phiếu của `farmer` vẫn có ảnh QR mã hoá đúng tài khoản của họ nhưng không có số đủ ở dạng chữ. **Errors:** 403 `FORBIDDEN`; 404 `NOT_FOUND`.
 
 ### `POST /api/ledger/adjustments`
+**Đăng nhập lại (chỉ khi bật `DXOS_MONEY_STEP_UP`):** `401 REAUTH_REQUIRED` khi `auth_time` của phiên cũ hơn 15 phút hoặc không có, đúng như `POST /api/settlements/[id]/lines/[lineId]/payout`; kiểm sau vai và trước khi đọc thân, không ghi gì. Tắt thì không đổi.
 Sửa sai sổ bằng một dòng `ADJUSTMENT` (sổ không sửa hay xoá dòng cũ). **Vai:** `manager`. **Request:** `{ "household_id": "cuid", "amount_vnd": "-50000", "reason": "Sửa nhầm số lượng phiếu ứng" }`: `amount_vnd` là chuỗi số nguyên khác 0 (có thể âm, tối đa 15 chữ số), `reason` 5 đến 200 ký tự. **Response:** 201 `{ "data": <dòng sổ> }`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`.
 
 **Hai người cho tiền (khi bật `DXOS_TWO_PERSON_MONEY`):** `accountant` cũng được gọi (để đề nghị); route trả **202** `{ "pending": true, "proposal_id": "uuid" }` cho cả `accountant` lẫn `manager` (đề xuất loại `ledger.adjust`), chưa ghi dòng sổ nào; dòng `ADJUSTMENT` chỉ ghi khi một `manager` khác người gửi duyệt, với `created_by_id` là người gửi. Lúc gửi thêm: 409 `REQUEST_ALREADY_OPEN` như `void`, và 409 `REQUEST_ALREADY_DONE` khi cùng người, hộ, số tiền, lý do với một đề nghị `interrupted` mà dòng sổ đã ghi (kiểm sổ cái; nếu là khoản mới, ghi lý do khác).
@@ -1602,6 +1604,7 @@ Hoàn thành mẻ. **Vai:** `officer`, `manager`. **Request:** `{ "deviation_not
 Huỷ mẻ `OPEN`; mọi phiếu của mẻ được trả lại. **Vai:** `officer`, `manager`. **Request:** `{ "reason": "..." }` (3 đến 200 ký tự). **Response:** `{ "data": <mẻ> }` với `status` `CANCELLED` và `cancel_reason`. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `BATCH_NOT_OPEN`.
 
 ### `POST /api/leaf-tickets/[id]/void` (thay đổi GĐ2)
+**Đăng nhập lại (chỉ khi bật `DXOS_MONEY_STEP_UP`):** `401 REAUTH_REQUIRED` khi `auth_time` của phiên cũ hơn 15 phút hoặc không có, đúng như `POST /api/settlements/[id]/lines/[lineId]/payout`; kiểm sau vai và trước khi đọc thân, không ghi gì. Tắt thì không đổi.
 Thêm điều kiện: phiếu đã vào một mẻ sao không huỷ được. **Errors (thêm):** 409 `TICKET_IN_BATCH` ("Phiếu đã vào mẻ sao {mã mẻ}. Bỏ phiếu khỏi mẻ trước khi huỷ."). Các lỗi khác như mục GĐ1 S3.
 
 ### `GET /api/dry-stock`
@@ -1735,6 +1738,7 @@ Tạo đơn bán sỉ từ tồn lô. **Vai:** `manager`, `accountant`.
 Đổi hạn thanh toán của đơn sỉ còn nợ. **Vai:** `manager`, `accountant`. **Request:** `{ "due_on": "2027-01-15" }`. **Response:** `{ "data": <đơn> }`. **Errors:** 400 `VALIDATION_ERROR` (ngày sai hoặc trước ngày đặt); 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `ORDER_CANCELLED`; 409 `ORDER_PAID` (đã thu đủ); 422 `NOT_WHOLESALE`.
 
 ### `POST /api/sales/orders/[id]/payments`
+**Đăng nhập lại (chỉ khi bật `DXOS_MONEY_STEP_UP`):** `401 REAUTH_REQUIRED` khi `auth_time` của phiên cũ hơn 15 phút hoặc không có, đúng như `POST /api/settlements/[id]/lines/[lineId]/payout`; kiểm sau vai và trước khi đọc thân, không ghi gì. Tắt thì không đổi.
 Ghi một khoản thu (chỉ thêm, không sửa hay xoá). **Vai:** `manager`, `accountant`. **Request:** `{ "amount_vnd": "500000", "paid_on": "2026-11-28", "method": "TRANSFER", "ref": "..." }`: `amount_vnd` là chuỗi số nguyên dương (tối đa 13 chữ số, như cách màn hình đơn hàng gửi), hoặc số nguyên JSON từ 1 đến 1.000.000.000.000; `paid_on` mặc định hôm nay; `method` `TRANSFER` hoặc `CASH`; `ref` 1 đến 100 ký tự, tuỳ chọn. **Response:** 201 `{ "data": <đơn> }` đã gồm khoản thu mới. **Errors:** 400 `VALIDATION_ERROR`; 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `ORDER_CANCELLED`; 409 `OVERPAYMENT` (vượt số còn phải thu; kèm `error.outstanding_vnd` dạng chuỗi).
 
 ### `POST /api/sales/orders/[id]/cancel`
