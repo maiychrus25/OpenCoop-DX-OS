@@ -331,6 +331,7 @@ describe('PrismaProposalRepository', () => {
     // In a transaction that first sets the application actor (the row audit then names it), and no audit event of its own.
     expect(sqlOf(mockPrisma.__tx.$executeRaw.mock.calls[0] as unknown[])).toContain("set_config('dxos.actor', 'system:web', true)")
     expect(mockPrisma.__tx.$executeRaw.mock.calls.filter((c) => sqlOf(c as unknown[]).includes('record_event'))).toHaveLength(0)
+    expect(mockPrisma.$executeRaw).not.toHaveBeenCalled()
   })
 
   test('list keeps bookkeeping_pending rows out of failInterrupted and settles them in a guarded update', async () => {

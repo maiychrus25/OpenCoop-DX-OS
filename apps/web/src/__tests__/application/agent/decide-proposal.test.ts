@@ -358,7 +358,7 @@ describe('DecideProposalUseCase (spec tests 4, 5, 33)', () => {
     expect(repo.markBookkeepingPending).not.toHaveBeenCalled()
     expect(logSpy).toHaveBeenCalledTimes(1)
     // The cooperative code and the proposal id, nothing else: no payload, no result, no note.
-    expect(logSpy).toHaveBeenCalledWith('agent.proposal.execution_not_recorded', { htxCode: officerTenant.htxCode, proposalId: proposal.id })
+    expect(logSpy).toHaveBeenCalledWith('agent.proposal.execution_record_matched_no_row', { htxCode: officerTenant.htxCode, proposalId: proposal.id })
     logSpy.mockRestore()
   })
 
