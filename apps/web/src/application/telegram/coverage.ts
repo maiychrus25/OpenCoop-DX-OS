@@ -247,6 +247,9 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/workspace/notes',
     'PATCH /api/workspace/notes/[id]',
     'DELETE /api/workspace/notes/[id]',
+    // DX Journey (WP10-02): the cooperative's own transformation history; a web screen only, never an assistant tool; behind DXOS_DX_JOURNEY.
+    'GET /api/dx-journey',
+    'POST /api/dx-journey/records',
   ],
   none: [
     // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.
