@@ -133,3 +133,22 @@ def test_cli_para_seed_without_output_dir_prints_structured_json(monkeypatch, ca
     assert payload["classification"] == "INTERNAL"
     assert payload["allowed_read_roles"] == ["platform_admin", "manager", "officer"]
     assert payload["categories"] == ["projects", "areas", "resources", "archive"]
+
+
+def test_para_seed_bundle_and_cooperative_templates_hold_no_personal_data():
+    # PO item 13: no personal data. A hit names the file and the line; this test never edits template text.
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3] / "docs" / "templates" / "para-tea-cooperative"
+    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix in (".md", ".csv"))
+    assert len(files) > 60
+    hits = []
+    for path in files:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            try:
+                assert_zero_pii(line, label=f"{path.relative_to(root)}:{number}")
+            except ParaSeedError as exc:
+                hits.append(str(exc))
+    assert hits == []
+    for doc in build_para_seed_bundle("TC")["documents"]:
+        assert_zero_pii(doc["content"], label=doc["relative_path"])
