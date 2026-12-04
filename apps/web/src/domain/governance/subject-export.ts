@@ -15,6 +15,9 @@ import {
 /**
  * Whether confidential data may be released to the person it is about. Releasing it is a Product Owner decision that has not been
  * made, so this stays false: every confidential dataset is withheld and the export carries counts only. Nothing may pass true.
+ * A condition of any future decision to release: WP22-03 puts a FULL bank account at SECRET (RESTRICTED here), and with this flag true the
+ * module stops masking. So the loader leaves the account number out of the record (PrismaSubjectExportSource), and a release must first
+ * decide, per field, what a household may see of its own bank details.
  */
 export const RELEASE_RESTRICTED_TO_SUBJECT = false
 
@@ -71,6 +74,8 @@ export function planSubjectExport(input: {
     byDataset.set(record.dataset, entry)
   }
   const datasets = Array.from(byDataset.values()).sort((a, b) => a.dataset.localeCompare(b.dataset))
+  // `withheld` is counted here, apart from the module's own `excludedCount`: the two must agree or nothing is returned.
+  if (datasets.reduce((sum, d) => sum + d.withheld, 0) !== bundle.manifest.excludedCount) throw new Error('subject export failed its own check')
   return {
     ...bundle,
     withheld: datasets.filter((d) => d.withheld > 0).map((d) => ({ dataset: d.dataset, level: d.level, count: d.withheld })),
