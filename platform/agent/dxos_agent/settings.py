@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import time
 import logging
 import re
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .client import CoreGatewayClient
 from .providers import LLMProvider
@@ -110,6 +110,17 @@ def fetch_settings(gateway: CoreGatewayClient, default_provider: str = OLLAMA) -
     except Exception:
         log.warning("Agent settings unavailable; this cycle uses the local provider only (default was %s)", default_provider)
         return AgentSettings()
+
+
+def budget_preflight(gateway: CoreGatewayClient) -> Callable[[], bool]:
+    """The per-call budget check of one cooperative: reads the settings again for every call and allows only an explicitly open
+    budget. A failed read, a missing budget block, `exhausted` (an unreadable budget is sent as exhausted) all deny; no limit set sends
+    `exhausted: false`, so a cooperative without a limit still may call."""
+
+    def allowed() -> bool:
+        return not AgentSettings.from_payload(gateway.get_settings()).budget_exhausted
+
+    return allowed
 
 
 def choose_providers(

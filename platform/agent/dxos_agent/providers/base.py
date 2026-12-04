@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from ..evidence import canonical_json, sha256_hex
 
@@ -191,6 +191,19 @@ class LLMProvider(ABC):
     model: str
     # True for providers outside the cooperative's server: their calls are redacted, priced and audited.
     external: bool = False
+    # Asked before EVERY paid call of an external provider (the retry included); a yes is never remembered. None means "no
+    # budget check wired", which denies. Internal providers never call it.
+    preflight: Callable[[], bool] | None = None
+
+    def _budget_allows_call(self) -> bool:
+        """Fail closed: no check, a False, or any exception denies the call."""
+        if self.preflight is None:
+            return False
+        try:
+            return self.preflight() is True
+        except Exception:
+            log.warning("Budget preflight failed for external provider %s; the call is denied", self.name)
+            return False
 
     def complete_json(self, messages: Sequence[LLMMessage], schema: Mapping[str, Any]) -> LLMResult:
         """Request JSON conforming to *schema*, retrying once if validation fails."""
@@ -204,6 +217,9 @@ class LLMProvider(ABC):
         last_error: SchemaValidationError | None = None
 
         for attempt in range(2):
+            if self.external and not self._budget_allows_call():
+                log.warning("Refused a call to external provider %s: budget preflight denied", self.name)
+                raise ProviderError("budget preflight denied")
             response = self._generate(prompt_messages, schema)
             total_in += response.tokens_in
             total_out += response.tokens_out

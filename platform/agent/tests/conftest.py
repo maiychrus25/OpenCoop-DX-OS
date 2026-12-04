@@ -4,6 +4,7 @@ import functools
 
 import pytest
 
+from dxos_agent.providers.base import LLMProvider
 from agent_registry_guard import refused_pairs
 from run_finish_guard import FinishCounts
 
@@ -59,3 +60,11 @@ def _external_llm_switch_on(monkeypatch):
     A test of the default-off behaviour must `monkeypatch.delenv("DXOS_EXTERNAL_LLM", raising=False)` first
     (see test_external_llm_switch.py), or it runs with the switch on."""
     monkeypatch.setenv("DXOS_EXTERNAL_LLM", "true")
+
+
+@pytest.fixture(autouse=True)
+def _budget_preflight_open(monkeypatch):
+    """Production wires a budget check into every external provider (`__main__._wire_preflight`) and a provider with none is denied.
+    The older suites build bare external providers, so they get an open check by default; test_budget_preflight.py resets it to None
+    (the production default) and sets its own."""
+    monkeypatch.setattr(LLMProvider, "preflight", staticmethod(lambda: True))
