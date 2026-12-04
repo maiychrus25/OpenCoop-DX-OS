@@ -32,7 +32,7 @@ VALUES
    'ai_lead', NULL, 'agent_enabled', 'A failed, stale or expired proposal is in the denominator and never in the numerator; a proposal that never ran is in neither. Autopilot runs count: they ran.', TIMESTAMPTZ '2026-12-04 00:00:00+00'),
   ('ai.cost_per_outcome', 1, 'active', 'USD', 'rolling_28d', 'ratio', 'MetricReader:ai.cost_per_outcome',
    '{"tables":["platform.agent_runs","platform.agent_proposals"],"columns":["cost_estimate","cost_status","outcome_status","execution_status"],"numerator":"sum of cost_estimate of runs finished in the window","denominator":"agent proposals executed_ok and verified_achieved whose linked improvement of the same cooperative has its latest verdict (after_4w, else after_2w) in the window","scope":"htx or agent:<name>","infra_cost":"not included"}'::jsonb,
-   'ai_lead', NULL, 'always', 'Four decimals of USD. Missing (never 0) while any run in the window has an unknown cost; null with the spend as wasted when nothing was achieved. Infrastructure cost is not included.', TIMESTAMPTZ '2026-12-04 00:00:00+00')
+   'ai_lead', NULL, 'agent_enabled', 'Four decimals of USD. Not applicable (na) with no agent enabled. Missing (never 0) while any run in the window has an unknown cost; null with the spend as wasted when nothing was achieved. Infrastructure cost is not included.', TIMESTAMPTZ '2026-12-04 00:00:00+00')
 ON CONFLICT DO NOTHING;
 
 COMMIT;
