@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
+import { KNOWN_AGENTS } from '@/domain/agent/proposal'
 import { MIN_AGENT_DECISIONS, type MetricRole } from '@/domain/metrics/catalog'
 import type { MetricSource, PeriodClosing, PeriodFacts } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
@@ -277,7 +278,21 @@ describe('MetricReader: the agent outcome figures (Wave 5 S7, shadow only)', () 
     expect(await read(source, 'ai.cost_per_outcome', 1)).toMatchObject({ state: 'ok', value: '0.3333', detail: { infra_cost: 'not_included', cost_usd: '1.0000', achieved: 3 } })
     expect(await read(source, 'ai.cost_per_outcome', 1, 'agent:field-watch')).toMatchObject({ state: 'ok', value: '0.3333' })
     expect(asked).toEqual(['htx', 'agent:field-watch'])
-    for (const bad of ['agent:', 'agent:a b', 'period:P1', 'agent:x;drop']) await expect(read(source, 'ai.cost_per_outcome', 1, bad)).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
+    for (const bad of ['agent:', 'agent:a b', 'period:P1', 'agent:x;drop', 'agent:nobody', 'agent:Field-Watch', 'agent:app:demo']) await expect(read(source, 'ai.cost_per_outcome', 1, bad)).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
     for (const role of ['accountant', 'officer'] as const) await expect(read(source, 'ai.cost_per_outcome', 1, 'htx', role)).rejects.toBeInstanceOf(ForbiddenError)
+  })
+
+  // Product change that turns this red: a cooperative with no agent gets a daily "nothing achieved, wasted 0" cost figure instead of not applicable.
+  it('cost per outcome is not applicable for a cooperative with no agent enabled, and asks the source nothing', async () => {
+    const source = fakeSource({ agentEnabled: async () => false })
+    expect(await read(source, 'ai.cost_per_outcome', 1)).toMatchObject({ state: 'na', value: null, data_status: 'insufficient_evidence', quality: { reason: 'no agent enabled' } })
+    expect(source.calls.some((c) => c.startsWith('agentCostAndOutcomes'))).toBe(false)
+  })
+
+  // Product change that turns this red: an agent scope outside the built-in list (or in another case) is read, or a built-in one stops being readable.
+  it('the agent scope accepts only the built-in agents, in their stored case', async () => {
+    const source = fakeSource({ agentCostAndOutcomes: async () => ({ costUsd: '1.0000', unknownCostRuns: 0, achieved: 1 }) })
+    for (const name of KNOWN_AGENTS) expect(await read(source, 'ai.cost_per_outcome', 1, `agent:${name}`)).toMatchObject({ state: 'ok' })
+    await expect(read(source, 'ai.cost_per_outcome', 1, 'agent:ASSISTANT')).rejects.toMatchObject({ code: 'METRIC_SCOPE_UNSUPPORTED' })
   })
 })
