@@ -921,6 +921,15 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
 - **Sự kiện `harvest_lot.recorded`:** `subject = harvest_lot:<mã lô>`, payload `{lot_code, season_code, plot_code, household_id | null, weight_kg}`, không tên, không tiền, dưới 4096 byte. Ghi kiểm toán và phát sự kiện nằm trong giao dịch (hook): lõi không nhận thì huỷ cả giao dịch (`*CoreNotAccepted`).
 - **Kiểm thử:** luật và SQL (văn bản câu lệnh, thứ tự khoá, `READ COMMITTED`) chạy ở CI; các test PostgreSQL thật (`RICE_TEST_DB_URL`) chạy ở `scripts/db-integration.sh`.
 
+### 3.40 Hồ sơ agent và danh mục kind được phép (Wave 5, WP19-02)
+
+- **Sổ đăng ký trong mã:** `apps/web/src/domain/agent/agent-registry.json` (đọc qua `agent-registry.ts`: `AGENT_REGISTRY`, `agentProfile`, `profileRef`, `mayPropose`). Mỗi agent có `owner` (`ai_lead`, riêng app là `app_publisher`), `profileVersion`, `role`, `retrievalScope` (các bảng bằng chứng agent trích; chỉ khai báo và có test, không ép lúc chạy) và `allowedKinds`. Agent không tự sửa hồ sơ của mình; đổi hồ sơ là một pull request có người xem.
+- **Allowlist luôn bật, không có công tắc:** `CreateProposalUseCase.execute` kiểm đầu tiên, trước khi nạp hành động của app: đề xuất `origin: 'agent'` có kind ngoài `allowedKinds` của agent (hoặc agent không có hồ sơ) bị `400 AGENT_KIND_NOT_ALLOWED`, không lưu gì. Agent `app:<id>` chỉ được kind `app.<id>.*`. Bản nháp của người (`origin: 'user'`) không bị allowlist này xét; vẫn qua `origins`, người khởi tạo và RBAC như trước. Duyệt tay cho tiền và an toàn thực phẩm không đổi.
+- **Hạt giống:** journal-review (`journal.approve`, `journal.reject`), field-watch (`notification.households`, `notification.internal`), disease-watch (`disease.inspection`, `notification.households`), harvest-ready (`harvest.approve`), bulletin (`bulletin.publish`), staff-tasks (`staff.task.create`), cross-check (`notification.internal`), improvement (`agent.settings.update`, `improvement.adopt`), strategy (`strategy.adopt`), app-builder (`app.spec.approve`, `miniapp.install`, `app.custom-books.book.create`). Các agent `assistant`, `daily-campaign`, `customer_care`, `session-summarizer` có hồ sơ nhưng không có kind nào. `miniapp.remove` không nằm trong hạt giống (chưa có gì tạo nó).
+- **`run_id` bắt buộc trên `POST /api/internal/agent/proposals`** và phải là lượt chạy của chính HTX và chính agent đó: `400 INVALID_RUN_ID` (không thuộc HTX) hoặc `400 RUN_AGENT_MISMATCH` (lượt chạy ghi dưới agent khác). Cải tiến (A10) và kế hoạch mùa vụ (A11) vẫn cho `run_id` tuỳ chọn, nhưng nếu có thì phải là lượt chạy của `improvement` hoặc `strategy`.
+- **Tóm tắt phiên chat:** lượt chạy ghi dưới tên `session-summarizer` (trước là `assistant`); lựa chọn nhà cung cấp và mô hình của quản lý cho trợ lý (A7) vẫn áp dụng cho nó.
+- **Kiểm thử:** `agent-registry.test.ts` ghim hạt giống; bộ pytest của `platform/agent` (conftest) thất bại nếu một agent gửi cặp (agent, kind) mà sổ đăng ký từ chối, đọc cùng tệp JSON. Chỉ thấy lớp giả `submit_proposal` ở mức module của bộ test; không thấy lớp khai báo trong hàm test, MagicMock, hay lời gọi thật qua web (smoke shell lo phần đó).
+
 ## 4. Security Rules
 
 ### 4.1 Authentication
