@@ -175,6 +175,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/anomaly/drilldown',
     // A manager opens one verification task from a hypothesis (WP18-02, question 20): a web action behind the same switch, not a chat action.
     'POST /api/anomaly/drilldown/actions',
+    'GET /api/anomaly/drilldown/assignees',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
