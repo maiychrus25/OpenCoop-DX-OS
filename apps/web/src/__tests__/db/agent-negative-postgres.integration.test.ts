@@ -93,6 +93,68 @@ maybe('negative cases of the agent layer on a real Postgres', () => {
     expect((await rowOf(proposalB)).status).toBe('executed')
   })
 
+  // The daily cap of automatic runs is what the tick passes as the claim limit, so a claim must never take more rows than that.
+  // The old SQL (`WHERE id IN (SELECT .. LIMIT n FOR UPDATE SKIP LOCKED)`) over-claimed when the planner ran the limited locking
+  // subquery once per outer row as a nested loop semi join: the row this statement had already updated is skipped by the row
+  // lock (nodeLockRows.c, TM_SelfModified), so the next row filled the LIMIT again. The planner settings below take away every
+  // other plan (hash and merge join, a materialised or de-duplicated subquery, a sort), so the bad plan is certain, not lucky.
+  // They are set on the role, and the pool is closed so the connections the repository opens next pick them up.
+  describe('claimDue never takes more than its limit', () => {
+    const HTX_CLAIM = `NC${suffix}`
+    const planner = ['enable_hashjoin', 'enable_mergejoin', 'enable_material', 'enable_sort', 'enable_hashagg']
+    const claimedRows = async () =>
+      (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.agent_proposals WHERE htx_code = ${HTX_CLAIM} AND run_claimed_at IS NOT NULL`)[0].n
+    const unclaim = () =>
+      prisma.$executeRaw`UPDATE platform.agent_proposals SET run_claimed_at = NULL WHERE htx_code = ${HTX_CLAIM}`
+    // The nested loop reads the target table in heap order and the subquery in run_at order; with both orders the same the old
+    // statement over-claims every time. Rows are created in run_at order, and a layout that free space made different is redone.
+    const createAlignedDueRows = async (count: number) => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const ids: string[] = []
+        for (let i = 0; i < count; i++) {
+          ids.push((await repo.create(record(HTX_CLAIM, { runAt: new Date(Date.now() - (count - i) * 60_000) })))!.id)
+        }
+        const heapOrder = (await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id::text AS id FROM platform.agent_proposals WHERE htx_code = ${HTX_CLAIM} ORDER BY ctid`).map((r) => r.id)
+        if (JSON.stringify(heapOrder) === JSON.stringify(ids)) return ids
+        await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code = ${HTX_CLAIM}`
+      }
+      throw new Error('could not lay the due rows out in run_at order in the heap')
+    }
+    const setPlanner = async (value: 'off' | null) => {
+      for (const name of planner) {
+        await prisma.$executeRawUnsafe(value ? `ALTER ROLE CURRENT_USER SET ${name} = ${value}` : `ALTER ROLE CURRENT_USER RESET ${name}`)
+      }
+      await prisma.$disconnect()
+    }
+
+    afterAll(async () => {
+      await prisma.$executeRaw`DELETE FROM platform.agent_proposals WHERE htx_code = ${HTX_CLAIM}`
+    })
+
+    it('a limit of 1 claims one row and a limit of 2 claims two, whatever the planner prefers', async () => {
+      await createAlignedDueRows(5)
+      await setPlanner('off')
+      try {
+        // The settings reached the connection the repository uses.
+        expect((await prisma.$queryRaw<{ setting: string }[]>`SELECT current_setting('enable_hashjoin') AS setting`)[0].setting).toBe('off')
+
+        const one = await autopilot.claimDue(HTX_CLAIM, 1)
+        expect(one).toHaveLength(1)
+        expect(await claimedRows()).toBe(1)
+
+        await unclaim()
+        const two = await autopilot.claimDue(HTX_CLAIM, 2)
+        expect(two).toHaveLength(2)
+        expect(await claimedRows()).toBe(2)
+      } finally {
+        await setPlanner(null)
+      }
+      // Back to the defaults for the connections that follow.
+      expect((await prisma.$queryRaw<{ setting: string }[]>`SELECT current_setting('enable_hashjoin') AS setting`)[0].setting).toBe('on')
+    })
+  })
+
   // N10. The unit rows (the mode off leaves a cooperative alone; a stop after the claim wins) are in tick.test.ts.
   it('after stop the tick claims nothing and audit has autopilot.stopped', async () => {
     await autopilot.enable(HTX_STOP, { userId: 'u1', userName: 'Trưởng', unlockedKinds: [], dailyCap: 30, snapshot: { test: 'n10' } })
