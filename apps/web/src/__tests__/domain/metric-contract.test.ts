@@ -42,9 +42,9 @@ describe('C1: every source names the tables of one pack', () => {
 
   it('every schema-qualified table in a source is of the pinned pack: exactly one pack, never a mix', () => {
     for (const m of ACTIVE) {
-      const schemas = new Set([...m.source.matchAll(/\b([a-z_]+)\.[a-z_]+/g)].map((x) => x[1]).filter((s) => ['app_tea', 'platform', 'core'].includes(s)))
+      const schemas = Array.from(new Set(Array.from(m.source.matchAll(/\b([a-z_]+)\.[a-z_]+/g)).map((x) => x[1]).filter((s) => ['app_tea', 'platform', 'core'].includes(s))))
       // northstar names its table without a schema and the external count D_ext; the others always qualify.
-      expect([...schemas]).toEqual(m.id === 'northstar.settlement_line_ok_rate' ? [] : [PACK[idOf(m)]])
+      expect(schemas).toEqual(m.id === 'northstar.settlement_line_ok_rate' ? [] : [PACK[idOf(m)]])
     }
     expect(findSource('northstar.settlement_line_ok_rate')).toContain('member_settlements')
   })
@@ -134,7 +134,7 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
         expect({ id: c.id, value: r.value }).toEqual({ id: c.id, value: expect.stringMatching(FORMAT[unit]) })
         units.add(unit)
       }
-      expect([...units].sort()).toEqual(['VND', 'hours', 'kg', 'ratio'])
+      expect(Array.from(units).sort()).toEqual(['VND', 'hours', 'kg', 'ratio'])
     })
 
     it('a ratio keeps four decimals at both ends, and a count behind a rate is a whole number', () => {
@@ -194,7 +194,7 @@ describe('the golden fixture as a source (SYNTHETIC; the numbers recompute.py re
     it('the daily run: at 16:59:59.999Z the window is the VN day before the VN day of now, one millisecond later (17:00:00Z) it moves one day on', async () => {
       const window = async (now: Date) => {
         const asked: { id: string; period: unknown; asOf: string }[] = []
-        const reader = { read: jest.fn(async (_c: unknown, id: string, _v: number, _s: string, period: unknown, asOf: Date) => { asked.push({ id, period, asOf: asOf.toISOString() }); throw new DomainError('stop', 'STOP') }) }
+        const reader = { read: jest.fn(async (_c: unknown, id: string, _v: number, _s: string, period: unknown, asOf: Date) => { asked.push({ id, period, asOf: asOf.toISOString() }); throw new DomainError('stop') }) }
         const previous = process.env.DXOS_METRIC_SHADOW
         process.env.DXOS_METRIC_SHADOW = '1'
         try {
