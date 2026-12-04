@@ -198,6 +198,9 @@ services:
       # Workspace demo flag: DXOS_WORKSPACE_DEMO comes from docker/.env.local (env_file) and works only with DXOS_DEPLOYMENT=dev
       # or demo. This literal dev is the dev stack's value; docker-compose.release.yml sets production, docker-compose.demo.yml demo.
       DXOS_DEPLOYMENT: dev
+      # Workspace Spotlight search switch: the value comes from docker/.env.local (env_file). Declared here, with no value, so the
+      # release manifest can read it; the blank entry is not a default. Unverified against a live `docker compose config` here.
+      DXOS_WORKSPACE_ENTITY_SEARCH:
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
