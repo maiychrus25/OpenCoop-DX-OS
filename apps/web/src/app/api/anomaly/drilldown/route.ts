@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
+
+import { NextResponse } from 'next/server'
+import { requireTenant } from '@/lib/api/tenant'
+import { withErrorHandler } from '@/lib/api/withErrorHandler'
+import { requireRole } from '@/lib/api/route-helpers'
+import { NotFoundError, ValidationError } from '@/domain/errors'
+import { isAnomalyDrilldownEnabled } from '@/lib/flags/anomaly-drilldown'
+import { ANOMALY_SIGNALS, SIGNAL_ROLES, isAnomalySignal, validateWindow } from '@/domain/anomaly/drilldown'
+import { vnDayOf } from '@/domain/shared/local-day'
+import { AnomalyDrilldownUseCase } from '@/application/anomaly/AnomalyDrilldownUseCase'
+import { PrismaAnomalySource } from '@/infrastructure/db/anomaly/PrismaAnomalySource'
+
+export const dynamic = 'force-dynamic'
+
+const QUERY_KEYS = ['signal', 'from', 'to', 'data_status']
+
+/**
+ * Read only (DXOS_ANOMALY_DRILLDOWN): the figure of one pilot signal over a window of Vietnam days, the same figure for the window
+ * before it, and a breakdown, for the signed-in user's cooperative. It never says a figure is abnormal and never names a cause.
+ * Void rate: manager and accountant; out-of-band batches: manager and officer. The cooperative comes from the session, never from the query.
+ * `data_status` is what the caller states about the data (real by default); below the minimum sample the answer says insufficient evidence.
+ */
+async function drilldown(request: Request) {
+  // The flag is checked before the session, so with it off the route is the same 404 for everyone.
+  if (!isAnomalyDrilldownEnabled()) throw new NotFoundError()
+  const tenant = await requireTenant()
+  const params = new URL(request.url).searchParams
+  for (const key of Array.from(params.keys())) if (!QUERY_KEYS.includes(key)) throw new ValidationError(`Tham số không hợp lệ: ${key}.`)
+  const signal = params.get('signal')
+  if (!isAnomalySignal(signal)) throw new ValidationError(`Cần nêu tín hiệu (signal): ${ANOMALY_SIGNALS.join(' hoặc ')}.`)
+  requireRole(tenant, ...SIGNAL_ROLES[signal])
+  const window = validateWindow(params.get('from'), params.get('to'), vnDayOf(new Date()))
+  const dataStatus = params.get('data_status') ?? 'real'
+  if (dataStatus !== 'real' && dataStatus !== 'synthetic') throw new ValidationError('data_status chỉ nhận real hoặc synthetic.')
+  const result = await new AnomalyDrilldownUseCase(new PrismaAnomalySource()).execute({ htxProfileId: tenant.htxProfileId, packs: tenant.enabledPacks }, signal, window, dataStatus)
+  return NextResponse.json({ data: result })
+}
+
+export const GET = withErrorHandler(drilldown)
