@@ -340,7 +340,7 @@ const ALLOWED: AllowedFile[] = [
 ]
 
 /** Known gap: the service worker (see the header). The text below is printed with the other warnings and must be updated when the pinned configuration changes. */
-const SERVICE_WORKER_GAP = 'The worker that next-pwa generates at build is configured in next.config.js: extendDefaultRuntimeCaching is on and the project adds four NetworkOnly rules (notification stream, /apps/, /api/, RSC requests); the library puts a start-url rule ahead of them and keeps every default rule. Read from the config and the library defaults (10.2.9), not run: the HTML document of every same-origin route outside /api/ and /apps/ goes to the "pages" cache (NetworkFirst, 32 entries, 24 hours); for server-rendered pages that load data on the server (for example manager/households/page.tsx) that HTML can carry household or money data, while client shells that fetch /api/ do not (NetworkOnly). Also .json/.xml/.csv outside /api/ (24 h) and cross-origin GETs such as presigned object-storage links (1 h). /_next/image responses are cached 24 h too, but no object-storage image goes through it today (ReportPhoto.tsx is unoptimized). Nothing in src deletes caches, unregisters the worker or sends Clear-Site-Data, so sign-out clears nothing and offline a cached page is served to whoever uses the browser profile next. Not confirmed without a production build: route order in sw.js, RSC data embedded in the HTML, redirect handling, real expiry. The test pins the configuration text only; it does not prove what a build caches.'
+const SERVICE_WORKER_GAP = 'The worker that next-pwa generates at build is configured in next.config.js: extendDefaultRuntimeCaching is on and the project adds four NetworkOnly rules (notification stream, /apps/, /api/, RSC requests); the library puts a start-url rule ahead of them and keeps every default rule. Read from the config and the library defaults (10.2.9), not run: the HTML document of every same-origin route outside /api/ and /apps/ goes to the "pages" cache (NetworkFirst, 32 entries, 24 hours), except / (the "start-url" cache) and routes that an earlier default rule catches; for server-rendered pages that load data on the server (for example manager/households/page.tsx) that HTML can carry household or money data, while client shells that fetch /api/ do not (NetworkOnly). Also .json/.xml/.csv outside /api/ (24 h) and cross-origin GETs such as presigned object-storage links (1 h). /_next/image responses are cached 24 h too, but no object-storage image goes through it today (ReportPhoto.tsx is unoptimized). Nothing in src deletes caches, unregisters the worker or sends Clear-Site-Data, so sign-out clears nothing and offline a cached page is served to whoever uses the browser profile next. Not confirmed without a production build: route order in sw.js, RSC data embedded in the HTML, redirect handling, real expiry. The test pins the configuration text only; it does not prove what a build caches.'
 
 /** The worker configuration of next.config.js without comments, spacing and quote style: any change to the worker's options or rules changes it. */
 const EXPECTED_WORKER_CONFIG = `
@@ -615,6 +615,8 @@ describe('browser storage scanner', () => {
 
   describe('the worker configuration pin, over in-memory copies of next.config.js', () => {
     const real = fs.readFileSync(path.resolve(SRC, '../next.config.js'), 'utf8')
+    // The cases run over the test's own text, so a harmless reformat of the real file cannot break them.
+    const own = `const withPWA${EXPECTED_WORKER_CONFIG.split('const withPWA')[1]}`
     it.each([
       ['C2 the worker is dropped, the require stays', 'module.exports = withPWA(nextConfig)', 'module.exports = nextConfig', false],
       ['C7 a CacheFirst rule for /manager/ with no cache name', 'runtimeCaching: [{', 'runtimeCaching: [{ urlPattern: ({ url }) => url.pathname.startsWith("/manager/"), handler: "CacheFirst" }, {', false],
@@ -624,8 +626,8 @@ describe('browser storage scanner', () => {
       ['C5 spacing before a colon', 'extendDefaultRuntimeCaching: true', 'extendDefaultRuntimeCaching : true', true],
       ['single quotes instead of double', 'handler: "NetworkOnly"', "handler: 'NetworkOnly'", true],
     ])('%s', (_name, from, to, stillMatches) => {
-      expect(real).toContain(from)
-      expect(workerConfigMatches(real.split(from).join(to))).toBe(stillMatches)
+      expect(own).toContain(from)
+      expect(workerConfigMatches(own.split(from).join(to))).toBe(stillMatches)
     })
     it('the unchanged file matches', () => { expect(workerConfigMatches(real)).toBe(true) })
   })
