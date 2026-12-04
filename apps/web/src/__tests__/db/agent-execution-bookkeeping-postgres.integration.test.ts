@@ -166,6 +166,44 @@ maybe('execution bookkeeping of a proposal on a real Postgres', () => {
     expect(await eventsOf(unreadable, 'agent.proposal.failed')).toHaveLength(0)
   })
 
+  it('the overdue expiry inside create writes status expired and execution_status expired, and touches nothing else', async () => {
+    const overdue = (await repo.create(record({ dedupeKey: `ov${suffix}`, subjects: ['ov'] })))!.id
+    await prisma.$executeRaw`UPDATE platform.agent_proposals SET expires_at = now() - interval '1 hour' WHERE id = ${overdue}::uuid`
+    const open = (await repo.create(record({ dedupeKey: `op${suffix}`, subjects: ['op'] })))!.id
+
+    // Same kind and dedupe key as the overdue row: create expires it, and is then allowed to insert.
+    expect(await repo.create(record({ dedupeKey: `ov${suffix}`, subjects: ['ov'] }))).not.toBeNull()
+    expect(await rowOf(overdue)).toMatchObject({ status: 'expired', execution_status: 'expired', error_category: null })
+    expect(await eventsOf(overdue, 'agent.proposal.expired')).toHaveLength(1)
+
+    // A row that is not overdue (or whose key differs) is not touched and gets no event.
+    expect(await rowOf(open)).toMatchObject({ status: 'proposed', execution_status: null })
+    expect(await eventsOf(open, 'agent.proposal.expired')).toHaveLength(0)
+  })
+
+  it('expireOrphaned writes status expired and execution_status expired once; a second sweep changes nothing and writes no audit', async () => {
+    const { PrismaAppActionRepository } = require('@/infrastructure/db/agent/PrismaAppActionRepository')
+    const [orphan] = await prisma.$queryRaw<{ id: string }[]>`
+      INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, dedupe_key, expires_at)
+      VALUES (${HTX}, 'test', ${`app.zz${suffix}.act`}, '{}'::jsonb, 'x', '[]'::jsonb, 'low', gen_random_uuid()::text, now() + interval '1 day')
+      RETURNING id::text`
+    await new PrismaAppActionRepository().expireOrphaned()
+    expect(await rowOf(orphan.id)).toMatchObject({ status: 'expired', execution_status: 'expired', error_category: null })
+    expect(await eventsOf(orphan.id, 'agent.proposal.expired')).toHaveLength(1)
+
+    await new PrismaAppActionRepository().expireOrphaned()
+    expect(await eventsOf(orphan.id, 'agent.proposal.expired')).toHaveLength(1)
+    expect(await rowOf(orphan.id)).toMatchObject({ status: 'expired', execution_status: 'expired' })
+  })
+
+  it('markBookkeepingPending is audited under the application actor, not the session user', async () => {
+    const id = await approved()
+    expect(await repo.markBookkeepingPending(HTX, id, RESULT)).toBe(true)
+    const [event] = await prisma.$queryRaw<{ actor: string }[]>`
+      SELECT actor FROM audit.events WHERE table_name = 'agent_proposals' AND op = 'UPDATE' AND row_id = ${id} ORDER BY id DESC LIMIT 1`
+    expect(event.actor).toBe('system:web')
+  })
+
   it('the action runs once through the three tries and the later settle', async () => {
     const id = (await repo.create(record()))!.id
     const tenant = { userId: 'u1', role: 'manager' as const, htxCode: HTX, htxProfileId: 'h' }

@@ -89,6 +89,7 @@ describe('PrismaProposalRepository', () => {
     })
 
     expect(sqlOf(mockPrisma.__tx.$queryRaw.mock.calls[0])).toContain("SET status = 'expired'")
+    expect(sqlOf(mockPrisma.__tx.$queryRaw.mock.calls[0])).toContain("SET status = 'expired', execution_status = 'expired'")
     expect(sqlOf(mockPrisma.__tx.$executeRaw.mock.calls[2])).toContain("audit.record_event('web', 'agent.proposal.expired'")
   })
 
@@ -320,14 +321,16 @@ describe('PrismaProposalRepository', () => {
   })
 
   test('markBookkeepingPending is one update scoped to the cooperative and to an approved row, with no audit event', async () => {
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: 'prop-1' }])
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ id: 'prop-1' }])
     expect(await new PrismaProposalRepository().markBookkeepingPending('TC', 'prop-1', { ok: 1 })).toBe(true)
-    const update = mockPrisma.$queryRaw.mock.calls[0] as unknown[]
+    const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
     expect(sqlOf(update)).toContain("execution_status = 'bookkeeping_pending'")
     expect(sqlOf(update)).toContain('htx_code = ?')
     expect(sqlOf(update)).toContain("status = 'approved'")
     expect(update).toContain('TC')
-    expect(mockPrisma.$executeRaw).not.toHaveBeenCalled()
+    // In a transaction that first sets the application actor (the row audit then names it), and no audit event of its own.
+    expect(sqlOf(mockPrisma.__tx.$executeRaw.mock.calls[0] as unknown[])).toContain("set_config('dxos.actor', 'system:web', true)")
+    expect(mockPrisma.__tx.$executeRaw.mock.calls.filter((c) => sqlOf(c as unknown[]).includes('record_event'))).toHaveLength(0)
   })
 
   test('list keeps bookkeeping_pending rows out of failInterrupted and settles them in a guarded update', async () => {

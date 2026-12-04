@@ -133,7 +133,7 @@ export class PrismaProposalRepository implements ProposalRepository {
 
       const overdue = await tx.$queryRaw<{ id: string; correlation_id: string | null }[]>`
         UPDATE platform.agent_proposals
-        SET status = 'expired'
+        SET status = 'expired', execution_status = 'expired'
         WHERE htx_code = ${input.htxCode}
           AND status = 'proposed'
           AND expires_at <= now()
@@ -570,12 +570,16 @@ export class PrismaProposalRepository implements ProposalRepository {
   }
 
   async markBookkeepingPending(htxCode: string, id: string, result: Record<string, unknown>): Promise<boolean> {
-    const rows = await prisma.$queryRaw<{ id: string }[]>`
-      UPDATE platform.agent_proposals
-      SET execution_status = 'bookkeeping_pending', result = ${JSON.stringify(result)}::jsonb
-      WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'approved' AND executed_at IS NULL
-      RETURNING id::text AS id
-    `
-    return rows.length > 0
+    return prisma.$transaction(async (tx) => {
+      // The row audit of the update names the application actor, not the database session user.
+      await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:web', true)`
+      const rows = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE platform.agent_proposals
+        SET execution_status = 'bookkeeping_pending', result = ${JSON.stringify(result)}::jsonb
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'approved' AND executed_at IS NULL
+        RETURNING id::text AS id
+      `
+      return rows.length > 0
+    })
   }
 }
