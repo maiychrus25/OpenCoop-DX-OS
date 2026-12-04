@@ -42,10 +42,15 @@ maybe('DX Journey on a real Postgres', () => {
       dataStatus: 'real', assessedAt: new Date(), publishedBy: 'u1',
     })
   }
-  const adoptPlan = (htx: string) =>
+  const currentSeason = () => {
+    const { seasonOfDay } = require('@/domain/agent/strategy')
+    const { vnDayOf } = require('@/domain/shared/local-day')
+    return seasonOfDay(vnDayOf(new Date())) as string
+  }
+  const adoptPlan = (htx: string, season = currentSeason()) =>
     prisma.$executeRaw`
       INSERT INTO platform.strategy_plans (htx_code, season, goals, priorities, initiatives, status, adopted_by, adopted_at)
-      VALUES (${htx}, '2026-Q4', ${JSON.stringify([{ key: GOAL, label_vi: 'Nhật ký đúng hạn' }])}::jsonb, '[]'::jsonb, '[]'::jsonb, 'adopted', 'u1', now())`
+      VALUES (${htx}, ${season}, ${JSON.stringify([{ key: GOAL, label_vi: 'Nhật ký đúng hạn' }])}::jsonb, '[]'::jsonb, '[]'::jsonb, 'adopted', 'u1', now())`
   const newTask = async (htx: string, goalKey: string | null = GOAL) =>
     (
       await prisma.$queryRaw<{ id: string }[]>`
@@ -64,10 +69,12 @@ maybe('DX Journey on a real Postgres', () => {
   // Prisma puts the SQLSTATE and the constraint name in the error text.
   const rejectsWith = (p: Promise<unknown>, constraint: string) => expect(p).rejects.toThrow(new RegExp(`23514[\\s\\S]*${constraint}`))
   const code = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e.code ?? 'ERR')
+  // Prisma sends strings as text and numbers as float8/int8: a placeholder needs the column's type or Postgres fails with 42804 before any CHECK runs.
+  const CAST: Record<string, string> = { next_action_task_id: '::uuid', metric_window_days: '::int', baseline_value: '::numeric', after_value: '::numeric' }
   const rawInsert = (htx: string, cols: Record<string, string | number | null>, stage: string, status = 'real') =>
     prisma.$executeRawUnsafe(
       `INSERT INTO platform.dx_journey_records (htx_code, cycle_no, seq, stage, recorded_by, data_status, ${Object.keys(cols).join(', ')})
-       VALUES ($1, 1, ${1 + Math.floor(Math.random() * 1e6)}, $2, 'u1', $3, ${Object.keys(cols).map((_, i) => `$${i + 4}`).join(', ')})`,
+       VALUES ($1, 1, ${1 + Math.floor(Math.random() * 1e6)}, $2, 'u1', $3, ${Object.keys(cols).map((k, i) => `$${i + 4}${CAST[k] ?? ''}`).join(', ')})`,
       htx, stage, status, ...Object.values(cols)
     )
   const auditOf = (id: string) =>
@@ -164,6 +171,19 @@ maybe('DX Journey on a real Postgres', () => {
     expect((await store.currentCycle(a.htxCode)).every((r) => r.htxCode === a.htxCode)).toBe(true)
   })
 
+  it('uses the adopted plan of the current season only, not one of an older season', async () => {
+    const v = await newCoop()
+    await publishSnapshot(v)
+    await adoptPlan(v.htxCode, '2020-Q1')
+    const task = await newTask(v.htxCode)
+    await service.record(v, { stage: 'assessment' })
+    await service.record(v, pain())
+    const body = { stage: 'quick_win' as const, ownerUserId: 'u1', backupUserId: null, goalKey: GOAL, nextActionTaskId: task }
+    expect(await code(service.record(v, body))).toBe('GOAL_NOT_ADOPTED')
+    await adoptPlan(v.htxCode)
+    expect((await service.record(v, body)).stage).toBe('quick_win')
+  })
+
   describe('the CHECKs refuse what the API would never send', () => {
     it('a pain row that carries a decision', async () => {
       const v = await newCoop()
@@ -222,6 +242,8 @@ maybe('DX Journey on a real Postgres', () => {
 
     const [insert] = await auditOf(p.id)
     expect(insert.op).toBe('INSERT')
+    const actor = await prisma.$queryRaw<{ actor: string }[]>`SELECT actor FROM audit.events WHERE table_name = 'dx_journey_records' AND row_id = ${p.id}`
+    expect(actor[0].actor).toBe('user:u1')
     expect(insert.new_data).toMatchObject({ pain_vi: '<redacted>', metric_name_vi: '<redacted>', metric_source_vi: '<redacted>', stop_criteria_vi: '<redacted>', metric_unit: 'ngày', stage: 'pain' })
     expect(JSON.stringify(await auditOf(p.id))).not.toMatch(/nỗi đau riêng|chỉ số riêng|nguồn riêng|điều kiện dừng riêng|0987654321/)
     expect((await auditOf(r.id))[0].new_data).toMatchObject({ decision_note_vi: '<redacted>', decision: 'hold' })

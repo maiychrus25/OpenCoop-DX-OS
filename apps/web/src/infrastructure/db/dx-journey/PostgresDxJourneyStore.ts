@@ -6,6 +6,7 @@ import type { JourneyReaders, JourneyStore, JourneyTask, NewJourneyRecord } from
 import { ConflictError } from '@/domain/errors'
 import type { JourneyRecord } from '@/domain/dx-journey/journey-rules'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
+import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 type Row = {
@@ -92,7 +93,11 @@ export class PostgresDxJourneyStore implements JourneyStore {
   async append(row: NewJourneyRecord): Promise<JourneyRecord> {
     const f = row as Partial<Record<string, string | number | null>>
     try {
-      const rows = await prisma.$queryRaw<Row[]>`
+      // One transaction: the actor is set for the audit trigger (it names the person, not the database role), then the insert.
+      // A 23505 inside it surfaces as P2002 or as P2010 carrying 23505; both are handled below.
+      const rows = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${row.recordedBy}`}, true)`
+        return tx.$queryRaw<Row[]>`
         INSERT INTO platform.dx_journey_records (
           htx_code, cycle_no, seq, stage, recorded_by, data_status, assessment_snapshot_id, formula_version, mini_version,
           pain_vi, metric_name_vi, metric_unit, metric_window_days, metric_source_vi, baseline_value, stop_criteria_vi, sponsor_user_id,
@@ -105,6 +110,7 @@ export class PostgresDxJourneyStore implements JourneyStore {
           ${f.ownerUserId ?? null}::text, ${f.backupUserId ?? null}::text, ${f.goalKey ?? null}::text, ${f.nextActionTaskId ?? null}::uuid,
           ${f.afterValue ?? null}::numeric, ${f.decision ?? null}::text, ${f.decisionNoteVi ?? null}::text, ${f.decidedBy ?? null}::text)
         RETURNING ${COLUMNS}`
+      })
       return toRecord(rows[0])
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictError('JOURNEY_CONFLICT', CONFLICT_VI)
@@ -115,12 +121,10 @@ export class PostgresDxJourneyStore implements JourneyStore {
 
 /** Reads the adopted plan and one task, both bound to the cooperative. A task or plan of another cooperative is never visible. */
 export class PostgresJourneyReaders implements JourneyReaders {
-  async adoptedGoals(htxCode: string): Promise<{ key: string; labelVi: string }[] | null> {
-    const rows = await prisma.$queryRaw<{ goals: { key: string; label_vi?: string }[] }[]>`
-      SELECT goals FROM platform.strategy_plans
-      WHERE htx_code = ${htxCode} AND status = 'adopted'
-      ORDER BY adopted_at DESC NULLS LAST, created_at DESC LIMIT 1`
-    return rows[0] ? rows[0].goals.map((g) => ({ key: g.key, labelVi: g.label_vi ?? g.key })) : null
+  /** The adopted plan of this season, found the way the strategy screens find it; an older season's plan does not count. */
+  async adoptedGoals(htxCode: string, season: string): Promise<{ key: string; labelVi: string }[] | null> {
+    const plan = await new PrismaStrategyPlanRepository().adoptedFor(htxCode, season)
+    return plan ? plan.goals.map((g) => ({ key: g.key, labelVi: g.label_vi ?? g.key })) : null
   }
 
   async task(htxCode: string, id: string): Promise<JourneyTask | null> {
