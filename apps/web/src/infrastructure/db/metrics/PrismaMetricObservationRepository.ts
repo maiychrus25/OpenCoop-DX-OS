@@ -61,6 +61,11 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
       // This run read before a run that already wrote a newer row: its figure is the older one and must not go on top.
       if (newest[0].as_of.getTime() > supersedeAsOf.getTime()) return { kind: 'existing' as const }
       const next = await insert(tx, { ...row, as_of: supersedeAsOf, supersedes_id: newest[0].id })
+      if (next.added) {
+        // Same transaction as the insert: the replacement and its trace stand or fall together. Ids, hashes and the writer's label only.
+        const event = JSON.stringify({ previous_id: newest[0].id, metric_id: row.metric_id, version: row.version, scope_key: row.scope_key, old_hash: newest[0].source_hash, new_hash: row.source_hash, published_by: row.published_by })
+        await tx.$executeRaw`SELECT audit.record_event('web', 'metric.observation.superseded', ${next.id}, ${event}::jsonb)`
+      }
       return next.added ? { kind: 'superseded' as const, previous_id: newest[0].id } : { kind: 'changed' as const, stored_hash: next.stored_hash }
     }, TX_OPTIONS)
   }

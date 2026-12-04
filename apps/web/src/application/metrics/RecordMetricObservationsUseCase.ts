@@ -6,6 +6,10 @@ import { DomainError, ForbiddenError, ValidationError } from '@/domain/errors'
 import { METRIC_CATALOG, ON_TIME_CLOSE_DAYS, type MetricCatalogEntry } from '@/domain/metrics/catalog'
 import { MetricFigureBusyError, type MetricObservationRepository } from '@/domain/metrics/ports/MetricObservationRepository'
 import type { MetricSource, PeriodClosing } from '@/domain/metrics/ports/MetricSource'
+import type { DataQualityIssueRepository } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import { dqRule, DQ_SNAPSHOT_MISMATCH, DQ_SOURCE_ERROR } from '@/domain/data-quality/rules'
+import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { metricRecordId } from '@/domain/metrics/quality'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { isRealDay, vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
@@ -32,8 +36,10 @@ export interface RecordResult {
   superseded: { metric_id: string; scope_key: string; previous_id: string }[]
   /** The same key already holds other figures. Nothing was written: that is a formula or source incident to look at, never corrected here. */
   changed: { metric_id: string; scope_key: string; stored_hash: string; new_hash: string }[]
-  /** Not stored: `error` (the source failed, so a later run can try again), `busy` (the lock wait of the figure ran out; the next run repairs it), `not_due`, `too_late`, or a refusal of the reader. */
+  /** Not stored: `pack_not_enabled` (a tea figure of a cooperative known not to have `tea-core`), `error` (the source failed, so a later run can try again), `busy` (the lock wait of the figure ran out; the next run repairs it), `not_due`, `too_late`, or a refusal of the reader. */
   not_stored: { metric_id: string; scope: string; reason: string }[]
+  /** Data quality items this run filed (an item already open for the figure is not listed again): `DQ-VAL-06` for a failed reading, `DQ-VAL-07` for a changed figure. */
+  issues_filed: { rule_id: string; metric_id: string; scope: string }[]
 }
 
 interface Job {
@@ -72,6 +78,8 @@ export class RecordMetricObservationsUseCase {
     private readonly source: MetricSource,
     private readonly repository: MetricObservationRepository,
     private readonly now: () => Date = () => new Date(),
+    /** Optional: without it nothing is filed. A failure to file is logged and never fails the run. */
+    private readonly issues?: DataQualityIssueRepository,
   ) {}
 
   /** The manager's route: one closed window of Vietnam days. */
@@ -146,9 +154,24 @@ export class RecordMetricObservationsUseCase {
 
   private async run(caller: MetricCaller, window: MetricPeriod, jobs: Job[], provenance: DataProvenance, publishedBy: string, now: Date): Promise<RecordResult> {
     const asOf = new Date(vnDayStart(window.to).getTime() + DAY_MS)
-    const result: RecordResult = { window, as_of: asOf.toISOString(), inserted: 0, existing: 0, superseded: [], changed: [], not_stored: [] }
+    const result: RecordResult = { window, as_of: asOf.toISOString(), inserted: 0, existing: 0, superseded: [], changed: [], not_stored: [], issues_filed: [] }
     const skip = (job: Job, reason: string) => result.not_stored.push({ metric_id: job.entry.id, scope: job.scope, reason })
+    // Filing is an addition to the run: it never changes what is stored, and a failure of it is logged, never thrown.
+    const file = async (ruleId: string, job: Job, dataStatus: DataProvenance, detail: Record<string, unknown> | null) => {
+      if (!this.issues) return
+      const rule = dqRule(ruleId)
+      try {
+        const filed = await this.issues.file({
+          htx_profile_id: caller.htxProfileId, rule_id: rule.id, severity: rule.severity, owner_role: rule.owner_role,
+          source_table: 'core.metric_observations', source_record_id: metricRecordId(job.entry.id, job.entry.version, job.scope, job.rowFrom, job.rowTo), data_status: dataStatus, detail,
+        })
+        if (filed.filed) result.issues_filed.push({ rule_id: rule.id, metric_id: job.entry.id, scope: job.scope })
+      } catch (error) {
+        logger.error('Data quality issue not filed', { rule: rule.id, metric: job.entry.id, scope: job.scope, error: error instanceof Error ? error.message : String(error) })
+      }
+    }
     for (const job of jobs) {
+      if (job.entry.pack === 'tea-core' && !isTeaOrUnknown(caller.packs)) { skip(job, 'pack_not_enabled'); continue }
       if (job.notBefore && now.getTime() < job.notBefore.getTime()) { skip(job, 'not_due'); continue }
       if (job.entry.window === 'instant' && now.getTime() - job.rowAsOf.getTime() > INSTANT_MAX_LAG_MS) { skip(job, 'too_late'); continue }
       // A supersedable figure is stamped with the clock just before its own read, not the run's start: a slow run that reads a fresher source is not dropped.
@@ -165,6 +188,7 @@ export class RecordMetricObservationsUseCase {
       if (reading.state === 'error') {
         logger.info('Metric reading not stored', { metric: job.entry.id, scope: job.scope, state: reading.state })
         skip(job, 'error')
+        await file(DQ_SOURCE_ERROR, job, provenance, { error: reading.quality.error ?? null })
         continue
       }
       const provisional = Number(reading.quality.censored ?? 0) > 0 || Number(reading.quality.unpaid_lines ?? 0) > 0 || reading.quality.adjustments_open === true
@@ -179,9 +203,10 @@ export class RecordMetricObservationsUseCase {
         source_ref: { reader: 'MetricReader', formula_ref: `${reading.metric_id}@${reading.version}`, read_at: readAt.toISOString() },
         source_hash: hash, supersedes_id: null as string | null,
       }
-      const changed = (stored: string) => {
+      const changed = async (stored: string) => {
         result.changed.push({ metric_id: row.metric_id, scope_key: row.scope_key, stored_hash: stored, new_hash: hash })
         logger.warn('Metric key holds other figures: not written', { metric: row.metric_id, scope: row.scope_key, stored_hash: stored, new_hash: hash })
+        await file(DQ_SNAPSHOT_MISMATCH, job, provenance, { stored_hash: stored, new_hash: hash })
       }
       if (job.supersedable) {
         // The source may have changed after the first row (a line paid): a new row as of this read names the one it replaces.
@@ -198,13 +223,13 @@ export class RecordMetricObservationsUseCase {
         if (outcome.kind === 'inserted') result.inserted += 1
         else if (outcome.kind === 'existing') result.existing += 1
         else if (outcome.kind === 'superseded') result.superseded.push({ metric_id: row.metric_id, scope_key: row.scope_key, previous_id: outcome.previous_id })
-        else changed(outcome.stored_hash)
+        else await changed(outcome.stored_hash)
         continue
       }
       const added = await this.repository.append(row)
       if (added.added) result.inserted += 1
       else if (added.stored_hash === hash) result.existing += 1
-      else changed(added.stored_hash)
+      else await changed(added.stored_hash)
     }
     return result
   }

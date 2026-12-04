@@ -23,6 +23,14 @@ export interface DataQualityBadge {
   open_issues: { id: string; rule_id: string; severity: string }[]
 }
 
+/**
+ * The `source_record_id` of a data quality item about one stored figure: it names the figure exactly as its observation key does
+ * (metric, version, scope and the row's window), so an incident on another day is another item and the read door finds the items of
+ * one figure only. A figure with no window of its own (an instant, or a period closing) has `from = to`, the instant its row is keyed by.
+ */
+export const metricRecordId = (metricId: string, version: number, scopeKey: string, windowFrom: Date, windowTo: Date): string =>
+  `${metricId}@${version}|${scopeKey}|${windowFrom.toISOString()}/${windowTo.toISOString()}`
+
 const isZero = (value: string | null) => value !== null && /^-?0+(\.0+)?$/.test(value)
 const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
 

@@ -13,6 +13,7 @@ import { MetricReader } from '@/application/metrics/MetricReader'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
 import { PrismaMetricSource } from '@/infrastructure/db/metrics/PrismaMetricSource'
 import { PrismaMetricObservationRepository } from '@/infrastructure/db/metrics/PrismaMetricObservationRepository'
+import { PrismaDataQualityIssueRepository } from '@/infrastructure/db/data-quality/PrismaDataQualityIssueRepository'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,8 +31,8 @@ async function record(request: Request) {
   requireRole(tenant, 'manager')
   const body = bodySchema.parse(await jsonBody(request))
   const source = new PrismaMetricSource()
-  const useCase = new RecordMetricObservationsUseCase(new MetricReader(source), source, new PrismaMetricObservationRepository())
-  const result = await useCase.execute({ htxProfileId: tenant.htxProfileId, role: 'manager' }, { from: body.from, to: body.to }, body.data_status as 'real' | 'synthetic' | 'insufficient_evidence', `manager:${tenant.userId}`)
+  const useCase = new RecordMetricObservationsUseCase(new MetricReader(source), source, new PrismaMetricObservationRepository(), undefined, new PrismaDataQualityIssueRepository())
+  const result = await useCase.execute({ htxProfileId: tenant.htxProfileId, role: 'manager', packs: tenant.enabledPacks }, { from: body.from, to: body.to }, body.data_status as 'real' | 'synthetic' | 'insufficient_evidence', `manager:${tenant.userId}`)
   if (!result) throw new NotFoundError()
   return NextResponse.json({ data: result }, { status: 200 })
 }

@@ -51,6 +51,8 @@ def run_metric_snapshots(gateway: CoreGatewayClient, schedule: DailySchedule, no
         busy = [n for n in result.get("not_stored") or [] if n.get("reason") == "busy"]
         if busy:  # a lock wait ran out: nothing was written for these, and the next run repairs them
             log.info("Metric snapshot: %s figure(s) busy, retried on the next run", len(busy))
+        if result.get("issues_filed"):  # a result of an older web has no such key: tolerated
+            log.warning("Metric snapshot: %s data quality issue(s) filed for a manager to resolve", len(result["issues_filed"]))
         if result.get("changed"):
             log.warning("Metric snapshot: %s key(s) hold other figures than the ones just read (see the web log)", len(result["changed"]))
     return result
