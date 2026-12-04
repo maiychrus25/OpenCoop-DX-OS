@@ -7,6 +7,8 @@ import '@testing-library/jest-dom'
 import type { HpdiMiniStateView } from '@/application/hpdi/hpdi-mini-views'
 import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }) }))
+
 const MINI_TITLE = 'Mức HPDI-Mini (tự đánh giá)'
 const VITALITY_TITLE = 'Sức sống số (Vitality)'
 const notAssessed = { role: 'manager', canStart: true, canSubmit: false, canExport: false, draft: null, latest: null, full: { available: false, catalogMethodId: 'dti-axis-agri@0.1.0', reasonVi: '' } } as unknown as HpdiMiniStateView
