@@ -286,11 +286,15 @@ describe('Internal agent API routes', () => {
       expect(startRunMock).not.toHaveBeenCalled()
     })
 
-    test('an id another cooperative already carries answers 400', async () => {
-      startRunMock.mockRejectedValueOnce(new ValidationError('INVALID_CORRELATION_ID'))
-      const res = await call({ agent: 'bulletin', trigger: 'event', correlation_id: EVENT_CORRELATION })
-      expect(res.status).toBe(400)
-      expect((await res.json()).error.message).toBe('INVALID_CORRELATION_ID')
+    test('an id the token cooperative does not carry answers 400, the same body whether it is unknown or foreign', async () => {
+      // The repository refuses both alike (see the Postgres suite); the route must not add a difference of its own.
+      startRunMock.mockRejectedValueOnce(new ValidationError('INVALID_CORRELATION_ID')).mockRejectedValueOnce(new ValidationError('INVALID_CORRELATION_ID'))
+      const unknown = await call({ agent: 'bulletin', trigger: 'event', correlation_id: '00000000-0000-4000-8000-0000000000aa' })
+      const foreign = await call({ agent: 'bulletin', trigger: 'event', correlation_id: EVENT_CORRELATION })
+      expect(unknown.status).toBe(400)
+      expect(foreign.status).toBe(400)
+      expect(await foreign.text()).toBe(await unknown.text())
+      expect(startRunMock).toHaveBeenCalledWith(expect.objectContaining({ htxCode: 'TC' }))
     })
   })
 })
