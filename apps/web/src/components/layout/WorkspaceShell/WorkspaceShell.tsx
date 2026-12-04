@@ -81,6 +81,9 @@ import {
 } from './workspace-prefs'
 import styles from './WorkspaceShell.module.css'
 
+/** Per open-work source (menu href): 'answered' when its count is real, 'failed' when the query failed. A source missing here is unknown. */
+export type BadgeStatuses = Record<string, 'answered' | 'failed'>
+
 export interface WorkspaceShellProps {
   children: React.ReactNode
   role: string
@@ -89,6 +92,7 @@ export interface WorkspaceShellProps {
   userId?: string
   htxCode?: string | null
   navItems: NavItem[]
+  badgeStatus?: BadgeStatuses
   dashboardTitle?: string
   htxName?: string
   htxLocation?: string
@@ -251,6 +255,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   userId,
   htxCode,
   navItems,
+  badgeStatus,
   dashboardTitle,
   htxName,
   demo = false,
@@ -721,6 +726,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const homeOpenItems = demo ? [] : navItems
     .filter(item => homeRoutes.has(item.href) && Number(item.badge ?? 0) > 0)
     .map(item => ({ href: item.href, label: item.label, count: Number(item.badge) }))
+  // The home says "nothing to do" only when the layout answered every open-work source of the role and each count is zero.
+  // A failed source, or a role with no source (or a demo), gets no such sentence; a failed one gets an error line instead.
+  const workSources = demo ? [] : navItems.filter(item => badgeStatus?.[item.href] !== undefined)
+  const workStatus: 'cleared' | 'failed' | null = workSources.some(item => badgeStatus?.[item.href] === 'failed')
+    ? 'failed'
+    : workSources.length > 0 && workSources.every(item => Number(item.badge ?? 0) === 0)
+      ? 'cleared'
+      : null
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
   const windows = useMemo(() => prefs.windows.filter(win => !isAppWindow(win.id) ||
     (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => item.href === win.href)),
@@ -1237,6 +1250,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                       roleLabel={roleLabel}
                       tiles={homeTiles}
                       openItems={homeOpenItems}
+                      workStatus={workStatus}
                       onOpenRoute={openCatalogRoute}
                       remainingProposals={remainingProposals}
                       onOpenTile={openHomeTile}
