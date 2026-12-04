@@ -21,7 +21,7 @@ function rateText(rate: number | null, of: number | null): string {
   return of === null ? 'Không tính' : 'Chưa đủ dữ liệu'
 }
 
-function DriverTable({ dimension, rows, unit, insufficient }: { dimension: string; rows: Driver[]; unit: string; insufficient: boolean }) {
+function DriverTable({ dimension, rows, unit }: { dimension: string; rows: Driver[]; unit: string }) {
   const caption = DIMENSION_CAPTION[dimension] ?? dimension
   return (
     <div className={styles.tableScroll} role="region" aria-label={caption} tabIndex={0}>
@@ -50,7 +50,7 @@ function DriverTable({ dimension, rows, unit, insufficient }: { dimension: strin
               <td className={styles.num}>{row.baseline_count} {unit}</td>
               <td className={styles.num}>{row.baseline_of === null ? 'Không có mẫu riêng' : `${row.baseline_of} ${unit}`}</td>
               <td className={styles.num}>{rateText(row.baseline_rate, row.baseline_of)}</td>
-              <td className={styles.num}>{insufficient || row.share_of_delta === null ? 'Không tính' : percentText(row.share_of_delta)}</td>
+              <td className={styles.num}>{row.share_of_delta === null ? 'Không tính' : percentText(row.share_of_delta)}</td>
             </tr>
           ))}
         </tbody>
@@ -82,7 +82,7 @@ function EvidenceDisclosure({ evidence, index, numerator, signal, role }: {
         <ul id={listId} className={styles.idList}>
           {evidence.ids.map((id) => (
             <li key={id}>
-              {/* A batch id opens its own record page of the viewer's role; a ticket id is plain text (no record page opens it). */}
+              {/* A batch id opens its own record page of the viewer's role; a ticket id is plain text, because the only page that opens a ticket by its id is the accountant's print receipt, a print view rather than a record page. */}
               {signal === 'batch.out_of_band_rate' ? <Link href={`/${role}/processing/${id}`} className={styles.link}>{id}</Link> : id}
             </li>
           ))}
@@ -142,7 +142,7 @@ export function DrilldownResult({ data, role }: { data: Hypothesis; role: Viewer
           </p>
         )}
         {Array.from(groups).map(([dimension, rows]) => (
-          <DriverTable key={dimension} dimension={dimension} rows={rows} unit={unit} insufficient={insufficient} />
+          <DriverTable key={dimension} dimension={dimension} rows={rows} unit={unit} />
         ))}
       </section>
 
