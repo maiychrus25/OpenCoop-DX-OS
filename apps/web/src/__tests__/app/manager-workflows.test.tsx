@@ -71,16 +71,17 @@ it('shows the draft-only notice before the controls, empty and filled, and no co
   // Turns red when the notice text changes or moves below the controls, or when a button, link, switch, checkbox or menu item is named to run, enable, publish or install the draft, both before and after the draft can be exported ("Tải JSON" enabled).
   const notice = 'Bản nháp: chỉ lưu trên trình duyệt này, không chạy trên hệ thống. Muốn chạy thật phải đóng gói vào mini-app và cài lại.'
   const runWords = /chạy|run|publish|xuất bản|kích hoạt|activate|deploy|triển khai|phát hành|gửi|send|bật|cài|nạp/i
-  // Exact accessible names only; an entry must be a navigation link of AgentNavigation that runs nothing.
+  // Exact role and accessible name only; an entry must be a navigation link of AgentNavigation that runs nothing.
   const exemptNames = [
-    'Tự động hóa và cài đặt', // link of the AI section navigation to the settings page
+    'link: Tự động hóa và cài đặt', // link of the AI section navigation to the settings page
   ]
   const expectNoRunControl = () => {
     const matches: string[] = []
     for (const role of ['button', 'link', 'switch', 'checkbox', 'menuitem'] as const) {
       screen.queryAllByRole(role, {
         name: (accessibleName) => {
-          if (runWords.test(accessibleName) && !exemptNames.some((exempt) => exempt === accessibleName)) matches.push(`${role}: ${accessibleName}`)
+          const control = `${role}: ${accessibleName}`
+          if (runWords.test(accessibleName) && !exemptNames.some((exempt) => exempt === control)) matches.push(control)
           return false
         },
       })
