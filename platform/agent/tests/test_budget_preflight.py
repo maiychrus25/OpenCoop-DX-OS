@@ -175,8 +175,19 @@ def _gateway(body=None, error: Exception | None = None):
     ],
 )
 def test_settings_body_to_paid_call(body, error, allowed):
-    # Red when: the check allows an exhausted or unreadable budget, with or without a limit, or blocks a cooperative that has no limit.
-    assert budget_preflight(_gateway(body, error))() is allowed
+    # Red when: an exhausted or unreadable budget (with or without a limit, a failed read included) lets a paid request out, or a cooperative with no limit is refused.
+    wire = _Wire()
+    provider = AnthropicProvider(api_key="k", default_model="m", urlopen_fn=wire, sleep_fn=lambda _: None)
+    provider.preflight = budget_preflight(_gateway(body, error))
+    if allowed:
+        with pytest.raises(ProviderError) as raised:  # the fake wire fails every request, so an allowed call ends in a transport error
+            provider.complete_json(USER, SCHEMA)
+        assert not isinstance(raised.value, BudgetPreflightDenied)
+        assert wire.calls > 0
+    else:
+        with pytest.raises(BudgetPreflightDenied):
+            provider.complete_json(USER, SCHEMA)
+        assert wire.calls == 0
 
 
 def test_the_check_reads_the_settings_again_for_every_call():
@@ -197,17 +208,19 @@ def test_every_external_provider_of_a_runtime_is_wired_and_the_internal_one_is_n
     assert internal.preflight is None
 
 
-def test_a_refusal_is_recorded_as_budget_and_a_failed_run_carries_it():
-    # Red when: the refusal is categorised as provider_unavailable_or_timeout (or anything but budget_exhausted_or_unpriced) again.
+def test_a_refusal_is_categorised_as_budget_and_a_journal_review_with_no_model_records_what_it_really_does():
+    # Red when: the refusal is categorised as provider_unavailable_or_timeout again, or the journal review stops falling back to its rule reasons
+    # when its only provider refuses (no agent run ends failed on a refusal alone: choose_providers always adds the internal model as fallback).
     assert error_category_for(BudgetPreflightDenied("budget preflight denied")) == "budget_exhausted_or_unpriced"
     assert error_category_for(ProviderError("x")) == "provider_unavailable_or_timeout"
     provider = _Scripted([])
     provider.preflight = lambda: False
     gateway = _Gateway([_pending_entry("e1", product_name="")])
-    with pytest.raises(ProviderError):
-        run_journal_review(gateway, provider, now=NOW)
+    outcome = run_journal_review(gateway, provider, now=NOW)
     run = gateway.runs_finished[-1]
-    assert (run["status"], run["error_category"]) == ("failed", "budget_exhausted_or_unpriced")
+    assert (run["status"], run["provider"], run["external_calls"], run["error"], run["error_category"]) == ("ok", "scripted", 0, None, None)
+    assert outcome.used_llm is False and provider.generated == 0
+    assert gateway.proposals[0]["kind"] == "journal.reject"
 
 
 def test_the_transport_retry_is_checked_again_and_a_denial_there_sends_nothing():
