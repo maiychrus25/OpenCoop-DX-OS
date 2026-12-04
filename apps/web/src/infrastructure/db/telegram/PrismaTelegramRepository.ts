@@ -6,6 +6,7 @@ import type {
   LinkCodeRecord,
   OutboxButton,
   OutboxPhoto,
+  OutboxAudit,
   OutboxInsert,
   OutboxRow,
   RejectConversationInput,
@@ -325,9 +326,20 @@ export class PrismaTelegramRepository implements TelegramRepository {
     `)
   }
 
-  async enqueue(rows: OutboxInsert[]): Promise<void> {
+  async enqueue(rows: OutboxInsert[], audit?: OutboxAudit): Promise<void> {
     if (rows.length === 0) return
     await this.write('system:web', async (tx) => {
+      if (audit) {
+        // Exactly once per health key and window, however many callers race: the lock serialises them and the check sees the winner's row.
+        const key = rows[0].healthKey ?? ''
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`
+        const seen = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id::text AS id FROM platform.telegram_outbox WHERE health_key = ${key} AND created_at >= ${audit.since} LIMIT 1
+        `
+        if (seen.length > 0) return
+        const json = JSON.stringify({ ...audit.details, actor: 'system:web' })
+        await tx.$executeRaw`SELECT audit.record_event('web', ${audit.op}, ${audit.subject}, ${json}::jsonb)`
+      }
       for (const row of rows) {
         const buttons = row.buttons ? JSON.stringify(row.buttons) : null
         await tx.$executeRaw`

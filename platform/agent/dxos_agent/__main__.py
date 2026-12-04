@@ -41,7 +41,7 @@ from .providers import (
 )
 from .providers.base import external_llm_enabled
 from .schedule import DailySchedule, IntervalSchedule, ReviewSchedule, SeasonSchedule, WeeklySchedule
-from .settings import AgentSettings, OLLAMA, choose_providers, fetch_settings
+from .settings import AgentSettings, OLLAMA, budget_preflight, choose_providers, fetch_settings
 
 HEARTBEAT_INTERVAL = timedelta(minutes=5)
 FIELD_WATCH_INTERVAL = timedelta(minutes=30)
@@ -192,6 +192,14 @@ def _build_providers(cfg: Config, token_client: KeycloakTokenClient) -> dict[str
     return providers
 
 
+def _wire_preflight(runtime: _CooperativeRuntime) -> None:
+    """Each external provider asks this cooperative's budget before every paid call (see LLMProvider.preflight)."""
+    check = budget_preflight(runtime.gateway)
+    for provider in runtime.providers.values():
+        if provider.external:
+            provider.preflight = check
+
+
 def _runtime_for(
     cfg: Config,
     runtimes: dict[str, _CooperativeRuntime],
@@ -205,6 +213,7 @@ def _runtime_for(
             gateway=CoreGatewayClient(cfg.gateway_url, token_client.get_token),
             providers=_build_providers(cfg, token_client),
         )
+        _wire_preflight(runtime)
         runtime.reported = _reported(cfg, runtime.providers)
         runtimes[creds.htx_code] = runtime
     return runtime
@@ -228,6 +237,7 @@ def _assistant_runtime_for(
             gateway=CoreGatewayClient(cfg.gateway_url, token_client.get_token),
             providers=providers,
         )
+        _wire_preflight(runtime)
         runtimes[creds.htx_code] = runtime
     return runtime
 
