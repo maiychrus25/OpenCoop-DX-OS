@@ -12,7 +12,7 @@ import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type Ap
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
-import { evaluateProposalPolicy, policyDigest, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
+import { evaluateProposalPolicy, policyDigest, POLICY_VERSION, type PolicyDeps, type PolicyReason, type PolicyRule } from './policy'
 import { emergencySelfApproval, type EmergencySelfApproval } from './policy/emergency-self-approval'
 import { demoSelfApproval, type DemoSelfApproval } from './policy/demo-self-approval'
 
@@ -175,6 +175,11 @@ export class DecideProposalUseCase {
       return { outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Việc này cần người duyệt, không tự chạy.' }] }
     }
 
+    // The rules changed since this proposal was judged (or it was made before versions existed): a person decides it, with a fresh evaluation below.
+    if (input.channel === 'autopilot' && proposal.policy?.policy_version !== POLICY_VERSION) {
+      return { outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Bộ luật đã đổi, cần người duyệt.' }] }
+    }
+
     // An auto-run acts as the agent, on behalf of the manager who enabled the mode.
     const autopilot =
       input.channel === 'autopilot' ? { actor: `autopilot:${proposal.agent}`, enabledBy: input.tenant.userId } : undefined
@@ -297,6 +302,8 @@ export class DecideProposalUseCase {
     const policyAudit = {
       rules: Array.from(new Set(policy.verdicts.map((v) => v.rule))) as PolicyRule[],
       digest: policyDigest(policy.verdicts),
+      version: POLICY_VERSION,
+      created_version: proposal.policy?.policy_version ?? null,
       // Money keeps the full verdicts and reasons in the approval audit (G1).
       ...(definition.money && { verdicts: policy.verdicts }),
     }
@@ -348,7 +355,7 @@ export class DecideProposalUseCase {
       const executor = this.runExecute ?? ((def, payload, approver, ctx) => def.execute(payload, approver, ctx))
       // A user draft tells the app who asked for it; an agent proposal has no requester to name.
       const requestedBy = this.requesterOf(proposal)
-      result = await executor(definition, parsedPayload.data, input.tenant, { requestedBy, proposalId: proposal.id })
+      result = await executor(definition, parsedPayload.data, input.tenant, { requestedBy, proposalId: proposal.id, ...(proposal.correlationId && { correlationId: proposal.correlationId }) })
     } catch (err) {
       // Domain errors are meant for the user; anything else is logged and shown as a generic message.
       const message = err instanceof DomainError ? err.message : GENERIC_EXECUTION_FAILURE

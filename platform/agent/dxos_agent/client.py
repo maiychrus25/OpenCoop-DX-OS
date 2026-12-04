@@ -179,20 +179,26 @@ class CoreGatewayClient:
         model: str,
         prompt_version: str,
         input_hash: str,
+        source_event_id: str | None = None,
+        correlation_id: str | None = None,
     ) -> str:
-        """Register an agent run start and return its UUID."""
-        res = self._request_json(
-            "POST",
-            "/api/internal/agent/runs",
-            {
-                "agent": agent,
-                "trigger": trigger,
-                "provider": provider,
-                "model": model,
-                "prompt_version": prompt_version,
-                "input_hash": input_hash,
-            },
-        )
+        """Register an agent run start and return its UUID.
+
+        `source_event_id` and `correlation_id` are sent only by a run an outbox event started: they tie the run to that event's trace.
+        The web sets the cooperative and the profile version itself."""
+        body = {
+            "agent": agent,
+            "trigger": trigger,
+            "provider": provider,
+            "model": model,
+            "prompt_version": prompt_version,
+            "input_hash": input_hash,
+        }
+        if source_event_id is not None:
+            body["source_event_id"] = source_event_id
+        if correlation_id is not None:
+            body["correlation_id"] = correlation_id
+        res = self._request_json("POST", "/api/internal/agent/runs", body)
         return str(res["data"]["id"])
 
     def get_settings(self) -> dict[str, Any]:

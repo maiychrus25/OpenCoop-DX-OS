@@ -502,8 +502,10 @@ def _events_cycle(runtime: _CooperativeRuntime, now: datetime, tea: bool) -> Non
         events = gateway.get_events(EVENT_PAGE_SIZE).get("events") or []
         if not events:
             return
-        if tea and not runtime.cross_check_ran and any(e.get("topic") == CROSS_CHECK_EVENT_TOPIC for e in events):
-            _run_cross_check(gateway, now, fetch_settings(gateway), trigger="event")
+        starter = next((e for e in events if e.get("topic") == CROSS_CHECK_EVENT_TOPIC), None)
+        if tea and not runtime.cross_check_ran and starter is not None:
+            ids = {"source_event_id": starter.get("id"), "correlation_id": starter.get("correlation_id")}
+            _run_cross_check(gateway, now, fetch_settings(gateway), trigger="event", **{k: str(v) for k, v in ids.items() if v is not None})
             runtime.cross_check_ran = True
         if any(app_workers.is_dispatchable(e) for e in events):
             apps = gateway.get_enabled_apps() if apps is None else apps
