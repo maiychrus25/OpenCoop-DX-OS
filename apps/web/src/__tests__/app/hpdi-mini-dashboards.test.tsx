@@ -13,7 +13,7 @@ import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
 import ManagerDashboard from '@/app/manager/dashboard/page'
 
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
-jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
+jest.mock('next/navigation', () => ({ redirect: jest.fn(), useRouter: () => ({ refresh: jest.fn() }) }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn().mockResolvedValue({ userId: 'u1', role: 'manager', htxCode: 'TC', htxProfileId: 'profile-1' }) }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { journalEntry: { findMany: jest.fn().mockResolvedValue([]) } } }))
 jest.mock('@/infrastructure/db/repositories/PrismaHtxProfileRepository', () => ({ PrismaHtxProfileRepository: jest.fn() }))

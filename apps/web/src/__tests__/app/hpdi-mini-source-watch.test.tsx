@@ -13,7 +13,7 @@ import ManagerDashboard from '@/app/manager/dashboard/page'
 
 const LEGACY_SQL_MARKERS = ['fresh_leaf_tickets', 'journal_entries', 'telemetry.', 'agent_proposals', 'processing_batches']
 
-jest.mock('next/navigation', () => ({ redirect: jest.fn() }))
+jest.mock('next/navigation', () => ({ redirect: jest.fn(), useRouter: () => ({ refresh: jest.fn() }) }))
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/infrastructure/db/prisma.client', () => {
@@ -63,6 +63,8 @@ const clearWatch = () => {
 }
 
 describe('the HPDI-Mini card reads none of the legacy tea source', () => {
+  const previous = process.env.DXOS_HPDI_ASSESSMENT
+
   beforeEach(() => {
     jest.clearAllMocks()
     clearWatch()
@@ -72,7 +74,8 @@ describe('the HPDI-Mini card reads none of the legacy tea source', () => {
   })
 
   afterEach(() => {
-    delete process.env.DXOS_HPDI_ASSESSMENT
+    if (previous === undefined) delete process.env.DXOS_HPDI_ASSESSMENT
+    else process.env.DXOS_HPDI_ASSESSMENT = previous
   })
 
   it('case 1, no packs with the switch on: the card renders and no legacy model or SQL is called', async () => {
@@ -86,6 +89,7 @@ describe('the HPDI-Mini card reads none of the legacy tea source', () => {
     mockEnabledPacks = ['tea-core']
     render(await ManagerDashboard())
     expect(legacyCalls()['journalEntry.count']).toBeGreaterThan(0)
+    expect(legacyCalls()['legacy $queryRaw']).toBeGreaterThan(0)
     clearWatch()
     await loadHpdiMiniCard('profile-1', 'u1', 'manager', new Date())
     expect(legacyCalls()).toEqual({ 'journalEntry.count': 0, 'freshLeafTicket.count': 0, 'household.count': 0, 'processingBatch.count': 0, 'legacy $queryRaw': 0 })
