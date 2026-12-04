@@ -18,9 +18,6 @@ describe('packForPath', () => {
     ['/api/farm/parcels'],
     ['/farmer/handbook'],
     ['/accountant/weighing'],
-    ['/manager/diagnostics'],
-    ['/accountant/diagnostics'],
-    ['/officer/diagnostics'],
   ])('%s is a tea path', (path) => expect(packForPath(path)).toBe('tea-core'))
 
   // The shared household list and its API are core for every cooperative (spec §4.1).
@@ -54,7 +51,7 @@ const dirs = (path: string) => readdirSync(path).filter((name) => statSync(join(
 
 // A page or API directory that is neither a tea path nor listed here fails the coverage test: decide it when adding it.
 const CORE_PAGES = [
-  'apps', 'dashboard', 'profile', 'notifications', 'bulletin', 'bulletin-notifications', 'chat', 'ai', 'documents', 'members', 'app-store', 'data-quality',
+  'apps', 'dashboard', 'profile', 'notifications', 'bulletin', 'bulletin-notifications', 'chat', 'ai', 'documents', 'members', 'app-store', 'data-quality', 'diagnostics',
 ]
 const CORE_API = [
   'agent', 'anomaly', 'app-store', 'assessments', 'auth', 'banks', 'bulletin', 'care', 'chatbot', 'data-quality', 'debug', 'dev-login', 'documents', 'geocode', 'health', 'htx', 'internal',
