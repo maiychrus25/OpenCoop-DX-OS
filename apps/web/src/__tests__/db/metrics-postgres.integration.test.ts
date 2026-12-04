@@ -453,7 +453,8 @@ maybe('metric registry on a real Postgres', () => {
     it('appends one row per figure, a second run adds nothing, and the rows are the ones the readers give (QA-PF-41 beside the definitions)', async () => {
       const first = await withFlag<import('@/application/metrics/RecordMetricObservationsUseCase').RecordResult>(() => writer().execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u1'))
       // The window is 2026-11-01 to 2026-11-10: its snapshot is stamped 2026-11-11 00:00 VN (= 2026-11-10T17:00Z), and the clock is 18 days later.
-      expect(first).toMatchObject({ inserted: 9, existing: 0, superseded: [], changed: [], as_of: '2026-11-10T17:00:00.000Z' })
+      // Counts of this suite rose by 3 (9 to 12, 10 to 13, 8 to 11): the three Wave 5 agent definitions are manager-readable htx figures and the writer stores na and missing rows too.
+      expect(first).toMatchObject({ inserted: 12, existing: 0, superseded: [], changed: [], as_of: '2026-11-10T17:00:00.000Z' })
       // Two instants read from the current state are not stored 18 days after their day.
       expect(first.not_stored.map((n) => `${n.metric_id}:${n.reason}`).sort()).toEqual(['payable.closed_unpaid_vnd:too_late', 'payable.open_total_vnd:too_late'])
       const rows = await publishedFor(A.htx)
@@ -475,7 +476,7 @@ maybe('metric registry on a real Postgres', () => {
       expect(rows.every((r) => r.htx_profile_id === A.htx)).toBe(true)
 
       const again = await withFlag(() => writer().execute(caller(A.htx), PERIOD_DAYS, 'synthetic', 'manager:u2'))
-      expect(again).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(again).toMatchObject({ inserted: 0, existing: 12, superseded: [], changed: [] })
       expect((await publishedFor(A.htx)).length).toBe(rows.length)
     })
 
@@ -504,7 +505,7 @@ maybe('metric registry on a real Postgres', () => {
 
       // 1. The day after the window: the two instants are read within a day of their as_of, and are stored; the rate is not due yet.
       const first = await go(new Date('2026-11-11T05:00:00Z'))
-      expect(first).toMatchObject({ inserted: 10, existing: 0, superseded: [], changed: [] })
+      expect(first).toMatchObject({ inserted: 13, existing: 0, superseded: [], changed: [] })
       expect(first.not_stored).toEqual([{ metric_id: 'period_closed_on_time_rate', scope: 'htx', reason: 'not_due' }])
       expect((await stored('payable.closed_unpaid_vnd'))[0]).toMatchObject({ state: 'ok', value: '100000' })
       expect((await stored('ai.proposal_approval_rate'))[0]).toMatchObject({ state: 'na', value: null })
@@ -512,7 +513,7 @@ maybe('metric registry on a real Postgres', () => {
 
       // 2. Later: the instants are too late and untouched, the rate is due and stored, the rest is as it was.
       const second = await go(NOW)
-      expect(second).toMatchObject({ inserted: 1, existing: 8, superseded: [], changed: [] })
+      expect(second).toMatchObject({ inserted: 1, existing: 11, superseded: [], changed: [] })
       expect(second.not_stored.map((n) => `${n.metric_id}:${n.reason}`).sort()).toEqual(['payable.closed_unpaid_vnd:too_late', 'payable.open_total_vnd:too_late'])
       expect((await stored('period_closed_on_time_rate'))[0]).toMatchObject({ state: 'ok', value: '1.0000' })
 
@@ -547,7 +548,7 @@ maybe('metric registry on a real Postgres', () => {
       await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-14T03:00:00Z') } })
       const stale = await go(new Date(NOW.getTime() - 3_600_000))
       await prisma.memberSettlement.update({ where: { id: settled.id }, data: { paid_at: at('2026-11-12T03:00:00Z') } })
-      expect(stale).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(stale).toMatchObject({ inserted: 0, existing: 12, superseded: [], changed: [] })
       expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
 
       // The lock itself, deterministically: another transaction holds the lock of the period total; a writer must wait for it, then complete.
@@ -569,13 +570,13 @@ maybe('metric registry on a real Postgres', () => {
         expect(waiting).toBe(1)
       }, { timeout: 8_000 })
       // The lock is released with the transaction: the writer completes, with the same sources and so nothing new.
-      expect(await pending).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await pending).toMatchObject({ inserted: 0, existing: 12, superseded: [], changed: [] })
       expect(settledEarly).toBe(true)
 
       // The real lock_timeout: a holder keeps the lock of the period total until the writer has settled. The wait is cut by Postgres after 5 s
       // (SET LOCAL lock_timeout, SQLSTATE 55P03): the repository must turn that into the busy error, not a rejection of the whole run.
-      // Expected, by hand: the run reads 9 figures, all already stored with the same sources. The period total cannot take its lock, so it is
-      // `not_stored` with reason busy (and not `changed`); the other 8 are `existing`. Nothing is inserted or superseded.
+      // Expected, by hand: the run reads 12 figures, all already stored with the same sources. The period total cannot take its lock, so it is
+      // `not_stored` with reason busy (and not `changed`); the other 11 are `existing`. Nothing is inserted or superseded.
       const totalRows = (await stored('settlement.period_total_vnd')).length
       let busyRun!: Result
       await prisma.$transaction(async (tx) => {
@@ -583,7 +584,7 @@ maybe('metric registry on a real Postgres', () => {
         const guard = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the writer had not settled after 9 s')), 9_000))
         busyRun = await Promise.race([go(NOW), guard])
       }, { timeout: 15_000, maxWait: 5_000 })
-      expect(busyRun).toMatchObject({ inserted: 0, existing: 8, superseded: [] })
+      expect(busyRun).toMatchObject({ inserted: 0, existing: 11, superseded: [] })
       expect(busyRun.changed).toEqual([])
       // Complete, not a filter: a run at NOW also leaves the two instants out as too_late (scope htx, as in step 2), beside the busy figure.
       expect(busyRun.not_stored.map((n) => `${n.metric_id}:${n.scope}:${n.reason}`).sort()).toEqual([
@@ -591,10 +592,10 @@ maybe('metric registry on a real Postgres', () => {
       ])
       expect(await stored('settlement.period_total_vnd')).toHaveLength(totalRows)
       // Released: the next run is back to the full count.
-      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 12, superseded: [], changed: [] })
 
       // Same sources again: nothing is added.
-      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
+      expect(await go(NOW)).toMatchObject({ inserted: 0, existing: 12, superseded: [], changed: [] })
       expect(await stored('settlement.close_to_paid_hours')).toHaveLength(2)
 
       // 4. A ticket of the window appears after its figures were stored: the same key now reads other figures. Nothing is written; it is listed.
