@@ -2,15 +2,16 @@
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- Row-level audit capture on business tables (idempotent; tables are attached only once they exist).
 -- Household personal fields are masked before hashing the stored payload. Bank account changes retain only their suffixes.
--- Text typed by staff that can name a customer (dq_quarantine_items.resolution_note, care_tickets.resolution_proof_vi) is masked the same way: the audit log is append-only, so it never holds that text.
+-- Text typed by staff that can name a customer (dq_quarantine_items.resolution_note, care_tickets.resolution_proof_vi, user_quick_notes.content and tags) is masked the same way: the audit log is append-only, so it never holds that text.
 -- Idempotent: an already redacted value is replaced by the same marker.
 CREATE OR REPLACE FUNCTION audit.redact_row(tbl text, row_data jsonb) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE k text;
 BEGIN
-  IF row_data IS NULL OR tbl IS NULL OR tbl NOT IN ('households','dq_quarantine_items','care_tickets') THEN RETURN row_data; END IF;
+  IF row_data IS NULL OR tbl IS NULL OR tbl NOT IN ('households','dq_quarantine_items','care_tickets','user_quick_notes') THEN RETURN row_data; END IF;
   FOREACH k IN ARRAY CASE tbl WHEN 'households' THEN ARRAY['phone','address','bank_bin','bank_account','bank_account_name']
-                              WHEN 'dq_quarantine_items' THEN ARRAY['resolution_note'] ELSE ARRAY['resolution_proof_vi'] END LOOP
+                              WHEN 'dq_quarantine_items' THEN ARRAY['resolution_note']
+                              WHEN 'user_quick_notes' THEN ARRAY['content','tags'] ELSE ARRAY['resolution_proof_vi'] END LOOP
     IF row_data ->> k IS NOT NULL THEN row_data := jsonb_set(row_data, ARRAY[k], '"<redacted>"'::jsonb); END IF;
   END LOOP;
   RETURN row_data;
@@ -45,7 +46,7 @@ BEGIN
       IF v_last4 IS NOT NULL THEN v_new := v_new || jsonb_build_object('_redacted_last4', v_last4); END IF;
     ELSIF TG_OP = 'DELETE' THEN v_old := v_old || jsonb_build_object('_redacted_changed', '[]'::jsonb);
     END IF;
-  ELSIF TG_TABLE_NAME IN ('dq_quarantine_items','care_tickets') THEN
+  ELSIF TG_TABLE_NAME IN ('dq_quarantine_items','care_tickets','user_quick_notes') THEN
     v_old := audit.redact_row(TG_TABLE_NAME, v_old);
     v_new := audit.redact_row(TG_TABLE_NAME, v_new);
   END IF;

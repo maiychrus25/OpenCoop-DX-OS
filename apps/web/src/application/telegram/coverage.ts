@@ -242,6 +242,11 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/staff-tasks/reassign-bulk',
     'GET /api/step-owners',
     'PUT /api/step-owners/[stepCode]',
+    // Personal quick notes (WP06-02): private to the signed-in user and role, so never reachable through the assistant; behind DXOS_QUICK_NOTES.
+    'GET /api/workspace/notes',
+    'POST /api/workspace/notes',
+    'PATCH /api/workspace/notes/[id]',
+    'DELETE /api/workspace/notes/[id]',
   ],
   none: [
     // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.
