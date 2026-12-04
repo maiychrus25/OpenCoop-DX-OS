@@ -42,12 +42,9 @@ describe('flagMenuEntriesFor', () => {
   it('exposes the flagged OS applications for manager when showcase flags are on', () => {
     for (const key of ALL_FLAGS) process.env[key] = '1'
     const hrefs = flagMenuEntriesFor('manager').map((entry) => entry.href)
-    // Notes, care queue, workflow runs, diagnostics and DX journey now come from Core's menuFor (see the describe below).
-    expect(hrefs).toEqual([
-      '/manager/data-quality',
-      '/manager/data-quality/issues',
-      '/manager/dashboard/dti-hpdi',
-    ])
+    // Ruling 95: only the studio entry; no menu links to the data-quality pages while the metric registry runs in shadow.
+    expect(hrefs).toEqual(['/manager/dashboard/dti-hpdi'])
+    expect(hrefs.some((href) => href.startsWith('/manager/data-quality'))).toBe(false)
   })
 
   it('adds nothing for the other roles: their switched rows come from menuFor', () => {
