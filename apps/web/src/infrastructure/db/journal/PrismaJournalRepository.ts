@@ -191,7 +191,7 @@ export class PrismaJournalRepository implements JournalPort {
 
     const page = filters.page ?? 1
     const limit = filters.limit ?? 20
-    const paging = filters.blocking_after ? {} : { skip: (page - 1) * limit, take: limit }
+    const paging: { skip?: number; take?: number } = filters.blocking_after ? {} : { skip: (page - 1) * limit, take: limit }
 
     const [entries, total] = await Promise.all([
       prisma.journalEntry.findMany({
