@@ -33,9 +33,10 @@ jest.mock('@/infrastructure/db/agent/PostgresStaffTaskRepository', () => ({
 jest.mock('@/infrastructure/db/agent/PrismaProposalRepository', () => ({
   PrismaProposalRepository: jest.fn().mockImplementation(() => ({ countOpen: jest.fn().mockResolvedValue(0) })),
 }))
+const mockGetProfile = jest.fn()
 jest.mock('@/infrastructure/db/repositories/PrismaHtxProfileRepository', () => ({
   PrismaHtxProfileRepository: jest.fn().mockImplementation(() => ({
-    getProfile: jest.fn().mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: ['tea-core'] }),
+    getProfile: (...args: unknown[]) => mockGetProfile(...args),
   })),
 }))
 jest.mock('@/infrastructure/db/repositories/prisma-installed-app-repository', () => ({
@@ -59,6 +60,7 @@ describe('layouts hand the shell the open-work status', () => {
     mockShellProps.current = null
     mockOpenCountForUser.mockReset().mockResolvedValue(0)
     mockCountUnread.mockReset().mockResolvedValue(0)
+    mockGetProfile.mockReset().mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: ['tea-core'] })
     ;(prisma.household.findFirst as jest.Mock).mockReset().mockResolvedValue({ id: 'h1', phone: null })
     ;(prisma.journalEntry.count as jest.Mock).mockReset().mockResolvedValue(0)
     ;(prisma.diseaseReport.count as jest.Mock).mockReset().mockResolvedValue(0)
@@ -144,6 +146,23 @@ describe('layouts hand the shell the open-work status', () => {
       '/farmer/diagnosis': 'failed',
       '/farmer/notifications': 'failed',
     })
+  })
+
+  test('farmer in a cooperative without tea-core: journal and diagnosis are no sources, notifications are', async () => {
+    ;(auth as jest.Mock).mockResolvedValue(user('farmer'))
+    mockGetProfile.mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: [] })
+    render(await FarmerLayout({ children: <p>page</p> }))
+    expect(prisma.journalEntry.count).not.toHaveBeenCalled()
+    expect(prisma.diseaseReport.count).not.toHaveBeenCalled()
+    expect(mockShellProps.current?.badgeStatus).toEqual({ '/farmer/notifications': 'answered' })
+  })
+
+  test('farmer in a cooperative without tea-core: a failed notification read gives the failed notification status only', async () => {
+    ;(auth as jest.Mock).mockResolvedValue(user('farmer'))
+    mockGetProfile.mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: [] })
+    mockCountUnread.mockRejectedValue(new Error('gateway down'))
+    render(await FarmerLayout({ children: <p>page</p> }))
+    expect(mockShellProps.current?.badgeStatus).toEqual({ '/farmer/notifications': 'failed' })
   })
 
   test('farmer with no user id: no household lookup, no notification read, no status', async () => {

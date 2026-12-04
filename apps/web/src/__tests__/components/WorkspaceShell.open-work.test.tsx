@@ -166,6 +166,18 @@ describe('WorkspaceShell home: the other roles', () => {
     expect(screen.queryByText(SENTENCE)).toBeNull()
   })
 
+  it('farmer without tea-core: notifications alone at zero show the sentence', () => {
+    mockPathname = '/farmer/dashboard'
+    render(
+      <WorkspaceShell role="farmer" userName="Ca Xã Viên" userId="user-farmer-no-tea" navItems={toNavItems(menuFor('farmer', []))} htxName={HTX}
+        badgeStatus={{ '/farmer/notifications': 'answered' }}>
+        <p>Trang</p>
+      </WorkspaceShell>,
+    )
+    expect(within(homeRegion()).getByText(SENTENCE)).toBeInTheDocument()
+    expect(screen.queryByText(FAILED_LINE)).toBeNull()
+  })
+
   it('farmer: a failed journal or report count shows the error line and never the sentence', () => {
     mockPathname = '/farmer/dashboard'
     render(
