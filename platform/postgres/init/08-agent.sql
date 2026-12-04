@@ -417,6 +417,28 @@ CREATE TABLE IF NOT EXISTS platform.workflow_core_runs (
   PRIMARY KEY (op, htx_code, subject, day)
 );
 CREATE INDEX IF NOT EXISTS workflow_core_runs_subject ON platform.workflow_core_runs (op, htx_code, subject);
+-- Run ledger (WP12-02): status, attempts, lease, notification steps done, dead letter. Same statements as the Prisma migration
+-- 20261204071000_workflow_outbox_dlq_and_care_ticket_link; an old row or a marker reads as status 'done'.
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS id uuid NULL;
+ALTER TABLE platform.workflow_core_runs ALTER COLUMN id SET DEFAULT gen_random_uuid();
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'done'
+  CHECK (status IN ('running', 'done', 'skipped', 'limited', 'failed', 'dead_letter', 'dismissed'));
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 1 CHECK (attempts >= 1);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS lease_until timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS effects_done smallint NOT NULL DEFAULT 0 CHECK (effects_done >= 0);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS event_id bigint NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS app_id text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS app_version text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS outcome_reason text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS error_code text NULL CHECK (char_length(error_code) <= 120);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS finished_at timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS workflow_core_runs_id ON platform.workflow_core_runs (id) WHERE id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workflow_core_runs_due ON platform.workflow_core_runs (htx_code, next_attempt_at) WHERE status IN ('failed', 'limited');
+CREATE INDEX IF NOT EXISTS workflow_core_runs_stale ON platform.workflow_core_runs (htx_code, lease_until) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS workflow_core_runs_list ON platform.workflow_core_runs (htx_code, created_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_core_runs_event ON platform.workflow_core_runs (event_id) WHERE event_id IS NOT NULL;
 
 -- A customer who told the shop to stop (the /dung command): no proactive message (care.feedback_request) reaches them again.
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS care_opt_out boolean NOT NULL DEFAULT false;
