@@ -115,7 +115,7 @@ maybe('the Action Hub on a real Postgres', () => {
     expect(await items(caller(`${PREFIX}B4`, 'acc-1', 'accountant'))).toEqual([])
   })
 
-  it('goalLabelVi: two cooperatives with the same goal key and different labels; a manager gets their own label only, an officer none', async () => {
+  it('goalLabelVi: two cooperatives with the same goal key and different labels; a manager and the officer who owns the task get the label of their own cooperative only', async () => {
     const a = `${PREFIX}A5`
     const b = `${PREFIX}B5`
     const { PostgresStaffTaskRepository } = require('@/infrastructure/db/agent/PostgresStaffTaskRepository')
@@ -133,7 +133,9 @@ maybe('the Action Hub on a real Postgres', () => {
     const label = async (c: HubCaller) => (await hub.execute(c, NOW)).blocks.find((x) => x.key === 'tasks_mine')!.items.map((i) => i.goalLabelVi)
     expect(await label(caller(a, 'user-1', 'manager'))).toEqual(['Nhãn của A'])
     expect(await label(caller(b, 'user-1', 'manager'))).toEqual(['Nhãn của B'])
-    expect(await label(caller(a, 'user-1', 'officer'))).toEqual([null])
+    expect(await label(caller(a, 'user-1', 'officer'))).toEqual(['Nhãn của A'])
+    expect(await label(caller(b, 'user-1', 'officer'))).toEqual(['Nhãn của B'])
+    expect(await label(caller(a, 'user-9', 'officer'))).toEqual([])
   })
 
   it('writes nothing: the rows are the same after the read', async () => {
