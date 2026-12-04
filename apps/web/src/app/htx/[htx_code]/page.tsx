@@ -8,7 +8,7 @@ import { appTenant } from '@/application/apps/forward-to-app'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { logger } from '@/lib/logger'
-import { StorefrontView } from './_components/StorefrontView'
+import { StorefrontView, type StorefrontData } from './_components/StorefrontView'
 
 export const dynamic = 'force-dynamic'
 
@@ -41,54 +41,58 @@ export async function generateMetadata({ params }: StorefrontPageProps): Promise
 }
 
 export default async function StorefrontPage({ params }: StorefrontPageProps) {
-  const htx = await prisma.htxProfile.findUnique({
+  // Explicit field lists: this page is anonymous and its props go into the HTML, so a new column must never reach it by default.
+  const row = await prisma.htxProfile.findUnique({
     where: { htx_code: params.htx_code },
     select: {
-      id: true,
       htx_code: true,
       name: true,
       address: true,
+      created_at: true,
+      total_area_ha: true,
       contact_phone: true,
       contact_email: true,
-      total_area_ha: true,
-      created_at: true,
       lots: {
-        where: { status: 'READY' },
+        where: { status: 'QR_EXPORTED' }, // same rule as /q/<lot_code>: only a lot with an exported QR is public
         orderBy: { created_at: 'desc' },
         take: 20,
-        select: publicLotFields,
+        select: { id: true, ...publicLotFields },
       },
-      _count: {
-        select: { households: true }
-      }
-    }
+      _count: { select: { households: true } },
+    },
   })
 
-  if (!htx) {
+  if (!row) {
     notFound()
   }
 
-  const [exportedLots, installedApps, careLink] = await Promise.all([
-    prisma.lot.findMany({
-      where: { htx_profile_id: htx.id, status: 'QR_EXPORTED' },
-      orderBy: { created_at: 'desc' },
-      take: 20,
-      select: publicLotFields,
-    }),
-    new PrismaInstalledAppRepository().list(htx.htx_code).catch((cause) => {
-      logger.error('Public storefront mini-app lookup failed', { htx_code: htx.htx_code, cause })
+  // Picked field by field, so the view gets exactly the StorefrontData shape.
+  const htx: StorefrontData = {
+    htx_code: row.htx_code,
+    name: row.name,
+    address: row.address,
+    created_at: row.created_at,
+    total_area_ha: row.total_area_ha,
+    contact_phone: row.contact_phone,
+    contact_email: row.contact_email,
+    lots: row.lots.map(({ id, lot_code, commodity, estimated_weight_kg }) => ({ id, lot_code, commodity, estimated_weight_kg })),
+    _count: { households: row._count.households },
+  }
+  const [installedApps, careLink] = await Promise.all([
+    new PrismaInstalledAppRepository().list(row.htx_code).catch((cause) => {
+      logger.error('Public storefront mini-app lookup failed', { htx_code: row.htx_code, cause })
       return []
     }),
-    careEntryLink(htx.htx_code),
+    careEntryLink(row.htx_code),
   ])
   const appLinks = publicApps.flatMap(({ id, label }) => {
     const app = installedApps.find((item) => item.id === id)
     if (!app) return []
-    const path = ['public', htx.htx_code]
+    const path = ['public', row.htx_code]
     const tenant = appTenant(app, path)
-    if (tenant.kind !== 'public' || tenant.htxCode !== htx.htx_code) return []
+    if (tenant.kind !== 'public' || tenant.htxCode !== row.htx_code) return []
     return [{ label, href: `/apps/${id}/${path.map(encodeURIComponent).join('/')}` }]
   })
 
-  return <StorefrontView htx={htx} exportedLots={exportedLots} appLinks={appLinks} careLink={careLink} />
+  return <StorefrontView htx={htx} exportedLots={htx.lots} appLinks={appLinks} careLink={careLink} />
 }

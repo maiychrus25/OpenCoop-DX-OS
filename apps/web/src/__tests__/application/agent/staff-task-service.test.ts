@@ -7,7 +7,8 @@ import type { StaffTask } from '@/domain/agent/ports/StaffTaskRepository'
 
 const task = (o: Partial<StaffTask> = {}): StaffTask => ({
   id: 't1', titleVi: 'Gọi lại khách', noteVi: null, dueDate: '2026-12-03', assigneeKind: 'user', assigneeRef: 'u1', assigneeName: 'An',
-  status: 'open', sourceKind: 'care.handoff', sourceSessionId: 's1', createdAt: new Date('2026-12-02T01:00:00Z'), ...o,
+  status: 'open', sourceKind: 'care.handoff', sourceSessionId: 's1', createdAt: new Date('2026-12-02T01:00:00Z'),
+  doneAt: null, stepCode: null, subjectKind: null, subjectId: null, needsAcceptance: false, submittedAt: null, outcomeVi: null, goalKey: null, dataStatus: null, ...o,
 })
 const officer = { userId: 'u1', role: 'officer' as const, htxCode: 'TC' }
 const manager = { userId: 'm1', role: 'manager' as const, htxCode: 'TC' }
@@ -15,7 +16,7 @@ const manager = { userId: 'm1', role: 'manager' as const, htxCode: 'TC' }
 function build() {
   const repo = { list: jest.fn().mockResolvedValue([]), find: jest.fn(), transition: jest.fn(), reassign: jest.fn() }
   const directory = { usersStrict: jest.fn().mockResolvedValue([{ kind: 'user', ref: 'user:u2', name: 'Bình' }]) }
-  return { repo, directory, service: new StaffTaskService(repo as never, directory as never) }
+  return { repo, directory, service: new StaffTaskService(repo as never, directory as never, { resolve: jest.fn() } as never) }
 }
 
 describe('StaffTaskService', () => {

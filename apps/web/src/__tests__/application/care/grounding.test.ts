@@ -19,16 +19,14 @@ describe('CareGroundingBuilder', () => {
     expect(g.certificates).toHaveLength(1)
     expect(g.contact.address).toBe('Thái Nguyên')
   })
-  it('gives a trace link to a QR_EXPORTED lot only, a READY lot stays in the list without one', async () => {
+  it('care grounding gives no code for a READY lot', async () => {
     const lots = async () => [
       { code: 'TC-CHE-1', commodity: 'Chè', status: 'READY' },
       { code: 'TC-CHE-2', commodity: 'Chè', status: 'QR_EXPORTED' },
     ]
     const g = await new CareGroundingBuilder(source({ lots }), 'https://x.test', () => '2026-12-02').build('TC')
-    expect(g.lots).toEqual([
-      { code: 'TC-CHE-1', commodity: 'Chè', url: null },
-      { code: 'TC-CHE-2', commodity: 'Chè', url: 'https://x.test/q/TC-CHE-2' },
-    ])
+    expect(g.lots).toEqual([{ code: 'TC-CHE-2', commodity: 'Chè', url: 'https://x.test/q/TC-CHE-2' }])
+    expect(JSON.stringify(g)).not.toContain('TC-CHE-1')
   })
   it('makes a shop path absolute with the public origin', async () => {
     expect((await new CareGroundingBuilder(source(), 'https://x.test', () => '2026-12-02').build('TC')).shop_url).toBe('https://x.test/apps/tea-shop/public/TC')

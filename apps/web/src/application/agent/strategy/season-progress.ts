@@ -7,13 +7,24 @@ const DAY_MS = 86_400_000
 const REPORT_LINES = 3
 
 /** Whether the goal's figure adds up over the quarter, so the target is pro-rated; plans stored before the flag take the tea definition. */
-const isCumulative = (goal: PlanGoal) => goal.cumulative ?? TEA_GOAL_DEFS.find((def) => def.key === goal.key)?.cumulative ?? false
+export const isCumulativeGoal = (goal: PlanGoal): boolean =>
+  goal.cumulative ?? TEA_GOAL_DEFS.find((def) => def.key === goal.key)?.cumulative ?? false
+
+/** The pro-rated target of a goal at `at` within `season` (equals `goal.target` when non-cumulative). */
+export function proRatedGoalTarget(goal: PlanGoal, season: string, at: Date): number {
+  if (!isCumulativeGoal(goal)) return goal.target
+  const { from, to } = quarterRange(season)
+  const elapsedMs = Math.min(Math.max(at.getTime() - from.getTime(), 0), to.getTime() - from.getTime())
+  const fraction = elapsedMs / (to.getTime() - from.getTime())
+  return Math.round(goal.target * fraction * 10) / 10
+}
 
 export interface SeasonProgressEntry {
   key: GoalKey
   label_vi: string
   unit_vi: string
   direction: GoalDirection
+  cumulative: boolean
   baseline: number
   target: number
   current: number | null
@@ -27,16 +38,16 @@ export function seasonProgress(plan: StrategyPlan | null, current: Figures, now:
   if (!plan) return []
   const { from, to } = quarterRange(plan.season)
   const elapsedMs = Math.min(Math.max(now.getTime() - from.getTime(), 0), to.getTime() - from.getTime())
-  const fraction = elapsedMs / (to.getTime() - from.getTime())
   return plan.goals.map((goal) => ({
     key: goal.key,
     label_vi: goal.label_vi,
     unit_vi: goal.unit_vi,
     direction: goal.direction,
+    cumulative: isCumulativeGoal(goal),
     baseline: goal.baseline,
     target: goal.target,
     current: current[goal.key] ?? null,
-    pro_rated_target: isCumulative(goal) ? Math.round(goal.target * fraction * 10) / 10 : goal.target,
+    pro_rated_target: proRatedGoalTarget(goal, plan.season, now),
     weeks_elapsed: Math.floor(elapsedMs / DAY_MS / 7),
   }))
 }

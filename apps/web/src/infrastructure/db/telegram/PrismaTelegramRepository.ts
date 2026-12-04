@@ -6,6 +6,7 @@ import type {
   LinkCodeRecord,
   OutboxButton,
   OutboxPhoto,
+  OutboxAudit,
   OutboxInsert,
   OutboxRow,
   RejectConversationInput,
@@ -15,6 +16,7 @@ import type {
 } from '@/domain/telegram/ports/TelegramRepository'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { requesterOnlyKinds } from '@/application/agent/action-catalog'
 
 type LinkRow = {
   id: string
@@ -325,9 +327,20 @@ export class PrismaTelegramRepository implements TelegramRepository {
     `)
   }
 
-  async enqueue(rows: OutboxInsert[]): Promise<void> {
+  async enqueue(rows: OutboxInsert[], audit?: OutboxAudit): Promise<void> {
     if (rows.length === 0) return
     await this.write('system:web', async (tx) => {
+      if (audit) {
+        // Exactly once per health key and window, however many callers race: the lock serialises them and the check sees the winner's row.
+        const key = rows[0].healthKey ?? ''
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`
+        const seen = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id::text AS id FROM platform.telegram_outbox WHERE health_key = ${key} AND created_at >= ${audit.since} LIMIT 1
+        `
+        if (seen.length > 0) return
+        const json = JSON.stringify({ ...audit.details, actor: 'system:web' })
+        await tx.$executeRaw`SELECT audit.record_event('web', ${audit.op}, ${audit.subject}, ${json}::jsonb)`
+      }
       for (const row of rows) {
         const buttons = row.buttons ? JSON.stringify(row.buttons) : null
         await tx.$executeRaw`
@@ -474,6 +487,7 @@ export class PrismaTelegramRepository implements TelegramRepository {
         count(*) FILTER (WHERE decided_at >= ${periodStart} AND decided_at < ${periodEnd})::int AS decided
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode}
+        AND kind <> ALL(${requesterOnlyKinds()}::text[])
     `
     return { open: rows[0]?.open ?? 0, decided: rows[0]?.decided ?? 0 }
   }

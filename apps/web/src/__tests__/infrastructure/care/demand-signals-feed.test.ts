@@ -40,7 +40,7 @@ describe('A13 writer output feeds care.demand_signals', () => {
 
     queryRaw.mockReset()
     queryRaw.mockResolvedValue([])
-    await new PostgresWorkflowCoreStore().demandSignals('TC', new Date())
+    await new PostgresWorkflowCoreStore().demandSignals('TC', new Date(), new Date())
     const reads = queryRaw.mock.calls.map(sqlOf)
     // The product is read by its rendered name (never the catalogue id), with a fixed fallback for a turn that has none.
     expect(reads.map((r) => r.values[0])).toEqual(['product_name', 'intent'])
@@ -63,7 +63,7 @@ describe('care.demand_signals output (pinned before the query was shared with A1
     queryRaw
       .mockResolvedValueOnce([{ name: 'Chè Shan 100g', count: 4 }])
       .mockResolvedValueOnce([{ name: 'price', count: 3 }])
-    const out = await new PostgresWorkflowCoreStore().demandSignals('TC', new Date('2026-12-01T00:00:00Z'))
+    const out = await new PostgresWorkflowCoreStore().demandSignals('TC', new Date('2026-12-01T00:00:00Z'), new Date())
     expect(out).toEqual({ products: [{ name: 'Chè Shan 100g', count: 4 }], intents: [{ name: 'price', count: 3 }] })
     expect(queryRaw).toHaveBeenCalledTimes(2)
   })

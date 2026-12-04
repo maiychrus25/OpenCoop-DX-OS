@@ -1,8 +1,9 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-import { Client } from 'minio'
+import { Client, PostPolicy } from 'minio'
 import { minioEndpoint } from './minio-endpoint'
+import { documentDisplayName } from '@/domain/document/document-key'
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 
 export class MinioDocumentAdapter implements DocumentStoragePort {
@@ -78,12 +79,28 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
     }
   }
 
-  async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 3600): Promise<string> {
+  /** A POST policy (multipart form) that accepts one object: this key, this content type, at most maxBytes. */
+  async generateUploadPolicy(
+    key: string,
+    { contentType, maxBytes, expiresIn }: { contentType: string; maxBytes: number; expiresIn: number },
+  ): Promise<{ url: string; fields: Record<string, string>; key: string }> {
+    await this.ensureBucketExists()
+    const policy = new PostPolicy()
+    policy.setBucket(this.bucketName)
+    policy.setKey(key)
+    policy.setContentType(contentType)
+    policy.setContentLengthRange(0, maxBytes)
+    policy.setExpires(new Date(Date.now() + expiresIn * 1000))
+    const { postURL, formData } = await this.minioPublicClient.presignedPostPolicy(policy)
+    return { url: postURL, fields: formData, key }
+  }
+
+  async generateDownloadUrl(key: string, download: boolean = false, expiresIn: number = 900): Promise<string> {
     await this.ensureBucketExists()
     const reqParams: { [key: string]: string } = {}
     
     if (download) {
-      const fileName = key.split('/').pop() || 'document'
+      const fileName = documentDisplayName(key.split('/').pop() || 'document')
       reqParams['response-content-disposition'] = `attachment; filename="${fileName}"`
     }
 
@@ -106,7 +123,7 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
         // When it's a dir, name is in obj.prefix
         // When it's a file, name is in obj.name
         const key = isDir ? (obj.prefix as string) : (obj.name as string)
-        const name = key.replace(prefix, '').replace(/\/$/, '')
+        const name = isDir ? key.replace(prefix, '').replace(/\/$/, '') : documentDisplayName(key.replace(prefix, ''))
         
         // Skip the prefix itself if it comes up as a folder
         if (!name) return
@@ -189,6 +206,12 @@ export class MinioDocumentAdapter implements DocumentStoragePort {
       if (code === 'NotFound' || code === 'NoSuchKey') return null
       throw err
     }
+  }
+
+  /** Copies one object inside the bucket, on the server; the copy keeps the stored content type. */
+  async copyDocument(fromKey: string, toKey: string): Promise<void> {
+    await this.ensureBucketExists()
+    await this.minioClient.copyObject(this.bucketName, toKey, `/${this.bucketName}/${fromKey}`)
   }
 
   /** Removes one object; a key that is already gone is not an error (S3 answers success). */

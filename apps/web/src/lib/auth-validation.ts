@@ -55,7 +55,7 @@ export const AUTH_ERROR_MESSAGES: Record<string, string> = {
   'Configuration': 'Không thể kết nối máy chủ xác thực.',
   'wrong-pin': 'Sai mã PIN. Vui lòng thử lại.',
   'invalid-phone': 'Số điện thoại không hợp lệ hoặc chưa đăng ký.',
-  'locked': 'Tài khoản đã bị khóa do nhập sai PIN quá nhiều lần.',
+  'locked': 'Tài khoản tạm thời bị khóa từ 1–15 phút do nhập sai PIN/mật khẩu quá nhiều lần. Vui lòng chờ rồi thử lại.',
   'unavailable': 'Hệ thống xác thực tạm thời không khả dụng. Vui lòng thử lại sau.',
   'retry': 'Phiên đăng nhập hết hạn. Vui lòng thử lại.',
   'OAuthSignin': 'Không thể kết nối tới hệ thống xác thực.',

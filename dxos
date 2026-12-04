@@ -705,8 +705,9 @@ para_seed() {  # <HTX> [--dry-run]
   [[ "$htx" =~ $HTX_RE ]] || { echo "Mã HTX '$htx' không hợp lệ" >&2; exit 1; }
   [ -z "$dry" ] || [ "$dry" = --dry-run ] || usage
   [ -n "$dry" ] || [ -n "${DXOS_WEB_COOKIE:-}" ] || { echo "Cần DXOS_WEB_COOKIE (cookie phiên của tài khoản manager HTX $htx), hoặc thêm --dry-run để xem kế hoạch" >&2; exit 1; }
+  [ -z "$dry" ] || echo "[DRY-RUN] với DXOS_DOC_LIFECYCLE bật, bước vòng đời tài liệu sẽ nhận, gửi duyệt, duyệt và công bố từng mẫu (cần DXOS_WEB_COOKIE_2 của quản lý thứ hai)"
   python3 -I - "$htx" "$dry" "$ROOT/docs/templates/para-tea-cooperative" <<'PY'
-import json, os, sys, urllib.parse, urllib.request
+import json, os, sys, urllib.error, urllib.parse, urllib.request
 htx, dry, template = sys.argv[1], sys.argv[2] == "--dry-run", sys.argv[3]
 base = os.environ.get("DXOS_WEB_URL", "http://localhost:3000").rstrip("/")
 cookie = os.environ.get("DXOS_WEB_COOKIE", "")
@@ -745,13 +746,31 @@ for folder, name, path in plan:
         skipped += 1
         print(f"đã có, bỏ qua {folder}{name}")
         continue
-    grant = json.loads(call(f"{base}/api/documents/upload", "POST", json.dumps({"fileName": name, "pathPrefix": folder}).encode()))["data"]
+    ctype = TYPES[os.path.splitext(name)[1]]
+    try:
+        grant = json.loads(call(f"{base}/api/documents/upload", "POST", json.dumps({"fileName": name, "pathPrefix": folder, "contentType": ctype}).encode()))["data"]
+    except urllib.error.HTTPError as err:
+        # a name stored since the folder was read: 409 { error: { code: DOCUMENT_EXISTS } }
+        if err.code == 409 and json.loads(err.read()).get("error", {}).get("code") == "DOCUMENT_EXISTS":
+            skipped += 1
+            print(f"đã có, bỏ qua {folder}{name}")
+            continue
+        raise
+    # The grant is a POST policy: the form carries its fields and then the file; the storage takes no session cookie.
+    boundary = "dxos" + os.urandom(8).hex()
+    parts = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in grant["fields"].items())
     with open(path, "rb") as fh:
-        call(grant["uploadUrl"], "PUT", fh.read(), TYPES[os.path.splitext(name)[1]])
+        parts += f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n'.encode() + fh.read() + f"\r\n--{boundary}--\r\n".encode()
+    storage = urllib.request.Request(grant["uploadUrl"], data=parts, method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    urllib.request.urlopen(storage, timeout=60).read()
     sent += 1
     print(f"đã chép {grant['key']}")
 print(f"Kế hoạch: {len(plan)} tệp" if dry else f"Xong: chép {sent}, bỏ qua {skipped} tệp đã có")
 PY
+  # With DXOS_DOC_LIFECYCLE on (learned from the API's own answer, nothing is read from an environment file) each template becomes a
+  # managed INTERNAL document: this session adopts and submits, DXOS_WEB_COOKIE_2 (a second manager) reviews and publishes. Off (404): no-op.
+  # The script runs isolated (-I, path given) so no repository module can shadow the standard library; it needs Python 3.9 or newer.
+  [ -n "$dry" ] || python3 -I "$ROOT/platform/cli/dxos_cli/para_publish.py" "$htx" "$ROOT/docs/templates/para-tea-cooperative" "$ROOT/apps/web/src/domain/document/seed-template-manifest.json"
 }
 
 # The five stage-demo accounts of cooperative TC (docker/keycloak/realm-agrimarket.json): what `demo accounts` handles when given no name.

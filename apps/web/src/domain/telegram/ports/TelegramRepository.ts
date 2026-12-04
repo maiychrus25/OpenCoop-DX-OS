@@ -37,6 +37,14 @@ export interface OutboxInsert {
   photos?: OutboxPhoto[] | null
 }
 
+/** One audit event written in the same transaction as the outbox rows, and only if no row with the same health key exists since `since`. */
+export interface OutboxAudit {
+  op: string
+  subject: string
+  details: Record<string, unknown>
+  since: Date
+}
+
 export interface OutboxPhoto {
   build_id: string
   name: string
@@ -125,7 +133,8 @@ export interface TelegramRepository {
   /** Writes one row of the audit chain, with the actor set for the trigger rows of the same transaction. */
   auditEvent(actor: string, op: string, subject: string, details: Record<string, unknown>): Promise<void>
 
-  enqueue(rows: OutboxInsert[]): Promise<void>
+  /** With `audit`, the rows and the audit event commit together, or (when the health key was already queued since `audit.since`) neither does. */
+  enqueue(rows: OutboxInsert[], audit?: OutboxAudit): Promise<void>
   lease(limit: number, now: Date, leaseSeconds: number): Promise<OutboxRow[]>
   outboxRow(id: string): Promise<OutboxRow | null>
   markSent(id: string, telegramMessageId: string | null): Promise<void>

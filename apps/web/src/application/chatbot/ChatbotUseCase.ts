@@ -21,6 +21,9 @@ export interface ChatbotResponse {
   model: string
 }
 
+const ABSTAIN_MARKET = 'Tôi không có dữ liệu cập nhật cho câu hỏi này.'
+const ABSTAIN_TECHNICAL = 'Tài liệu kỹ thuật hiện tại không đề cập đến vấn đề này.'
+
 // AI Invariant: system prompt MUST include 4 rules
 const SYSTEM_PROMPT = `Bạn là chuyên gia phân tích thị trường nông sản của Hợp tác xã.
 
@@ -55,6 +58,13 @@ Trả lời ngắn gọn bằng tiếng Việt.`
 
 import { DocumentStoragePort, DocumentItem } from '@/domain/document/ports/document-storage.port'
 import { documentRoot } from '@/domain/document/document-namespace'
+import { documentLabelKey, type DocumentLevel } from '@/domain/document/document-classification'
+import { effectiveFlatLevel } from '@/domain/document/effective-level'
+import { zoneOfKey } from '@/domain/document/document-lifecycle'
+import { levelAdmitted } from '@/domain/document/rag-scope'
+import { isDocumentClassificationEnabled } from '@/lib/document-classification'
+import type { RagAudience } from '@/domain/document/rag-scope'
+import type { RagSource } from '@/application/document/document-rag.service'
 import { hasAiOptOut, selectPassages, type PassageDoc } from './passages'
 
 const AI_IGNORE_FILE = '.ai-ignore'
@@ -79,16 +89,23 @@ export class ChatbotUseCase {
     private htxCode?: string,
     /** Text of a PDF (null when it cannot be read); given whether its `.txt` sidecar already exists. */
     private readPdf?: (key: string, sidecarExists: boolean) => Promise<string | null>,
-    private snapshots?: CooperativeSnapshotPort
+    private snapshots?: CooperativeSnapshotPort,
+    private loadLabels?: (htxCode: string, keys: string[]) => Promise<ReadonlyMap<string, DocumentLevel>>,
+    /** With the document lifecycle on: the phase (A, B, C) and the catalogue documents the single gate admits for this reader. */
+    private ragSource?: (audience: RagAudience) => Promise<RagSource>,
   ) {
     const groqApiKey = process.env.GROQ_API_KEY
     this.model = process.env.OLLAMA_MODEL || 'qwen2.5:0.5b'
 
-    if (groqApiKey && groqApiKey !== 'your_groq_api_key_here') {
-      // Primary: Groq cloud API (faster, requires API key)
+    const hasGroqKey = Boolean(groqApiKey) && groqApiKey !== 'your_groq_api_key_here'
+    // The one switch for sending data to an external LLM: on only for the exact value `true` (as in dxos-agent and the n8n workflow).
+    if (hasGroqKey && process.env.DXOS_EXTERNAL_LLM !== 'true') {
+      logger.info('ChatbotUseCase: GROQ_API_KEY is set but DXOS_EXTERNAL_LLM is off; using the local model')
+    } else if (hasGroqKey) {
+      // Groq cloud API (faster, requires API key and the switch on)
       this.model = process.env.OLLAMA_MODEL || 'llama-3.1-8b-instant'
       this.client = new OpenAI({
-        apiKey: groqApiKey,
+        apiKey: groqApiKey as string,
         baseURL: 'https://api.groq.com/openai/v1',
       })
       logger.info('ChatbotUseCase: using Groq API', { model: this.model })
@@ -100,7 +117,7 @@ export class ChatbotUseCase {
     if (this.client) return this.client
     if (!this.getToken) throw new CoreUnauthorizedError()
     // NOTE: CPU-only mode requires a small model (<=500MB). qwen2.5:0.5b is the
-    // minimum viable option — quality is limited. For production, set GROQ_API_KEY.
+    // minimum viable option — quality is limited. Groq is used only with GROQ_API_KEY and DXOS_EXTERNAL_LLM=true.
     return new OpenAI({
       apiKey: await this.getToken(),
       baseURL: `${process.env.CORE_GATEWAY_URL}/api/ai/llm/v1`,
@@ -126,6 +143,7 @@ export class ChatbotUseCase {
     // Fetch RAG context
     let ragContextStr = ''
     let passageSources: string[] = []
+    let retrievalFailed = false
     try {
       if (chatType === 'market') {
         const timeWindow = new Date()
@@ -157,19 +175,31 @@ export class ChatbotUseCase {
         if (!this.htxCode) {
           throw new Error('An HTX is required for the technical chatbot documents')
         }
-        const technical = await this.technicalContext(message, this.documentStorage, documentRoot(this.htxCode))
+        const technical = await this.technicalContext(message, this.documentStorage, this.htxCode)
         ragContextStr += technical.text
         passageSources = technical.sources
       }
     } catch (e) {
       logger.error("Failed to fetch RAG context", { error: e })
+      retrievalFailed = true
+    }
+    // A broken retrieval is not "no data": say the data could not be read and never ask the model.
+    if (retrievalFailed) return this.unavailableStream('Chưa đọc được dữ liệu, vui lòng thử lại sau.')
+    // Nothing to ground on (market: no context block; technical: no passage, notes about unreadable files do not count):
+    // the model would answer from its own memory, so abstain without calling it.
+    if (chatType === 'market' ? ragContextStr === '' : passageSources.length === 0) {
+      return this.abstainStream(chatType === 'market' ? ABSTAIN_MARKET : ABSTAIN_TECHNICAL, chatType, userId, sessionId)
     }
 
     try {
       const promptToUse = chatType === 'market' ? SYSTEM_PROMPT : TECHNICAL_SYSTEM_PROMPT
+      // Prior assistant answers may quote internal/reclassified P.A.R.A files; never forward them to an external LLM.
+      const historyForPrompt = this.client && chatType === 'technical'
+        ? history.filter(m => m.role === 'user')
+        : history
       const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
         { role: 'system', content: promptToUse + ragContextStr },
-        ...history.slice(-10).map(m => ({
+        ...historyForPrompt.slice(-10).map(m => ({
           role: m.role as 'user' | 'assistant',
           content: m.content,
         })),
@@ -211,7 +241,7 @@ export class ChatbotUseCase {
             // Send metadata at end
             controller.enqueue(encoder.encode(JSON.stringify({
               done: true,
-              sources: sources.length > 0 ? sources : ['Dữ liệu hệ thống'],
+              sources,
               model: modelName,
             }) + '\n'))
 
@@ -289,17 +319,39 @@ export class ChatbotUseCase {
   }
 
   /** The passages that match the question, from the HTX's Resources and Areas, plus a note for each unreadable PDF. */
-  private async technicalContext(question: string, storage: DocumentStoragePort, root: string): Promise<{ text: string; sources: string[] }> {
-    const folders = await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0)))
+  private async technicalContext(question: string, storage: DocumentStoragePort, htxCode: string): Promise<{ text: string; sources: string[] }> {
+    const root = documentRoot(htxCode)
+    // The outside model exists only with DXOS_EXTERNAL_LLM on and a key (the constructor), so the audience follows the client.
+    const rag = this.ragSource ? await this.ragSource(this.client ? 'external_model' : 'local_model') : null
+    const phase = rag?.phase ?? 'A'
+    // Lifecycle on: a flat file is read only with a label, so a file nobody labelled never reaches the assistant.
+    const classify = isDocumentClassificationEnabled() || rag !== null
+    // Phase B and C read the catalogue only (published, effective versions): a flat file is read through its adopted, published copy or not at all.
+    // Phase A, and the lifecycle off, read the flat tree as before the lifecycle.
+    const folders = phase === 'A' ? await Promise.all([`${root}Resources/`, `${root}Areas/`].map(folder => this.collectFiles(storage, folder, 0, htxCode, classify, rag))) : []
     const files = folders.flat().sort((a, b) => b.uploadDate.getTime() - a.uploadDate.getTime())
+    if (rag && phase === 'A') {
+      // Shadow run of phase B: numbers only, never names or keys, so the owner can see the change before approving it.
+      logger.info('RAG shadow: phase B compared with phase A', { phase, old_set: files.length, new_set: rag.managed.length, would_enter: rag.managed.length, would_leave: files.length })
+    }
     const keys = new Set(files.map(f => f.key))
     const candidates = files
       .filter(f => f.name.endsWith('.pdf') || ((f.name.endsWith('.txt') || f.name.endsWith('.md')) && !f.name.endsWith(PDF_SIDECAR_SUFFIX)))
       .slice(0, MAX_DOCS)
+    // shortcut: a managed PDF is not read (its text sidecar would be written inside the immutable store); only .md and .txt versions, until the extraction is moved out.
+    const managed = phase === 'A' || !rag ? [] : rag.managed.filter(doc => /\.(md|txt)$/i.test(doc.fileName)).slice(0, MAX_DOCS)
 
     let extractions = 0
     const docs: PassageDoc[] = []
     const unreadable: string[] = []
+    await Promise.all(managed.map(async doc => {
+      try {
+        const text = await storage.getDocumentContent(doc.key)
+        docs.push({ key: doc.key, name: `${doc.title} (bản ${doc.versionNo})`, text, ai: !hasAiOptOut(text) })
+      } catch (err) {
+        logger.error(`Failed to read managed doc ${doc.documentId}`, { error: err })
+      }
+    }))
     await Promise.all(candidates.map(async file => {
       try {
         if (!file.name.endsWith('.pdf')) {
@@ -329,13 +381,40 @@ export class ChatbotUseCase {
   }
 
   /** Files under a folder and its subfolders; a folder holding a `.ai-ignore` file is left out with everything below it. */
-  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number): Promise<DocumentItem[]> {
+  private async collectFiles(storage: DocumentStoragePort, folder: string, depth: number, htxCode: string, classify: boolean, rag: RagSource | null): Promise<DocumentItem[]> {
     const items = await storage.listDocuments(folder)
     if (items.some(i => !i.isDir && i.name === AI_IGNORE_FILE)) return []
-    const files = items.filter(i => !i.isDir)
+    let files = items.filter(i => !i.isDir)
+    if (files.length && (classify || this.client)) {
+      const labels = await this.loadLabels?.(htxCode, files.map(file => documentLabelKey(file.key)))
+      const audience: RagAudience = this.client ? 'external_model' : 'local_model'
+      files = files.filter(file => {
+        const key = documentLabelKey(file.key)
+        // Lifecycle on: a system folder (journal photos, disease reports, certificates, archives of those) is never read, whatever its label.
+        if (rag && zoneOfKey(key, htxCode) === null) return false
+        // The one rule for a flat file (stricter of its label and the document that adopted it) and the one gate for what a model may read.
+        return levelAdmitted(effectiveFlatLevel(key, labels?.get(key), rag?.adoptedLevels.get(key)), audience, rag?.internalAllowed ?? true)
+      })
+    }
     if (depth >= MAX_FOLDER_DEPTH) return files
-    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1)))
+    const nested = await Promise.all(items.filter(i => i.isDir).map(i => this.collectFiles(storage, i.key, depth + 1, htxCode, classify, rag)))
     return [...files, ...nested.flat()]
+  }
+
+  /** The fixed reply in the wire shape of a normal answer, stored as one, with no source. */
+  private abstainStream(reply: string, chatType: ChatMode, userId?: string, sessionId?: string): ReadableStream {
+    if (userId && sessionId && this.chatHistory) {
+      this.chatHistory.persistMessage(sessionId, userId, 'assistant', reply, chatType, [])
+        .catch((err: unknown) => logger.error('Failed to persist chat reply', { error: err }))
+    }
+    const encoder = new TextEncoder()
+    const lines = [{ text: reply }, { done: true, sources: [], model: this.model }]
+    return new ReadableStream({
+      start(controller) {
+        for (const line of lines) controller.enqueue(encoder.encode(JSON.stringify(line) + '\n'))
+        controller.close()
+      },
+    })
   }
 
   private unavailableStream(message = 'Dịch vụ AI hiện không khả dụng. Vui lòng thử lại sau hoặc xem bản tin thị trường.'): ReadableStream {

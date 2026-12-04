@@ -8,6 +8,8 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { assertReadableDocument } from '@/domain/document/document-namespace'
 import { GenerateDocumentDownloadUrlUseCase } from '@/application/document/generate-document-download-url.usecase'
 import { MinioDocumentAdapter } from '@/infrastructure/storage/minio-document.adapter'
+import { ForbiddenError } from '@/domain/errors'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +28,10 @@ async function getDocumentUrl(req: Request) {
     return NextResponse.json({ error: 'key query parameter is required' }, { status: 400 })
   }
   assertReadableDocument(key, htxCode)
+
+  if (!(await signableDocumentKeys(htxCode, [key], session.user.role === 'manager' ? 'manager' : 'member')).has(key)) {
+    throw new ForbiddenError('Chỉ quản lý HTX được truy cập tài liệu Tối mật.')
+  }
 
   const download = downloadParam === 'true'
 

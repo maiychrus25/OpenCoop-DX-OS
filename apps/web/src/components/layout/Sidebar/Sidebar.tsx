@@ -11,6 +11,7 @@ import { Bell, ChevronsLeft, ChevronsRight, ChevronsUpDown, CircleHelp, LogOut, 
 import { applyTheme, readStoredTheme, type ThemeChoice } from '@/components/ui/ThemeToggle/theme'
 import styles from './Sidebar.module.css'
 import { signOutAction } from '@/app/actions/signout-action'
+import { clearAllMoneyDrafts } from '@/components/features/ledger/reauth-draft'
 import { RoleSwitcher } from '@/components/layout/RoleSwitcher'
 import { ROLE_LABELS, isHumanRole, type HumanRole } from '@/lib/auth/roles'
 
@@ -212,7 +213,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 className={styles.signOutBtn}
                 disabled={isPending}
-                onClick={() => startTransition(() => signOutAction())}
+                onClick={() => { clearAllMoneyDrafts(); startTransition(() => signOutAction()) }}
               >
                 <LogOut size={17} aria-hidden="true" />
                 {isPending ? 'Đang đăng xuất...' : 'Đăng xuất'}

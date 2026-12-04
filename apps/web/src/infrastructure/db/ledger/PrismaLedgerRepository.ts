@@ -4,7 +4,9 @@
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { LedgerPort } from '@/domain/ledger/ports/LedgerPort'
 import type { LedgerRead } from '@/domain/ledger/views'
+import { bankByBin } from '@/domain/payment/vietqr'
 import { TICKET_INCLUDE, ticketView } from '@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository'
+import { emitNotificationsCreated } from '@/infrastructure/db/outbox/emit-notification-created'
 import { ledgerBalances } from './queries'
 import { ADVANCE_INCLUDE, LINE_INCLUDE, advanceView, entryView, householdLineView } from './views'
 
@@ -59,11 +61,37 @@ export class PrismaLedgerRepository implements LedgerPort {
     return prisma.$transaction(async (tx) => {
       // The audit row names who changed the payout account; the row itself has no "updated by".
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actorId}`}, true)`
-      const done = await tx.household.updateMany({
-        where: { id: householdId, htx_profile_id: htxProfileId },
-        data: { bank_bin: bank.bin, bank_account: bank.account, bank_account_name: bank.accountName },
-      })
-      return done.count === 1
+      // Lock before comparing so two submissions of the same bank and number produce one private notice.
+      const [household] = await tx.$queryRaw<{ account_changed: boolean; recipient_id: string | null }[]>`
+        SELECT (h.bank_bin IS DISTINCT FROM ${bank.bin} OR h.bank_account IS DISTINCT FROM ${bank.account}) AS account_changed,
+               m.keycloak_user_id AS recipient_id
+        FROM core.households h
+        LEFT JOIN core.htx_memberships m ON m.htx_profile_id = h.htx_profile_id
+          AND m.keycloak_user_id = h.keycloak_user_id AND 'farmer' = ANY(m.roles)
+        WHERE h.id = ${householdId} AND h.htx_profile_id = ${htxProfileId}
+        FOR UPDATE OF h`
+      if (!household) return false
+      await tx.$executeRaw`
+        UPDATE core.households
+        SET bank_bin = ${bank.bin}, bank_account = ${bank.account}, bank_account_name = ${bank.accountName}, updated_at = now()
+        WHERE id = ${householdId} AND htx_profile_id = ${htxProfileId}`
+
+      if (household.account_changed && household.recipient_id) {
+        const notice = await tx.notification.create({
+          data: {
+            type: 'SYSTEM',
+            title: 'Tài khoản nhận tiền đã thay đổi',
+            body: `Tài khoản nhận tiền của hộ đã đổi thành ${bankByBin(bank.bin)?.name ?? bank.bin} ****${bank.account.slice(-4)}. Liên hệ HTX nếu anh/chị không nhận ra thay đổi này.`,
+            recipient_id: household.recipient_id,
+            household_id: householdId,
+            htx_profile_id: htxProfileId,
+            sender_id: actorId,
+          },
+          select: { id: true, type: true },
+        })
+        await emitNotificationsCreated(tx, { htxProfileId }, [notice])
+      }
+      return true
     })
   }
 }

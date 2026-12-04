@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
+import { logger } from '@/lib/logger'
 import { NotFoundError } from '@/domain/errors'
 import * as items from '@/app/api/input-items/route'
 import * as itemById from '@/app/api/input-items/[id]/route'
@@ -164,6 +166,68 @@ describe('ledger reads', () => {
     expect((await householdLedger.GET(new Request('http://x'), ctx('hh-1'))).status).toBe(403)
     signIn('officer')
     expect((await householdLedger.GET(new Request('http://x'), ctx('hh-1'))).status).toBe(403)
+  })
+})
+
+describe('money step-up on the bank route', () => {
+  const nowSeconds = () => Date.now() / 1000
+  afterEach(() => { delete process.env.DXOS_MONEY_STEP_UP })
+
+  it('keeps a bank write error and its account number out of API logs and the response', async () => {
+    signIn('accountant')
+    ledger.setBank.mockRejectedValueOnce(new Error(`Write failed for ${bankBody.bank_account}`))
+    const log = jest.spyOn(logger, 'error').mockImplementation(() => {})
+    try {
+      const response = await putBank(bankBody)
+      expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain(bankBody.bank_account)
+      expect(log).toHaveBeenCalledWith(
+        'Unhandled API Error', expect.objectContaining({ error: expect.objectContaining({ message: 'Household bank write failed' }) }),
+      )
+      expect(JSON.stringify(log.mock.calls, (_key, value) => value instanceof Error ? value.stack : value))
+        .not.toContain(bankBody.bank_account)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('flag off: an old sign-in still stores the account and auth() is never read', async () => {
+    signIn('accountant')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 86_400 })
+    expect((await putBank(bankBody)).status).toBe(200)
+    expect(ledger.setBank).toHaveBeenCalledTimes(1)
+    expect(auth).not.toHaveBeenCalled()
+  })
+
+  it('PUT bank answers 401 REAUTH_REQUIRED when auth_time is older than the limit, and writes nothing', async () => {
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    signIn('accountant')
+    for (const session of [{ authTime: nowSeconds() - 16 * 60 }, {}, null]) {
+      ;(auth as jest.Mock).mockResolvedValue(session)
+      const res = await putBank(bankBody)
+      expect(res.status).toBe(401)
+      expect((await res.json()).error.code).toBe('REAUTH_REQUIRED')
+    }
+    expect(ledger.setBank).not.toHaveBeenCalled()
+    expect(guard.household).not.toHaveBeenCalled()
+  })
+
+  it('flag on: a caller without the role gets 403, not a re-authentication request', async () => {
+    process.env.DXOS_MONEY_STEP_UP = '1'
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 16 * 60 })
+    for (const role of ['officer', 'farmer']) {
+      signIn(role)
+      expect((await putBank(bankBody)).status).toBe(403)
+    }
+    expect(auth).not.toHaveBeenCalled()
+  })
+
+  it('flag on: a sign-in within fifteen minutes stores the account as before', async () => {
+    process.env.DXOS_MONEY_STEP_UP = 'true'
+    signIn('accountant')
+    ;(auth as jest.Mock).mockResolvedValue({ authTime: nowSeconds() - 14 * 60 })
+    expect((await putBank(bankBody)).status).toBe(200)
+    expect(ledger.setBank).toHaveBeenCalledTimes(1)
   })
 })
 

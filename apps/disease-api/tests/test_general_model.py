@@ -31,8 +31,8 @@ def test_health_reports_general_model_loaded(client):
         "status": "ok",
         "model_loaded": True,
         "models": {"general": True, "tea": True},
-        "versions": {"tea": "tea-2026.11.0"},  # ai-models/tea/registry.json
-        "reasons": {"tea": None},
+        "versions": {"general": "general-2026.11.0", "tea": "tea-2026.11.0"},  # ai-models/*/registry.json
+        "reasons": {"general": None, "tea": None},
     }
 
 
@@ -50,6 +50,7 @@ def test_predict_returns_existing_response_shape(client):
     assert body["disease_name_en"] == "Tomato___Late_blight"
     assert body["confidence"] == pytest.approx(0.9471, abs=1e-3)
     assert body["model"] == "general"
+    assert body["model_version"] == "general-2026.11.0"
     assert body["uncertain"] is False
 
 

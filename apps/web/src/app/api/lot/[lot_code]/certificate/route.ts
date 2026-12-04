@@ -3,7 +3,10 @@
 
 import { NextResponse } from 'next/server'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import { isInDocumentRoot } from '@/domain/document/document-namespace'
+import { hasStoreSegment } from '@/domain/document/document-lifecycle'
+import { documentRoot, isInDocumentRoot } from '@/domain/document/document-namespace'
+import { isDocLifecycleEnabled } from '@/lib/flags/doc-lifecycle'
+import { signableDocumentKeys } from '@/lib/signable-documents'
 
 /**
  * GET /api/lot/[lot_code]/certificate?key=<minio-key>
@@ -54,9 +57,24 @@ export async function GET(
     )
   }
 
+  // Lifecycle on, the one exception to the `_store/` fence (design 4.3a): the key of the effective, approved, scanned version of a
+  // PUBLIC managed document, which must also be one of the lot's registered certificates. Any other `_store/` key is refused.
+  const storeKey = isDocLifecycleEnabled() && hasStoreSegment(key)
+  const htxCode = lot.htx_profile?.htx_code
+  const servableStoreKey = storeKey && !!htxCode && lot.certificate_keys.includes(key) && key.startsWith(`${documentRoot(htxCode)}_store/`) &&
+    (await (await import('@/lib/api/document-lifecycle')).lifecycleService().isServablePublicKey(htxCode, key))
+
   // Authorization by inclusion — key must be one of the lot's registered certificates.
   // The namespace check also covers rows written before certificate keys were validated.
-  if (!lot.certificate_keys.includes(key) || !lot.htx_profile || !isInDocumentRoot(key, lot.htx_profile.htx_code)) {
+  if (storeKey ? !servableStoreKey : (!lot.certificate_keys.includes(key) || !lot.htx_profile || !isInDocumentRoot(key, lot.htx_profile.htx_code))) {
+    return NextResponse.json(
+      { error: { code: 'FORBIDDEN', message: 'Chứng nhận không thuộc lô hàng này.' } },
+      { status: 403 },
+    )
+  }
+
+  // With classification on, an unauthenticated reader gets only a file whose effective level is PUBLIC.
+  if (!storeKey && lot.htx_profile && !(await signableDocumentKeys(lot.htx_profile.htx_code, [key], 'public')).has(key)) {
     return NextResponse.json(
       { error: { code: 'FORBIDDEN', message: 'Chứng nhận không thuộc lô hàng này.' } },
       { status: 403 },

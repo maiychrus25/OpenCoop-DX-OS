@@ -41,3 +41,14 @@ describe('Sidebar handbook link', () => {
     expect(screen.getByRole('link', { name: /Hướng dẫn sử dụng/ })).toHaveAttribute('href', '/farmer/handbook')
   })
 })
+
+describe('Sidebar sign-out draft cleanup', () => {
+  test('clears money reauth drafts from sessionStorage on logout', () => {
+    sessionStorage.setItem('opentea.money-reauth.bank.u1', '{"at":1}')
+    sessionStorage.setItem('opentea.ui.pref', 'keep')
+    openAccountMenu([core])
+    fireEvent.click(screen.getByRole('button', { name: /Đăng xuất/ }))
+    expect(sessionStorage.getItem('opentea.money-reauth.bank.u1')).toBeNull()
+    expect(sessionStorage.getItem('opentea.ui.pref')).toBe('keep')
+  })
+})

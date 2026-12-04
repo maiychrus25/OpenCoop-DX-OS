@@ -38,7 +38,8 @@ describe('staff tasks API', () => {
       role === 'officer' ? [{ id: 'u2', full_name: 'Bình', is_active: true }, { id: 'u3', full_name: 'Nghỉ', is_active: false }] : [])
   })
 
-  test.each(['farmer', 'accountant'])('refuses the %s role everywhere', async (role) => {
+  // An accountant may list, start and finish their own tasks since WP05-02 (staff-tasks-acceptance-routes.test.ts); a farmer never.
+  test.each(['farmer'])('refuses the %s role everywhere', async (role) => {
     as(role)
     const res = await Promise.all([list(req('/api/staff-tasks'), {}), start(req('/x', {}), ctx), done(req('/x', {}), ctx), reassign(req('/x', { assignee_ref: 'user:u2' }), ctx)])
     expect(res.map((r) => r.status)).toEqual([403, 403, 403, 403])

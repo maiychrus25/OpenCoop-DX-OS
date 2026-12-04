@@ -70,6 +70,14 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // Workspace layer (organization vitality): web only.
     'GET /api/vitality',
     'POST /api/vitality/strategy-propose',
+    // The register of data-subject requests (WP22-04) is a manager's web record behind DXOS_DATA_LIFECYCLE; chat never opens or decides one.
+    'GET /api/data-subject-requests',
+    'POST /api/data-subject-requests',
+    'POST /api/data-subject-requests/[id]/verify',
+    'POST /api/data-subject-requests/[id]/decision',
+    'POST /api/data-subject-requests/[id]/export',
+    'GET /api/agent/proposals/mine',
+    'POST /api/agent/proposals/[id]/withdraw',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.
     'GET /api/leaf-grades',
     'POST /api/leaf-grades',
@@ -149,10 +157,48 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'DELETE /api/pesticides/[id]/label',
     // Makes an account with a password: typed in the app, never sent in a Telegram message (owner's decision, 2026-11-27).
     'POST /api/members/invite',
+    // The metric registry's shadow routes (WP16-03): manager-only, behind DXOS_METRIC_SHADOW, a person's tool, not a chat action.
+    'GET /api/metrics/reconciliation',
+    'POST /api/metrics/snapshots',
+    // The published-figure read door (WP17-03): behind the same flag, for a person's screen, not a chat action.
+    'GET /api/metrics/figures',
+    // The role home read (WP08-02): behind DXOS_ACTION_HUB, for a person's screen, not a chat action.
+    'GET /api/action-hub',
+    // The data quality queue (WP17-02): staff close items with a typed note, behind DXOS_METRIC_SHADOW; a screen task, not a chat action.
+    'GET /api/data-quality/issues',
+    'POST /api/data-quality/issues/[id]/acknowledge',
+    'POST /api/data-quality/issues/[id]/resolve',
+    // The HPDI-Mini self-assessment (WP03-03): a web wizard behind DXOS_HPDI_ASSESSMENT, not a chat action.
+    'GET /api/assessments/hpdi-mini',
+    'POST /api/assessments/hpdi-mini',
+    'PUT /api/assessments/hpdi-mini/[id]/response',
+    'POST /api/assessments/hpdi-mini/[id]/submit',
+    'GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv',
+    // The diagnostic drill-down of two pilot signals (WP18-02): behind DXOS_ANOMALY_DRILLDOWN, for a later screen, not a chat action.
+    'GET /api/anomaly/drilldown',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
     'POST /api/documents/upload',
+    'PUT /api/documents/label',
+    'GET /api/documents/[id]/history',
+    'GET /api/documents/[id]/versions/[vid]/url',
+    'GET /api/documents/catalog',
+    'GET /api/documents/rag-phase',
+    'GET /api/documents/spaces',
+    'POST /api/documents/[id]/publish',
+    'POST /api/documents/[id]/versions',
+    'POST /api/documents/[id]/versions/[vid]/complete',
+    'POST /api/documents/[id]/versions/[vid]/review',
+    'POST /api/documents/[id]/versions/[vid]/submit',
+    'POST /api/documents/[id]/withdraw',
+    'POST /api/documents/adopt',
+    'POST /api/documents/create',
+    'POST /api/documents/rag-phase',
+    'POST /api/documents/rag-phase/requests/[id]/approve',
+    'POST /api/documents/spaces',
+    'POST /api/documents/spaces/[id]/close',
+    'PUT /api/documents/[id]/classification',
     'GET /api/app-store',
     'GET /api/app-store/apps/[id]',
     'GET /api/app-store/apps/[id]/screenshots/[position]',
@@ -188,6 +234,13 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/agent/conversations/[id]/release',
     'POST /api/agent/conversations/[id]/close',
     'POST /api/agent/conversations/[id]/messages',
+    // Care tickets (WP09-02): the staff screen only; behind DXOS_CARE_TICKETS.
+    'GET /api/care/tickets',
+    'GET /api/care/tickets/stats',
+    'GET /api/care/tickets/summary',
+    'POST /api/care/tickets/[id]/pause',
+    'POST /api/care/tickets/[id]/resume',
+    'POST /api/care/tickets/[id]/reopen',
     'GET /api/agent/settings/care',
     'PUT /api/agent/settings/care',
     // Staff tasks (Việc của tôi): the web screen; the staff app and the agent's own proposals are the other ways in.
@@ -196,8 +249,32 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/staff-tasks/[id]/start',
     'POST /api/staff-tasks/[id]/done',
     'POST /api/staff-tasks/[id]/reassign',
+    'POST /api/staff-tasks/[id]/submit',
+    'POST /api/staff-tasks/[id]/accept',
+    'POST /api/staff-tasks/[id]/reject',
+    'GET /api/staff-tasks/orphans',
+    'POST /api/staff-tasks/reassign-bulk',
+    'GET /api/step-owners',
+    'PUT /api/step-owners/[stepCode]',
+    // Personal quick notes (WP06-02): private to the signed-in user and role, so never reachable through the assistant; behind DXOS_QUICK_NOTES.
+    'GET /api/workspace/notes',
+    'POST /api/workspace/notes',
+    'PATCH /api/workspace/notes/[id]',
+    'DELETE /api/workspace/notes/[id]',
+    // DX Journey (WP10-02): the cooperative's own transformation history; a web screen only, never an assistant tool; behind DXOS_DX_JOURNEY.
+    'GET /api/dx-journey',
+    'GET /api/dx-journey/choices',
+    'POST /api/dx-journey/records',
+    // The note becomes the owner's own task (WP06-02), through the proposal machinery; a web action of the person, never an assistant tool.
+    'POST /api/workspace/notes/[id]/to-task',
   ],
   none: [
+    // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.
+    'GET /api/workflow-runs',
+    'GET /api/workflow-runs/trace',
+    'GET /api/workflow-runs/workflows',
+    'GET /api/workflow-runs/metrics',
+    'POST /api/workflow-runs/[id]/triage',
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.
     'GET /api/journal/review-status',
     'GET /api/auth/[...nextauth]',
@@ -218,6 +295,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'GET /api/debug/session',
     'GET /api/seed-farmer',
     'GET /api/health',
+    'GET /api/ready',
     'GET /api/ngsi-ld/v1/entities',
     'GET /api/iot/ngsi-ld/parcels/[code]',
     'GET /api/notifications/stream',

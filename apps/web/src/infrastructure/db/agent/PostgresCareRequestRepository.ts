@@ -3,7 +3,9 @@
 
 import type { CareRequestRepository, CareRequestRow, CareRequestStatus, ExpiredCareRequest } from '@/domain/agent/ports/CareRequestRepository'
 import { CUSTOMER_CARE_AGENT } from '@/domain/agent/settings'
+import { lockCooperativesShared, notHeldSql } from '@/infrastructure/db/governance/held-cooperatives'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
 
 /** A request is claimed at most this many times, so it can never cycle more often. */
 export const CARE_MAX_ATTEMPTS = 3
@@ -124,6 +126,21 @@ export class PostgresCareRequestRepository implements CareRequestRepository {
   }
 
   async deleteFinishedBefore(htxCode: string, cutoff: Date): Promise<number> {
+    if (isDataLifecycleEnabled()) {
+      // Data lifecycle on: lock the cooperative, then one statement that checks the hold and deletes.
+      return prisma.$transaction(async (tx) => {
+        await lockCooperativesShared(tx, [htxCode])
+        const gone = await tx.$queryRaw<{ n: number }[]>`
+          WITH gone AS (
+            DELETE FROM platform.care_requests
+            WHERE htx_code = ${htxCode} AND status IN ('done', 'failed', 'expired') AND finished_at < ${cutoff}
+              AND ${notHeldSql('platform.care_requests.htx_code')}
+            RETURNING 1
+          ) SELECT count(*)::int AS n FROM gone
+        `
+        return gone[0]?.n ?? 0
+      })
+    }
     const rows = await prisma.$queryRaw<{ n: number }[]>`
       WITH gone AS (
         DELETE FROM platform.care_requests

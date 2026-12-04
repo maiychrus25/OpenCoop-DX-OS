@@ -417,6 +417,29 @@ CREATE TABLE IF NOT EXISTS platform.workflow_core_runs (
   PRIMARY KEY (op, htx_code, subject, day)
 );
 CREATE INDEX IF NOT EXISTS workflow_core_runs_subject ON platform.workflow_core_runs (op, htx_code, subject);
+-- Run ledger (WP12-02): status, attempts, lease, notification steps done, dead letter. Same statements as the Prisma migration
+-- 20261204071000_workflow_outbox_dlq_and_care_ticket_link; an old row or a marker reads as status 'done'.
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS id uuid NULL;
+ALTER TABLE platform.workflow_core_runs ALTER COLUMN id SET DEFAULT gen_random_uuid();
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'done'
+  CHECK (status IN ('running', 'done', 'skipped', 'limited', 'failed', 'dead_letter', 'dismissed'));
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 1 CHECK (attempts >= 1);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS failures int NOT NULL DEFAULT 0 CHECK (failures >= 0);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS lease_until timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS effects_done smallint NOT NULL DEFAULT 0 CHECK (effects_done >= 0);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS event_id bigint NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS app_id text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS app_version text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS outcome_reason text NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS error_code text NULL CHECK (char_length(error_code) <= 120);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS finished_at timestamptz NULL;
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS workflow_core_runs_id ON platform.workflow_core_runs (id) WHERE id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workflow_core_runs_due ON platform.workflow_core_runs (htx_code, next_attempt_at) WHERE status IN ('failed', 'limited');
+CREATE INDEX IF NOT EXISTS workflow_core_runs_stale ON platform.workflow_core_runs (htx_code, lease_until) WHERE status = 'running';
+CREATE INDEX IF NOT EXISTS workflow_core_runs_list ON platform.workflow_core_runs (htx_code, created_at DESC);
+CREATE INDEX IF NOT EXISTS workflow_core_runs_event ON platform.workflow_core_runs (event_id) WHERE event_id IS NOT NULL;
 
 -- A customer who told the shop to stop (the /dung command): no proactive message (care.feedback_request) reaches them again.
 ALTER TABLE platform.chat_sessions ADD COLUMN IF NOT EXISTS care_opt_out boolean NOT NULL DEFAULT false;
@@ -454,7 +477,28 @@ CREATE TABLE IF NOT EXISTS platform.staff_tasks (
 CREATE INDEX IF NOT EXISTS staff_tasks_assignee ON platform.staff_tasks (htx_code, status, assignee_kind, assignee_ref);
 CREATE INDEX IF NOT EXISTS staff_tasks_source_session ON platform.staff_tasks (source_session_id) WHERE status <> 'done';
 
+-- WP05-02: the "5 RÕ" fields of a pilot step task, one open task per subject, and the wait for acceptance. All additive: a row
+-- written before this change keeps NULLs and needs_acceptance = false, so every existing flow behaves as before. The Prisma migration
+-- 20261204061000_step_owners_and_task_acceptance holds the same statements (with the rollback) for existing databases.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS step_code text NULL CHECK (step_code IN ('S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_kind text NULL CHECK (subject_kind IN ('settlement_period', 'member_settlement', 'fresh_leaf_ticket'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS subject_id text NULL;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS needs_acceptance boolean NOT NULL DEFAULT false;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS submitted_at timestamptz NULL;
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS outcome_vi text NULL CHECK (outcome_vi IS NULL OR char_length(outcome_vi) <= 300);
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_key text NULL;
+-- Whether the content of the task is real, synthetic or without enough evidence (DataProvenance). NULL = not stated; never back-filled, never defaulted to 'real'.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS data_status text NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS goal_plan_id uuid NULL REFERENCES platform.strategy_plans(id);
+ALTER TABLE platform.staff_tasks DROP CONSTRAINT IF EXISTS staff_tasks_subject_check;
+ALTER TABLE platform.staff_tasks ADD CONSTRAINT staff_tasks_subject_check
+  CHECK ((subject_kind IS NULL) = (subject_id IS NULL) AND (subject_id IS NULL OR step_code IS NOT NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_open_per_subject ON platform.staff_tasks (htx_code, step_code, subject_kind, subject_id)
+  WHERE status <> 'done' AND subject_id IS NOT NULL;
+
 -- The only moves: open -> in_progress, and open|in_progress -> done. A done task stays done and keeps its assignee.
+-- A task that needs acceptance is done only after it was submitted (the web service decides who may close it; this is the order check),
+-- except when its source closed.
 CREATE OR REPLACE FUNCTION platform.staff_tasks_guard() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
 BEGIN
@@ -464,9 +508,248 @@ BEGIN
   IF OLD.status = 'in_progress' AND NEW.status = 'open' THEN
     RAISE EXCEPTION 'staff task % cannot go back to open', OLD.id USING ERRCODE = 'DX409';
   END IF;
+  -- Whether a task needs acceptance is fixed when it is written.
+  IF NEW.needs_acceptance IS DISTINCT FROM OLD.needs_acceptance THEN
+    RAISE EXCEPTION 'staff task % cannot change whether it needs acceptance', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF NEW.status = 'done' AND OLD.status <> 'done' AND OLD.needs_acceptance AND NEW.submitted_at IS NULL
+     AND NEW.closed_reason IS DISTINCT FROM 'source_closed' THEN
+    RAISE EXCEPTION 'staff task % needs acceptance before it is done', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  -- A submitted task keeps the person who submitted it: a task that changes hands must be submitted again by its new assignee.
+  IF NEW.submitted_at IS NOT NULL AND (NEW.assignee_ref <> OLD.assignee_ref OR NEW.assignee_kind <> OLD.assignee_kind) THEN
+    RAISE EXCEPTION 'staff task % cannot change hands while it is submitted', OLD.id USING ERRCODE = 'DX409';
+  END IF;
   RETURN NEW;
 END $fn$;
 CREATE OR REPLACE TRIGGER staff_tasks_guard BEFORE UPDATE ON platform.staff_tasks
   FOR EACH ROW EXECUTE FUNCTION platform.staff_tasks_guard();
 CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.staff_tasks
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+
+-- WP09-02 (first half): one ticket per hand-off episode of a care conversation, and the link from a staff task to it. Nothing writes a
+-- ticket unless DXOS_CARE_TICKETS is on. The Prisma migration 20261204071500_care_ticket_lifecycle holds the same statements (with the
+-- rollback) for existing databases. The columns for pause, reopen and the customer score are not set by any code path yet. With the switch off
+-- the task insert names neither the table nor the column; the only statement left is the erasure of a customer's proof text, which asks to_regclass first
+-- and so also runs on a database without the table.
+CREATE TABLE IF NOT EXISTS platform.care_tickets (
+  id                      uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code                text        NOT NULL,
+  session_id              uuid        NOT NULL REFERENCES platform.chat_sessions(id) ON DELETE RESTRICT,
+  source_channel          text        NOT NULL CHECK (source_channel IN ('telegram', 'zalo', 'web')),
+  source_id               text        NOT NULL CHECK (char_length(source_id) BETWEEN 1 AND 200),
+  status                  text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  owner_user_id           text        NULL,
+  opened_at               timestamptz NOT NULL DEFAULT now(),
+  first_response_at       timestamptz NULL,
+  paused_at               timestamptz NULL,
+  paused_business_minutes int         NOT NULL DEFAULT 0 CHECK (paused_business_minutes >= 0),
+  closed_at               timestamptz NULL,
+  closed_by               text        NULL,
+  close_kind              text        NULL CHECK (close_kind IN ('resolved', 'released', 'source_closed')),
+  resolution_proof_vi     text        NULL CHECK (resolution_proof_vi IS NULL OR char_length(resolution_proof_vi) BETWEEN 10 AND 500),
+  previous_ticket_id      uuid        NULL REFERENCES platform.care_tickets(id),
+  reopen_count            int         NOT NULL DEFAULT 0,
+  reopen_reason_code      text        NULL CHECK (reopen_reason_code IS NULL OR reopen_reason_code IN ('not_resolved', 'customer_returned', 'closed_by_mistake', 'other')),
+  feedback_asked_at       timestamptz NULL,
+  csat_score              smallint    NULL CHECK (csat_score BETWEEN 1 AND 5),
+  csat_recorded_at        timestamptz NULL,
+  data_status             text        NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence')),
+  created_at              timestamptz NOT NULL DEFAULT now(),
+  updated_at              timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT care_tickets_closed_check CHECK ((status = 'closed') = (closed_at IS NOT NULL AND close_kind IS NOT NULL)),
+  CONSTRAINT care_tickets_proof_check CHECK (close_kind IS DISTINCT FROM 'resolved' OR (resolution_proof_vi IS NOT NULL AND closed_by IS NOT NULL)),
+  CONSTRAINT care_tickets_csat_check CHECK ((csat_score IS NULL) = (csat_recorded_at IS NULL)),
+  CONSTRAINT care_tickets_source_key UNIQUE (htx_code, source_channel, source_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS care_tickets_one_live_per_session ON platform.care_tickets (session_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS care_tickets_htx_status ON platform.care_tickets (htx_code, status, opened_at DESC);
+CREATE INDEX IF NOT EXISTS care_tickets_csat_pending ON platform.care_tickets (htx_code, feedback_asked_at)
+  WHERE feedback_asked_at IS NOT NULL AND csat_score IS NULL;
+
+-- A ticket's id and creation time never change. A set score never changes, nor does the time it was recorded. A closed ticket keeps its whole
+-- history: only feedback_asked_at, the score (once), csat_recorded_at (with it) and updated_at may change on it, and the proof only to the erasure
+-- placeholder (when the customer is erased). A reopen (closed to open, from `resolved` only) is counted once, needs a reason code, and may change
+-- only what a reopen is: the opening time, and the answer, pause and close columns back to empty; the owner, source, previous ticket, data status
+-- and everything about the score stay as they were. The cooperative and the session of a ticket never change.
+CREATE OR REPLACE FUNCTION platform.care_tickets_guard() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  IF NEW.id <> OLD.id OR NEW.created_at <> OLD.created_at THEN
+    RAISE EXCEPTION 'care ticket % cannot change id or creation time', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF NEW.htx_code <> OLD.htx_code OR NEW.session_id <> OLD.session_id THEN
+    RAISE EXCEPTION 'care ticket % cannot change cooperative or session', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF OLD.csat_score IS NOT NULL AND (NEW.csat_score IS DISTINCT FROM OLD.csat_score OR NEW.csat_recorded_at IS DISTINCT FROM OLD.csat_recorded_at) THEN
+    RAISE EXCEPTION 'care ticket % already has a score', OLD.id USING ERRCODE = 'DX409';
+  END IF;
+  IF OLD.status = 'closed' THEN
+    IF NEW.status = 'open' THEN
+      IF OLD.close_kind IS DISTINCT FROM 'resolved' OR NEW.reopen_count <> OLD.reopen_count + 1 OR NEW.reopen_reason_code IS NULL THEN
+        RAISE EXCEPTION 'care ticket % can only be reopened from resolved, once, with a reason', OLD.id USING ERRCODE = 'DX409';
+      END IF;
+      IF NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id OR NEW.source_channel IS DISTINCT FROM OLD.source_channel
+         OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.previous_ticket_id IS DISTINCT FROM OLD.previous_ticket_id
+         OR NEW.data_status IS DISTINCT FROM OLD.data_status OR NEW.feedback_asked_at IS DISTINCT FROM OLD.feedback_asked_at
+         OR NEW.csat_score IS DISTINCT FROM OLD.csat_score OR NEW.csat_recorded_at IS DISTINCT FROM OLD.csat_recorded_at
+         OR (NEW.first_response_at IS NOT NULL AND NEW.first_response_at IS DISTINCT FROM OLD.first_response_at)
+         OR (NEW.paused_at IS NOT NULL AND NEW.paused_at IS DISTINCT FROM OLD.paused_at)
+         OR (NEW.paused_business_minutes <> 0 AND NEW.paused_business_minutes <> OLD.paused_business_minutes)
+         OR (NEW.closed_by IS NOT NULL AND NEW.closed_by IS DISTINCT FROM OLD.closed_by)
+         OR NEW.closed_at IS NOT NULL OR NEW.close_kind IS NOT NULL OR (NEW.resolution_proof_vi IS NOT NULL AND NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi) THEN
+        RAISE EXCEPTION 'care ticket % reopen may change only what a reopen is', OLD.id USING ERRCODE = 'DX409';
+      END IF;
+    ELSIF NEW.close_kind IS DISTINCT FROM OLD.close_kind OR NEW.closed_at IS DISTINCT FROM OLD.closed_at
+       OR NEW.closed_by IS DISTINCT FROM OLD.closed_by
+       OR (NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi AND NEW.resolution_proof_vi IS DISTINCT FROM '[Đã xoá theo yêu cầu của khách]')
+       OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id OR NEW.opened_at IS DISTINCT FROM OLD.opened_at
+       OR NEW.first_response_at IS DISTINCT FROM OLD.first_response_at
+       OR NEW.source_channel IS DISTINCT FROM OLD.source_channel OR NEW.source_id IS DISTINCT FROM OLD.source_id
+       OR NEW.previous_ticket_id IS DISTINCT FROM OLD.previous_ticket_id
+       OR NEW.reopen_count IS DISTINCT FROM OLD.reopen_count OR NEW.reopen_reason_code IS DISTINCT FROM OLD.reopen_reason_code
+       OR NEW.paused_at IS DISTINCT FROM OLD.paused_at OR NEW.paused_business_minutes IS DISTINCT FROM OLD.paused_business_minutes
+       OR NEW.data_status IS DISTINCT FROM OLD.data_status THEN
+      RAISE EXCEPTION 'care ticket % is closed', OLD.id USING ERRCODE = 'DX409';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER care_tickets_guard BEFORE UPDATE ON platform.care_tickets
+  FOR EACH ROW EXECUTE FUNCTION platform.care_tickets_guard();
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.care_tickets
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS care_ticket_id uuid NULL REFERENCES platform.care_tickets(id);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_open_per_care_ticket ON platform.staff_tasks (care_ticket_id)
+  WHERE status <> 'done' AND care_ticket_id IS NOT NULL;
+
+-- WP06-02 (note to task): priority and source_id of a task, one task per (cooperative, source_kind, source_id). Same statements as migration
+-- 20261204081200_staff_task_note_source (with the rollback). Nullable and additive; staff_tasks_guard() reads neither column.
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS priority text NULL CHECK (priority IN ('must', 'should', 'could', 'wont'));
+ALTER TABLE platform.staff_tasks ADD COLUMN IF NOT EXISTS source_id text NULL CHECK (source_id IS NULL OR char_length(source_id) BETWEEN 1 AND 80);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_tasks_one_per_source ON platform.staff_tasks (htx_code, source_kind, source_id) WHERE source_id IS NOT NULL;
+
+-- WP19-02 S2: trace columns (same statements as migration 20261204073000_agent_registry_correlation_and_outcomes).
+DO $$
+BEGIN
+  IF to_regclass('platform.agent_runs') IS NOT NULL AND to_regclass('platform.agent_proposals') IS NOT NULL THEN
+    -- The id is added without a default (no table rewrite) and the default is set after: old rows stay NULL, new rows get an id.
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS correlation_id uuid NULL;
+    ALTER TABLE platform.agent_runs ALTER COLUMN correlation_id SET DEFAULT gen_random_uuid();
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS profile_version text NULL CHECK (char_length(profile_version) <= 80);
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS source_event_id text NULL CHECK (char_length(source_event_id) <= 64);
+    CREATE INDEX IF NOT EXISTS agent_runs_correlation ON platform.agent_runs (correlation_id);
+
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS correlation_id uuid NULL;
+    ALTER TABLE platform.agent_proposals ALTER COLUMN correlation_id SET DEFAULT gen_random_uuid();
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS profile_version text NULL CHECK (char_length(profile_version) <= 80);
+    -- The three status columns below are written by later slices (execution, outcome, error); nothing writes them yet.
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS execution_status text NULL
+      CHECK (execution_status IN ('running', 'executed_ok', 'exec_failed', 'rejected_by_human', 'policy_blocked', 'stale', 'expired', 'skipped_budget', 'skipped_no_data', 'handoff_to_human', 'bookkeeping_pending'));
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS outcome_status text NULL
+      CHECK (outcome_status IN ('pending_observation', 'verified_achieved', 'verified_partial', 'verified_no_effect', 'rework_required', 'adverse_event', 'unmeasured'));
+    ALTER TABLE platform.agent_proposals ADD COLUMN IF NOT EXISTS error_category text NULL
+      CHECK (error_category IN ('budget_exhausted_or_unpriced', 'external_llm_disabled', 'provider_unavailable_or_timeout', 'policy_or_rbac_blocked', 'evidence_stale_or_invalid', 'execution_domain_error', 'bookkeeping_or_infra_error'));
+    CREATE INDEX IF NOT EXISTS agent_proposals_correlation ON platform.agent_proposals (correlation_id);
+  END IF;
+END $$;
+
+-- WP21-02 (S5): the budget and cost columns of platform.agent_runs; the same statements as migration 20261204073100_agent_run_budget_and_cost.
+DO $$
+BEGIN
+  IF to_regclass('platform.agent_runs') IS NOT NULL THEN
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS reserved_usd numeric(12,4) NULL CHECK (reserved_usd >= 0);
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS cost_status text NULL CHECK (cost_status IN ('measured', 'internal', 'unknown'));
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS error_category text NULL
+      CHECK (error_category IN ('budget_exhausted_or_unpriced', 'external_llm_disabled', 'provider_unavailable_or_timeout', 'policy_or_rbac_blocked', 'evidence_stale_or_invalid', 'execution_domain_error', 'bookkeeping_or_infra_error'));
+    CREATE INDEX IF NOT EXISTS agent_runs_running ON platform.agent_runs (htx_code, started_at) WHERE status = 'running';
+  END IF;
+END $$;
+
+-- WP06-02: personal quick notes, one row per note, private to (cooperative, user, role in use). Written only when DXOS_QUICK_NOTES is on.
+-- The same statements as migration 20261204081000_user_quick_notes. Nothing is hard-deleted: the API's DELETE sets triage_state = 'archived'.
+-- linked_task_id is empty until the later note-to-task slice; it has no foreign key, so no task delete can touch a note. Free text (content, tags)
+-- is masked in the audit log (audit.redact_row, 03-audit-triggers.sql).
+CREATE OR REPLACE FUNCTION platform.quick_note_tags_valid(tags text[]) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT cardinality(tags) <= 5 AND coalesce((SELECT bool_and(t IS NOT NULL AND char_length(btrim(t)) BETWEEN 1 AND 32) FROM unnest(tags) AS t), true)
+$fn$;
+CREATE TABLE IF NOT EXISTS platform.user_quick_notes (
+  id             uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code       text        NOT NULL,
+  owner_user_id  text        NOT NULL,
+  owner_role     text        NOT NULL CHECK (owner_role IN ('manager', 'officer', 'accountant')),
+  content        text        NOT NULL CHECK (char_length(btrim(content)) BETWEEN 1 AND 1000),
+  tags           text[]      NOT NULL DEFAULT '{}' CHECK (platform.quick_note_tags_valid(tags)),
+  triage_state   text        NOT NULL DEFAULT 'inbox' CHECK (triage_state IN ('inbox', 'triaged', 'waiting', 'converted', 'archived')),
+  linked_task_id uuid        NULL,
+  data_status    text        NOT NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence')),
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS user_quick_notes_owner ON platform.user_quick_notes (htx_code, owner_user_id, owner_role, updated_at DESC);
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.user_quick_notes
+  FOR EACH ROW EXECUTE FUNCTION audit.capture_row();
+
+-- WP10-02: the DX Journey (Assessment -> Pain -> Quick Win -> Review), one append-only row per step, cycle after cycle. Written only when
+-- DXOS_DX_JOURNEY is on. The same statements as migration 20261204084000_dx_journey_records. A trigger refuses UPDATE and DELETE; the stage
+-- columns are tied to their stage by CHECKs (a column of another stage is NULL). The five _vi texts are masked in the audit log
+-- (audit.redact_row, 03-audit-triggers.sql). No foreign keys: the snapshot (core) and the task are checked by the service, per cooperative.
+CREATE OR REPLACE FUNCTION platform.dx_journey_records_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $fn$
+BEGIN
+  RAISE EXCEPTION 'dx_journey_records is append-only';
+END $fn$;
+CREATE TABLE IF NOT EXISTS platform.dx_journey_records (
+  id                     uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+  htx_code               text        NOT NULL,
+  cycle_no               int         NOT NULL CHECK (cycle_no >= 1),
+  seq                    int         NOT NULL CHECK (seq >= 1),
+  stage                  text        NOT NULL CHECK (stage IN ('assessment', 'pain', 'quick_win', 'review')),
+  recorded_at            timestamptz NOT NULL DEFAULT now(),
+  recorded_by            text        NOT NULL,
+  data_status            text        NOT NULL CHECK (data_status IN ('real', 'synthetic', 'insufficient_evidence')),
+  assessment_snapshot_id text        NULL,
+  formula_version        text        NULL,
+  mini_version           text        NULL,
+  pain_vi                text        NULL,
+  metric_name_vi         text        NULL,
+  metric_unit            text        NULL,
+  metric_window_days     int         NULL,
+  metric_source_vi       text        NULL,
+  baseline_value         numeric     NULL,
+  stop_criteria_vi       text        NULL,
+  sponsor_user_id        text        NULL,
+  owner_user_id          text        NULL,
+  backup_user_id         text        NULL,
+  goal_key               text        NULL,
+  next_action_task_id    uuid        NULL,
+  after_value            numeric     NULL,
+  decision               text        NULL CHECK (decision IN ('hold', 'integrate', 'stop')),
+  decision_note_vi       text        NULL,
+  decided_by             text        NULL,
+  CONSTRAINT dx_journey_records_position UNIQUE (htx_code, cycle_no, seq),
+  CONSTRAINT dx_journey_records_assessment_cols CHECK (CASE WHEN stage = 'assessment'
+    THEN assessment_snapshot_id IS NOT NULL AND formula_version IS NOT NULL AND mini_version IS NOT NULL
+    ELSE assessment_snapshot_id IS NULL AND formula_version IS NULL AND mini_version IS NULL END),
+  CONSTRAINT dx_journey_records_pain_cols CHECK (COALESCE(CASE WHEN stage = 'pain'
+    THEN char_length(btrim(pain_vi)) BETWEEN 1 AND 300 AND char_length(btrim(metric_name_vi)) BETWEEN 1 AND 120
+      AND char_length(btrim(metric_unit)) BETWEEN 1 AND 20 AND metric_window_days BETWEEN 1 AND 366
+      AND char_length(btrim(metric_source_vi)) BETWEEN 1 AND 120 AND char_length(btrim(stop_criteria_vi)) BETWEEN 1 AND 300
+      AND sponsor_user_id IS NOT NULL
+    ELSE pain_vi IS NULL AND metric_name_vi IS NULL AND metric_unit IS NULL AND metric_window_days IS NULL AND metric_source_vi IS NULL
+      AND baseline_value IS NULL AND stop_criteria_vi IS NULL AND sponsor_user_id IS NULL END, false)),
+  CONSTRAINT dx_journey_records_baseline CHECK (stage <> 'pain' OR ((baseline_value IS NULL) = (data_status = 'insufficient_evidence'))),
+  CONSTRAINT dx_journey_records_quick_win_cols CHECK (CASE WHEN stage = 'quick_win'
+    THEN owner_user_id IS NOT NULL AND goal_key IS NOT NULL AND next_action_task_id IS NOT NULL AND backup_user_id IS DISTINCT FROM owner_user_id
+    ELSE owner_user_id IS NULL AND backup_user_id IS NULL AND goal_key IS NULL AND next_action_task_id IS NULL END),
+  CONSTRAINT dx_journey_records_review_cols CHECK (COALESCE(CASE WHEN stage = 'review'
+    THEN decision IS NOT NULL AND char_length(btrim(decision_note_vi)) BETWEEN 1 AND 300 AND decided_by IS NOT NULL
+      AND ((after_value IS NULL) = (data_status = 'insufficient_evidence'))
+    ELSE after_value IS NULL AND decision IS NULL AND decision_note_vi IS NULL AND decided_by IS NULL END, false))
+);
+CREATE OR REPLACE TRIGGER dx_journey_records_append_only BEFORE UPDATE OR DELETE ON platform.dx_journey_records
+  FOR EACH ROW EXECUTE FUNCTION platform.dx_journey_records_append_only();
+CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON platform.dx_journey_records
   FOR EACH ROW EXECUTE FUNCTION audit.capture_row();

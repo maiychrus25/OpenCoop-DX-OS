@@ -15,11 +15,13 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Tám bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`; cộng bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` (tạo bằng SQL, không có model) |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `data_subject_requests` (sổ yêu cầu của chủ thể dữ liệu, WP22-04), `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03), `dq_quarantine_items` (hàng đợi cách ly chất lượng dữ liệu, WP17-01). `assessments` và `assessment_snapshots` (tự đánh giá HPDI-Mini, WP03-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
 | `app_<id>` | `./dxos` khi cài một mini-app | Một schema và một role cho mỗi plugin |
+
+Nhật ký kiểm toán theo dòng che hai cột chữ do nhân viên gõ, vì nhật ký chỉ thêm và không bao giờ xoá được: `core.dq_quarantine_items.resolution_note` và `care_tickets.resolution_proof_vi` được ghi vào `audit.events` là `"<redacted>"` (migration `20261204070500_audit_redact_staff_text`, hàm `audit.redact_row` và `audit.capture_row`); dòng trong bảng vẫn giữ nguyên văn. Từ migration `20261204081000_user_quick_notes`, `platform.user_quick_notes.content` và `tags` được che theo cùng cách. Từ migration `20261204084000_dx_journey_records`, năm cột `_vi` của `platform.dx_journey_records` cũng vậy.
 
 Cách viết SQL với bố cục này:
 
@@ -102,13 +104,337 @@ HTX (Hợp tác xã) master profile. Khoá cô lập đa tenant (`htx_code`, h�
 | total_area_ha | DOUBLE PRECISION | NOT NULL, DEFAULT 0 | Tổng diện tích (ha) |
 | created_at | TIMESTAMP(3) | NOT NULL, DEFAULT now() |  |
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
-| public_show_names | BOOLEAN | NOT NULL, DEFAULT false | Hiện tên người (hộ, người ghi nhật ký, thợ sao) trên trang QR công khai; ẩn lúc dựng trang khi `false` (`20261128160100_certificates_and_public_names`, GĐ2) |
+| public_show_names | BOOLEAN | NOT NULL, DEFAULT false | Hiện tên người (hộ, người ghi nhật ký, thợ sao) trên trang QR công khai và trong gói bằng chứng đã ký `/api/lineage/bundle`; ẩn lúc dựng trang (và trước khi ký gói) khi `false` (`20261128160100_certificates_and_public_names`, GĐ2) |
 | disease_training_consent | BOOLEAN | NOT NULL, DEFAULT false | Cho phép dùng ảnh ca bệnh đã xác nhận để huấn luyện mô hình chè; mặc định tắt, chỉ trưởng HTX (`manager`) bật (`20261128180100_disease_training_consent`, GĐ4-B). Bảng có trigger kiểm toán nên mỗi lần bật/tắt để lại sự kiện kèm người làm |
 | disease_training_consent_at | TIMESTAMP(3) | nullable | Lần đổi gần nhất của công tắc trên |
 | disease_training_consent_by | TEXT | nullable | Mã người dùng đổi công tắc gần nhất |
 | enabled_packs | TEXT[] | NOT NULL, DEFAULT '{}' | Gói ngành đã bật cho HTX (danh mục ở `domain/packs`, giai đoạn 1 chỉ có `tea-core`). HTX tạo sau migration không có gói nào; migration `20261130090000_htx_enabled_packs` đặt `{tea-core}` cho mọi HTX đang có. Đổi gói để lại sự kiện kiểm toán nhờ trigger sẵn có |
 
 ---
+
+### `document_labels`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_code` | text | Mã HTX lấy từ phiên |
+| `object_key` | text | Khóa chính xác của tài liệu gốc trong kho riêng |
+| `classification` | core.document_classification | `PUBLIC`, `INTERNAL`, `CONFIDENTIAL`, `SECRET` |
+| `labeled_by` | text | ID Keycloak của quản lý đã đổi nhãn gần nhất |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm đổi nhãn gần nhất |
+
+Mỗi cặp `(htx_code, object_key)` có tối đa một nhãn. API ghi thay đổi và sự kiện `document.classification.changed` vào chuỗi băm `audit.events` trong cùng giao dịch.
+
+### `legal_holds`
+**Schema:** `core`
+
+Khung Legal Hold sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một phong tỏa; gỡ phong tỏa chỉ ghi `released_by`/`released_at`, dòng không bao giờ bị xóa (trigger `legal_holds_no_delete`, kèm chặn TRUNCATE).
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | TEXT | PK | UUID do ứng dụng cấp |
+| htx_profile_id | TEXT | NOT NULL, FK `htx_profiles(id)` ON DELETE RESTRICT | HTX bị phong tỏa |
+| scope_type | TEXT | NOT NULL, CHECK | `htx`, `household`, `lot`, `settlement_period`, `document` |
+| scope_id | TEXT | NOT NULL, CHECK không rỗng | Định danh phạm vi; `*` với `scope_type = 'htx'` là phong tỏa toàn HTX |
+| reason | TEXT | NOT NULL, CHECK không trắng | Lý do |
+| placed_by | TEXT | NOT NULL | Người đặt |
+| placed_at | TIMESTAMP(3) | NOT NULL, default now | Thời điểm đặt |
+| released_by | TEXT | NULL | Người gỡ |
+| released_at | TIMESTAMP(3) | NULL | Thời điểm gỡ; CHECK: `released_by` và `released_at` cùng null hoặc cùng có giá trị |
+| metadata | JSONB | NOT NULL, default `{}` | Thông tin kèm (số vụ việc, ...) |
+
+`reason` và `metadata` chỉ ghi mã vụ việc, không ghi thông tin cá nhân, vì nhật ký kiểm toán giữ một bản sao không xóa được. Chỉ một kiểu UPDATE được phép: gỡ phong tỏa đang hiệu lực, mọi cột khác giữ nguyên (trigger `legal_holds_release_only`). Phong tỏa toàn HTX đúng là `('htx', '*')` (hai CHECK `legal_holds_htx_scope_check`, `legal_holds_wildcard_scope_check`).
+
+Chỉ mục từng phần `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`, không UNIQUE: hai vụ việc có thể cùng phong tỏa một phạm vi. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit`.
+
+### `data_subject_requests`
+**Schema:** `core`
+
+Sổ yêu cầu của chủ thể dữ liệu (WP22-04), sau cờ `DXOS_DATA_LIFECYCLE` (tắt). Một dòng là một yêu cầu xem, xuất, sửa hoặc xóa dữ liệu. Sổ chỉ ghi quyết định, không xóa hay đổi dữ liệu của ai. Chỉ id và mã: không có văn bản tự do, không JSON, không số ngày.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| id | TEXT | PK | UUID do ứng dụng cấp |
+| htx_profile_id | TEXT | NOT NULL, FK `htx_profiles(id)` ON DELETE RESTRICT | HTX nhận yêu cầu |
+| kind | TEXT | NOT NULL, CHECK | `access`, `export`, `rectify`, `delete` |
+| subject_type | TEXT | NOT NULL, CHECK | `household`, `member_user`, `chat_customer` |
+| subject_id | TEXT | NOT NULL, CHECK không rỗng | Id hộ, id tài khoản, hoặc id phiên chat của người đó |
+| received_via | TEXT | NOT NULL, CHECK | `in_person`, `phone`, `written`, `online` |
+| status | TEXT | NOT NULL, default `received`, CHECK | `received`, `verified`, `on_hold`, `fulfilled`, `refused` |
+| identity_check | TEXT | NULL, CHECK | `id_document_seen`, `known_in_person`, `account_login`; null cho đến khi xác minh |
+| refusal_reason | TEXT | NULL, CHECK | `identity_not_verified`, `not_the_data_subject`, `legal_obligation_to_keep`, `duplicate_request`, `handled_outside_system`; có giá trị đúng khi `refused` |
+| legal_hold_id | TEXT | NULL, FK `legal_holds(id)` ON DELETE RESTRICT | Phong tỏa đang giữ yêu cầu; có giá trị đúng khi `on_hold` |
+| requested_by | TEXT | NOT NULL | Quản lý ghi nhận |
+| verified_by | TEXT | NULL | Quản lý xác minh |
+| decided_by | TEXT | NULL | Quản lý quyết định |
+| created_at | TIMESTAMP(3) | NOT NULL, default now | Thời điểm ghi nhận |
+| verified_at | TIMESTAMP(3) | NULL | Thời điểm xác minh |
+| decided_at | TIMESTAMP(3) | NULL | Thời điểm quyết định |
+
+Các CHECK nối cột có thể null với trạng thái: bộ ba `identity_check`/`verified_by`/`verified_at` cùng null hoặc cùng có; `received` chưa có `identity_check`; `verified`, `on_hold`, `fulfilled` đã có; `decided_by`/`decided_at` có đúng khi `fulfilled` hoặc `refused`; `refusal_reason` có đúng khi `refused`; `legal_hold_id` có đúng khi `on_hold`. Trigger `data_subject_requests_moves_only` chỉ cho bảy bước `received→verified`, `received→refused`, `verified→fulfilled`, `verified→refused`, `verified→on_hold`, `on_hold→fulfilled`, `on_hold→refused`, và giữ nguyên các cột nhận dạng (`id`, `htx_profile_id`, `kind`, `subject_type`, `subject_id`, `received_via`, `requested_by`, `created_at`) cùng bộ ba xác minh sau khi đã có; dòng không bao giờ bị xóa (`data_subject_requests_no_delete`, kèm chặn TRUNCATE).
+
+Chỉ mục duy nhất từng phần `dsr_one_open_per_subject_idx` trên `(htx_profile_id, kind, subject_type, subject_id) WHERE status IN ('received','verified','on_hold')`: mỗi người một yêu cầu mở cho mỗi loại; `dsr_list_idx` cho danh sách mới nhất trước. Trigger kiểm toán dòng `dxos_audit_row` gắn khi có schema `audit` (không cần che vì không có văn bản).
+
+### `step_owners`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính, mặc định `gen_random_uuid()::text` ở cơ sở dữ liệu |
+| `htx_profile_id` | text | FK `core.htx_profiles(id)`, ON DELETE RESTRICT |
+| `step_code` | text | `S1`..`S10` (CHECK): bước của luồng pilot |
+| `accountable_user_id` | text | ID Keycloak của người chịu trách nhiệm (A) của bước |
+| `backup_user_id` | text | ID Keycloak của người thay thế; null được; CHECK khác `accountable_user_id` |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm đổi gần nhất, mặc định `CURRENT_TIMESTAMP` |
+
+Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục duy nhất `step_owners_htx_profile_id_step_code_key`). Nguồn duy nhất của "A bây giờ là ai" cho việc có nghiệm thu: web tra lúc nghiệm thu (người được ghi nếu còn hoạt động, rồi người thay thế, rồi trưởng HTX bất kỳ). Người dùng thuộc HTX nào được kiểm lúc tra qua danh bạ Keycloak, không kiểm ở cơ sở dữ liệu. Có trigger kiểm toán `dxos_audit_row` (từ `03-audit-triggers.sql`). Ghi qua `PUT /api/step-owners/[stepCode]` (upsert theo cặp khoá duy nhất, chỉ trưởng HTX của chính HTX). Trigger `staff_tasks_guard` trên `platform.staff_tasks` từ chối đổi `needs_acceptance`, chặn `done` theo `OLD.needs_acceptance`, và từ chối đổi người nhận khi `submitted_at` còn đặt.
+
+### `metric_definitions`
+**Schema:** `core` (migration `20261204062500_metric_registry_shadow`; model `MetricDefinition`)
+
+Định nghĩa chỉ số có phiên bản (WP16-02/03). Có 13 dòng gieo sẵn: mười một chỉ số phiên bản 1 và hai công thức cũ `deprecated` (`payable.board_sum_legacy`, `ai.proposal_reject_rate_legacy`). Mười hai dòng đầu đến từ migration `20261204062500_metric_registry_shadow`; dòng thứ mười ba, `period_closed_on_time_rate` phiên bản 1 (K = 3 ngày, quyết định PO 2026-12-04 mục 8), đến từ migration `20261204070000_metric_period_closed_on_time_rate` bằng một `INSERT` (định nghĩa bất biến, không bao giờ `UPDATE`). Hoàn tác dòng đó: câu lệnh ở đầu file migration (tắt trigger `metric_definitions_guard` trong giao dịch, xoá dòng, bật lại, xoá dòng `_prisma_migrations`); chỉ làm được khi chưa dòng quan sát nào trỏ vào nó. Ba dòng nữa (Wave 5 S7, WP21-02, bằng `INSERT` ... `ON CONFLICT DO NOTHING`, migration `20261204073200_agent_outcome_metrics`, chỉ dữ liệu): `ai.proposal_approval_rate` phiên bản 2, `ai.execution_success_rate` phiên bản 1 và `ai.cost_per_outcome` phiên bản 1 (đơn vị `USD`); tổng cộng 16 dòng, 14 `active` và 2 `deprecated`. `min_coverage` để NULL (ngưỡng 10 quyết định của phiên bản 2 là hằng trong mã, tạm thời). Hoàn tác: câu lệnh ở đầu file migration, chỉ làm được khi chưa dòng quan sát nào trỏ vào chúng. Danh mục trong mã: `domain/metrics/catalog.ts`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `metric_id`, `version` | text, integer | Khóa chính ghép; `version >= 1` |
+| `status` | text | `active`, `deprecated`, `retired`; chỉ tiến theo thứ tự đó |
+| `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`, `USD`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
+| `formula_ref` | text | Tên công thức trong mã (`MetricReader:<mã chỉ số>` hoặc hàm thuần); cả ba chỉ số `settlement.*`/`ai.*` từng chưa có bộ đọc nay đã có |
+| `source` | jsonb | Bảng, cột, bộ lọc nguồn |
+| `owner_role`, `applicability`, `change_note` | text | Vai trò chủ chỉ số (đề xuất, chờ duyệt), điều kiện áp dụng, ghi chú |
+| `min_coverage` | numeric(5,4) | Nullable, trong 0..1 |
+| `valid_from`, `created_at` | timestamptz(3) |  |
+
+Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `UPDATE` đổi cột nào ngoài `status`, `owner_role` và `change_note` (thiết kế WP16-02 mục 7.1: đổi chủ chỉ số hoặc ghi chú không cần tăng phiên bản; mọi cột còn lại là công thức). `status` chỉ được đổi sang bậc cao hơn, và chỉ kiểm khi nó thật sự đổi; một `UPDATE` không đổi gì được phép. Có trigger kiểm toán `dxos_audit_row` (đổi chủ chỉ số hoặc ghi chú để lại một sự kiện `audit.events`, `row_id` dạng `metric_id@version`; thêm trong `03-audit-triggers.sql` và migration).
+
+### `metric_observations`
+**Schema:** `core` (cùng migration; model `MetricObservation`)
+
+Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất là bộ ghi quan sát của WP16-03 (`POST /api/metrics/snapshots`, chỉ `manager`, sau cờ `DXOS_METRIC_SHADOW`, mặc định tắt; xem `docs/rules-and-limits.md` mục 2.5.2): mỗi dòng ghi bằng `INSERT ... ON CONFLICT DO NOTHING` trên khóa duy nhất, nên chạy lại không thêm dòng. Khi nguồn của một chỉ số quyết toán đổi sau dòng đầu, bộ ghi thêm một dòng mới có `supersedes_id` trỏ về dòng cũ và `as_of` = lúc đọc (dòng cũ không bao giờ bị sửa); dòng "hiện hành" là dòng không bị dòng nào thay. Quy ước `as_of`: 00:00 giờ VN của ngày kế tiếp với lát cắt ngày, `closed_at` của kỳ với dòng đầu của chỉ số quyết toán. `MetricReader` vẫn chỉ tính trực tiếp và không ghi. Không màn hình nào và không agent nào đọc bảng này.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID |
+| `htx_profile_id` | text | FK `core.htx_profiles`, khóa tenant chuẩn của sổ chỉ số |
+| `metric_id`, `version` | text, integer | FK ghép vào `metric_definitions` |
+| `scope_key` | text | `htx`, `household:<id>`, `period:<code>`, `agent:<a>/label:<l>`; không rỗng |
+| `period_from`, `period_to`, `as_of` | timestamptz(3) | NOT NULL, `period_from <= period_to`. Chỉ số tức thời đặt `period_from = period_to = as_of`, để khóa duy nhất không bị NULL làm lọt trùng |
+| `published_by` | text | Nguồn ghi (ví dụ `scheduler`) |
+| `value`, `numerator`, `denominator` | numeric (không giới hạn chữ số, Postgres không tự làm tròn) | `value` có đúng khi `state = 'ok'` (CHECK); `missing`, `error`, `na` không bao giờ mang 0 |
+| `state` | text | `ok`, `missing`, `error`, `na` |
+| `data_status` | text | Nguyên tắc 9 của PO: `real`, `synthetic`, `insufficient_evidence` (kiểu `DataProvenance`); có CHECK |
+| `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |
+| `source_hash` | text | SHA-256 (hex) của các con số đã đọc (chỉ số, phiên bản, phạm vi, giá trị, tử số, mẫu số, `detail`, `quality`); chưa băm id các dòng nguồn. Không rỗng |
+| `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
+| `created_at` | timestamptz(3) |  |
+
+Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được; kiểm toán sẽ chép mọi con số đã lưu vào nhật ký).
+
+**Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi. Hàm `audit.capture_row()` chỉ cho `metric_definitions` (khoá `metric_id` + `version`, không có cột `id`) ghi mã dòng `metric_id@version`; bảng nào khác không có `id` bị từ chối với lỗi `audit.capture_row: <bảng> has no id`, không bao giờ ghi mã dòng rỗng. Khi lùi về bản phát hành trước, script init của bản đó đặt lại `audit.capture_row()` cũ, và sửa chủ chỉ số hoặc ghi chú đổi trên `core.metric_definitions` sẽ lỗi "no field id" cho tới khi chạy lại script init mới; không có gì khác ghi vào bảng đó.
+
+### `dq_quarantine_items`
+**Schema:** `core` (migration `20261204072000_dq_quarantine_and_immutable_snapshots`; model `DqQuarantineItem`)
+
+Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là một vấn đề dữ liệu đang mở của một HTX. Bộ ghi số liệu mở mục, và ba route `/api/data-quality/issues` liệt kê, xác nhận và đóng mục (đóng ghi thêm sự kiện kiểm toán `dq.issue.resolved` hoặc `dq.issue.dismissed` cùng giao dịch); kho dữ liệu là `PrismaDataQualityIssueRepository` (SQL thô, mọi câu lệnh nêu `htx_profile_id`).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp (`gen_random_uuid()::text`) |
+| `htx_profile_id` | text | FK `core.htx_profiles(id)`, `ON DELETE RESTRICT`; khóa tenant |
+| `rule_id` | text | `DQ-(COMP\|FRESH\|VAL)-NN` (CHECK). Tuần này dùng `DQ-VAL-06` (lỗi nguồn), `DQ-VAL-07` (snapshot lệch), `DQ-FRESH-06` (số theo ngày quá cũ) |
+| `severity` | text | `P0_BLOCKER`, `P1_WARN`, `P2_INFO` |
+| `source_table`, `source_record_id` | text | Bản ghi nguồn gây lỗi; không rỗng |
+| `data_status` | text | `real`, `synthetic`, `insufficient_evidence` |
+| `status` | text | `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `DISMISSED`; chỉ đi tới |
+| `owner_role` | text | `manager`, `accountant`, `officer` (`data_steward` của đặc tả được xếp vào `manager`) |
+| `exclude_from_kpi` | boolean | Đúng khi và chỉ khi `P0_BLOCKER` đang `OPEN` hoặc `ACKNOWLEDGED` (CHECK) |
+| `detail` | jsonb | Nullable: băm và id quan sát làm bằng chứng |
+| `detected_at` | timestamptz(3) | |
+| `acknowledged_at`, `acknowledged_by_id` | timestamptz(3), text | Bắt buộc khi `ACKNOWLEDGED`, phải trống khi `OPEN`; ghi một lần |
+| `resolved_at`, `resolved_by_id`, `resolution_note`, `resolution_ref` | timestamptz(3), text | Có đủ (ghi chú từ 10 ký tự sau khi bỏ khoảng trắng, tab, xuống dòng; `resolution_ref` tuỳ chọn) khi `RESOLVED` hoặc `DISMISSED`, và không có gì khi chưa đóng (CHECK) |
+| `created_at` | timestamptz(3) | |
+
+Chỉ mục duy nhất riêng phần `dq_quarantine_items_open_key` trên `(htx_profile_id, rule_id, source_table, source_record_id) WHERE status IN ('OPEN', 'ACKNOWLEDGED')`: một vấn đề mở một dòng. Chỉ mục này chỉ có trong SQL (Prisma không nhìn thấy chỉ mục riêng phần; phép kiểm drift nêu tên nó). Chỉ mục thường `(htx_profile_id, status, detected_at DESC)`.
+
+Trigger `dq_quarantine_items_guard` từ chối `DELETE`, `TRUNCATE`, mọi `UPDATE` đổi cột ngoài `status` và các cột đi kèm, mọi bước lùi trạng thái (chỉ `OPEN` tới `ACKNOWLEDGED`, `RESOLVED`, `DISMISSED`; `ACKNOWLEDGED` tới `RESOLVED`, `DISMISSED`), và việc ghi đè xác nhận. Có trigger kiểm toán `dxos_audit_row` (người xử lý đặt `dxos.actor` = `user:<id>`; thêm trong `03-audit-triggers.sql` và migration). Không có đường sửa tay một con số đã lưu: snapshot kỳ không cần DDL mới vì `core.metric_observations` đã chỉ thêm (sửa là dòng mới có `supersedes_id`).
+
+**Hoàn tác:** `DROP TABLE core.dq_quarantine_items; DROP FUNCTION core.dq_quarantine_items_guard();` rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204072000_dq_quarantine_and_immutable_snapshots'` (đầy đủ ở đầu file migration; một test chạy đúng các câu này trong giao dịch rồi hoàn lại). Sự kiện kiểm toán đã ghi vẫn nằm trong `audit.events`. Không bảng cũ nào bị sửa.
+
+### `assessments`
+**Schema:** `core` (migration `20261204074000_core_hpdi_mini_assessments`; model `Assessment`)
+
+Một bản tự đánh giá HPDI-Mini của hợp tác xã, từ lúc thu thập tới lúc công bố (WP03-03). Chỉ có ghi khi cờ `DXOS_HPDI_ASSESSMENT` bật (mặc định tắt). Mỗi hợp tác xã có tối đa một bản đang `collecting` (chỉ mục duy nhất một phần `assessments_one_collecting_idx`; bản thứ hai báo lỗi vi phạm duy nhất). "360" của Mini nghĩa là nhiều vai trò (`manager`, `officer`, `accountant`; không có nông dân) cùng trả lời ba câu P/D/I; `responses` giữ câu trả lời mới nhất của từng người, người quản lý chọn đáp án cuối, không lấy trung bình.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID (mặc định `gen_random_uuid()::text`) |
+| `htx_profile_id` | text | FK `core.htx_profiles`; cùng `id` tạo khóa duy nhất ghép dùng cho khóa ngoại của snapshot |
+| `mode`, `method_id` | text | CHECK: chỉ `mini` và `hpdi-mini@1.0.0`; chế độ FULL cần migration mới và quyết định của PO |
+| `status` | text | `collecting` hoặc `published`; `published_at` có giá trị đúng khi `published` (CHECK) |
+| `responses` | jsonb | `{ "<user id>": { userId, role, answers {P,D,I}, answeredAt } }`; ghi bằng một câu `UPDATE ... responses || jsonb_build_object(...)` nên hai người trả lời cùng lúc không mất nhau |
+| `row_version` | integer | Bắt đầu 1, tăng ở mỗi lần ghi; công bố phải khớp (bản cũ trả `stale_row_version`) |
+| `created_by` | text | Không rỗng |
+| `created_at`, `updated_at`, `published_at` | timestamptz(3) | |
+
+Trigger `assessments_guard` từ chối `DELETE`, `TRUNCATE`, mọi `UPDATE` trên dòng đã `published`, và mọi `UPDATE` đổi `id`, `htx_profile_id`, `mode`, `method_id`, `created_by`. Có trigger kiểm toán `dxos_audit_row` (migration và `03-audit-triggers.sql`).
+
+### `assessment_snapshots`
+**Schema:** `core` (cùng migration; model `AssessmentSnapshot`)
+
+Kết quả đã công bố của một bản tự đánh giá, bất biến. Nhãn luôn là "Mức HPDI-Mini (tự đánh giá)", không phải điểm chính thức, không trộn với Vitality. Sửa lại là một snapshot mới có `supersedes_id` trỏ về snapshot cũ (không bao giờ sửa dòng cũ); snapshot hiện hành là snapshot không bị snapshot nào thay.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID |
+| `htx_profile_id` | text | FK `core.htx_profiles`; `(assessment_id, htx_profile_id)` và `(supersedes_id, htx_profile_id)` là khóa ngoại ghép nên id từ client không trỏ sang hợp tác xã khác |
+| `assessment_id` | text | Duy nhất: một bản chỉ có một snapshot |
+| `mode`, `mini_method_id`, `formula_method_id` | text | CHECK: `mini`, `hpdi-mini@1.0.0`, `hpdi-formula@1.0.0` |
+| `axis_method_id` | text | CHECK `IS NULL` (chưa có catalogue trục được duyệt, chưa có DTI) |
+| `p_tenths`, `d_tenths`, `i_tenths`, `h_tenths` | smallint | Phần mười chính xác; P/D/I thuộc `0, 100, 200, 300`, `h = 1000 - p - d - i` và `h >= 100` (CHECK) |
+| `level` | smallint | 1 đến 5, khớp với `h_tenths` theo `hpdi-mini.ts` (CHECK) |
+| `answers`, `responses` | jsonb | Đáp án cuối P/D/I và bản sao đóng băng các câu trả lời 360 |
+| `respondent_count` | integer | `>= 0` |
+| `input_hash` | text | SHA-256 hex (CHECK 64 ký tự) của `canonicalHpdiMiniInput` |
+| `rounding_policy` | text | Mặc định `half_up_1dp_h_residual` |
+| `data_status` | text | `real` hoặc `synthetic` (CHECK; thiếu bằng chứng không bao giờ thành snapshot) |
+| `is_official` | boolean | CHECK `= false` |
+| `assessed_at`, `published_by`, `created_at` | timestamptz(3), text, timestamptz(3) | |
+| `supersedes_id` | text | Duy nhất (hai lần công bố đua nhau trên cùng snapshot hiện hành: một bên thua với lỗi vi phạm duy nhất), khác `id` |
+
+Trigger `assessment_snapshots_append_only` từ chối `UPDATE` và `DELETE`, `assessment_snapshots_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được).
+
+**Hoàn tác:** `DROP TABLE core.assessment_snapshots; DROP TABLE core.assessments;`, bỏ hai hàm `core.assessment_snapshots_refuse_change()` và `core.assessments_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204074000_core_hpdi_mini_assessments'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa.
+
+### `document_spaces`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX sở hữu (khóa ngoại `core.htx_profiles(id)`, `ON DELETE RESTRICT`) |
+| `zone` | core.document_zone | Chỉ `PROJECTS` hoặc `AREAS` (ràng buộc CHECK) |
+| `name` | text | Tên không gian |
+| `slug` | text | Tên rút gọn, duy nhất trong `(htx_profile_id, zone)` |
+| `owner_user_id` | text | ID Keycloak của người sở hữu, bắt buộc, không rỗng |
+| `due_on` | date | Hạn của dự án; bắt buộc với `PROJECTS` (CHECK) |
+| `status` | core.document_space_status | `ACTIVE` hoặc `CLOSED` |
+| `closed_at` | timestamp(3) | Lúc đóng |
+| `closed_by_id` | text | Quản lý đã đóng |
+| `close_note` | text | Ghi chú khi đóng |
+| `created_by_id` | text | Người tạo |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm sửa gần nhất |
+
+Ràng buộc `UNIQUE (id, htx_profile_id)` để các bảng khác trỏ vào bằng khóa hợp có cột tenant.
+
+### `documents`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX sở hữu (khóa ngoại `core.htx_profiles(id)`) |
+| `space_id` | text | Không gian chứa; khóa hợp `(space_id, htx_profile_id)` tới `document_spaces`, nên không trỏ sang HTX khác |
+| `zone` | core.document_zone | `PROJECTS`, `AREAS`, `RESOURCES`, `ARCHIVES` |
+| `title` | text | Tiêu đề hiển thị |
+| `doc_kind` | core.document_kind | `GENERAL`, `SOP`, `FORM`, `RECORD` |
+| `classification` | core.document_classification | Mức phân loại của tài liệu quản lý; mặc định `CONFIDENTIAL` (chưa phân loại = Mật, không vào RAG) |
+| `ai_allowed` | boolean | Có cho trợ lý đọc không (mặc định true; vẫn phải qua cổng phạm vi RAG) |
+| `owner_user_id` | text | Người sở hữu |
+| `curator_id` | text | Người duyệt đưa vào Resources |
+| `current_version_id` | text | Bản hiệu lực; khóa hợp `(current_version_id, id)` tới `document_versions(id, document_id)`, nên chỉ trỏ vào bản của chính tài liệu này. Không có cờ `is_current` |
+| `state` | core.document_state | `ACTIVE`, `ARCHIVED`, `WITHDRAWN` |
+| `archived_at` | timestamp(3) | Lúc lưu trữ |
+| `derived_from_version_id` | text | Bản nguồn khi tài liệu sinh từ tài liệu khác; khóa hợp `(derived_from_version_id, htx_profile_id)` |
+| `created_by_id` | text | Người tạo |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `updated_at` | timestamp(3) | Thời điểm sửa gần nhất |
+
+Ràng buộc `UNIQUE (id, htx_profile_id)`; chỉ mục `(htx_profile_id, zone, state)`. Hai khóa ngoại về `document_versions` do SQL của migration thêm sau khi bảng tồn tại; `schema.prisma` mô hình hóa cả hai (quan hệ `CurrentVersion`, `DerivedFromVersion`, `onDelete` và `onUpdate` đều `Restrict`). `updated_at` của `document_spaces` và `documents` không có DEFAULT: mọi INSERT tự đặt.
+
+### `document_versions`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `document_id` | text | Tài liệu cha; khóa hợp `(document_id, htx_profile_id)` tới `documents` |
+| `htx_profile_id` | text | HTX sở hữu |
+| `version_no` | integer | Số phiên bản tăng dần, duy nhất trong tài liệu |
+| `storage_key` | text | Khóa đối tượng bất biến `para/<htx>/_store/<document_id>/v<NNNN>/<tên>`, duy nhất; không bao giờ đổi |
+| `adopted_from_key` | text | Khóa phẳng cũ khi bản này là bản sao nhận nuôi; duy nhất trong HTX nên một tệp chỉ nhận nuôi một lần |
+| `file_name` | text | Tên tệp đã làm sạch |
+| `content_type` | text | Loại nội dung đã khai |
+| `size_bytes` | bigint | Kích thước do máy chủ đọc khi hoàn tất tải lên; ghi một lần, không đổi sau đó |
+| `sha256` | char(64) | Mã băm do máy chủ tính; ghi một lần, không đổi sau đó |
+| `etag` | text | Etag của đối tượng lúc hoàn tất; dùng để đối chiếu kết quả quét |
+| `review_state` | core.document_review_state | `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED` |
+| `change_note` | text | Ghi chú thay đổi |
+| `created_by_id` | text | Người soạn; không bao giờ là người duyệt (CHECK `reviewed_by_id <> created_by_id`) |
+| `created_at` | timestamp(3) | Thời điểm tạo |
+| `completed_at` | timestamp(3) | Lúc máy chủ xác nhận tải lên xong |
+| `submitted_at` | timestamp(3) | Lúc đề nghị duyệt |
+| `reviewed_by_id` | text | Người duyệt |
+| `reviewed_at` | timestamp(3) | Lúc duyệt |
+| `review_note` | text | Lý do duyệt hoặc từ chối |
+
+Trigger `document_versions_guard`: không `DELETE`, không đổi `storage_key`, tài liệu, HTX, số bản và người soạn; `sha256`/`size_bytes` chỉ ghi một lần. Bản đã `SUBMITTED` hoặc `APPROVED` bắt buộc có `sha256`, `size_bytes`, `etag` (CHECK). Không có cột `self_approved`: không ai tự duyệt. CHECK `document_versions_reviewer_check`: `APPROVED` hoặc `REJECTED` phải có `reviewed_by_id`. Trigger còn buộc `review_state` chỉ đi `DRAFT→SUBMITTED→APPROVED|REJECTED`, và `reviewed_by_id`, `adopted_from_key`, `etag` chỉ ghi một lần.
+
+### `document_publications`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `document_id` | text | Tài liệu; khóa hợp `(document_id, htx_profile_id)` |
+| `htx_profile_id` | text | HTX sở hữu |
+| `version_id` | text | Bản được công bố (rỗng khi `WITHDRAW`); khóa hợp `(version_id, document_id)` |
+| `previous_version_id` | text | Bản hiệu lực trước đó; khóa hợp `(previous_version_id, document_id)` |
+| `action` | core.document_publication_action | `PUBLISH` hoặc `WITHDRAW` |
+| `actor_id` | text | Quản lý thực hiện |
+| `at` | timestamp(3) | Thời điểm |
+| `note` | text | Ghi chú |
+| `idempotency_key` | text | Khóa chống lặp từ tiêu đề `Idempotency-Key`; duy nhất trong tài liệu |
+| `request_hash` | char(64) | Mã băm thân yêu cầu; cùng khóa khác mã băm là 409 |
+
+Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Trigger `document_publications_actor_guard` (trước `INSERT`): người của dòng `PUBLISH` không được là `created_by_id` của phiên bản. Quay lại bản cũ là một dòng `PUBLISH` mới.
+
+### `document_rag_phase_requests`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX |
+| `to_phase` | core.document_rag_phase | Giai đoạn đề nghị chuyển tới (`A`, `B`, `C`) |
+| `status` | core.document_rag_request_status | `PENDING`, `APPROVED`, `SUPERSEDED`; chỉ một `PENDING` mỗi HTX (chỉ mục duy nhất riêng phần) |
+| `requested_by_id` | text | Quản lý đề nghị |
+| `requested_at` | timestamp(3) | Lúc đề nghị |
+| `difference` | jsonb | Chênh lệch lúc đề nghị: id và mức của tài liệu vào hoặc ra phạm vi đọc của mô hình |
+
+### `document_rag_phase_changes`
+**Schema:** `core`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp |
+| `htx_profile_id` | text | HTX |
+| `seq` | serial | Thứ tự; giai đoạn hiện tại của HTX là `to_phase` của dòng `seq` lớn nhất (không có dòng: `A`) |
+| `request_id` | text | Đề nghị đã được duyệt (duy nhất); khóa hợp `(request_id, htx_profile_id)` tới `document_rag_phase_requests(id, htx_profile_id)`, nên không trỏ sang HTX khác |
+| `from_phase` | core.document_rag_phase | Giai đoạn trước |
+| `to_phase` | core.document_rag_phase | Giai đoạn sau; chỉ đi một bước (`A`↔`B`↔`C`, CHECK) |
+| `requested_by_id` | text | Người đề nghị |
+| `requested_at` | timestamp(3) | Lúc đề nghị |
+| `approved_by_id` | text | Người duyệt; khác người đề nghị (CHECK) |
+| `approved_at` | timestamp(3) | Lúc duyệt |
+| `difference` | jsonb | Chênh lệch tại lúc duyệt: tài liệu (id, mức) vào và ra, cộng số nhãn tệp cũ |
+
+Chỉ thêm: trigger chặn `UPDATE`, `DELETE` và `TRUNCATE`. Không đổi giai đoạn nào mà không có một dòng ở đây.
+
+Hoàn tác migration `20261204063500_document_lifecycle` (danh sách câu lệnh theo đúng thứ tự nằm ở đầu tệp migration; trước hết `pg_dump -t` sáu bảng vì hoàn tác xóa dữ liệu). **Migration nhãn `20261203160000_document_labels` không hoàn tác được trước migration này:** `core.documents.classification` dùng kiểu `core.document_classification`, nên `DROP TYPE` của migration nhãn báo lỗi chừng nào các bảng vòng đời còn. Hoàn tác vòng đời trước, rồi mới hoàn tác nhãn; áp lại theo thứ tự ngược (nhãn trước). Hai bộ kiểm Postgres dùng chung một danh sách câu lệnh này.
 
 ### `households`
 **Schema:** `core`
@@ -118,7 +444,7 @@ Nông hộ thành viên HTX.
 |--------|------|-------------|-------------|
 | id | TEXT | PK |  |
 | name | TEXT | NOT NULL | Tên chủ hộ |
-| phone | TEXT | NOT NULL, UNIQUE | Dùng làm mã hộ |
+| phone | TEXT | NOT NULL, UNIQUE cùng `htx_profile_id` | Dùng làm mã hộ; duy nhất trong từng HTX, không còn duy nhất toàn hệ thống (`20261204062000_household_phone_per_htx_unique`) |
 | address | TEXT | nullable |  |
 | keycloak_user_id | TEXT | nullable | Gắn sau khi tạo tài khoản nông dân |
 | bank_bin | TEXT | nullable | BIN ngân hàng nhận tiền; `CHECK` `^[0-9]{6}$` (`20261128150000_member_ledger`, GĐ1 S4) |
@@ -128,7 +454,7 @@ Nông hộ thành viên HTX.
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
 | htx_profile_id | TEXT | nullable, FK → htx_profiles (SET NULL) | Nullable: thêm bởi `20260814102205_add_htx_relations`, dòng cũ cần backfill (`scripts/backfill-htx-profile-id.sql`) |
 
-**Index:** `htx_profile_id`
+**Index:** `htx_profile_id`; khoá duy nhất `(htx_profile_id, phone)` (`households_htx_profile_id_phone_key`); chỉ mục duy nhất từng phần `(phone) WHERE htx_profile_id IS NULL` (`households_phone_unassigned_key`, chỉ có trong SQL, Prisma không biểu diễn được) giữ cho hộ chưa thuộc HTX nào số điện thoại không trùng nhau, vì khoá thường coi các `NULL` là khác nhau. Đường lùi (ghi trong migration) sẽ lỗi khi hai HTX đã dùng chung một số.
 
 ---
 
@@ -343,7 +669,7 @@ Báo cáo sâu bệnh của nông dân kèm ảnh, kết quả AI và xác nhậ
 | treatment_notes | TEXT | nullable | Ghi chú nội bộ của cán bộ, không hiện cho nông dân |
 | treatment_recommendation | TEXT | nullable | Lời khuyên điều trị hiện cho nông dân |
 | confirmed_label_code | TEXT | nullable, FK → disease_labels (SET NULL) | Nhãn cán bộ chọn khi duyệt (`20261128180000_disease_labels`, GĐ4-B); bắt buộc ở tầng ứng dụng khi `status = CONFIRMED`. Báo cáo cũ được gán nhãn khi `confirmed_diagnosis` khớp đúng `disease_labels.name_vi`, không khớp thì để trống |
-| model_version | TEXT | nullable | Phiên bản mô hình AI đã dự đoán (ví dụ `tea-2026.11.0`); rỗng với mô hình chung hoặc báo cáo cũ |
+| model_version | TEXT | nullable | Phiên bản mô hình AI đã dự đoán (ví dụ `tea-2026.11.0`); rỗng chỉ với báo cáo tạo trước khi mô hình chung có sổ (`general-2026.11.0`) |
 | status | ENUM `DiseaseReportStatus` | NOT NULL, DEFAULT 'PENDING' | `PENDING` / `CONFIRMED` / `REJECTED` |
 | created_at | TIMESTAMP(3) | NOT NULL, DEFAULT now() |  |
 | updated_at | TIMESTAMP(3) | NOT NULL |  |
@@ -864,7 +1190,7 @@ Migration Prisma `20261127170000_staff_sync` thêm cột `agent_proposals.extern
 
 - **`platform.staff_roster`**: nhân sự do app nhân sự báo, `UNIQUE (htx_code, staff_ref)`; `staff_ref` là mã nhân viên trong app, `name`, `department`, `active`, `updated_at`. Mỗi lần đẩy danh sách, dòng không có mặt chuyển `active = false` (không xóa). Không lưu số điện thoại hay lương.
 - **`platform.staff_attendance`**: số người có mặt theo ngày, `UNIQUE (htx_code, day)`, `present` ≥ 0, `reported_at`. Quy tắc người của A9 chỉ đọc hàng của hôm nay.
-- **`platform.staff_tasks`** (1.45.0, Đợt 4): việc giao cho người, một dòng cho mỗi đề xuất `staff.task.create` đã duyệt (`proposal_id` duy nhất). `assignee_kind` là `user` (id người dùng web, lưu trần) hoặc `roster` (`staff_ref`); `status` là `open`, `in_progress`, `done`; `closed_reason` có giá trị khi và chỉ khi `done` (`done`, `source_closed`, `handed_to_staff_app`). `source_session_id` là phiên chat nguồn, `external_ref` là id việc trong app nhân viên sau ack. Trigger `staff_tasks_guard` chặn đường đi ngược (`done` không đổi lại, `in_progress` không về `open`) bằng mã `DX409`. Có trigger `dxos_audit_row`. Migration `20261202150000_staff_tasks` tạo bảng và chèn các việc cho đề xuất đang `sent_to_staff_app` chưa hết hạn (chạy lại không thêm dòng). Phiên chat đóng thì việc chưa xong của phiên đó thành `done` với `source_closed`.
+- **`platform.staff_tasks`** (1.45.0, Đợt 4): việc giao cho người, một dòng cho mỗi đề xuất `staff.task.create` đã duyệt (`proposal_id` duy nhất). `assignee_kind` là `user` (id người dùng web, lưu trần) hoặc `roster` (`staff_ref`); `status` là `open`, `in_progress`, `done`; `closed_reason` có giá trị khi và chỉ khi `done` (`done`, `source_closed`, `handed_to_staff_app`). `source_session_id` là phiên chat nguồn, `external_ref` là id việc trong app nhân viên sau ack. Trigger `staff_tasks_guard` chặn đường đi ngược (`done` không đổi lại, `in_progress` không về `open`) bằng mã `DX409`. Có trigger `dxos_audit_row`. Migration `20261202150000_staff_tasks` tạo bảng và chèn các việc cho đề xuất đang `sent_to_staff_app` chưa hết hạn (chạy lại không thêm dòng). Phiên chat đóng thì việc chưa xong của phiên đó thành `done` với `source_closed`. **WP05-02 (migration `20261204061000_step_owners_and_task_acceptance`, cũng ở `08-agent.sql`; thêm cột, hàng cũ giữ NULL / `false`):** `step_code` (`S1`..`S10`), `subject_kind` (`settlement_period`, `member_settlement`, `fresh_leaf_ticket`) và `subject_id` (id trần, cùng có hoặc cùng không; có chủ thể thì phải có `step_code`, CHECK `staff_tasks_subject_check`), `needs_acceptance` (mặc định `false`), `submitted_at`, `outcome_vi` (tối đa 300 ký tự), `goal_key`, `goal_plan_id` (FK `strategy_plans`, chưa dùng), `data_status` (`real`, `synthetic`, `insufficient_evidence` hoặc NULL; không điền lại hàng cũ, không mặc định). Chỉ mục duy nhất một phần `staff_tasks_one_open_per_subject (htx_code, step_code, subject_kind, subject_id) WHERE status <> 'done' AND subject_id IS NOT NULL`. `staff_tasks_guard` thêm nhánh: chuyển sang `done` khi `needs_acceptance` mà chưa có `submitted_at` bị `DX409`, trừ `closed_reason = 'source_closed'`.
 - Ghi kiểm toán dùng tác nhân `system:staff` cho đẩy danh sách, báo có mặt và xác nhận việc; sự kiện `agent.proposal.sent_to_staff_app` khi duyệt, `agent.proposal.executed` khi app nhân sự xác nhận.
 
 ### Kế hoạch mùa vụ (`platform` schema — `platform/postgres/init/08-agent.sql`, M11)
@@ -882,6 +1208,8 @@ Migration Prisma `20261127120000_autopilot` tạo bảng và thêm cột khi sch
 - **`platform.autopilot`**: một dòng cho mỗi HTX (`htx_code` UNIQUE). `enabled`, `enabled_by` (id trưởng HTX đã bật), `enabled_by_name`, `enabled_at`, `unlocked_kinds` text[] (còn lại cho khỏi đổi cột; từ 1.34.0 không mở loại nào), `daily_cap` 1..50 (mặc định 50), `stopped_at`, `stopped_by`, `stop_reason` ∈ `manual|enabler_lost|inactive|brake_failures|brake_cap|brake_blocks|brake_volume`, `last_manager_activity_at`, `updated_at`. Có trigger `dxos_audit_row`. Bật lại dùng lại dòng cũ (xóa các cột dừng).
 - **`platform.agent_proposals`** có thêm: `shadow_auto` boolean (đề xuất có chạy tự động không nếu chế độ bật: chỉ việc `low` đủ điều kiện; ghi lúc tạo ở cả hai chế độ), `run_at` (giờ tick được phép chạy; chỉ đặt khi chế độ bật), `run_claimed_at` (tick đã nhận; câu lệnh nhận là `UPDATE … WHERE run_at <= now() AND run_claimed_at IS NULL … FOR UPDATE SKIP LOCKED … RETURNING`, nên hai tick không bao giờ nhận cùng một dòng), `blocked_by`, `blocked_at` (nút Chặn). Chỉ mục từng phần `agent_proposals_due (run_at) WHERE run_at IS NOT NULL AND run_claimed_at IS NULL AND status = 'proposed'`.
 - **`platform.agent_proposals`** có thêm (Giai đoạn 3, từ 1.34.0, `08-agent.sql`, `ADD COLUMN IF NOT EXISTS`, đều NULL được nên đề xuất cũ giữ nguyên): `policy` jsonb (`{verdicts: [{rule, outcome, reason_vi}], evaluated_at, digest}`: verdict lúc tạo; `digest` là SHA-256 của JSON chuẩn hoá của `verdicts`, không gồm `evaluated_at`; NULL được đọc là không có verdict), `reply_channel` (`telegram|zalo`), `source_ref` (thông điệp nguồn của bản nháp; chỉ mục duy nhất từng phần `agent_proposals_source_ref` trên `(htx_code, source_ref) WHERE source_ref IS NOT NULL`), `requested_by_name`, `requested_by_role` (`farmer|officer|manager|accountant`). Trigger `dxos_audit_row` có sẵn bao các cột này. Cột `result` của đề xuất `stale` mang `{reason_vi}` khi kiểm của plugin trả `ok: false`. Sự kiện kiểm toán `agent.proposal.approved` và `agent.proposal.executed` mang thêm `policy: {rules, digest}` của lần đánh giá lúc quyết.
+- **Ngân sách và chi phí lượt chạy (Wave 5, Lane 3, S5, migration `20261204073100_agent_run_budget_and_cost`, cùng câu lệnh ở cuối `08-agent.sql`, có điều kiện):** `platform.agent_runs` có thêm `reserved_usd` numeric(12,4) (CHECK >= 0; chỉ lượt dùng provider bên ngoài giữ chỗ), `cost_status` ∈ `measured|internal|unknown` và `error_category` (cùng bảy mã với `agent_proposals.error_category`), chỉ mục từng phần `agent_runs_running (htx_code, started_at) WHERE status = 'running'`. Hàng cũ giữ NULL ở cả ba cột, không backfill. Hoàn tác: bước ở đầu file migration; mã ghi các cột phải được hoàn tác trước.
+- **Vết tác tử (Wave 5, Lane 3, S2, migration `20261204073000_agent_registry_correlation_and_outcomes`, cùng câu lệnh ở cuối `08-agent.sql`, có điều kiện, `ADD COLUMN IF NOT EXISTS`, hàng cũ giữ NULL):** `platform.agent_runs` có thêm `correlation_id` uuid (mặc định `gen_random_uuid()` đặt sau khi thêm cột, không viết lại bảng), `profile_version` text (≤ 80, web đặt từ sổ đăng ký agent) và `source_event_id` text (≤ 64, id sự kiện outbox đã khởi động lượt chạy), chỉ mục `agent_runs_correlation`. `platform.agent_proposals` có thêm `correlation_id` uuid (sao từ lượt chạy của cùng HTX, không thì tự sinh), `profile_version`, và ba cột trạng thái: `execution_status` và `error_category` được ghi từ S3 (mỗi kết thúc của một đề xuất, kể cả `bookkeeping_pending` khi hành động đã chạy mà chưa ghi được "đã thực hiện"), `outcome_status` chưa có mã nào ghi (mỗi cột có CHECK theo bộ giá trị của đặc tả WP21-01), chỉ mục `agent_proposals_correlation`. Hoàn tác: các bước ở đầu file migration (bỏ chỉ mục, bỏ cột, xoá dòng `_prisma_migrations`); mã ghi các cột này phải được hoàn tác trước.
 - `decision_channel` nhận thêm `autopilot`. Dừng chế độ xóa `run_at` và `run_claimed_at` của mọi đề xuất còn `proposed`.
 - Sự kiện kiểm toán: `autopilot.enabled` (kèm ảnh chụp màn hình bật), `autopilot.stopped` (`reason`, `returned`), `autopilot.blocked`. Quyết định tự chạy ghi tác nhân `autopilot:<agent>` và `enabled_by` trong chi tiết của `agent.proposal.approved`, `executed`, `failed`, `stale`.
 
@@ -906,7 +1234,12 @@ Chỉ `telegram_links` và `system_alerts` gắn trigger `dxos_audit_row` (ai li
 - **`platform.care_requests`** (v2.5 Đợt 2, `08-agent.sql`, không gắn audit trigger): hàng đợi câu của khách chờ agent A13, cùng khuôn `assistant_requests`. `id` uuid, `htx_code`, `session_id` (ON DELETE CASCADE tới `platform.chat_sessions`), `text` (≤ 1000 ký tự, xoá về rỗng khi xong, thất bại hoặc hết hạn), `grounding` JSONB (dữ kiện công khai của HTX do web dựng lúc xếp hàng), `status` ∈ `pending|claimed|done|failed|expired`, `created_at`, `claimed_at`, `finished_at`, `attempts` (số lần đã được nhận, tối đa 3; khi mô hình bận, `requeue` trả `pending` và trả lại lần nhận đó nên không tính). Nhận việc bằng `FOR UPDATE SKIP LOCKED`; yêu cầu `pending`/`claimed` quá 60 giây thì `expired`. Chỉ mục `(htx_code, status, created_at)`. Việc xoá hằng ngày xoá luôn các yêu cầu đã xong, thất bại hoặc hết hạn quá 7 ngày (chúng còn giữ `grounding`). Không lưu tên hay số điện thoại của khách.
 - **`platform.chat_sessions`** (v2.5 Wave 1, `08-agent.sql`, không gắn audit trigger): phiên hội thoại đa lượt theo `(htx_code, channel, external_user_id, workflow_kind)` với `channel` ∈ `telegram|zalo|web`, `workflow_kind` ∈ `intake|sales|cs|general`, `status` ∈ `open|handed_off|closed`. Giữ `active_flow`, `active_step`, `collected_slots` JSONB (xoá khi luồng kết thúc), `summary` (tóm tắt cuốn chiếu, tối đa 1200 ký tự), `summarized_turn`, `turn_count`, `last_message_at` (không có tin 24 giờ thì phiên được đóng khi tin kế tiếp đến), `summary_claimed_at` (thuê phiên 10 phút cho bộ tóm tắt, `FOR UPDATE SKIP LOCKED`; `saveSummary` chỉ ghi khi `summarized_turn` mới lớn hơn giá trị đang lưu và không vượt `turn_count`). Partial unique index `chat_sessions_one_open` bảo đảm tối đa một phiên `open` cho mỗi bộ `(htx_code, channel, external_user_id, workflow_kind)`; partial index `chat_sessions_unsummarized` tìm nhanh phiên có `(turn_count - summarized_turn) >= 8`. **Tư vấn khách (v2.5 Đợt 2, chỉ phiên `workflow_kind` `sales`/`cs`):** `assigned_to` (id cán bộ tiếp nhận, `NULL` khi AI đang trả lời hoặc phiên được giao người tự động), `handed_off_at`, `summary_parts` JSONB (bản tóm tắt 4 mục; `summary` giữ cho A7), `last_customer_at` (tin khách gần nhất; ghi cùng giao dịch với tin) `idle_notified_at` (đặt khi `chat.session.idle` được phát, xoá khi khách nhắn lại, nên mỗi đợt chờ chỉ báo một lần) và `entered_at` (lúc khách vào phiên bằng liên kết `shop_<HTX>`/`mua <HTX>` hoặc nhắn gần nhất; phiên có `entered_at` mới nhất của khách là nơi tin kế tiếp đi vào). Chỉ mục duy nhất từng phần `chat_sessions_one_live_care` (chỉ `sales`/`cs`, trạng thái `open` hoặc `handed_off`) bảo đảm khách có tối đa một phiên sống cho mỗi bộ `(htx_code, channel, external_user_id, workflow_kind)`; trước khi tạo chỉ mục, script đóng các bản cũ trùng và giữ phiên mới nhất. `getOrCreateOpen` nối lại phiên sống đang có (và `ON CONFLICT` của chỉ mục này nối lại khi hai tin đến cùng lúc) thay vì mở phiên `open` thứ hai cạnh phiên người đang giữ; phiên `handed_off` không có tin 7 ngày được đóng bởi lần quét idle. Chuyển trạng thái có điều kiện ngay trong SQL: tiếp nhận từ `open` (hoặc `handed_off` chưa có người), trả lại từ `handed_off` về `open` (từ chối khi khách đã có phiên `open` khác), đóng từ `open`/`handed_off`. Chỉ mục từng phần `chat_sessions_care_list (htx_code, status, last_message_at DESC)` cho màn hình hội thoại và `chat_sessions_idle_scan (htx_code, last_customer_at)` cho lần quét idle.
 - **`platform.chat_sessions.care_opt_out`** (v2.5 Đợt 2, `08-agent.sql`): `boolean NOT NULL DEFAULT false`; khách đã yêu cầu dừng, `care.feedback_request` không gửi cho họ nữa (khớp theo `channel` và `external_user_id` trong HTX).
-- **`platform.workflow_core_runs`** (v2.5 Đợt 2, `08-agent.sql`, không gắn audit trigger): dấu cho thao tác lõi mà workflow n8n gọi. `op`, `htx_code`, `subject` (id phiên, `digest` hoặc `demand`), `day` (ngày Việt Nam; thao tác hằng tuần lấy thứ Hai), `created_at`; khoá chính `(op, htx_code, subject, day)` nên mỗi lượt chạy chỉ ghi được một lần. Thao tác theo sự kiện dùng `subject = 'event:<id>'` và `day = 2000-01-01` (khoá là `(op, id sự kiện)`). Dòng `op = 'care.feedback_asked'` đánh dấu phiên đã được hỏi ý kiến. Chỉ mục `(op, htx_code, subject)`. Không có nội dung tin nhắn, tên hay số điện thoại.
+- **`platform.workflow_core_runs`** (v2.5 Đợt 2, `08-agent.sql`, không gắn audit trigger): dấu cho thao tác lõi mà workflow n8n gọi. `op`, `htx_code`, `subject` (id phiên, `digest` hoặc `demand`), `day` (ngày Việt Nam; thao tác hằng tuần lấy thứ Hai), `created_at`; khoá chính `(op, htx_code, subject, day)` nên mỗi lượt chạy chỉ ghi được một lần. Thao tác theo sự kiện dùng `subject = 'event:<id>'` và `day = 2000-01-01` (khoá là `(op, id sự kiện)`). Dòng `op = 'care.feedback_asked'` đánh dấu phiên đã được hỏi ý kiến (không có hợp đồng thuê và số lần thử). Chỉ mục `(op, htx_code, subject)`. Không có nội dung tin nhắn, tên hay số điện thoại. **Sổ lượt chạy** (WP12-02, migration `20261204071000_workflow_outbox_dlq_and_care_ticket_link`, cùng câu lệnh trong `08-agent.sql`): `id` (uuid, dòng cũ NULL), `status` (`running`, `done`, `skipped`, `limited`, `failed`, `dead_letter`, `dismissed`; mặc định `done`, nên dòng cũ và dấu hiệu đọc là xong), `attempts` (từ 1; đếm mọi lần nhận lượt, cũng là rào chắn), `failures` (từ 0; chỉ lần lỗi mới cộng, đủ 12 thì `dead_letter`, bước lùi thử lại tính từ đây), `lease_until`, `next_attempt_at`, `effects_done` (số bước thông báo đã gửi), `event_id` (id sự kiện outbox, NULL với lịch), `app_id`, `app_version`, `outcome_reason`, `error_code` (`error.code` hoặc `error.name`, tối đa 120 ký tự, không bao giờ là nội dung lỗi), `finished_at`, `updated_at`. Lần nhận lại xoá `error_code` và `outcome_reason`. Mọi lần ghi của một lượt đều kèm `attempts` đang giữ và `status = 'running'` (rào chắn). Chỉ mục: `id` duy nhất khi không NULL, `(htx_code, next_attempt_at)` cho `failed` và `limited`, `(htx_code, lease_until)` cho `running`, `(htx_code, created_at DESC)`, `(event_id)`.
+- **`platform.care_tickets`** (WP09-02, Đợt 5, `08-agent.sql` và migration `20261204071500_care_ticket_lifecycle`, có audit trigger `dxos_audit_row` ghi mọi chuyển trạng thái): phiếu chăm sóc, một dòng cho mỗi lần giao cuộc trò chuyện cho cán bộ. Chỉ được ghi khi `DXOS_CARE_TICKETS` bật (mặc định tắt). `session_id` trỏ `platform.chat_sessions` (ON DELETE RESTRICT); `source_channel` ∈ `telegram|zalo|web`; `source_id` là `handoff:<mã phiên>:<giờ giao>` nên một lần giao cho đúng một phiếu và khoá `(htx_code, source_channel, source_id)` duy nhất; chỉ mục duy nhất một phiếu `open` cho mỗi phiên (`care_tickets_one_live_per_session`). `status` ∈ `open|closed`; `owner_user_id` (người phụ trách, id người dùng web); `first_response_at` (lần trả lời đầu của cán bộ); `close_kind` ∈ `resolved|released|source_closed` đi cùng `closed_at` (CHECK `care_tickets_closed_check`: đóng thì có cả hai, mở thì không có); `resolved` bắt buộc có `closed_by` và `resolution_proof_vi` 10 đến 500 ký tự (CHECK `care_tickets_proof_check`); `previous_ticket_id` là phiếu `resolved` gần nhất của cùng khách trong 7 ngày. Các cột tạm dừng (`paused_at`, `paused_business_minutes`), mở lại (`reopen_count`, `reopen_reason_code` ∈ `not_resolved|customer_returned|closed_by_mistake|other`, một mã chứ không phải chữ gõ tay) và điểm khách chấm (`feedback_asked_at`, `csat_score` 1 đến 5, `csat_recorded_at`, `data_status`) được đặt bởi các route tạm dừng, tiếp tục, mở lại và đường chấm điểm (BE-7); `feedback_asked_at` được đặt cùng lúc với tin hỏi điểm vào `telegram_outbox`. Trigger `care_tickets_guard` (DX409): `id` và `created_at` không bao giờ đổi; điểm đã đặt và `csat_recorded_at` không đổi; phiếu đã đóng giữ nguyên toàn bộ lịch sử: chỉ `feedback_asked_at`, điểm (một lần), `csat_recorded_at` và `updated_at` còn đổi được, và chữ bằng chứng chỉ đổi sang hằng xoá dữ liệu; mọi đổi khác (`owner_user_id`, `opened_at`, `first_response_at`, `source_channel`, `source_id`, `previous_ticket_id`, `reopen_count`, `reopen_reason_code`, `paused_at`, `paused_business_minutes`, `data_status` và các cột đóng) là DX409, trừ khi phiếu đang được mở lại; mở lại chỉ từ `resolved`, đúng một lần đếm và có mã lý do, và chỉ được đổi đúng những cột của một lần mở lại: `status`, `reopen_count` (+1), `reopen_reason_code`, `opened_at`, `first_response_at`, `paused_at`, `paused_business_minutes` (về rỗng hoặc 0), `closed_at`, `closed_by`, `close_kind`, `resolution_proof_vi` (về NULL) và `updated_at`; cùng câu lệnh đó đổi `owner_user_id`, `source_channel`, `source_id`, `previous_ticket_id`, `data_status`, `feedback_asked_at`, `csat_score` hay `csat_recorded_at` là DX409 (phiếu mở lại giữ người phụ trách); `htx_code` và `session_id` không đổi. Khi mở lại, trigger audit giữ nguyên giá trị cũ của mọi cột, **trừ `resolution_proof_vi`** (luôn là `<redacted>`). Văn bản `resolution_proof_vi` là chữ cán bộ gõ, có thể nêu tên người: nằm trong dòng này, không vào sự kiện outbox hay nhật ký; dòng audit của phiếu (`audit.events`, chuỗi băm, chỉ thêm) ghi `<redacted>` thay cho chữ đó (`audit.redact_row`, lát cắt che chữ cán bộ dùng chung). Khi xoá dữ liệu một khách (`eraseForUser`, **bất kể công tắc `DXOS_CARE_TICKETS`**: đây là đường bảo vệ dữ liệu cá nhân, và câu lệnh hỏi `to_regclass('platform.care_tickets')` trước nên một cơ sở dữ liệu đã bỏ bảng vẫn xoá được tin nhắn), `resolution_proof_vi` của mọi phiếu thuộc phiên của khách đó, mở hay đã đóng, được thay bằng hằng `[Đã xoá theo yêu cầu của khách]` trong cùng giao dịch; trigger chỉ cho đổi đúng sang hằng đó trên phiếu đã đóng, mọi đổi khác vẫn DX409.
+- **`platform.user_quick_notes`** (WP06-02, Đợt 6, `08-agent.sql` và migration `20261204081000_user_quick_notes`, có audit trigger `dxos_audit_row`): ghi chú nhanh cá nhân, riêng cho từng `(htx_code, owner_user_id, owner_role)` (cả ba lấy từ phiên đăng nhập). Chỉ được ghi khi `DXOS_QUICK_NOTES` bật (mặc định tắt). Cột: `id uuid` khoá chính, `htx_code text`, `owner_user_id text`, `owner_role text` ∈ `manager|officer|accountant`, `content text` (sau khi cắt khoảng trắng dài 1 đến 1000 ký tự), `tags text[]` (mặc định rỗng, tối đa 5 nhãn, mỗi nhãn 1 đến 32 ký tự, kiểm bằng hàm `platform.quick_note_tags_valid`), `triage_state text` mặc định `inbox` ∈ `inbox|triaged|waiting|converted|archived`, `linked_task_id uuid NULL` (không khoá ngoại; do `POST /api/workspace/notes/[id]/to-task` đặt cùng lúc với `triage_state = 'converted'`, trong cùng một giao dịch với việc ghi dòng `staff_tasks`), `data_status text` ∈ `real|synthetic|insufficient_evidence`, `created_at`, `updated_at`. Chỉ mục `user_quick_notes_owner (htx_code, owner_user_id, owner_role, updated_at DESC)` cho câu liệt kê. Không có đường xoá cứng: API `DELETE` đặt `triage_state = 'archived'`. `content` và `tags` được che thành `"<redacted>"` trong `audit.events` (`audit.redact_row`).
+- **`platform.dx_journey_records`** (WP10-02, Đợt 6, `08-agent.sql` và migration `20261204084000_dx_journey_records`, có audit trigger `dxos_audit_row`): lịch sử hành trình chuyển đổi số của HTX, **chỉ thêm** (trigger `dx_journey_records_append_only` từ chối UPDATE và DELETE). Chỉ được ghi khi `DXOS_DX_JOURNEY` bật (mặc định tắt). Cột chung: `id uuid` khoá chính, `htx_code text`, `cycle_no int >= 1`, `seq int >= 1`, `stage text` ∈ `assessment|pain|quick_win|review`, `recorded_at timestamptz`, `recorded_by text` (id người dùng), `data_status text` ∈ `real|synthetic|insufficient_evidence`; khoá duy nhất `dx_journey_records_position (htx_code, cycle_no, seq)`. Cột theo bước, **bằng NULL ở bước khác** (CHECK `dx_journey_records_assessment_cols`, `_pain_cols`, `_quick_win_cols`, `_review_cols`): `assessment`: `assessment_snapshot_id` (text, id bản chụp HPDI-Mini), `formula_version`, `mini_version`; `pain`: `pain_vi` (1 đến 300 ký tự), `metric_name_vi` (1 đến 120), `metric_unit` (1 đến 20), `metric_window_days` (1 đến 366), `metric_source_vi` (1 đến 120), `baseline_value numeric` (NULL khi và chỉ khi `data_status = 'insufficient_evidence'`, CHECK `dx_journey_records_baseline`), `stop_criteria_vi` (1 đến 300), `sponsor_user_id`; `quick_win`: `owner_user_id`, `backup_user_id` (NULL được, khác người phụ trách), `goal_key`, `next_action_task_id uuid`; `review`: `after_value numeric` (cùng luật NULL với mốc đầu), `decision` ∈ `hold|integrate|stop`, `decision_note_vi` (1 đến 300), `decided_by`. Không có khoá ngoại (bản chụp ở schema `core`, việc ở `platform.staff_tasks`): dịch vụ kiểm từng cái theo HTX. Năm cột `_vi` được che thành `"<redacted>"` trong `audit.events` (`audit.redact_row`).
+- **`platform.staff_tasks.priority` và `source_id`** (WP06-02, Đợt 6, `08-agent.sql` và migration `20261204081200_staff_task_note_source`): hai cột `NULL` thêm vào, dòng cũ giữ `NULL` và mọi luồng cũ chạy như trước (`staff_tasks_guard` không đọc cột nào trong hai cột này). `priority text NULL` ∈ `must|should|could|wont`. `source_id text NULL` dài 1 đến 80 ký tự: nguồn của việc; việc tạo từ ghi chú nhanh có `source_kind = 'workspace.note'` và `source_id = 'note:<id ghi chú>'`. Chỉ mục duy nhất từng phần `staff_tasks_one_per_source (htx_code, source_kind, source_id) WHERE source_id IS NOT NULL`: mỗi ghi chú có tối đa một việc trong một HTX (mọi trạng thái, kể cả `done`), HTX khác dùng cùng `source_id` không vướng. Việc tạo từ ghi chú vẫn có `proposal_id` (đề xuất `staff.task.self`, `origin = 'user'`), `assignee` là chủ ghi chú, `needs_acceptance = false`, `goal_key` và `subject_*` trống, `data_status` lấy từ ghi chú, `note_vi` giữ câu "xong khi". Hoàn tác: xem phần Rollback của migration.
+- **`platform.staff_tasks.care_ticket_id`** (WP09-02, Đợt 5): `uuid NULL` trỏ `platform.care_tickets(id)`; chỉ được đặt khi `DXOS_CARE_TICKETS` bật, từ phiếu `open` của `source_session_id` lúc tạo việc, hoặc đúng phiếu `open` mà `source.ticket_id` của đề xuất nêu (cùng cooperative; phiếu đã đóng hay của HTX khác là `source_closed`). Chỉ mục duy nhất một phần `staff_tasks_one_open_per_care_ticket` (việc chưa `done`): hai đề xuất được duyệt cho cùng một phiếu chỉ cho một việc đang mở (việc thứ hai là `duplicate_subject`). Việc cũ và việc tạo khi công tắc tắt giữ NULL.
 - **`platform.chat_sessions`** (v2.5 Wave 1, `08-agent.sql`, không gắn audit trigger): phiên hội thoại đa lượt theo `(htx_code, channel, external_user_id, workflow_kind)` với `channel` ∈ `telegram|zalo|web`, `workflow_kind` ∈ `intake|sales|cs|general`, `status` ∈ `open|handed_off|closed`. Giữ `active_flow`, `active_step`, `collected_slots` JSONB (xoá khi luồng kết thúc), `summary` (tóm tắt cuốn chiếu, tối đa 1200 ký tự), `summarized_turn`, `turn_count`, `last_message_at` (không có tin 24 giờ thì phiên được đóng khi tin kế tiếp đến), `summary_claimed_at` (thuê phiên 10 phút cho bộ tóm tắt, `FOR UPDATE SKIP LOCKED`; `saveSummary` chỉ ghi khi `summarized_turn` mới lớn hơn giá trị đang lưu và không vượt `turn_count`). Partial unique index `chat_sessions_one_open` bảo đảm tối đa một phiên `open` cho mỗi bộ `(htx_code, channel, external_user_id, workflow_kind)`; partial index `chat_sessions_unsummarized` tìm nhanh phiên có `(turn_count - summarized_turn) >= 8`. **Tư vấn khách (v2.5 Đợt 2, chỉ phiên `workflow_kind` `sales`/`cs`):** `assigned_to` (id cán bộ tiếp nhận, `NULL` khi AI đang trả lời hoặc phiên được giao người tự động), `handed_off_at`, `summary_parts` JSONB (bản tóm tắt 4 mục; `summary` giữ cho A7), `last_customer_at` (tin khách gần nhất; ghi cùng giao dịch với tin) và `idle_notified_at` (đặt khi `chat.session.idle` được phát, xoá khi khách nhắn lại, nên mỗi đợt chờ chỉ báo một lần). Chuyển trạng thái có điều kiện ngay trong SQL: tiếp nhận từ `open` (hoặc `handed_off` chưa có người), trả lại từ `handed_off` về `open` (từ chối khi khách đã có phiên `open` khác), đóng từ `open`/`handed_off`. Chỉ mục từng phần `chat_sessions_care_list (htx_code, status, last_message_at DESC)` cho màn hình hội thoại và `chat_sessions_idle_scan (htx_code, last_customer_at)` cho lần quét idle.
 - **`platform.chat_messages`** (v2.5 Wave 1, `08-agent.sql`, không gắn audit trigger): từng lượt nhắn của phiên (`id` bigserial, `session_id` ON DELETE CASCADE, `htx_code`, `turn_index` >= 1 duy nhất trong `session_id`, `role` ∈ `user|assistant|staff`, `content`, `intent` JSONB tuỳ chọn, `created_at`). Chỉ mục `(session_id, turn_index DESC)` và `(htx_code, created_at)` cho việc xoá theo tuổi. **Lưu giữ:** `content` thô giữ 90 ngày (agent gọi việc xoá hằng ngày), và bị xoá ngay khi người dùng gỡ liên kết Telegram/Zalo; phiên và `summary` được giữ.
 - **`platform.agent_runs.trigger`** (M5): thêm giá trị `message` cho lượt A7 chạy theo câu chat; ràng buộc `agent_runs_trigger_check` được tạo lại trong `08-agent.sql` và trong migration `20261126120000_telegram_assistant`.
@@ -955,6 +1288,7 @@ Tạo bởi `platform/postgres/init/15-core-outbox.sql` (idempotent, không qua 
 - Hàm `core.emit_event(p_topic, p_htx_code, p_subject, p_payload) RETURNS bigint`: kiểm chủ đề khớp `^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*){1,3}$` (2 đến 4 đoạn) và `p_payload::text` không quá 4096 byte (không thì `RAISE EXCEPTION`, mã `22023`), chèn một dòng, gọi `pg_notify('core_outbox', id)` và trả `id`. `pg_notify` chỉ tới nơi khi giao dịch commit, nên sự kiện của giao dịch bị hoàn tác không có dòng và không đánh thức ai. Web gọi nó qua `emitEvent(tx, ...)` (`apps/web/src/infrastructure/db/outbox/emit-event.ts`) với client giao dịch của chính thay đổi nghiệp vụ.
 - Tải trọng chỉ gồm mã định danh và trường phân loại, không dữ liệu cá nhân. Danh sách chủ đề và khoá `payload` ở [miniapps.md](./miniapps.md) mục "Sự kiện của plugin".
 - Phép kiểm drift của `database-layout-postgres.integration.test.ts` nêu tên bốn bảng này là chênh lệch có chủ ý với `schema.prisma`: `prisma migrate diff` muốn xoá chúng vì chúng nằm trong schema `core` mà Prisma theo dõi. Vì vậy `prisma migrate dev` (chỉ dùng khi phát triển, không phải `migrate deploy`) sẽ đề nghị `DROP TABLE` cho chúng; đừng nhận phần đó vào migration.
+- Chỉ mục duy nhất riêng phần `document_rag_phase_requests_one_pending_key` (`WHERE status = 'PENDING'`): Prisma không nhìn thấy chỉ mục riêng phần (truy vấn chỉ mục của nó loại chúng ra), nên `prisma migrate diff` không in gì cho nó; mục cho phép trong phép kiểm drift là một chốt phòng khi Prisma đời sau thấy được. Không nhận kết quả của `prisma migrate dev` cho chỉ mục này.
 
 ## Indexing Strategy
 

@@ -42,17 +42,20 @@ interface Props {
   /** Null when the figures failed to load. */
   hpdi: HpdiMaturityView | null
   interactive?: boolean
+  /** Set while the HPDI-Mini switch is on: the tea card is named as the tea figures, so it is not read as HPDI-Mini. */
+  legacyNamed?: boolean
 }
 
 /** Below the six blocks: a self-assessment of the four H-P-D-I spaces, with what each figure is computed from. */
-export function HpdiMaturityCard({ hpdi, interactive = false }: Props) {
+export function HpdiMaturityCard({ hpdi, interactive = false, legacyNamed = false }: Props) {
   const [axis, setAxis] = useState<HpdiShare['space'] | null>(null)
   return (
     <div className={styles.wide}>
-      <BoardBlock title="Mức trưởng thành H-P-D-I" failedText={hpdi ? undefined : 'Chưa tải được chỉ số trưởng thành.'}>
+      <BoardBlock title={legacyNamed ? 'Chỉ số vận hành chè (H-P-D-I)' : 'Mức trưởng thành H-P-D-I'} failedText={hpdi ? undefined : 'Chưa tải được chỉ số trưởng thành.'}>
         {hpdi && (
           <>
             <p className={styles.muted}>Chỉ số tự đánh giá, tính từ dữ liệu của HTX</p>
+            {legacyNamed && <p className={styles.muted}>Tính từ nghiệp vụ chè, không phải HPDI-Mini</p>}
             {!hpdi.ready ? (
               <p role="status" className={styles.line}>{hpdi.nextStepVi}</p>
             ) : (

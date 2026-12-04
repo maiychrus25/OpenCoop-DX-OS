@@ -58,8 +58,11 @@ export default async function UnauthorizedPage({ searchParams }: UnauthorizedPag
             <div className={styles.stateIcon} aria-hidden="true">
               <Lock size={28} />
             </div>
-            <h1 className={styles.title}>Tài khoản bị khóa</h1>
-            <p className={styles.description}>Tài khoản của bạn đã bị khóa do nhập sai PIN quá nhiều lần.</p>
+            <h1 className={styles.stateTitleLocked}>Tài khoản tạm thời bị khóa</h1>
+            <p className={styles.description}>
+              Tài khoản của bạn tạm thời bị khóa từ 1–15 phút do nhập sai PIN/mật khẩu quá nhiều lần.
+              Vui lòng chờ hết thời gian khóa rồi thử lại.
+            </p>
             <p className={styles.description} data-testid="locked-forgot-pin-note">Quên mã PIN? Hãy liên hệ cán bộ HTX để được đặt lại.</p>
             <Link href="/login" className={kit.secondary}>
               Quay về đăng nhập

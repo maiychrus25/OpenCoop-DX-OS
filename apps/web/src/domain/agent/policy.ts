@@ -15,6 +15,8 @@ export interface StoredPolicy {
   verdicts: PolicyVerdict[]
   evaluated_at: string
   digest: string
+  /** The rule set that judged it (`POLICY_VERSION`); a row from before Wave 5 has none, and autopilot never runs it. */
+  policy_version?: string
 }
 
 export interface PolicyReason {

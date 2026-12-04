@@ -53,11 +53,17 @@ m7_post() {  # <agent> <kind> <payload json> <evidence json>
     '{agent: $agent, kind: $kind, payload: $payload, reason_vi: "Kiểm thử chiến dịch M7", evidence: $evidence}')"
   $COMPOSE exec -T web node -e '
 const [token, body] = process.argv.slice(1);
-fetch("http://apisix:9081/api/internal/agent/proposals", {
-  method: "POST",
-  headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-  body,
-}).then(async (res) => {
+const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+// A proposal needs a run of the same agent (RUN_AGENT_MISMATCH otherwise): start one for the agent named in the body.
+fetch("http://apisix:9081/api/internal/agent/runs", { method: "POST", headers, body: JSON.stringify({ agent: JSON.parse(body).agent, trigger: "manual", provider: "replay" }) })
+  .then(async (run) => {
+    if (run.status !== 201) { console.error("run start answered", run.status); process.exit(1); }
+    const runId = (await run.json()).data.id;
+    const res = await fetch("http://apisix:9081/api/internal/agent/proposals", { method: "POST", headers, body: JSON.stringify({ ...JSON.parse(body), run_id: runId }) });
+    // Finish the run so it does not stay running; the proposal answer is what the caller reads.
+    await fetch("http://apisix:9081/api/internal/agent/runs/" + runId, { method: "PATCH", headers, body: JSON.stringify({ status: "ok" }) });
+    return res;
+  }).then(async (res) => {
   const json = await res.json().catch(() => ({}));
   if (res.status !== 201 || !json?.data?.id) { console.error(res.status, JSON.stringify(json)); process.exit(1); }
   console.log(json.data.id);
@@ -96,7 +102,7 @@ psql_app "update platform.agent_proposals set policy = '{\"verdicts\":[{\"rule\"
 
 # The agent starts with the stub as its provider; its first cycle files today's campaign (A9 at 06:00 and on start).
 llm_stub up
-ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
+DXOS_EXTERNAL_LLM=true ANTHROPIC_API_KEY="$LLM_KEY" ANTHROPIC_API_BASE="http://llm-test-stub:8082" $COMPOSE up -d --no-deps --force-recreate dxos-agent >/dev/null
 
 wait_psql "select count(*) from platform.campaign_items i join platform.campaigns c on c.id = i.campaign_id where c.htx_code='TC' and c.day = $M7_DAY_SQL and i.proposal_id in ('$M7_NOTICE','$M7_HARVEST','$M7_NOTICE2')" "3" 90 \
   || fail "no TC campaign for today with both proposals within 180 s"

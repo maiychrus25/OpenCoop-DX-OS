@@ -27,7 +27,7 @@ const shop: AgentAppRecord = {
   agent: {
     actions: [
       { name: 'promotion.create', title_vi: 'Khuyến mãi', risk: 'medium', approver_roles: ['manager'], money: true, path: '/p', payload: { type: 'object', properties: {} } },
-      { name: 'note.add', title_vi: 'Ghi chú', risk: 'low', approver_roles: ['manager'], path: '/n', payload: { type: 'object', properties: {} } },
+      { name: 'note.add', title_vi: 'Ghi chú', risk: 'low', approver_roles: ['manager'], money: false, path: '/n', payload: { type: 'object', properties: {} } },
     ],
   },
 }

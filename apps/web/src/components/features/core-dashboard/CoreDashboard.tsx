@@ -11,6 +11,10 @@ import { EmptyState } from '@/components/ui'
 import { NoticesAndWeather } from '@/components/features/dashboard/NoticesAndWeather'
 import { VitalityStrategyPanel } from '@/components/features/vitality/VitalityStrategyPanel'
 import type { AppCard } from '@/lib/apps/app-dashboards'
+import type { HpdiMiniStateView } from '@/application/hpdi/hpdi-mini-views'
+import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { AppCards } from './AppCards'
 import styles from './core-dashboard.module.css'
 
@@ -136,19 +140,23 @@ function greeting(now: Date): string {
   return hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'
 }
 
-/** The dashboard of an organization/cooperative without a legacy tea pack: greeting, role workflow guide, AI vitality & strategy, and app cards. */
+/** The dashboard of an organization/cooperative without an industry pack: greeting, action hub, role workflow guide, HPDI-Mini & Vitality, and app cards. */
 export function CoreDashboard({
   role,
   userName,
   htxName,
   cards,
   vitalityData = null,
+  hpdiMini,
+  actionHubOn = false,
 }: {
   role: Role
   userName: string
   htxName: string
   cards: AppCard[]
   vitalityData?: VitalityOverview | VitalityUnavailable | null
+  hpdiMini?: HpdiMiniStateView | null
+  actionHubOn?: boolean
 }) {
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
@@ -161,6 +169,8 @@ export function CoreDashboard({
         <h1>{`${greeting(now)}, ${userName}`}</h1>
         <p className={styles.date}>{date}</p>
       </header>
+
+      {actionHubOn && <ActionHubPanel kpiRow={false} />}
 
       <section className={styles.playbook} aria-label="Nhịp vận hành hôm nay">
         <div className={styles.playbookHead}>
@@ -182,7 +192,13 @@ export function CoreDashboard({
         </div>
       </section>
 
-      {role === 'manager' && vitalityData && <VitalityStrategyPanel initialData={vitalityData} />}
+      {hpdiMini !== undefined && (actionHubOn
+        ? <HpdiVitalityFrame state={hpdiMini} vitality={role === 'manager' ? vitalityData : undefined} />
+        : <HpdiMiniCard state={hpdiMini} />)}
+
+      {role === 'manager' && vitalityData && !(actionHubOn && hpdiMini !== undefined) && (
+        <VitalityStrategyPanel initialData={vitalityData} />
+      )}
 
       {role !== 'manager' && vitalityData && isVitalityUnavailable(vitalityData) && (
         <section className={styles.pulseBar} aria-label="Sức sống tổ chức">
@@ -206,7 +222,6 @@ export function CoreDashboard({
           </div>
         </section>
       )}
-
       <AppCards cards={cards} />
       {cards.length === 0 && (
         <section className={styles.empty} aria-label="Ứng dụng">

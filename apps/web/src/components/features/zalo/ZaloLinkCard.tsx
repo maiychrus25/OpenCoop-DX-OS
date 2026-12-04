@@ -29,6 +29,7 @@ export function ZaloLinkCard() {
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const load = useCallback(() => {
     setLoadFailed(false)
@@ -52,11 +53,15 @@ export function ZaloLinkCard() {
   }
 
   const connect = () => run(async () => {
+    setNotice(null)
     setCopied(false)
     setCode((await call<{ code: string }>('/api/zalo/link', { method: 'POST' })).code)
   })
   const disconnect = () => run(async () => {
-    await call('/api/zalo/link', { method: 'DELETE' })
+    setNotice(null)
+    const data = await call<{ notice?: unknown }>('/api/zalo/link', { method: 'DELETE' })
+    // The server's sentence is shown as it is; any other value (missing, empty, not text) shows nothing.
+    setNotice(typeof data?.notice === 'string' && data.notice !== '' ? data.notice : null)
     setCode(null)
     load()
   })
@@ -67,16 +72,19 @@ export function ZaloLinkCard() {
 
   const heading = <h2 className={styles.title}>Kết nối Zalo</h2>
   if (loadFailed) {
-    return <section aria-label="Kết nối Zalo" className={styles.card}>{heading}<p className={styles.description}>{LOAD_FAILED_MESSAGE}</p></section>
+    return <section aria-label="Kết nối Zalo" className={styles.card}>{heading}<p className={styles.description}>{LOAD_FAILED_MESSAGE}</p><p role="status" className={`${styles.hint} ${styles.notice}`}>{notice ?? ''}</p></section>
   }
   // Nothing to offer while the platform cannot receive Zalo messages: hide the card instead of showing a dead button.
   if (!status || !status.available) return null
   return (
     <section aria-label="Kết nối Zalo" className={styles.card}>
       {heading}
-      <p className={styles.description}>
-        {status.linked ? 'Đã kết nối. Bạn có thể nhắn cho Zalo OA của nền tảng.' : 'Lấy mã, rồi gửi mã đó cho Zalo OA của nền tảng để kết nối tài khoản.'}
-      </p>
+      <div>
+        <p className={styles.description}>
+          {status.linked ? 'Đã kết nối. Bạn có thể nhắn cho Zalo OA của nền tảng.' : 'Lấy mã, rồi gửi mã đó cho Zalo OA của nền tảng để kết nối tài khoản.'}
+        </p>
+        <p role="status" className={`${styles.hint} ${styles.notice}`}>{notice ?? ''}</p>
+      </div>
       <div className={styles.actions}>
         {status.linked ? (
           <Button variant="secondary" onClick={disconnect} disabled={busy}>Gỡ liên kết</Button>

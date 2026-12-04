@@ -6,6 +6,8 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { AccountSection } from '@/components/ui'
 import { signOutAction } from '@/app/actions/signout-action'
+import { SignOutButton } from '@/components/features/farmer-web/SignOutButton'
+import { draftKey, saveDraft } from '@/components/features/ledger/reauth-draft'
 
 // Mock signout action
 jest.mock('@/app/actions/signout-action', () => ({
@@ -81,12 +83,26 @@ describe('AccountSection', () => {
     expect(logoutBtn).not.toBeDisabled()
   })
 
-  it('T9: Logout button gọi signOutAction khi click', () => {
+  it('T9: Logout button gọi signOutAction khi click và xóa toàn bộ nháp tiền trong sessionStorage', () => {
+    saveDraft(draftKey('bank', 'user-1'), 'user-1', { account: '123456' })
+    sessionStorage.setItem('opentea.notes.user-1', 'keep-note')
     render(<AccountSection name="Test User" role="manager" />)
-    
+
     const logoutBtn = screen.getByRole('button', { name: 'Đăng xuất' })
     fireEvent.click(logoutBtn)
-    
+
     expect(signOutAction).toHaveBeenCalledTimes(1)
+    expect(Object.keys(sessionStorage).filter(k => k.startsWith('opentea.money-reauth.'))).toEqual([])
+    expect(sessionStorage.getItem('opentea.notes.user-1')).toBe('keep-note')
+  })
+
+  it('SignOutButton cũng xóa nháp tiền trong sessionStorage khi đăng xuất', () => {
+    saveDraft(draftKey('payout', 'user-2', 'l1'), 'user-2', { amount: 50000 })
+    render(<SignOutButton />)
+
+    fireEvent.click(screen.getByRole('button', { name: /Đăng xuất/ }))
+
+    expect(signOutAction).toHaveBeenCalled()
+    expect(Object.keys(sessionStorage).filter(k => k.startsWith('opentea.money-reauth.'))).toEqual([])
   })
 })

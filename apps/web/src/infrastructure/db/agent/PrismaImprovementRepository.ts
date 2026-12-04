@@ -14,6 +14,7 @@ import type {
   NewImprovement,
 } from '@/domain/agent/ports/ImprovementRepository'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { logger } from '@/lib/logger'
 
 type ImprovementRow = {
   id: string
@@ -39,6 +40,9 @@ const IMPROVEMENT_COLUMNS = `id::text AS id, htx_code, to_char(week, 'YYYY-MM-DD
   effect, template, created_at`
 
 const AGENT_ACTOR = 'agent:improvement'
+
+/** What a manager's judgement of an improvement says about the proposal that made it (WP21-01 layer B). */
+const OUTCOME_OF: Record<EffectVerdict, string> = { helped: 'verified_achieved', no_effect: 'verified_no_effect', drop: 'rework_required' }
 
 function mapImprovement(r: ImprovementRow): Improvement {
   return {
@@ -142,13 +146,32 @@ export class PrismaImprovementRepository implements ImprovementRepository {
     if (!current) return 'not_found'
     const key = `after_${after}`
     const value = JSON.stringify({ value: entry.value, verdict: entry.verdict, at: entry.at.toISOString() })
-    const updated = await this.write(AGENT_ACTOR, (tx) => tx.$queryRaw<{ id: string }[]>`
-      UPDATE platform.improvements
-      SET effect = effect || jsonb_build_object(${key}::text, ${value}::jsonb),
-          status = CASE WHEN ${after} = '4w' THEN 'measured' ELSE status END
-      WHERE htx_code = ${htxCode} AND id = ${id}::uuid AND status = 'adopted' AND NOT (effect ? ${key}::text)
-      RETURNING id::text AS id
-    `)
+    const updated = await this.write(AGENT_ACTOR, async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; proposal_id: string | null; effect: ImprovementEffect }[]>`
+        UPDATE platform.improvements
+        SET effect = effect || jsonb_build_object(${key}::text, ${value}::jsonb),
+            status = CASE WHEN ${after} = '4w' THEN 'measured' ELSE status END
+        WHERE htx_code = ${htxCode} AND id = ${id}::uuid AND status = 'adopted' AND NOT (effect ? ${key}::text)
+        RETURNING id::text AS id, proposal_id::text AS proposal_id, effect
+      `
+      const written = rows[0]
+      // An improvement with no linked proposal is normal: only the effect is recorded. A failure below throws and rolls the effect back with it.
+      if (written?.proposal_id) {
+        // The latest measurement point that exists decides, whatever the order the points were written in.
+        const latest = written.effect?.after_4w ?? written.effect?.after_2w
+        const outcome = latest ? OUTCOME_OF[latest.verdict] : undefined
+        if (outcome) {
+          const changed = await tx.$queryRaw<{ id: string }[]>`
+            UPDATE platform.agent_proposals SET outcome_status = ${outcome}
+            WHERE id = ${written.proposal_id}::uuid AND htx_code = ${htxCode} AND status = 'executed'
+            RETURNING id::text AS id
+          `
+          // The posted effect stays the primary record: a link to a missing, foreign or unexecuted proposal changes no row and warns, with ids only.
+          if (changed.length === 0) logger.warn('Improvement outcome not written: its linked proposal is missing or not executed for this cooperative', { htx_code: htxCode, improvement_id: id, proposal_id: written.proposal_id })
+        }
+      }
+      return rows
+    })
     return updated.length ? 'ok' : 'conflict'
   }
 

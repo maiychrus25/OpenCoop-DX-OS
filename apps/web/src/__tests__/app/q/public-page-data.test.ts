@@ -5,6 +5,7 @@ import { loadPublicPageData } from '@/app/q/[lot_code]/public-page-data'
 import { loadBatchRoasting } from '@/infrastructure/db/processing/batch-roasting'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
+let current: unknown
 const trace = {
   lot_code: 'TC-CHE-20261128-001', commodity: 'Chè', quality_grade: null, status: 'QR_EXPORTED', packaging_date: null, packaging_spec: null,
   total_weight_kg: 40, qr_image_url: null, created_at: new Date('2026-11-28T00:00:00Z'), is_harvest_safe: true, latest_safe_harvest_date: null,
@@ -15,17 +16,17 @@ const trace = {
 }
 
 jest.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }))
-jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { lot: { findUnique: jest.fn() } } }))
+jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { lot: { findUnique: jest.fn() }, documentLabel: { findMany: jest.fn() } } }))
 jest.mock('@/infrastructure/db/processing/batch-roasting', () => ({ loadBatchRoasting: jest.fn().mockResolvedValue({}) }))
 jest.mock('@/infrastructure/db/repositories/prisma-lot-trace-repository', () => ({ PrismaLotTraceRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/repositories/prisma-lot-verification-repository', () => ({ PrismaLotVerificationRepository: jest.fn() }))
 jest.mock('@/application/lot/lot-ai-verification', () => ({ LotAiVerification: jest.fn().mockImplementation(() => ({ execute: async () => [] })) }))
 jest.mock('@/application/useCases/get-lot-trace-data-usecase', () => ({
-  GetLotTraceDataUseCase: jest.fn().mockImplementation(() => ({ execute: async () => trace })),
+  GetLotTraceDataUseCase: jest.fn().mockImplementation(() => ({ execute: async () => current ?? trace })),
 }))
 
 const setting = (value: boolean | null) =>
-  (prisma.lot.findUnique as jest.Mock).mockResolvedValue(value === null ? null : { htx_profile: { public_show_names: value } })
+  (prisma.lot.findUnique as jest.Mock).mockResolvedValue(value === null ? null : { htx_profile: { public_show_names: value, htx_code: 'TC' } })
 
 test('names stay hidden when the cooperative has not allowed them', async () => {
   setting(false)
@@ -55,4 +56,49 @@ test('the public portal and roasting lookup use the lot owner from the database'
   const data = await loadPublicPageData(trace.lot_code)
   expect(data!.htxCode).toBe('LB')
   expect(loadBatchRoasting).toHaveBeenCalledWith('LB', ['TC-MS-20261128-01'])
+})
+
+describe('document classification on the public page (issue #280)', () => {
+  const open = 'para/TC/Certificates/open.pdf'
+  const hidden = 'para/TC/Certificates/hidden.pdf'
+  const cert = (file_key: string) => ({ id: file_key, kind: 'VIETGAP', number: '1', issuer: 'x', issued_on: '2026-01-01', expires_on: '2027-01-01', file_key, revoked_at: null })
+  const withCerts = () => ({ ...trace, certificates: [cert(open), cert(hidden)], certificate_keys: [open, hidden] })
+  const before = process.env.DXOS_DOC_CLASSIFICATION
+  beforeEach(() => {
+    jest.clearAllMocks()
+    setting(false)
+    current = withCerts()
+    ;(prisma.documentLabel.findMany as jest.Mock).mockResolvedValue([{ object_key: hidden, classification: 'SECRET' }])
+  })
+  afterEach(() => { if (before === undefined) delete process.env.DXOS_DOC_CLASSIFICATION; else process.env.DXOS_DOC_CLASSIFICATION = before })
+
+  test('flag off: certificates and keys are returned untouched and no label is read', async () => {
+    delete process.env.DXOS_DOC_CLASSIFICATION
+    const data = await loadPublicPageData(trace.lot_code)
+    expect(data!.trace.certificates!.map((c) => c.file_key)).toEqual([open, hidden])
+    expect(data!.trace.certificate_keys).toEqual([open, hidden])
+    expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+  })
+
+  test('flag on: only the files the public may be signed appear, read with the cooperative of the lot', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    const data = await loadPublicPageData(trace.lot_code)
+    expect(data!.trace.certificates!.map((c) => c.file_key)).toEqual([open])
+    expect(data!.trace.certificate_keys).toEqual([open])
+    expect(JSON.stringify(data)).not.toContain('hidden.pdf')
+    expect(prisma.documentLabel.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { htx_code: 'TC', object_key: { in: [open, hidden] } } }))
+  })
+
+  test('flag on: a lot without certificates reads no label', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    current = trace
+    expect((await loadPublicPageData(trace.lot_code))!.trace.certificate_keys).toEqual([])
+    expect(prisma.documentLabel.findMany).not.toHaveBeenCalled()
+  })
+
+  test('flag on: a failing label read gives no page data (fails closed)', async () => {
+    process.env.DXOS_DOC_CLASSIFICATION = '1'
+    ;(prisma.documentLabel.findMany as jest.Mock).mockRejectedValue(new Error('db down'))
+    await expect(loadPublicPageData(trace.lot_code)).rejects.toThrow('db down')
+  })
 })

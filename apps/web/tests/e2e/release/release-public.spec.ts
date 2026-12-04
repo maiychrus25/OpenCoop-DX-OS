@@ -29,12 +29,22 @@ const OUTSIDE_HTX = 'certificate_keys must belong to your HTX'
 const NOT_VALID_CERTIFICATE = 'certificate_keys must be files of valid certificates of your HTX'
 const LOT_IDS = { ready: 'rel_lot_ready' }
 
+// Observed once in CI: body text was empty right after `goto`, and the page was fully rendered a moment later. app/loading.tsx shows a text-free
+// skeleton (no h1) before the content, which likely explains it; why the reveal can come after `load` is not established (not proven in a browser).
+// Whatever the mechanism, a visible h1 (every outcome of /q and /htx renders one, the skeleton has none) means the real page is there: read after it.
+async function expectRendered(page: Page, title?: string) {
+  const heading = page.getByRole('heading', { level: 1 }).first()
+  await expect(heading).toBeVisible()
+  if (title) await expect(heading).toHaveText(title)
+}
+
 /** What an anonymous visitor gets for /q/<code>: status, the visible text and the whole HTML. A new context has no session. */
 async function visit(browser: Browser, code: string) {
   const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000' })
   try {
     const page = await context.newPage()
     const res = await page.goto(`/q/${encodeURIComponent(code)}`)
+    await expectRendered(page)
     return { status: res?.status(), text: await page.locator('body').innerText(), html: await page.content() }
   } finally {
     await context.close()
@@ -80,6 +90,28 @@ test('anonymous /q/<code> shows a DRAFT and a READY lot exactly like an unknown 
   expect(exported.html).toContain('Fake Commodity Probe Exported')
 })
 
+test('anonymous /htx/<code> lists the exported lot and neither the DRAFT nor the READY lot (text and HTML)', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000' })
+  try {
+    const page = await context.newPage()
+    await page.goto(`/htx/${COOPS.TC.code}`)
+    await expectRendered(page, COOPS.TC.name)
+    const text = await page.locator('body').innerText()
+    const html = await page.content()
+    // Fails clearly when release-lots.sql was not loaded: the exported lot would then be missing.
+    expect(text, 'the fixture lot is exported: run release-lots.sql first').toContain(LOT.exported)
+    for (const code of [LOT.draft, LOT.ready]) {
+      expect(text, `${code} must not be listed`).not.toContain(code)
+      expect(html, `${code} must not be in the HTML`).not.toContain(code)
+    }
+    for (const value of ['Fake Commodity Probe Draft', 'Fake Commodity Probe Ready']) expect(html, value).not.toContain(value)
+    // The exported fixture lot (REL-PROBE-EXPORTED) is on the page and carries a buyer and a destination: whole rows must not reach the HTML.
+    for (const value of ['Fake Buyer Probe', 'Fake Destination Probe']) expect(html, `${value} must not be in the HTML`).not.toContain(value)
+  } finally {
+    await context.close()
+  }
+})
+
 test('the label page of a lot that is not exported shows "Xuất QR trước khi in tem"; an exported lot gets its label', async ({ page }) => {
   await managerPage(page)
   for (const code of [LOT.draft, LOT.ready]) {
@@ -119,4 +151,22 @@ test('export-qr with the key of a valid certificate answers 200 and the lot beco
   expect(seen.html).toContain('REL-PROBE-VALID')
   await page.goto(`/manager/lots/${LOT.ready}/labels`)
   await expect(page.getByText(PRINT_BLOCKED)).toHaveCount(0)
+})
+
+// Last: REL-PROBE-READY was exported above, so its snapshot (public_page_data) now holds the household name and the parcel code, and TC keeps
+// public_show_names = false. The cooperative page lists that lot and must still not carry the snapshot.
+test('anonymous /htx/<code> after the export lists the newly exported lot and carries no household name, buyer, destination or parcel code', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000' })
+  try {
+    const page = await context.newPage()
+    await page.goto(`/htx/${COOPS.TC.code}`)
+    await expectRendered(page, COOPS.TC.name)
+    const html = await page.content()
+    expect(html, 'the exported lots are listed').toContain(LOT.ready)
+    for (const value of ['Fake Household Probe', 'P-REL-PROBE-001', 'Fake Buyer Probe', 'Fake Destination Probe', 'REL-PROBE-VALID', KEYS.valid]) {
+      expect(html, `${value} must not be in the HTML`).not.toContain(value)
+    }
+  } finally {
+    await context.close()
+  }
 })

@@ -34,6 +34,7 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
   const [groupCommand, setGroupCommand] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const load = useCallback(() => {
     setLoadFailed(false)
@@ -60,19 +61,24 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
 
   const connect = () =>
     run(async () => {
+      setNotice(null)
       const data = await call<{ url: string }>('/api/telegram/link', { method: 'POST' })
       setLinkUrl(data.url)
     })
 
   const disconnect = () =>
     run(async () => {
-      await call('/api/telegram/link', { method: 'DELETE' })
+      setNotice(null)
+      const data = await call<{ notice?: unknown }>('/api/telegram/link', { method: 'DELETE' })
+      // The server's sentence is shown as it is; any other value (missing, empty, not text) shows nothing.
+      setNotice(typeof data?.notice === 'string' && data.notice !== '' ? data.notice : null)
       setLinkUrl(null)
       load()
     })
 
   const createGroupCode = () =>
     run(async () => {
+      setNotice(null)
       const data = await call<{ command: string }>('/api/telegram/group-link', { method: 'POST' })
       setGroupCommand(data.command)
     })
@@ -86,6 +92,9 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
       <section aria-label="Kết nối Telegram" className={cardClass}>
         {heading}
         <p className={styles.description}>{LOAD_FAILED_MESSAGE}</p>
+        <p role="status" className={`${styles.hint} ${styles.notice}`}>
+          {notice ?? ''}
+        </p>
       </section>
     )
   }
@@ -105,11 +114,16 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
     <section aria-label="Kết nối Telegram" className={cardClass}>
       {heading}
       <div className={styles.personal}>
-        <p className={styles.description}>
-          {status.linked
-            ? `Đã kết nối. Bạn sẽ nhận ${what} qua Telegram.`
-            : `Nhận ${what} qua Telegram. Tin nhắn được gửi qua máy chủ của Telegram.`}
-        </p>
+        <div>
+          <p className={styles.description}>
+            {status.linked
+              ? `Đã kết nối. Bạn sẽ nhận ${what} qua Telegram.`
+              : `Nhận ${what} qua Telegram. Tin nhắn được gửi qua máy chủ của Telegram.`}
+          </p>
+          <p role="status" className={`${styles.hint} ${styles.notice}`}>
+            {notice ?? ''}
+          </p>
+        </div>
         <div className={styles.actions}>
           {status.linked ? (
             <Button variant="secondary" onClick={disconnect} disabled={busy}>

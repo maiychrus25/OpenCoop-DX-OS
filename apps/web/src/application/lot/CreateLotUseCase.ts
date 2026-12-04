@@ -33,10 +33,9 @@ export class CreateLotUseCase {
         }
 
         // 3. Kiểm tra Withdrawal Period (Thời gian cách ly)
-        const journals = await this.journalPort.findAll({ parcel_id: parcelId, limit: 100 })
-        
         // A spray counts when it was done by the harvest date or belongs to this line's flush (legacy entries by date).
         const harvestDate = new Date(data.harvest_date)
+        const journals = await this.journalPort.findAll({ parcel_id: parcelId, blocking_after: harvestDate })
         const lineCycleId = await this.lotPort.cycleForLine(parcelId, harvestDate)
         const maxSafeDate = lotLineBlock(journals.entries, harvestDate, lineCycleId)
 

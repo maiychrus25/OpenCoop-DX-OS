@@ -4,13 +4,19 @@
 name: Release Acceptance
 
 # Boots the RELEASE stack (docker-compose.release.yml, no demo overlay, production Keycloak realm) from images built at
-# the commit under test, then runs platform/tests/release-acceptance.sh against it. CI Quality Gate only boots the dev
+# the commit under test (or, in pull mode, the published images of a release), then runs platform/tests/release-acceptance.sh against it. CI Quality Gate only boots the dev
 # stack; this is the real-stack evidence for the Release Gate. Not part of ci.yml so ordinary PRs pay no extra minutes.
 on:
   workflow_dispatch:
     inputs:
       ref:
         description: Commit SHA, branch or tag to test - default is the selected ref
+        required: false
+        type: string
+      pull_version:
+        description: >-
+          Pull mode, for example 1.46.0: test the PUBLISHED images of that release (tag v<version>) instead of building
+          them; leave empty for the normal build mode. Cannot be combined with ref.
         required: false
         type: string
   pull_request:
@@ -23,11 +29,13 @@ permissions:
 
 concurrency:
   # A labeled event of an unrelated label gets its own group, so it cannot cancel a running gate run.
-  group: release-acceptance-${{ github.event.pull_request.number || inputs.ref || github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'release-gate') && github.run_id || 'gate' }}
+  # A pull-mode run has its own group per version, so it never cancels or is cancelled by a build-mode run.
+  group: release-acceptance-${{ (inputs.pull_version && format('pull-{0}', inputs.pull_version)) || github.event.pull_request.number || inputs.ref || github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'release-gate') && github.run_id || 'gate' }}
   cancel-in-progress: true
 
 env:
-  # The release compose reads ${OPENTEA_IMAGE_PREFIX}-<name>:${OPENTEA_VERSION}; local images, nothing is pushed.
+  # The release compose reads ${OPENTEA_IMAGE_PREFIX}-<name>:${OPENTEA_VERSION}; local images, nothing is pushed. In pull mode
+  # the two stack jobs override it with the ghcr prefix (job env, from the prepare job).
   OPENTEA_IMAGE_PREFIX: local/opentea
 
 jobs:
@@ -43,18 +51,43 @@ jobs:
     outputs:
       ref: ${{ steps.resolve.outputs.ref }}
       version: ${{ steps.resolve.outputs.version }}
+      mode: ${{ steps.resolve.outputs.mode }}
+      prefix: ${{ steps.resolve.outputs.prefix }}
     steps:
+      # The input is data, not code: it reaches the shell through the environment only.
+      - name: Check the inputs
+        env:
+          PULL_VERSION: ${{ inputs.pull_version }}
+          REF_INPUT: ${{ inputs.ref }}
+        run: |
+          [ -n "$PULL_VERSION" ] || exit 0
+          [ -z "$REF_INPUT" ] || { echo "::error::pull_version and ref cannot be combined: pull mode tests the tag v<pull_version>"; exit 1; }
+          printf '%s' "$PULL_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::pull_version must look like 1.46.0"; exit 1; }
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.pull_version && format('refs/tags/v{0}', inputs.pull_version) || inputs.ref || github.sha }}
       - id: resolve
+        env:
+          PULL_VERSION: ${{ inputs.pull_version }}
         run: |
           echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "version=$(jq -r .version apps/web/package.json)" >> "$GITHUB_OUTPUT"
+          version="$(jq -r .version apps/web/package.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$PULL_VERSION" ]; then
+            [ "$version" = "$PULL_VERSION" ] || { echo "::error::tag v$PULL_VERSION holds package version $version"; exit 1; }
+            echo "mode=pull" >> "$GITHUB_OUTPUT"
+            # The names release.yml pushes: ghcr.io/<owner>/<repo, lower case>-<service>:<version>.
+            echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+            echo "prefix=local/opentea" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: Build ${{ matrix.service }} image
     needs: prepare
+    # Pull mode builds nothing: the published images are the subject.
+    if: needs.prepare.outputs.mode == 'build'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -106,16 +139,20 @@ jobs:
   acceptance:
     name: Boot release stack and probe
     needs: [prepare, build]
+    # Build mode needs every image built; pull mode has no build job (skipped).
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (needs.prepare.outputs.mode == 'pull' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       OPENTEA_VERSION: ${{ needs.prepare.outputs.version }}
+      OPENTEA_IMAGE_PREFIX: ${{ needs.prepare.outputs.prefix }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.ref }}
 
       - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.mode == 'build'
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
@@ -129,7 +166,18 @@ jobs:
           df -h /
 
       - name: Load images
+        if: needs.prepare.outputs.mode == 'build'
         run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; rm -f "$f"; done
+
+      # Pull mode: the published images of the release, by the names release.yml pushes (public packages, no login, as the upgrade
+      # phase pulls 1.45.0). A missing image stops the job here, before any probe, and nothing is built as a fallback.
+      - name: Pull the published images
+        if: needs.prepare.outputs.mode == 'pull'
+        run: |
+          for s in web api postgres scanner migrate dataops agent telegram zalo outbox; do
+            img="$OPENTEA_IMAGE_PREFIX-$s:$OPENTEA_VERSION"
+            docker pull --quiet "$img" > /dev/null || { echo "::error::published image $img cannot be pulled; pull mode never builds a local one"; exit 1; }
+          done
 
       # Random secrets into a temporary docker/.env.local built from the tracked example; values are masked and never printed.
       - name: Write docker/.env.local with random secrets
@@ -149,6 +197,12 @@ jobs:
           set_env DXOS_MQTT_DEVICES "TC:$A,LB:$B,ST:$C,BT:$D"
           set_env AUTH_URL "http://localhost:3000"
           set_env KC_PUBLIC_ISSUER "http://localhost:8080/realms/agrimarket"
+          # Evidence bundle signing key: the production web answers 503 for the bundle without it. A fresh Ed25519 PEM on one line with literal \n
+          # (the signer turns them back into newlines); single-quoted because the header has spaces, which Compose --env-file keeps literally and
+          # `source` reads as one word. The base64 body line is the secret: masked, kept in secrets.txt, and re-drawn while it holds a "/" (the scrub uses sed s/value/***/).
+          while :; do EVPEM="$(openssl genpkey -algorithm ed25519)"; EVBODY="$(sed -n 2p <<<"$EVPEM")"; case "$EVBODY" in */*) ;; *) break ;; esac; done
+          echo "::add-mask::$EVBODY"; echo "$EVBODY" >> "$RUNNER_TEMP/secrets.txt"
+          set_env DXOS_EVIDENCE_SIGNING_KEY "'${EVPEM//$'\n'/\\n}'"
           # Guard: every non-comment line is KEY=value and no mask command leaked into the file.
           if grep -vE '^(#|$)' docker/.env.local | grep -vqE '^[A-Za-z_][A-Za-z0-9_]*=' || grep -q 'add-mask' docker/.env.local; then
             echo "docker/.env.local is malformed" >&2; exit 1
@@ -179,11 +233,23 @@ jobs:
           PW="$(openssl rand -hex 24)"; echo "::add-mask::$PW"; echo "$PW" >> "$RUNNER_TEMP/secrets.txt"
           echo "RELEASE_E2E_PASSWORD=$PW" >> "$GITHUB_ENV"
           set -a; source docker/.env.local; set +a
-          # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN must expand inside the container, as in the README
-          printf '%s\n' "$KEYCLOAK_ADMIN_PASSWORD" | $COMPOSE exec -T keycloak sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"'
-          $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s username=release_admin -s enabled=true
-          printf '%s\n%s\n' "$PW" "$PW" | $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username release_admin
-          $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername release_admin --rolename platform_admin
+          # A kcadm call that does not finish would hold the job until its 45-minute limit (issue #254): every call gets two minutes.
+          # Its stdin passes through (set-password pipes its passwords in). The two -e flags hand the admin login to the container by
+          # name (the value is never an argument); only the login call reads them. No retry: a call that does not finish is a failure.
+          kcadm() {
+            local rc=0
+            # shellcheck disable=SC2086  # $COMPOSE is a command with flags, split on purpose
+            timeout -k 10 120 $COMPOSE exec -T -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD keycloak "$@" || rc=$?
+            # 124: TERM ended it; 137: the exec client ignored TERM and -k sent KILL.
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then echo "::error::kcadm did not finish in 120 s (issue #254)"; fi
+            return "$rc"
+          }
+          # Login as in platform/tests/release-acceptance.sh: the printf runs inside the container, nothing is piped in from the runner.
+          # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD must expand inside the container
+          kcadm sh -c 'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' </dev/null
+          kcadm /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s username=release_admin -s enabled=true
+          printf '%s\n%s\n' "$PW" "$PW" | kcadm /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username release_admin
+          kcadm /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername release_admin --rolename platform_admin
 
       - uses: actions/setup-node@v4
         with:
@@ -290,9 +356,14 @@ jobs:
       - name: Write the release manifest
         if: always()
         shell: bash
+        env:
+          MODE: ${{ needs.prepare.outputs.mode }}
         run: |
           M="$RUNNER_TEMP/release-manifest.json"
-          if bash scripts/release-manifest.sh --environment ci-release-acceptance --version "$OPENTEA_VERSION" \
+          # Pull mode names the tag and says so in the environment; the registry digests come from docker after the pull.
+          MANIFEST_ENV=ci-release-acceptance TAG_ARGS=()
+          if [ "$MODE" = pull ]; then MANIFEST_ENV=ci-release-acceptance-pull; TAG_ARGS=(--tag "v$OPENTEA_VERSION"); fi
+          if bash scripts/release-manifest.sh --environment "$MANIFEST_ENV" --version "$OPENTEA_VERSION" "${TAG_ARGS[@]}" \
               --commit "${{ needs.prepare.outputs.ref }}" \
               --compose "docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml" \
               > "$M.tmp"; then
@@ -331,6 +402,123 @@ jobs:
           curl --silent --show-error --fail --retry 30 --retry-delay 2 --retry-connrefused --max-time 5 -o /dev/null http://localhost:3000/login
           set -a; source docker/.env.local; set +a
           (cd apps/web && npx playwright test --project=release --reporter=list release-workspace-demo-off) 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          sed -i '/^DXOS_WORKSPACE_DEMO=/d' docker/.env.local
+
+      # Money step-up (W3-27): only the web is recreated with DXOS_MONEY_STEP_UP=1 (the way smoke-nolabs.sh recreates one service
+      # with one value), after the manifest, so every probe above and the manifest saw the default flags. The value is read by Compose
+      # interpolation from this command's environment. The web has no healthcheck: poll the health route, up to 60 s.
+      - name: Browser probes (release project, money step-up)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          # Recreating the web drops the container's logs of every earlier probe: keep them first (scrubbed and uploaded below).
+          docker logs opentea-web > "$RUNNER_TEMP/web-before-stepup.log" 2>&1 || true
+          DXOS_MONEY_STEP_UP=1 docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          # The flag itself, inside the container: print this one variable only, never the environment.
+          [ "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP)" = "1" ] || { echo "::error::DXOS_MONEY_STEP_UP is not 1 in the web container"; exit 1; }
+          echo "PASS DXOS_MONEY_STEP_UP is 1 in the web container"
+          set -a; source ../../docker/.env.local; set +a
+          npx playwright test --project=release --reporter=list release-stepup 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          # The spec has no database access: the audit trail of its own household must be exactly the creation and the one stored bank account
+          # (the refused PUT of the third test wrote nothing). Names are not redacted in audit.events, so the household is found by its name.
+          TRAIL="$(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
+            "SELECT string_agg(op, ',' ORDER BY id) FROM audit.events WHERE table_name = 'households' AND row_id = (SELECT row_id FROM audit.events WHERE table_name = 'households' AND op = 'INSERT' AND new_data ->> 'name' = 'Probe Household 147')")"
+          if [ "$TRAIL" = "INSERT,UPDATE" ]; then echo "PASS the step-up probe household has exactly the events INSERT, UPDATE"; else echo "FAIL the step-up probe household has the events '$TRAIL', expected INSERT,UPDATE"; exit 1; fi
+
+      # One more READY lot of TC for the document classification probe (needs release-lots.sql, loaded above); re-runnable.
+      - name: Load the document classification lot fixture
+        shell: bash
+        run: |
+          docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml \
+            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -q < platform/tests/fixtures/release-doc-classification.sql
+
+      # Document classification (issue #280), after the step-up probe: the web is recreated again with ONLY DXOS_DOC_CLASSIFICATION=1. The value comes from
+      # this command's environment (Compose interpolation) and is not stored, so the step-up flag of the step before is gone again: both flags
+      # are checked inside the container. It runs after the step-up probe so that probe, its audit check and the manifest keep their own stack state.
+      - name: Browser probes (release project, document classification)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          # Recreating the web drops the container's logs of the step-up probe: keep them first (scrubbed and uploaded below).
+          docker logs opentea-web > "$RUNNER_TEMP/web-before-docclass.log" 2>&1 || true
+          DXOS_DOC_CLASSIFICATION=1 docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
+            up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          # The flags inside the container: print these two variables only, never the environment.
+          [ "$(docker exec opentea-web printenv DXOS_DOC_CLASSIFICATION)" = "1" ] || { echo "::error::DXOS_DOC_CLASSIFICATION is not 1 in the web container"; exit 1; }
+          [ -z "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP || true)" ] || { echo "::error::DXOS_MONEY_STEP_UP leaked into the document classification step"; exit 1; }
+          echo "PASS DXOS_DOC_CLASSIFICATION is 1 and DXOS_MONEY_STEP_UP is empty in the web container"
+          set -a; source ../../docker/.env.local; set +a
+          # Only events written by this probe count, so a stack that already holds such events (a re-run) still passes: take the highest id first.
+          PSQL=(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c)
+          BEFORE="$("${PSQL[@]}" "SELECT coalesce(max(id), 0) FROM audit.events")"
+          case "$BEFORE" in ''|*[!0-9]*) echo "::error::audit baseline is not a number"; exit 1;; esac
+          ACTOR_FILE=test-results/doc-classification-actor.txt
+          rm -f "$ACTOR_FILE"
+          npx playwright test --project=release --reporter=list release-doc-classification 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          # The spec has no database access and writes the Keycloak id of the TC manager (the actor it signs in as) to a file; the id is not a secret.
+          ACTOR="$(cat "$ACTOR_FILE")"
+          case "$ACTOR" in *[!0-9a-fA-F-]*|'') echo "::error::the manager id file is missing or not an id"; exit 1;; esac
+          # Its five label writes (certificate SECRET, PUBLIC, INTERNAL, INTERNAL again; Areas file SECRET) must leave exactly four events (the repeated
+          # INTERNAL adds none), all with the actor user:<manager id>, two of them for files that had no label before.
+          EVENTS="$("${PSQL[@]}" \
+            "SELECT count(*) || '|' || count(*) FILTER (WHERE actor = 'user:$ACTOR') || '|' || count(*) FILTER (WHERE new_data ->> 'previous_classification' IS NULL) FROM audit.events WHERE id > $BEFORE AND op = 'document.classification.changed'")"
+          if [ "$EVENTS" = "4|4|2" ]; then echo "PASS the label writes left exactly 4 document.classification.changed events, all with a user actor, 2 first labels"; else echo "FAIL document.classification.changed events (total|user actor|first label) were '$EVENTS', expected 4|4|2"; exit 1; fi
+
+      # HPDI-Mini (WP03-05), after the document classification probe: the web is recreated again with ONLY DXOS_HPDI_ASSESSMENT=1 (Compose interpolation from this
+      # command's environment, nothing stored), so both flags of the steps before are gone again. The spec creates its own cooperative HM (no pack) and manager through the
+      # platform admin route and leaves 24 screenshots in test-results/hpdi-mini/. Each run has its own --output directory: Playwright empties it at the start of a run,
+      # and the screenshots must outlive the second run. The step is after the manifest step, so the manifest and every earlier probe saw the default flags.
+      - name: Browser probes (release project, HPDI-Mini)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          # Recreating the web drops the container's logs of the document classification probe: keep them first (scrubbed and uploaded below).
+          docker logs opentea-web > "$RUNNER_TEMP/web-before-hpdi.log" 2>&1 || true
+          COMPOSE=(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml)
+          DXOS_HPDI_ASSESSMENT=1 "${COMPOSE[@]}" up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          # The flags inside the container: print these three variables only, never the environment.
+          [ "$(docker exec opentea-web printenv DXOS_HPDI_ASSESSMENT)" = "1" ] || { echo "::error::DXOS_HPDI_ASSESSMENT is not 1 in the web container"; exit 1; }
+          [ -z "$(docker exec opentea-web printenv DXOS_DOC_CLASSIFICATION || true)" ] || { echo "::error::DXOS_DOC_CLASSIFICATION leaked into the HPDI-Mini step"; exit 1; }
+          [ -z "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP || true)" ] || { echo "::error::DXOS_MONEY_STEP_UP leaked into the HPDI-Mini step"; exit 1; }
+          echo "PASS DXOS_HPDI_ASSESSMENT is 1; DXOS_DOC_CLASSIFICATION and DXOS_MONEY_STEP_UP are empty in the web container"
+          set -a; source ../../docker/.env.local; set +a
+          rm -rf test-results/hpdi-mini
+          npx playwright test --project=release --reporter=list --output=test-results/hpdi-mini-run --grep-invert '@switch-off' release-hpdi-mini 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          SHOTS="$(find test-results/hpdi-mini -name '*.png' | wc -l)"
+          if [ "$SHOTS" -eq 24 ]; then echo "PASS 24 screenshots in test-results/hpdi-mini"; else echo "FAIL $SHOTS screenshots in test-results/hpdi-mini, expected 24"; exit 1; fi
+          # The one snapshot of cooperative HM, in tenths: P 20, D 10, I 10, H 60 (200,100,100,600), level 2, not official; and its packs are empty (enabled_packs is TEXT[], printed as {}).
+          PSQL=("${COMPOSE[@]}" exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c)
+          SNAPSHOT="$("${PSQL[@]}" "SELECT count(*) || '|' || coalesce(string_agg(p_tenths || ',' || d_tenths || ',' || i_tenths || ',' || h_tenths || ',' || level || ',' || is_official, ';'), '') FROM core.assessment_snapshots WHERE htx_profile_id = (SELECT id FROM htx_profiles WHERE htx_code = 'HM')")"
+          PACKS="$("${PSQL[@]}" "SELECT 'packs=' || enabled_packs::text FROM htx_profiles WHERE htx_code = 'HM'")"
+          if [ "$SNAPSHOT" = "1|200,100,100,600,2,false" ] && [ "$PACKS" = "packs={}" ]; then echo "PASS cooperative HM has exactly one snapshot (P 20, D 10, I 10, H 60, level 2, not official) and no pack"; else echo "FAIL snapshot of HM was '$SNAPSHOT' and its packs '$PACKS', expected '1|200,100,100,600,2,false' and 'packs={}'"; exit 1; fi
+          # Off state: recreate the web without the switch (the variable is not in this command's environment) and ask the state route as the signed-in manager.
+          docker logs opentea-web >> "$RUNNER_TEMP/web-before-hpdi.log" 2>&1 || true
+          "${COMPOSE[@]}" up -d --no-deps --force-recreate --wait web
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://localhost:3000/api/health && break; sleep 2; done
+          curl -sf -o /dev/null http://localhost:3000/api/health
+          [ -z "$(docker exec opentea-web printenv DXOS_HPDI_ASSESSMENT || true)" ] || { echo "::error::DXOS_HPDI_ASSESSMENT is still set in the web container"; exit 1; }
+          npx playwright test --project=release --reporter=list --output=test-results/hpdi-mini-off-run --grep '@switch-off' release-hpdi-mini 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          echo "PASS with the switch off the HPDI-Mini state route answers 404 for the signed-in manager"
 
       - name: Collect compose logs
         if: always()
@@ -347,7 +535,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt compose-web-before-override.log probe-output.txt browser-output.txt release-manifest.json; do
+          for f in compose.log compose-ps.txt compose-web-before-override.log probe-output.txt browser-output.txt web-before-stepup.log web-before-docclass.log web-before-hpdi.log release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -374,6 +562,9 @@ jobs:
             ${{ runner.temp }}/compose-web-before-override.log
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
+            ${{ runner.temp }}/web-before-stepup.log
+            ${{ runner.temp }}/web-before-docclass.log
+            ${{ runner.temp }}/web-before-hpdi.log
             ${{ runner.temp }}/release-manifest.json
             apps/web/test-results/
           if-no-files-found: warn
@@ -388,10 +579,13 @@ jobs:
   upgrade-rehearsal:
     name: Upgrade 1.45.0 to the candidate and roll back
     needs: [prepare, build]
+    # Build mode needs every image built; pull mode has no build job (skipped).
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (needs.prepare.outputs.mode == 'pull' && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
       OPENTEA_VERSION: ${{ needs.prepare.outputs.version }}
+      OPENTEA_IMAGE_PREFIX: ${{ needs.prepare.outputs.prefix }}
       # The 1.45.0 package: the compose files, realm and example environment of tag v1.45.0, as an operator with that package has them.
       OLD_DIR: ${{ github.workspace }}/release-1.45.0
     steps:
@@ -404,6 +598,7 @@ jobs:
           path: release-1.45.0
 
       - uses: actions/download-artifact@v4
+        if: needs.prepare.outputs.mode == 'build'
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
@@ -416,7 +611,18 @@ jobs:
           df -h /
 
       - name: Load candidate images
+        if: needs.prepare.outputs.mode == 'build'
         run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f" && rm -f "$f"; done
+
+      # Pull mode: the published images of the release, by the names release.yml pushes (public packages, no login, as the upgrade
+      # phase pulls 1.45.0). A missing image stops the job here, before any probe, and nothing is built as a fallback.
+      - name: Pull the published images
+        if: needs.prepare.outputs.mode == 'pull'
+        run: |
+          for s in web api postgres scanner migrate dataops agent telegram zalo outbox; do
+            img="$OPENTEA_IMAGE_PREFIX-$s:$OPENTEA_VERSION"
+            docker pull --quiet "$img" > /dev/null || { echo "::error::published image $img cannot be pulled; pull mode never builds a local one"; exit 1; }
+          done
 
       # The candidate stack is not started yet: its docker/.env.local is the copy of the 1.45.0 one, made by the upgrade phase.
       - name: "Phase 1: install 1.45.0 from the published images"

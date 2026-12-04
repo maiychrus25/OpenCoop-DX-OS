@@ -1,6 +1,8 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
+import type { DeleteHold } from '@/domain/governance/legal-hold'
+
 export interface ParcelSummary {
   id: string
   parcel_code: string
@@ -43,7 +45,8 @@ export interface ParcelPort {
   findAll(filters: ParcelFilters): Promise<ParcelSummary[]>
   create(data: CreateParcelData): Promise<ParcelSummary>
   update(id: string, data: Partial<CreateParcelData>): Promise<ParcelSummary>
-  delete(id: string): Promise<void>
+  /** `hold` set: refuses (LegalHoldActiveError) in the same transaction while a legal hold covers the parcel. */
+  delete(id: string, hold?: DeleteHold): Promise<void>
   approveHarvest(id: string, officerId: string): Promise<ParcelSummary>
   countActiveLotLinks(parcelId: string): Promise<number>
 }

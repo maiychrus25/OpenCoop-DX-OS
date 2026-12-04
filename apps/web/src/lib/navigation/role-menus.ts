@@ -94,6 +94,7 @@ const ROWS: Record<Role, Row[]> = {
     ['Bán hàng', 'sales', 'Vận hành', 'ShoppingCart', TEA],
     ['Báo cáo vụ/năm', 'reports', 'Vận hành', 'FileText', TEA],
     ['Chatbot', 'chat', 'Vận hành', 'MessageCircle'],
+    ['Việc của tôi', 'tasks', 'Ứng dụng', 'ListChecks'],
     ['Thông báo', 'notifications', 'Cá nhân', 'Bell'],
     ['Tài khoản', 'profile', 'Cá nhân', 'User'],
   ],

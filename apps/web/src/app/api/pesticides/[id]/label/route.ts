@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { DomainError, ForbiddenError, NotFoundError } from '@/domain/errors'
 import { PrismaPesticideRepository } from '@/infrastructure/db/pesticide/PrismaPesticideRepository'
@@ -16,6 +17,7 @@ const labelSchema = z.object({
 async function tenantAndId(context: unknown) {
   const tenant = await requireTenant()
   if (tenant.role !== 'officer' && tenant.role !== 'manager') throw new ForbiddenError('Forbidden')
+  await requireRecentAuth()
   const { id } = await (context as { params: Promise<{ id: string }> | { id: string } }).params
   return { tenant, id }
 }

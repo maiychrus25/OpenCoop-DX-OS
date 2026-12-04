@@ -31,7 +31,7 @@ const reject: CreateProposalInput = {
   payload: { entry_id: 'entry-1', decision: 'REQUEST_CHANGES', reason_code: 'WITHDRAWAL_PERIOD', reason_vi: 'Thiếu số ngày cách ly chuẩn 7 ngày' },
   reasonVi: 'Thiếu ngày cách ly',
 }
-const approve: CreateProposalInput = { ...reject, kind: 'miniapp.install', payload: { app_id: 'tea-shop' }, reasonVi: 'Sạch' }
+const approve: CreateProposalInput = { ...reject, agent: 'app-builder', kind: 'miniapp.install', payload: { app_id: 'tea-shop' }, reasonVi: 'Sạch' }
 
 function build(config: AutopilotConfig | Error | null) {
   const repo = { create: jest.fn().mockResolvedValue({ id: 'prop-1' }), createdSince: jest.fn().mockResolvedValue(false) }

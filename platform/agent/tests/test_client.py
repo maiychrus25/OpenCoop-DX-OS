@@ -188,3 +188,26 @@ def test_post_session_summary_sends_the_four_parts_only_when_given():
     assert gateway.post_session_summary("s1", "text", 9) is True
     assert calls[0][2] == {"session_id": "s1", "summary": "text", "summarized_turn": 8, "run_id": "r1", "summary_parts": parts}
     assert "summary_parts" not in calls[1][2]
+
+
+def test_start_run_sends_the_event_ids_only_when_it_has_them():
+    calls: list = []
+    gateway = _gateway_with({"data": {"id": "run-1", "correlation_id": "c-1"}}, calls=calls)
+
+    assert gateway.start_run("bulletin", "schedule", "ollama", "m", "v1", "h") == "run-1"
+    assert gateway.start_run("bulletin", "event", "ollama", "m", "v1", "h", source_event_id="7", correlation_id="c-1") == "run-1"
+
+    assert "source_event_id" not in calls[0][2] and "correlation_id" not in calls[0][2]
+    assert calls[1][2]["source_event_id"] == "7" and calls[1][2]["correlation_id"] == "c-1"
+
+
+def test_finish_run_sends_an_unknown_cost_as_null_and_the_error_category():
+    # Red when: the client turns a None cost into 0 (or drops it), or loses the error category.
+    calls: list = []
+    gateway = _gateway_with({"data": {"id": "run-1"}}, calls=calls)
+
+    gateway.finish_run("run-1", "ok", cost_estimate_usd=None, provider="openai", model="mystery", external_calls=1)
+    gateway.finish_run("run-2", "failed", error="x", error_category="provider_unavailable_or_timeout")
+
+    assert calls[0][2]["cost_estimate_usd"] is None and calls[0][2]["external_calls"] == 1
+    assert calls[1][2]["cost_estimate_usd"] == 0.0 and calls[1][2]["error_category"] == "provider_unavailable_or_timeout"

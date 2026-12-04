@@ -22,7 +22,7 @@ async function postInternalStrategyPlan(request: Request) {
     autopilot: new PrismaAutopilotRepository(),
     goals: (htxCode) => goalDefs(htxCode),
     figures: async (htxCode, season) => (await seasonFigures(htxCode, season)).figures,
-    runOwned: (htxCode, runId) => new PrismaAgentRunRepository().existsForHtx(htxCode, runId),
+    runOwned: (htxCode, runId, agent) => new PrismaAgentRunRepository().existsForHtx(htxCode, runId, agent),
   }).execute(caller.htxCode, body)
 
   if (result.existing) return NextResponse.json({ data: { existing: true } }, { status: 200 })

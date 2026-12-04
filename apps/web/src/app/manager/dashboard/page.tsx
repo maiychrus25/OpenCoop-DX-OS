@@ -15,7 +15,13 @@ import { auth } from '@/auth'
 import { requireTenant } from '@/lib/api/tenant'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
+import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
+import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { isActionHubEnabled } from '@/lib/flags/action-hub'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
+import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
 import { loadOrganizationVitality } from '@/infrastructure/db/vitality/vitality-services'
@@ -85,8 +91,10 @@ export default async function ManagerDashboard() {
     redirect('/login')
   }
 
-  const { htxCode } = await requireTenant()
+  const { htxCode, userId } = await requireTenant()
   const today = new Date()
+  const hpdiMiniOn = isHpdiAssessmentEnabled()
+  const actionHubOn = isActionHubEnabled()
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -114,22 +122,24 @@ export default async function ManagerDashboard() {
 
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (hasProfile && !isTeaOrUnknown(enabledPacks)) {
-    const [cards, vitalityData] = await Promise.all([
+    const [cards, vitalityData, hpdiMini] = await Promise.all([
       loadDashboardCards('manager', htxCode),
       loadOrganizationVitality(htxCode, htxName),
+      hpdiMiniOn ? loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined,
     ])
-    return <CoreDashboard role="manager" userName={session.user.name || 'Giám đốc'} htxName={htxName} cards={cards} vitalityData={vitalityData} />
+    return <CoreDashboard role="manager" userName={session.user.name || 'Giám đốc'} htxName={htxName} cards={cards} vitalityData={vitalityData} hpdiMini={hpdiMini} actionHubOn={actionHubOn} />
   }
 
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
   let board = null as Awaited<ReturnType<typeof loadDirectorBoard>> | null
   let hpdi: Awaited<ReturnType<typeof loadHpdiMaturity>> = null
   let vitality = null as Awaited<ReturnType<typeof loadOrganizationVitality>> | null
+  let hpdiMini: Awaited<ReturnType<typeof loadHpdiMiniCard>> | undefined
   let analysisEnabled = false
   let cards: Awaited<ReturnType<typeof loadDashboardCards>> = []
 
   if (hasProfile && profileId) {
-    const [entries, loaded, loadedHpdi, loadedVitality, enabled, loadedCards] = await Promise.all([
+    const [entries, loaded, loadedHpdi, loadedVitality, enabled, loadedCards, loadedMini] = await Promise.all([
       prisma.journalEntry.findMany({
         where: { parcel: { household: { htx_profile_id: profileId } }, status: 'PENDING_APPROVAL' },
         orderBy: { entry_date: 'desc' },
@@ -147,7 +157,9 @@ export default async function ManagerDashboard() {
       loadOrganizationVitality(htxCode, htxName),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
       loadDashboardCards('manager', htxCode),
+      hpdiMiniOn ? loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined,
     ])
+    hpdiMini = loadedMini
     pending = entries
     board = loaded
     hpdi = loadedHpdi
@@ -171,11 +183,21 @@ export default async function ManagerDashboard() {
             </div>
           </header>
         )}
+        {actionHubOn && hasProfile && <ActionHubPanel kpiRow />}
         {hasProfile && board ? (
           <>
             <div id="dashboard-hpdi" className={styles.workspaceSection}>
-              <HpdiMaturityCard hpdi={hpdi} interactive />
-              {vitality && <VitalityStrategyPanel initialData={vitality} />}
+              <HpdiMaturityCard hpdi={hpdi} interactive legacyNamed={hpdiMiniOn} />
+              {hpdiMini !== undefined
+                ? (actionHubOn
+                    ? <HpdiVitalityFrame state={hpdiMini} vitality={vitality} />
+                    : (
+                      <>
+                        <HpdiMiniCard state={hpdiMini} />
+                        {vitality && <VitalityStrategyPanel initialData={vitality} />}
+                      </>
+                    ))
+                : (vitality && <VitalityStrategyPanel initialData={vitality} />)}
             </div>
             <section id="dashboard-operations" className={styles.workspaceSection} aria-labelledby="dashboard-operations-title">
               <h2 id="dashboard-operations-title">Sáu chỉ số điều hành</h2>

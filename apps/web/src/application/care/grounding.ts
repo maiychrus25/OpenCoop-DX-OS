@@ -6,7 +6,7 @@ import { logger } from '@/lib/logger'
 
 export interface CareGroundingSource {
   profile(htxCode: string): Promise<{ name: string; address: string | null; phone: string | null; email: string | null } | null>
-  /** `READY` or `QR_EXPORTED` lots, newest first. Only a `QR_EXPORTED` lot has a public trace page, so only it gets a link. */
+  /** `QR_EXPORTED` lots only, newest first: the same lots that have a public trace page; the builder drops any other status. */
   lots(htxCode: string, limit: number): Promise<{ code: string; commodity: string; status: string }[]>
   /** Certificates that are valid today (not revoked, not expired). */
   certificates(htxCode: string, today: string): Promise<CareCertificate[]>
@@ -49,7 +49,9 @@ export class CareGroundingBuilder {
       this.soft('certificates', () => this.source.certificates(htxCode, this.today()), []),
       this.soft('catalog', () => this.source.catalog(htxCode), null),
     ])
-    const careLots: CareLot[] = lots.map((l) => ({ code: l.code, commodity: l.commodity, url: l.status === 'QR_EXPORTED' ? `${this.origin}/q/${encodeURIComponent(l.code)}` : null }))
+    const careLots: CareLot[] = lots
+      .filter((l) => l.status === 'QR_EXPORTED')
+      .map((l) => ({ code: l.code, commodity: l.commodity, url: `${this.origin}/q/${encodeURIComponent(l.code)}` }))
     return {
       htx_name: profile?.name ?? '',
       contact: { address: profile?.address ?? null, phone: profile?.phone ?? null, email: profile?.email ?? null },

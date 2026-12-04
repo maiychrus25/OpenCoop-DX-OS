@@ -11,7 +11,7 @@ import { PrismaHtxProfileRepository } from '@/infrastructure/db/farm/PrismaHtxPr
 import { PrismaMembershipRepository } from '@/infrastructure/db/auth/PrismaMembershipRepository'
 import { z } from 'zod'
 import { ValidationError } from '@/domain/errors'
-import { isWeakPin } from '@/domain/auth/weak-pin'
+import { isWeakPin, staffPasswordProblem } from '@/domain/auth/weak-pin'
 
 const ALLOWED_ROLES = ['farmer', 'officer', 'accountant'] as const
 
@@ -24,10 +24,11 @@ const inviteSchema = z.object({
   roles: z.array(z.enum(ALLOWED_ROLES)).min(1, 'Chọn ít nhất một vai').optional(),
   address: z.string().optional(),
 }).superRefine((data, ctx) => {
-  // Farmer PINs follow the registration rule; staff keep the 6-character minimum.
-  const isFarmer = (data.roles ?? [data.role]).includes('farmer')
-  if (!isFarmer) {
-    if (data.pin.length < 6) ctx.addIssue({ code: 'custom', path: ['pin'], message: 'Mật khẩu phải có ít nhất 6 ký tự' })
+  // Any role other than farmer (also next to farmer) makes it a staff account: the staff password rule applies. Farmer-only keeps the 6-digit PIN rule.
+  const isStaff = (data.roles ?? [data.role]).some((role) => role !== 'farmer')
+  if (isStaff) {
+    const problem = staffPasswordProblem(data.pin, data.phone)
+    if (problem) ctx.addIssue({ code: 'custom', path: ['pin'], message: problem })
     return
   }
   if (!/^[0-9]{6}$/.test(data.pin)) ctx.addIssue({ code: 'custom', path: ['pin'], message: 'Mã PIN phải gồm 6 chữ số' })

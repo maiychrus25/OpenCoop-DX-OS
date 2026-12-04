@@ -335,6 +335,11 @@ def environment_of(svc):
     return env
 
 
+def test_the_agent_container_receives_the_metric_snapshot_data_status():
+    # The daily snapshot job reads it from the agent's own environment; without this line a compose stack can never run the job.
+    assert environment_of(load_compose(COMPOSE)["dxos-agent"])["DXOS_AGENT_METRIC_DATA_STATUS"] == "${DXOS_AGENT_METRIC_DATA_STATUS:-}"
+
+
 def test_provider_keys_reach_only_the_agent_container():
     services = load_compose(COMPOSE)
     agent_env = environment_of(services["dxos-agent"])
@@ -769,3 +774,11 @@ def test_workspace_demo_marker_is_a_literal_per_compose_file():
     assert load_compose(COMPOSE)["web"]["environment"]["DXOS_DEPLOYMENT"] == "dev"
     assert load_compose(DEMO)["web"]["environment"]["DXOS_DEPLOYMENT"] == "demo"
     assert "DXOS_WORKSPACE_DEMO" not in load_compose(COMPOSE)["web"]["environment"]
+
+
+def test_demo_marker_reaches_the_web_server_only_through_the_demo_overlay():
+    # The web server trusts DXOS_DEMO_REALM=1 as "this is a demo" (self-approval of money): a value in .env.local (env_file) must not reach it.
+    demo = load_compose(ROOT / "docker" / "docker-compose.demo.yml")
+    assert load_compose(COMPOSE)["web"]["environment"]["DXOS_DEMO_REALM"] == ""
+    assert demo["web"]["environment"]["DXOS_DEMO_REALM"] == "1"
+    assert "DXOS_DEMO_REALM" not in load_compose(RELEASE).get("web", {}).get("environment", {})

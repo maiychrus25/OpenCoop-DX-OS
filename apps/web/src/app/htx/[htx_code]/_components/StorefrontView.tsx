@@ -8,9 +8,9 @@ import { CareEntryButton } from '@/components/features/care/CareEntryButton'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { BRAND_NAME } from '@/lib/brand'
 import styles from '../storefront.module.css'
-
-type PublicLot = Pick<Lot, 'lot_code' | 'commodity' | 'estimated_weight_kg'>
-type StorefrontData = Pick<HtxProfile, 'name' | 'address' | 'htx_code' | 'contact_phone' | 'contact_email' | 'total_area_ha' | 'created_at'> & {
+type PublicLot = Pick<Lot, 'id' | 'lot_code' | 'commodity' | 'estimated_weight_kg'>
+/** Exactly what this public page renders; the page selects these fields and nothing else reaches the client. */
+export type StorefrontData = Pick<HtxProfile, 'htx_code' | 'name' | 'address' | 'created_at' | 'total_area_ha' | 'contact_phone' | 'contact_email'> & {
   lots: PublicLot[]
   _count: { households: number }
 }
