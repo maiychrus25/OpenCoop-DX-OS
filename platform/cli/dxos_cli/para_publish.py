@@ -4,11 +4,17 @@
 
 Only the existing web routes, the same rules as for a person: the first manager's session adopts and submits, a SECOND manager's session
 reviews and publishes (the author of a version never reviews or publishes it). No second session: the templates wait at SUBMITTED.
-The lifecycle is on when GET /api/documents/catalog answers with a list; its off answer is 404 (the routes do not exist). Cookies are never printed.
+The lifecycle is off only when GET /api/documents/catalog answers 404 (the routes do not exist then); any other answer that is not the list is an error.
+Standard library only and run as `python3 -I <this file>`, so it works on the system Python 3.9 (hence the annotations import). Cookies are never printed
+and never sent to another origin (redirects are not followed).
 """
+from __future__ import annotations
+
 import hashlib
+import http.client
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -19,15 +25,23 @@ from typing import Callable
 
 CATEGORY = {"1-projects": "Projects", "2-areas": "Areas", "3-resources": "Resources", "4-archives": "Archives"}
 TYPES = (".md", ".csv")
+SELF_APPROVAL = "SELF_APPROVAL_FORBIDDEN"
 
 
 @dataclass(frozen=True)
 class Template:
     path: str  # Resources/<folder>/<name>: the path the manifest and SEED_TEMPLATE_LEVEL know
-    key: str  # para/<HTX>/<path>
     name: str
     zone: str
     sha256: str
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a 3xx stays an error: the Cookie header must not follow it to another origin
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class _Web:
@@ -35,14 +49,15 @@ class _Web:
         self.base = base.rstrip("/")
 
     def call(self, cookie: str, method: str, route: str, body: dict | None = None, headers: dict | None = None) -> tuple[int, object]:
+        """(status, parsed body); status 0 is a network error."""
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.base + route, data=data, method=method, headers={"Cookie": cookie, "Content-Type": "application/json", **(headers or {})})
         try:
-            with urllib.request.urlopen(request, timeout=60) as res:
+            with _OPENER.open(request, timeout=60) as res:
                 return res.status, _json(res.read())
         except urllib.error.HTTPError as err:
             return err.code, _json(err.read())
-        except OSError:
+        except (OSError, http.client.HTTPException):
             return 0, None
 
 
@@ -62,7 +77,7 @@ def _data(payload: object) -> object:
     return payload.get("data") if isinstance(payload, dict) else None
 
 
-def template_plan(htx: str, template_dir: Path) -> list[Template]:
+def template_plan(template_dir: Path) -> list[Template]:
     """The same files `./dxos para seed` uploads: .md and .csv under the four category folders."""
     plan = []
     for root, dirs, files in os.walk(template_dir):
@@ -73,130 +88,183 @@ def template_plan(htx: str, template_dir: Path) -> list[Template]:
         for name in sorted(files):
             if name.endswith(TYPES):
                 path = "/".join([CATEGORY[top]] + ([rest.replace(os.sep, "/")] if rest else []) + [name])
-                digest = hashlib.sha256((Path(root) / name).read_bytes()).hexdigest()
-                plan.append(Template(path, f"para/{htx}/{path}", name, CATEGORY[top].upper(), digest))
+                plan.append(Template(path, name, CATEGORY[top].upper(), hashlib.sha256((Path(root) / name).read_bytes()).hexdigest()))
     return plan
 
 
-def publish_templates(htx: str, template_dir: Path, manifest_path: Path, base_url: str, cookie_1: str, cookie_2: str, say: Callable[[str], None] = print) -> int:
-    """Exit code: 0 when nothing went wrong (waiting for a second manager is not wrong), 1 when a template was refused or a route failed."""
-    web = _Web(base_url)
-    status, payload = web.call(cookie_1, "GET", "/api/documents/catalog")
-    catalog = _data(payload)
-    if status == 404 or (status == 200 and not isinstance(catalog, list)):
-        return 0  # lifecycle off: the flat copy of the templates is all there is, as before
-    if status != 200:
-        say(f"GET /api/documents/catalog -> {status}: không đọc được danh mục tài liệu")
-        return 1
-    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    claimed: set[str] = set()
-    counts = {"published": 0, "waiting": 0, "refused": 0}
-    state = {"same_person": False}
+class _Seeder:
+    def __init__(self, htx: str, manifest: dict, web: _Web, cookie_1: str, cookie_2: str, say: Callable[[str], None]):
+        self.htx, self.manifest, self.web, self.c1, self.c2, self.say = htx, manifest, web, cookie_1, cookie_2, say
+        self.counts = {"published": 0, "scan_wait": 0, "second_wait": 0, "skipped": 0, "refused": 0}
+        self.claimed: set[str] = set()
+        self.folders: dict[str, list] = {}
+        self.second_stopped = ""  # "same_person" or "denied": the second session is not used again
 
-    def fail(item: Template, why: str, kind: str = "refused") -> None:
-        counts[kind] += 1
-        say(f"{'Từ chối' if kind == 'refused' else 'Chờ'} {item.path}: {why}")
+    def refuse(self, item: Template, why: str) -> None:
+        self.counts["refused"] += 1
+        self.say(f"Từ chối {item.path}: {why}")
 
-    def route_error(item: Template, method: str, route: str, status: int) -> None:
-        fail(item, f"{method} {route} -> {status}")
+    def failed(self, item: Template, method: str, route: str, status: int) -> None:
+        self.refuse(item, f"{method} {route} -> {status}" if status else f"{method} {route}: lỗi mạng, không gửi gì thêm cho mẫu này")
 
-    for item in template_plan(htx, template_dir):
-        if manifest.get(item.path) != item.sha256:
-            fail(item, "nội dung mẫu không khớp bản đã ghi (mẫu đã bị sửa), không nhận vào để tránh mức khác INTERNAL")
-            continue
-        # Where is this template now? A managed document of that zone and title with a version of the template's sha256.
-        found = None
+    def read_catalog(self, cookie: str) -> tuple[int, list]:
+        status, payload = self.web.call(cookie, "GET", "/api/documents/catalog")
+        data = _data(payload)
+        return status, data if status == 200 and isinstance(data, list) else []
+
+    def history(self, doc_id: str) -> tuple[int, dict]:
+        status, payload = self.web.call(self.c1, "GET", f"/api/documents/{doc_id}/history")
+        data = _data(payload)
+        return status, data if status == 200 and isinstance(data, dict) else {}
+
+    def flat_key(self, item: Template) -> tuple[str, str]:
+        """The key the upload route gave the file: `<prefix><uuid>-name`, found by listing the folder (the listing shows names without the uuid)."""
+        folder = f"para/{self.htx}/" + "/".join(item.path.split("/")[:-1]) + "/"
+        if folder not in self.folders:
+            status, payload = self.web.call(self.c1, "GET", "/api/documents?" + urllib.parse.urlencode({"path": folder}))
+            listing = _data(payload)
+            if status != 200 or not isinstance(listing, dict):
+                return "error", str(status)
+            self.folders[folder] = [d for d in listing.get("documents", []) if not d.get("isDir")]
+        wanted = re.sub(r"[^a-zA-Z0-9.\-_]", "_", item.name)  # what the upload route made of the name
+        keys = [d["key"] for d in self.folders[folder] if d.get("name") == wanted]
+        return ("ok", keys[0]) if len(keys) == 1 else ("missing" if not keys else "ambiguous", "")
+
+    def level_now(self, doc_id: str) -> str:
+        """The classification of a document as the catalogue says now, '' if it cannot be read."""
+        status, rows = self.read_catalog(self.c1)
+        row = next((r for r in rows if r.get("id") == doc_id), None)
+        return row.get("classification", "") if status == 200 and row else ""
+
+    def find_managed(self, item: Template, catalog: list):
+        """(row, history, version) of the document that holds this template, or None; ('error', status) on a failed read."""
         for row in catalog:
-            if row.get("title") != item.name or row.get("zone") != item.zone or row.get("id") in claimed:
+            if row.get("title") != item.name or row.get("zone") != item.zone or row.get("id") in self.claimed:
                 continue
-            h_status, history = web.call(cookie_1, "GET", f"/api/documents/{row['id']}/history")
-            data = _data(history)
-            version = next((v for v in data.get("versions", []) if v.get("sha256") == item.sha256), None) if h_status == 200 and isinstance(data, dict) else None
+            status, history = self.history(row["id"])
+            if status != 200:
+                return "error", status
+            version = next((v for v in history.get("versions", []) if v.get("sha256") == item.sha256), None)
             if version:
-                found = (row, data, version)
-                break
+                return row, history, version
+        return None
+
+    def second_ready(self) -> bool:
+        return bool(self.c2) and not self.second_stopped
+
+    def second_refused(self, item: Template, step: str, status: int, payload: object) -> None:
+        route = f"{step} -> {status}"
+        if status == 403 and _code(payload) == SELF_APPROVAL:
+            self.second_stopped = "same_person"
+            self.say("Phiên thứ hai và phiên thứ nhất là cùng một người; cần cookie của một quản lý khác (DXOS_WEB_COOKIE_2). Các mẫu chờ quản lý thứ hai.")
+            self.counts["second_wait"] += 1
+        elif status == 403:
+            self.second_stopped = "denied"
+            self.refuse(item, f"{route}: phiên thứ hai không được phép duyệt hoặc công bố (cần tài khoản quản lý của HTX này)")
+        else:
+            self.refuse(item, route if status else f"{step}: lỗi mạng, không gửi gì thêm cho mẫu này")
+
+    def process(self, item: Template, catalog: list) -> None:
+        if self.manifest.get(item.path) != item.sha256:
+            return self.refuse(item, "nội dung mẫu không khớp bản đã ghi trong seed-template-manifest.json (mẫu đã bị sửa); không nhận vào")
+        found = self.find_managed(item, catalog)
+        if found and found[0] == "error":
+            return self.failed(item, "GET", "/api/documents/<id>/history", found[1])
         if found:
             row, history, version = found
-            claimed.add(row["id"])
-            if row.get("classification") != "INTERNAL":
-                fail(item, f"tài liệu đã nhận có mức {row.get('classification')}, không phải INTERNAL; seed không công bố")
-                continue
+            self.claimed.add(row["id"])
             doc_id, version_id, review_state = row["id"], version["id"], version["review_state"]
-            published = history.get("current_version_id") == version_id
+            current = history.get("current_version_id")
+            if row.get("state") != "ACTIVE" or (history.get("publications") and not current):
+                self.counts["skipped"] += 1
+                return self.say(f"Bỏ qua {item.path}: tài liệu đã thu hồi hoặc lưu trữ, không công bố lại")
+            if current == version_id:
+                self.counts["published"] += 1
+                return
+            if current:
+                self.counts["skipped"] += 1
+                return self.say(f"Bỏ qua {item.path}: đã có một phiên bản khác đang hiệu lực, không công bố đè")
         else:
-            # Before adopting, the flat file in the store must still be the template (adopt would otherwise give it another level).
-            u_status, u_payload = web.call(cookie_1, "GET", "/api/documents/url?" + urllib.parse.urlencode({"key": item.key}))
-            url = (_data(u_payload) or {}).get("url") if u_status == 200 and isinstance(_data(u_payload), dict) else None
-            if url:
-                try:
-                    with urllib.request.urlopen(url, timeout=60) as res:
-                        if hashlib.sha256(res.read()).hexdigest() != item.sha256:
-                            fail(item, "tệp phẳng trong kho đã đổi so với mẫu, không nhận vào")
-                            continue
-                except OSError:
-                    pass  # not reachable from here: the level answered by adopt is checked below
-            a_status, a_payload = web.call(cookie_1, "POST", "/api/documents/adopt", {"key": item.key})
-            if a_status == 409 and _code(a_payload) == "ALREADY_ADOPTED":
-                fail(item, "tệp phẳng đã nhận vào một tài liệu có nội dung khác mẫu (đã đổi sau khi nhận); seed không nhận lại")
-                continue
-            adopted = _data(a_payload)
-            if a_status != 201 or not isinstance(adopted, dict):
-                route_error(item, "POST", "/api/documents/adopt", a_status)
-                continue
+            state, key = self.flat_key(item)
+            if state == "error":
+                return self.failed(item, "GET", "/api/documents?path=<thư mục>", int(key))
+            if state != "ok":
+                return self.refuse(item, "chưa thấy tệp phẳng đã tải lên trong thư mục" if state == "missing" else "có hơn một tệp phẳng trùng tên trong thư mục; không đoán")
+            status, payload = self.web.call(self.c1, "POST", "/api/documents/adopt", {"key": key})
+            adopted = _data(payload)
+            if status == 409 and _code(payload) == "ALREADY_ADOPTED":
+                return self.refuse(item, "tệp phẳng đã nhận vào một tài liệu có nội dung khác mẫu (đã đổi sau khi nhận); seed không nhận lại")
+            if status != 201 or not isinstance(adopted, dict):
+                return self.failed(item, "POST", "/api/documents/adopt", status)
+            doc_id, version_id, review_state = adopted["document_id"], adopted["version_id"], adopted["review_state"]
+            self.claimed.add(doc_id)
+            # The server hashed the copy it made; a label wins over the template match there, so the hash is what proves this is the template.
+            h_status, history = self.history(doc_id)
+            version = next((v for v in history.get("versions", []) if v.get("id") == version_id), None)
+            if h_status != 200:
+                return self.failed(item, "GET", f"/api/documents/{doc_id}/history", h_status)
+            if not version or version.get("sha256") != item.sha256:
+                return self.refuse(item, "bản sao đã nhận không khớp mã băm của mẫu (tệp phẳng đã bị sửa); không gửi duyệt")
             if adopted.get("classification") != "INTERNAL":
-                fail(item, f"nhận vào với mức {adopted.get('classification')}, không phải INTERNAL; seed không gửi duyệt")
-                continue
-            doc_id, version_id, review_state, published = adopted["document_id"], adopted["version_id"], adopted["review_state"], False
-            claimed.add(doc_id)
+                return self.refuse(item, f"nhận vào với mức {adopted.get('classification')}, không phải INTERNAL; không gửi duyệt")
         route = f"/api/documents/{doc_id}/versions/{version_id}"
-        if published:
-            counts["published"] += 1
-            continue
         if review_state == "REJECTED":
-            fail(item, "bản mẫu đã bị từ chối khi duyệt; cần một phiên bản mới, seed không tự làm")
-            continue
+            return self.refuse(item, "bản mẫu đã bị từ chối khi duyệt; cần một phiên bản mới, seed không tự làm")
         if review_state == "DRAFT":
-            s_status, s_payload = web.call(cookie_1, "POST", route + "/submit")
-            if s_status == 409:
-                fail(item, f"POST {route}/submit -> 409 (chưa quét sạch hoặc chưa hoàn tất); chạy lại sau", "waiting")
-                continue
-            if s_status != 200:
-                route_error(item, "POST", route + "/submit", s_status)
-                continue
+            status, payload = self.web.call(self.c1, "POST", route + "/submit")
+            if status == 409 and _code(payload) == "SCAN_NOT_CLEAN":
+                self.counts["scan_wait"] += 1
+                return self.say(f"Chờ quét {item.path}: dxos-scanner chưa quét sạch bản sao; chạy lại sau")
+            if status == 409:  # NOT_DRAFT, UPLOAD_NOT_COMPLETED, OBJECT_CHANGED, HASH_MISMATCH: not something a later run fixes
+                return self.refuse(item, f"POST {route}/submit -> 409 {_code(payload)}")
+            if status != 200:
+                return self.failed(item, "POST", route + "/submit", status)
             review_state = "SUBMITTED"
-        if not cookie_2 or state["same_person"]:
-            counts["waiting"] += 1
-            continue
+        if not self.second_ready():
+            self.counts["second_wait"] += 1
+            return
         if review_state == "SUBMITTED":
-            r_status, r_payload = web.call(cookie_2, "POST", route + "/review", {"decision": "APPROVED"})
-            if r_status == 403:
-                state["same_person"] = True  # the same answer for every template: no retry loop
-                say("Phiên thứ hai và phiên thứ nhất là cùng một người; cần cookie của một quản lý khác (DXOS_WEB_COOKIE_2). Các mẫu giữ ở SUBMITTED.")
-                counts["waiting"] += 1
-                continue
-            if r_status != 200:
-                route_error(item, "POST", route + "/review", r_status)
-                continue
-        p_status, p_payload = web.call(cookie_2, "POST", f"/api/documents/{doc_id}/publish", {"version_id": version_id, "expected_current_version_id": None}, {"Idempotency-Key": f"para-seed-{version_id}"})
-        if p_status == 403:
-            state["same_person"] = True
-            say("Phiên thứ hai và phiên thứ nhất là cùng một người; cần cookie của một quản lý khác (DXOS_WEB_COOKIE_2). Các mẫu giữ ở APPROVED.")
-            counts["waiting"] += 1
-            continue
-        if p_status != 200:
-            route_error(item, "POST", f"/api/documents/{doc_id}/publish", p_status)
-            continue
-        counts["published"] += 1
+            if self.level_now(doc_id) != "INTERNAL":
+                return self.refuse(item, "mức phân loại của tài liệu không còn là INTERNAL; không duyệt")
+            status, payload = self.web.call(self.c2, "POST", route + "/review", {"decision": "APPROVED"})
+            if status != 200:
+                return self.second_refused(item, f"POST {route}/review", status, payload)
+        if self.level_now(doc_id) != "INTERNAL":
+            return self.refuse(item, "mức phân loại của tài liệu không còn là INTERNAL; không công bố")
+        status, payload = self.web.call(self.c2, "POST", f"/api/documents/{doc_id}/publish", {"version_id": version_id, "expected_current_version_id": None}, {"Idempotency-Key": f"para-seed-{version_id}"})
+        if status == 409 and _code(payload) == "SCAN_NOT_CLEAN":
+            self.counts["scan_wait"] += 1
+            return self.say(f"Chờ quét {item.path}: dxos-scanner chưa quét sạch bản sao; chạy lại sau")
+        if status != 200:
+            return self.second_refused(item, f"POST /api/documents/{doc_id}/publish", status, payload)
+        self.counts["published"] += 1
 
-    if counts["waiting"] and not state["same_person"]:
-        say(f"{counts['waiting']} tệp mẫu đang chờ quản lý thứ hai duyệt và công bố. Chạy lại lệnh này với DXOS_WEB_COOKIE_2 là cookie phiên của một quản lý khác "
+
+def publish_templates(htx: str, template_dir: Path, manifest_path: Path, base_url: str, cookie_1: str, cookie_2: str, say: Callable[[str], None] = print) -> int:
+    """Exit code: 0 when nothing went wrong (waiting for a second manager or the scanner is not wrong), 1 when a template was refused or a route failed."""
+    web = _Web(base_url)
+    status, payload = web.call(cookie_1, "GET", "/api/documents/catalog")
+    if status == 404:
+        return 0  # the lifecycle routes do not exist: the flat copy of the templates is all there is, as before
+    catalog = _data(payload)
+    if status != 200 or not isinstance(catalog, list):
+        say(f"GET /api/documents/catalog -> {status}: không đọc được danh mục tài liệu" if status else "GET /api/documents/catalog: lỗi mạng, không đọc được danh mục tài liệu")
+        return 1
+    seeder = _Seeder(htx, json.loads(Path(manifest_path).read_text(encoding="utf-8")), web, cookie_1, cookie_2, say)
+    for item in template_plan(Path(template_dir)):
+        seeder.process(item, catalog)
+    counts = seeder.counts
+    if counts["scan_wait"]:
+        say(f"{counts['scan_wait']} tệp mẫu đang chờ quét (dxos-scanner chưa quét sạch); chạy lại lệnh này sau vài phút, lệnh tiếp tục từ trạng thái hiện tại.")
+    if counts["second_wait"] and not seeder.second_stopped:
+        say(f"{counts['second_wait']} tệp mẫu đang chờ quản lý thứ hai duyệt và công bố. Chạy lại lệnh này với DXOS_WEB_COOKIE_2 là cookie phiên của một quản lý khác "
             "(không phải người đã chạy lần đầu); lệnh tiếp tục từ trạng thái hiện tại, không tạo thêm gì.")
-    say(f"Vòng đời tài liệu: {counts['published']} đã công bố, {counts['waiting']} đang chờ, {counts['refused']} bị từ chối")
+    say(f"Vòng đời tài liệu: {counts['published']} đã công bố, {counts['second_wait']} chờ quản lý thứ hai, {counts['scan_wait']} chờ quét, {counts['skipped']} bỏ qua, {counts['refused']} bị từ chối")
     return 1 if counts["refused"] else 0
 
 
 def main(argv: list[str]) -> int:
-    """`python -m dxos_cli.para_publish <HTX> <template dir> <manifest>`: the sessions come from DXOS_WEB_COOKIE and DXOS_WEB_COOKIE_2, the address from DXOS_WEB_URL."""
+    """`python3 -I para_publish.py <HTX> <template dir> <manifest>`: the sessions come from DXOS_WEB_COOKIE and DXOS_WEB_COOKIE_2, the address from DXOS_WEB_URL."""
     htx, template_dir, manifest = argv
     return publish_templates(htx, Path(template_dir), Path(manifest), os.environ.get("DXOS_WEB_URL", "http://localhost:3000"),
                              os.environ.get("DXOS_WEB_COOKIE", ""), os.environ.get("DXOS_WEB_COOKIE_2", ""))

@@ -33,8 +33,12 @@ HTX_CODE_RE = re.compile(r"^[A-Z0-9_-]{1,20}$")
 
 # PII detection patterns (zero-PII invariant for synthetic PARA templates)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-PHONE_RE = re.compile(r"(?<![\w.-])(?:\+84|0(?!\.))(?:[ .-]?\d){8,9}(?![\w.-])")
-CCCD_RE = re.compile(r"(?<![\da-fA-F-])\d{12}(?![\da-fA-F-])")
+# A number may end a sentence ("0912345678.") or follow a label ("ĐT.0912345678"): it must not sit inside a word or a longer number
+# (a word character, comma or dash before; a decimal point after a digit before), nor be followed by a word character, a dash or one more decimal group.
+PHONE_RE = re.compile(r"(?<![\w,-])(?<!\d\.)(?:\(?\+84\)?(?:[ .-]?\d){8,9}|0(?!\.)(?:[ .-]?\d){8,9})(?![\w-]|\.\d)")
+CCCD_RE = re.compile(r"(?<![\w,-])(?<!\d\.)\d{3}(?:[ .]?\d{3}){3}(?![\w-]|[.,]\d)")
+# The old 9-digit identity number is told from any 9-digit amount only by its label.
+CMND_RE = re.compile(r"(?i)(?:cmnd|cmt|cccd|căn\s+cước|chứng\s+minh(?:\s+nhân\s+dân)?|số\s+định\s+danh)\D{0,20}?(?<![\d.])\d{3}(?:[ .]?\d{3}){2}(?![\w-]|[.,]?\d)")
 BANK_ACCOUNT_KEYWORD_RE = re.compile(
     r"(?i)\b(?:stk|số\s+tài\s+khoản|số\s+tk|tài\s+khoản(?:\s+ngân\s+hàng)?|bank\s+account|account(?:\s+no|\s+number)?|acct)\b\s*[:#.-]?\s*\d(?:[ .-]?\d){6,18}(?!\d)"
 )
@@ -125,6 +129,7 @@ def assert_zero_pii(content: str, *, label: str = "<template>") -> None:
         ("email", EMAIL_RE),
         ("số điện thoại Việt Nam", PHONE_RE),
         ("số CCCD 12 chữ số", CCCD_RE),
+        ("số CMND 9 chữ số", CMND_RE),
         ("số tài khoản ngân hàng", BANK_ACCOUNT_KEYWORD_RE),
         ("chuỗi số tài khoản/thẻ dài", BANK_ACCOUNT_BARE_RE),
     )
