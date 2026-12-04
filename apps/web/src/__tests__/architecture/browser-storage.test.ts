@@ -11,8 +11,19 @@ import path from 'path'
  * Code versus prose: comments are blanked out before scanning (// and block comments, outside string literals).
  * A string or template literal is NOT blanked, because real code lives in one (theme.ts inlines a script as a
  * template literal). So a string that merely mentions "localStorage" is a false positive; give it an allowlist entry.
- * shortcut: a regex literal holding a quote character can confuse the blanker for the rest of its line (strings stop
- * at a newline, so the damage ends there); upgrade to a real parser if that ever hides a hit.
+ *
+ * Known limits (each is a way to hide a storage call from this scanner; upgrade to a real parser if one matters):
+ * - a regex literal holding a quote character can confuse the blanker for the rest of its line (strings stop at a newline);
+ * - a regex literal containing `//` on the same line as a storage call blanks the rest of that line as a comment;
+ * - the API name built by concatenation (`window['local' + 'Storage']`) is not seen;
+ * - `document['cookie']`, an aliased `document` and `cookieStore` are not seen (only `document.cookie`);
+ * - a wrapper other than idb-keyval, localforage and dexie is not seen: package.json lists idb-keyval as the only one installed.
+ *
+ * Sensitive words: a word in SENSITIVE_WORDS flags every identifier that contains it (`fileName`, `titleCase`, `noteId`
+ * too). An exception is one named compound in SENSITIVE_COMPOUND_EXCEPTIONS with a written reason, never the removal of a word.
+ *
+ * Beyond web storage: the app registers a service worker through @ducanh2912/next-pwa (generated into public/ at build,
+ * not in src), so the Cache API is used by that generated file for static assets and HTML pages; /api/ and RSC are NetworkOnly.
  */
 
 const SRC = path.resolve(__dirname, '../..')
@@ -27,6 +38,8 @@ const ACCESS: Array<[Api, RegExp]> = [
   ['indexedDB', /\bindexedDB\b/],
   ['caches', /\b(?:window|globalThis|self)\s*\.\s*caches\b|(?<![.\w])caches\s*\.|\{[^}]*\bcaches\b[^}]*\}\s*=\s*(?:window|globalThis|self)\b/],
   ['cookie', /\bdocument\s*\.\s*cookie\b/],
+  // A wrapper around IndexedDB counts as indexedDB: an import in any form, require included.
+  ['indexedDB', /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s+)['"](?:idb-keyval|localforage|dexie)(?:\/[^'"]*)?['"]/],
 ]
 
 /** Replaces comments with spaces (newlines kept, so line numbers hold). Strings and template literals stay. */
@@ -62,7 +75,7 @@ interface Hit { api: Api; line: number }
 function scanSource(source: string): Hit[] {
   const hits: Hit[] = []
   stripComments(source).split('\n').forEach((text, index) => {
-    for (const [api, pattern] of ACCESS) if (pattern.test(text)) hits.push({ api, line: index + 1 })
+    for (const [api, pattern] of ACCESS) if (pattern.test(text) && !hits.some(hit => hit.api === api && hit.line === index + 1)) hits.push({ api, line: index + 1 })
   })
   return hits
 }
@@ -125,6 +138,55 @@ function storageWrites(source: string): StorageWrite[] {
   return writes
 }
 
+/** The writes made through the idb-keyval wrapper (`set`, `update`, `setMany`) in a file that imports a storage wrapper. */
+function idbWrites(source: string): Array<{ keyExpr: string; valueExpr: string }> {
+  const code = stripComments(source)
+  if (!scanSource(source).some(hit => hit.api === 'indexedDB')) return []
+  return Array.from(code.matchAll(/(?<![.\w])(?:set|update|setMany)\s*(?:<[^(]*>)?\s*\(/g), match => {
+    const [keyExpr, valueExpr] = callArguments(code, match.index! + match[0].length - 1)
+    return { keyExpr, valueExpr }
+  })
+}
+
+/** Lines where a storage object is handed on or aliased: as an argument (`f(sessionStorage)`) or by assignment (`const s = sessionStorage`). `Object.keys(...)` only lists names and is allowed. */
+function storagePassedOut(source: string): number[] {
+  const lines: number[] = []
+  stripComments(source).split('\n').forEach((text, index) => {
+    const asArgument = Array.from(text.matchAll(/[(,]\s*(?:(?:window|globalThis|self)\s*\.\s*)?(?:localStorage|sessionStorage)\s*[,)]/g))
+      .some(match => !text.slice(0, match.index! + 1).endsWith('Object.keys('))
+    const asAlias = /(?<![=!<>])=(?!=)\s*(?:(?:window|globalThis|self)\s*\.\s*)?(?:localStorage|sessionStorage)\s*(?![.\w[])/.test(text)
+    if (asArgument || asAlias) lines.push(index + 1)
+  })
+  return lines
+}
+
+const DRAFT_NAMES = '(?:signInAgain|saveDraft)'
+
+/** Every use of signInAgain / saveDraft outside reauth-draft.ts: calls (member calls too) with their fields argument, and anything else (renamed import, re-export, passed as a value) as misuse. */
+function draftApiUses(source: string): { calls: string[]; misuse: string[] } {
+  let code = stripComments(source)
+  const misuse: string[] = []
+  for (const match of Array.from(code.matchAll(new RegExp(`\\b${DRAFT_NAMES}\\s+as\\b`, 'g')))) misuse.push(match[0])
+  for (const match of Array.from(code.matchAll(/export\s*\*\s*from\s*['"][^'"]*reauth-draft['"]/g))) misuse.push(match[0])
+  code = code.replace(/import\s*\{[^}]*\}\s*from\s*['"][^'"]*reauth-draft['"]/g, '')
+  const calls: string[] = []
+  for (const match of Array.from(code.matchAll(new RegExp(`\\b${DRAFT_NAMES}\\b(\\s*\\()?`, 'g')))) {
+    if (match[1]) calls.push(callArguments(code, match.index! + match[0].length - 1)[2])
+    else misuse.push(match[0])
+  }
+  return { calls, misuse }
+}
+
+/** The text of `interface Name { ... }` or `type Name = { ... }`, braces balanced; '' when absent. */
+function typeBody(source: string, name: string): string {
+  const start = new RegExp(`\\b(?:interface|type)\\s+${name}\\b[^{]*\\{`).exec(source)
+  if (!start) return ''
+  let depth = 1
+  let i = start.index + start[0].length
+  while (i < source.length && depth > 0) { depth += source[i] === '{' ? 1 : source[i] === '}' ? -1 : 0; i++ }
+  return source.slice(start.index, i)
+}
+
 // ---- what counts as sensitive -----------------------------------------------------------------------
 
 /** Lower-case words of a field name or expression; a value is sensitive when one of its words is in this table. */
@@ -150,16 +212,43 @@ const SENSITIVE_WORDS: Record<string, string> = {
   amount: 'money amounts are business-confidential',
   price: 'money amounts are business-confidential',
   balance: 'money amounts are business-confidential',
+  email: 'an email address identifies a person',
+  address: 'an address identifies a household',
+  description: 'a description is free text a person wrote',
+  comment: 'a comment is free text a person wrote',
+  memo: 'a memo is free text a person wrote',
+  observation: 'a journal observation is free text about a farm',
+  performer: 'the performer names who did the work',
+  parcel: 'a parcel id locates a household land',
+  photo: 'a photo can show a person or a farm',
+  image: 'an image can show a person or a farm',
+  dosage: 'the product and dosage applied is food-safety record data',
+  kg: 'a harvest weight is business data',
+  pin: 'a PIN grants access',
+  vnd: 'money amounts are business-confidential',
+  payable: 'a payable amount is money data',
+  national: 'a national id number identifies a person',
+  idnumber: 'an id document number identifies a person',
   token: 'an access or refresh token grants access',
   secret: 'a secret grants access',
   otp: 'a one-time code grants access once',
   passcode: 'a one-time code grants access once',
 }
 
+/** A named compound that contains a sensitive word but is not sensitive, with the reason. Keep this list short. */
+const SENSITIVE_COMPOUND_EXCEPTIONS: Record<string, string> = {
+  trade_name: 'the public pesticide trade name from the shared catalogue, not a person or household name',
+  label_note: 'the public label note of a catalogue product, not a note a person wrote',
+}
+
 function sensitiveWordsIn(expression: string): string[] {
-  const withoutType = expression.replace(/\bsatisfies\b.*$/, '').replace(/'[^']*'/g, ' ')
-  const words = (withoutType.match(/[A-Za-z][A-Za-z0-9]*/g) ?? []).flatMap(identifier =>
-    identifier.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(' '))
+  const withoutExceptions = Object.keys(SENSITIVE_COMPOUND_EXCEPTIONS).reduce((text, compound) => text.replace(new RegExp(`\\b${compound}\\b`, 'g'), ' '), expression)
+  const withoutType = withoutExceptions.replace(/\bsatisfies\b.*$/, '').replace(/'[^']*'/g, ' ')
+  const identifiers = withoutType.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? []
+  const words = identifiers.flatMap(identifier => [
+    ...identifier.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[ _]+/),
+    ...(identifier.toLowerCase().replace(/_/g, '').includes('idnumber') ? ['idnumber'] : []),
+  ])
   return Array.from(new Set(words.filter(word => word in SENSITIVE_WORDS))).sort()
 }
 
@@ -167,41 +256,82 @@ function sensitiveWordsIn(expression: string): string[] {
 
 interface AllowedFile {
   file: string
-  apis: Api[]
-  /** The exact setItem calls the file may make. keyConst names the `const` in that file whose literal is the key (or key prefix). */
-  writes: Array<{ keyExpr: string; keyConst: string; keyLiteral: string; valueExpr: string; value: string; clearedWhen: string }>
+  /** The exact number of lines that mention each API: any new mention (an alias, a helper, another call) fails until a person updates it. */
+  mentions: Partial<Record<Api, number>>
+  /** The exact writes the file may make. keyConst names the `const` in that file whose literal is the key (or key prefix). */
+  writes: Array<{ keyExpr: string; keyConst: string; storageKey: string; valueExpr: string; value: string; clearedWhen: string }>
+  /** Types in the file that describe what is stored, and the sensitive words they contain (computed and pinned). */
+  storedTypes?: string[]
+  storedSensitive: string[]
   /** Set when the file stores something on the sensitive list: printed as a warning and reported to the coordinator. */
   knownGap?: string
 }
 
 const REAUTH_DRAFT = 'components/features/ledger/reauth-draft.ts'
+const JOURNAL_QUEUE = 'lib/hooks/useJournalOfflineQueue.ts'
+const DIAGNOSIS_QUEUE = 'lib/hooks/useOfflineSync.ts'
+const PESTICIDE_CATALOGUE = 'lib/pesticide/catalogue.ts'
 
 const ALLOWED: AllowedFile[] = [
   {
     file: 'components/ui/ThemeToggle/theme.ts',
-    apis: ['localStorage'],
-    writes: [{ keyExpr: 'THEME_STORAGE_KEY', keyConst: 'THEME_STORAGE_KEY', keyLiteral: 'opentea-theme', valueExpr: 'choice', value: "the colour scheme choice: 'light', 'dark' or 'system'", clearedWhen: 'never (a preference, kept until the browser data is cleared)' }],
+    mentions: { localStorage: 3 },
+    writes: [{ keyExpr: 'THEME_STORAGE_KEY', keyConst: 'THEME_STORAGE_KEY', storageKey: 'opentea-theme', valueExpr: 'choice', value: "the colour scheme choice: 'light', 'dark' or 'system'", clearedWhen: 'never (a preference, kept until the browser data is cleared)' }],
+    storedSensitive: [],
   },
   {
     file: 'components/layout/AppShell/AppShell.tsx',
-    apis: ['localStorage'],
-    writes: [{ keyExpr: 'COLLAPSED_KEY', keyConst: 'COLLAPSED_KEY', keyLiteral: 'opentea-menu-collapsed', valueExpr: "collapsed ? '0' : '1'", value: "side menu state: '0' or '1'", clearedWhen: 'never (a preference)' }],
+    mentions: { localStorage: 2 },
+    writes: [{ keyExpr: 'COLLAPSED_KEY', keyConst: 'COLLAPSED_KEY', storageKey: 'opentea-menu-collapsed', valueExpr: "collapsed ? '0' : '1'", value: "side menu state: '0' or '1'", clearedWhen: 'never (a preference)' }],
+    storedSensitive: [],
   },
   {
     file: 'lib/telegram-webapp.ts',
-    apis: ['sessionStorage'],
-    writes: [{ keyExpr: 'FLAG', keyConst: 'FLAG', keyLiteral: 'dxos-tg-webapp', valueExpr: "'1'", value: "the constant '1': this tab is a Telegram webview", clearedWhen: 'when the tab closes' }],
+    mentions: { sessionStorage: 2 },
+    writes: [{ keyExpr: 'FLAG', keyConst: 'FLAG', storageKey: 'dxos-tg-webapp', valueExpr: "'1'", value: "the constant '1': this tab is a Telegram webview", clearedWhen: 'when the tab closes' }],
+    storedSensitive: [],
   },
   {
     file: REAUTH_DRAFT,
-    apis: ['sessionStorage'],
+    mentions: { sessionStorage: 4 },
     writes: [{
-      keyExpr: 'key', keyConst: 'DRAFT_PREFIX', keyLiteral: 'opentea.money-reauth.',
+      keyExpr: 'key', keyConst: 'DRAFT_PREFIX', storageKey: 'opentea.money-reauth.',
       valueExpr: 'JSON.stringify({ at: Date.now(), user: userId, fields } satisfies StoredDraft)',
       value: 'timestamp, signed-in user id and the money form fields passed by the callers listed in DRAFT_CALLERS',
-      clearedWhen: 'applied, stale (10 min) or other user: readDraft and sweepDrafts; explicit sign-out: clearAllMoneyDrafts; else when the tab closes',
+      clearedWhen: 'the form discards it after applying it, readDraft finds it stale or another user\'s, sweepDrafts (stale or other-user only), clearAllMoneyDrafts at sign-out, or the tab closes',
     }],
-    knownGap: 'the bank form draft keeps bin, account and accountName (a household bank account) in sessionStorage, and the payout draft keeps ref (a payment reference) and lineId, for up to 10 minutes across the re-sign-in redirect; cleared on sign-out, on read after the redirect, and by the sweep when a money form mounts, otherwise when the tab closes',
+    storedSensitive: ['account', 'bin', 'name', 'ref'],
+    knownGap: 'sessionStorage of this tab, key opentea.money-reauth.<form>.<ids>: when a signed-in user chooses to sign in again for a money action, the draft keeps the user id, a timestamp and the form fields: bank form = household id and name, bin, account, accountName (a household bank account); payout form = lineId, method, ref (a payment reference); close form = nothing. The 10 minutes only decide whether a draft is applied again, not how long it stays. It stays until the form reads it back after the redirect and discards it, readDraft finds it stale or another user\'s under the same key, sweepDrafts runs when a money form mounts (stale or other-user drafts only; a fresh one is kept), clearAllMoneyDrafts runs from the three sign-out buttons, or the tab closes. A session that expires and lands on the login page clears nothing.',
+  },
+  {
+    file: JOURNAL_QUEUE,
+    mentions: { indexedDB: 1 },
+    writes: [{
+      keyExpr: 'JOURNAL_QUEUE_KEY', keyConst: 'JOURNAL_QUEUE_KEY', storageKey: 'journal_offline_queue', valueExpr: 'queue => fn(queue ?? [])',
+      value: 'the list of queued journal entries: per entry the whole payload, the photo Blob, created_at and the last server error text',
+      clearedWhen: 'the server accepts the entry (2xx) or the farmer discards it; an entry refused with a 4xx stays with its last_error until discarded; 5xx and retryable 4xx stay for the next round',
+    }],
+    storedTypes: ['QueueItem', 'JournalPayload', 'JournalActivityPayload'],
+    storedSensitive: ['dosage', 'kg', 'name', 'observation', 'parcel', 'performer', 'photo'],
+    knownGap: 'IndexedDB (idb-keyval) store key journal_offline_queue keeps, for each journal entry not yet accepted by the server: the free-text observation, per activity the product name, dosage, performer, withdrawal days and harvest fresh-leaf kg, the parcel id, the photo Blob and the last error text. It is removed only when the server accepts the entry or the farmer discards it; a refused entry stays until discarded. It is NOT cleared on sign-out and NOT bound to a user: whoever uses the same browser profile next can see and send it.',
+  },
+  {
+    file: DIAGNOSIS_QUEUE,
+    mentions: { indexedDB: 1 },
+    writes: [
+      { keyExpr: 'QUEUE_KEY', keyConst: 'QUEUE_KEY', storageKey: 'diagnosis_offline_queue', valueExpr: 'remainingQueue', value: 'the queue left after one item was uploaded', clearedWhen: 'each item is removed when POST /api/diagnosis answers ok' },
+      { keyExpr: 'QUEUE_KEY', keyConst: 'QUEUE_KEY', storageKey: 'diagnosis_offline_queue', valueExpr: 'newQueue', value: 'the old queue plus one item: id, parcelId, the image File and a timestamp', clearedWhen: 'each item is removed when POST /api/diagnosis answers ok' },
+    ],
+    storedTypes: ['OfflineDiagnosisQueueItem'],
+    storedSensitive: ['image', 'parcel'],
+    knownGap: 'IndexedDB (idb-keyval) store key diagnosis_offline_queue keeps, for each diagnosis not yet uploaded: the parcel id, the image File (a photo of a plant, possibly a person or a farm), an id and a timestamp. An item is removed only when the upload to POST /api/diagnosis succeeds. It is NOT cleared on sign-out and NOT bound to a user.',
+  },
+  {
+    file: PESTICIDE_CATALOGUE,
+    mentions: { indexedDB: 1 },
+    writes: [{ keyExpr: 'CATALOGUE_CACHE_KEY', keyConst: 'CATALOGUE_CACHE_KEY', storageKey: 'pesticide_catalogue_cache', valueExpr: 'rows', value: 'the last unfiltered pesticide catalogue answer (public catalogue rows plus the cooperative floor days)', clearedWhen: 'overwritten by the next successful online load; never removed' }],
+    storedTypes: ['PesticideRow'],
+    storedSensitive: [],
   },
 ]
 
@@ -218,6 +348,13 @@ const DRAFT_CALLERS: Array<{ file: string; fieldsExpr: string; sensitive: string
 const files = walk(SRC)
 const read = (relative: string) => fs.readFileSync(path.join(SRC, relative), 'utf8')
 const allowedByFile = new Map(ALLOWED.map(entry => [entry.file, entry]))
+const mentionsOf = (source: string) => {
+  const counts: Partial<Record<Api, number>> = {}
+  for (const hit of scanSource(source)) counts[hit.api] = (counts[hit.api] ?? 0) + 1
+  return counts
+}
+const writesOf = (source: string): Array<[string, string]> =>
+  [...storageWrites(source).map(write => [write.keyExpr, write.valueExpr] as [string, string]), ...idbWrites(source).map(write => [write.keyExpr, write.valueExpr] as [string, string])]
 
 describe('browser storage: the real product tree', () => {
   it('walks the product tree', () => {
@@ -225,22 +362,28 @@ describe('browser storage: the real product tree', () => {
     expect(files).not.toContain('__tests__/architecture/browser-storage.test.ts')
   })
 
-  it('no file outside the allowlist touches browser storage, the Cache API or document.cookie', () => {
+  it('no file outside the allowlist touches browser storage, a storage wrapper, the Cache API or document.cookie', () => {
     const offenders = files.filter(file => !allowedByFile.has(file)).flatMap(file => scanSource(read(file)).map(hit => `${file}:${hit.line} uses ${hit.api}`))
     expect(offenders).toEqual([])
   })
 
-  it('every allowed file uses exactly the storage listed and writes exactly the keys listed', () => {
+  it('every allowed file mentions the storage exactly as often as listed and writes exactly the keys listed', () => {
     for (const entry of ALLOWED) {
       const source = read(entry.file)
-      expect({ file: entry.file, apis: Array.from(new Set(scanSource(source).map(hit => hit.api))).sort() }).toEqual({ file: entry.file, apis: [...entry.apis].sort() })
-      expect({ file: entry.file, writes: storageWrites(source).map(write => [write.keyExpr, write.valueExpr]) })
-        .toEqual({ file: entry.file, writes: entry.writes.map(write => [write.keyExpr, write.valueExpr]) })
+      expect({ file: entry.file, mentions: mentionsOf(source) }).toEqual({ file: entry.file, mentions: entry.mentions })
+      expect({ file: entry.file, writes: writesOf(source) }).toEqual({ file: entry.file, writes: entry.writes.map(write => [write.keyExpr, write.valueExpr]) })
       for (const write of entry.writes) {
         const literal = new RegExp(`const\\s+${write.keyConst}\\s*=\\s*'([^']*)'`).exec(source)
-        expect({ file: entry.file, keyLiteral: literal?.[1] }).toEqual({ file: entry.file, keyLiteral: write.keyLiteral })
+        expect({ file: entry.file, storageKey: literal?.[1] }).toEqual({ file: entry.file, storageKey: write.storageKey })
       }
+      // A renamed wrapper function would hide a write from idbWrites.
+      expect({ file: entry.file, renamed: /import\s*\{[^}]*\bas\b[^}]*\}\s*from\s*['"](?:idb-keyval|localforage|dexie)/.test(source) }).toEqual({ file: entry.file, renamed: false })
     }
+  })
+
+  it('no file, allowed or not, hands a storage object to another function or aliases it', () => {
+    const offenders = files.flatMap(file => storagePassedOut(read(file)).map(line => `${file}:${line}`))
+    expect(offenders).toEqual([])
   })
 
   it('draft keys are built only for the listed forms', () => {
@@ -259,25 +402,37 @@ describe('browser storage: the real product tree', () => {
     }
   })
 
+  it('the stored types of each file contain exactly the sensitive words listed, and any such word needs a known gap', () => {
+    for (const entry of ALLOWED) {
+      if (entry.storedTypes) {
+        const source = read(entry.file)
+        const bodies = entry.storedTypes.map(name => typeBody(source, name))
+        expect({ file: entry.file, missing: entry.storedTypes.filter((_name, index) => !bodies[index]) }).toEqual({ file: entry.file, missing: [] })
+        expect({ file: entry.file, sensitive: sensitiveWordsIn(bodies.join('\n')) }).toEqual({ file: entry.file, sensitive: entry.storedSensitive })
+      }
+      expect({ file: entry.file, hasGap: Boolean(entry.knownGap) }).toEqual({ file: entry.file, hasGap: entry.storedSensitive.length > 0 })
+    }
+  })
+
   it('reauth-draft stores only what its callers pass, and each caller is listed with its sensitive words', () => {
     const found: Array<{ file: string; fieldsExpr: string; sensitive: string[] }> = []
+    const misuse: string[] = []
     for (const file of files.filter(name => name !== REAUTH_DRAFT)) {
-      const code = stripComments(read(file))
-      for (const match of Array.from(code.matchAll(/(?<![.\w])(?:signInAgain|saveDraft)\s*\(/g))) {
-        const fieldsExpr = callArguments(code, match.index! + match[0].length - 1)[2]
-        found.push({ file, fieldsExpr, sensitive: sensitiveWordsIn(fieldsExpr) })
-      }
+      const uses = draftApiUses(read(file))
+      uses.misuse.forEach(text => misuse.push(`${file}: ${text}`))
+      uses.calls.forEach(fieldsExpr => found.push({ file, fieldsExpr, sensitive: sensitiveWordsIn(fieldsExpr) }))
     }
+    expect(misuse).toEqual([])
     const order = (list: typeof found) => [...list].sort((a, b) => `${a.file}${a.fieldsExpr}`.localeCompare(`${b.file}${b.fieldsExpr}`))
     expect(order(found)).toEqual(order(DRAFT_CALLERS))
+    expect(Array.from(new Set(DRAFT_CALLERS.flatMap(caller => caller.sensitive))).sort()).toEqual(allowedByFile.get(REAUTH_DRAFT)!.storedSensitive)
     // The wrapper itself must keep storing only the object it is given.
     expect(read(REAUTH_DRAFT)).toContain('{ at: Date.now(), user: userId, fields }')
   })
 
-  it('a sensitive value is always declared as a known gap, and the gap is printed', () => {
+  it('every known gap is printed', () => {
     const gaps = ALLOWED.filter(entry => entry.knownGap)
-    expect(gaps.map(entry => entry.file)).toEqual([REAUTH_DRAFT])
-    expect(DRAFT_CALLERS.some(caller => caller.sensitive.length > 0)).toBe(true)
+    expect(gaps.map(entry => entry.file)).toEqual([REAUTH_DRAFT, JOURNAL_QUEUE, DIAGNOSIS_QUEUE])
     for (const gap of gaps) console.warn(`WARNING browser storage known gap: ${gap.file}: ${gap.knownGap}`)
   })
 })
@@ -340,11 +495,71 @@ describe('browser storage scanner', () => {
     expect(storageWrites("localStorage.getItem('k') === 'a'")).toEqual([])
   })
 
+  it.each([
+    ["import { get, set } from 'idb-keyval'"],
+    ['import { get } from "idb-keyval";'],
+    ["import * as kv from 'idb-keyval'"],
+    ["import kv from 'localforage'"],
+    ["import Dexie from 'dexie'"],
+    ["const kv = require('idb-keyval')"],
+    ["const kv = await import('idb-keyval')"],
+    ["import 'idb-keyval'"],
+    ["export { get } from 'idb-keyval'"],
+  ])('treats a storage wrapper import as an indexedDB access: %s', source => {
+    expect(apis(source)).toEqual(['indexedDB'])
+  })
+
+  it('does not take a mere mention of the wrapper in prose or a comment for an import', () => {
+    expect(apis('// idb-keyval is used elsewhere')).toEqual([])
+    expect(apis("const a = 'idb-keyval'")).toEqual([])
+  })
+
+  it('reports wrapper writes with their key and value', () => {
+    expect(idbWrites("import { set, update } from 'idb-keyval'\nawait set(QUEUE_KEY, newQueue)\nawait update<Item[]>(OTHER_KEY, q => f(q))\nsetCount(1)"))
+      .toEqual([{ keyExpr: 'QUEUE_KEY', valueExpr: 'newQueue' }, { keyExpr: 'OTHER_KEY', valueExpr: 'q => f(q)' }])
+    expect(idbWrites('await set(a, b)')).toEqual([])
+  })
+
+  it.each([
+    ["const s = sessionStorage; s.setItem('a', n.content)", 1],
+    ["Object.assign(sessionStorage, { a: n.content })", 1],
+    ["Reflect.set(localStorage, 'a', n.content)", 1],
+    ["keep(window.localStorage, 'a')", 1],
+    ["store(x, globalThis.sessionStorage)", 1],
+    ["Object.keys(sessionStorage).filter(k => k)", 0],
+    ["sessionStorage.setItem('a', b)", 0],
+  ])('reports a storage object handed to another function: %s', (source, count) => {
+    expect(storagePassedOut(source)).toHaveLength(count)
+  })
+
+  it.each([
+    ["import * as rd from './reauth-draft'\nrd.signInAgain(key, u, { phone })"],
+    ["import { signInAgain as go } from './reauth-draft'"],
+    ["import { saveDraft as keep } from './reauth-draft'"],
+    ["export { signInAgain } from './reauth-draft'"],
+    ["export * from './reauth-draft'"],
+    ["import { saveDraft } from './reauth-draft'\nexport { saveDraft }"],
+    ["const go = signInAgain"],
+    ["const { saveDraft: keep } = rd"],
+    ["run(saveDraft)"],
+  ])('reports a way round the draft callers list: %s', source => {
+    expect(draftApiUses(source).misuse.length + draftApiUses(source).calls.length).toBeGreaterThan(0)
+  })
+
+  it('lists member calls of the draft functions as callers', () => {
+    expect(draftApiUses("rd.signInAgain(key, u, { phone })").calls).toEqual(['{ phone }'])
+    expect(draftApiUses("import { signInAgain, discardDraft } from './reauth-draft'\nawait signInAgain(k, u, {})").misuse).toEqual([])
+  })
+
+  it.each(['payable_vnd', 'nationalId', 'idNumber', 'email', 'homeAddress', 'description', 'comment', 'memo', 'observation', 'performer', 'pin', 'otp', 'amountVnd'])('flags %s as sensitive', field => {
+    expect(sensitiveWordsIn(`{ ${field} }`)).not.toEqual([])
+  })
+
   it('flags sensitive words in a value, camel case included', () => {
     expect(sensitiveWordsIn('note.content')).toEqual(['content', 'note'])
     expect(sensitiveWordsIn('{ accountName, bin }')).toEqual(['account', 'bin', 'name'])
     expect(sensitiveWordsIn('{ taskTitle, outcomeText }')).toEqual(['outcome', 'text', 'title'])
-    expect(sensitiveWordsIn('{ phoneNumber, accessToken, otpCode, amountVnd }')).toEqual(['amount', 'otp', 'phone', 'token'])
+    expect(sensitiveWordsIn('{ phoneNumber, accessToken, otpCode, amountVnd }')).toEqual(['amount', 'otp', 'phone', 'token', 'vnd'])
     expect(sensitiveWordsIn("collapsed ? '0' : '1'")).toEqual([])
     expect(sensitiveWordsIn('choice')).toEqual([])
   })
