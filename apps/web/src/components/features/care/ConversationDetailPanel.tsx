@@ -80,10 +80,12 @@ interface Props {
   basePath: string
   /** The caller's role, from the server page: only a manager may take a session back from another staff member. */
   role: 'manager' | 'officer'
+  /** The signed-in user's id: a closed conversation's live ticket may be closed only by a manager or its owner. */
+  viewerId: string
 }
 
 /** One customer conversation: the thread, the four-part summary, takeover / give-back / close and staff replies. */
-export function ConversationDetailPanel({ id, basePath, role }: Props) {
+export function ConversationDetailPanel({ id, basePath, role, viewerId }: Props) {
   const [detail, setDetail] = useState<CareDetail | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState<Busy>(null)
@@ -260,6 +262,8 @@ export function ConversationDetailPanel({ id, basePath, role }: Props) {
   const canRelease = session.status === 'handed_off' && mayActOnHeld
   const canClose = session.status !== 'closed' && mayActOnHeld
   const canReply = session.status === 'handed_off' && session.assigned_to_me
+  // A reopened ticket on a closed conversation: the server lets only a manager or the ticket's own owner resolve it (PostgresCareReplyWriter.ts close).
+  const canCloseReopened = session.status === 'closed' && liveTicket && (role === 'manager' || (viewerId !== '' && ticket?.ownerUserId === viewerId))
   const hasSummary = summary !== null && SUMMARY_FIELDS.some(([key]) => summary[key])
 
   const replyHint =
@@ -287,7 +291,7 @@ export function ConversationDetailPanel({ id, basePath, role }: Props) {
           {session.assigned_to_me && <span className={styles.mine}>Bạn đang tiếp nhận</span>}
         </div>
         {ticket && <p className={styles.note}>{ticketLine(ticket)}</p>}
-        {(canTakeOver || canReassign || canRelease || canClose) && (
+        {(canTakeOver || canReassign || canRelease || canClose || canCloseReopened) && (
           <div className={styles.actions}>
             {canTakeOver && (
               <Button variant="primary" isLoading={busy === 'takeover'} disabled={busy !== null} onClick={() => runAction('takeover')}>
@@ -312,6 +316,11 @@ export function ConversationDetailPanel({ id, basePath, role }: Props) {
                 onClick={liveTicket ? openProof : () => runAction('close')}
               >
                 Đóng phiên
+              </Button>
+            )}
+            {canCloseReopened && (
+              <Button variant="secondary" disabled={busy !== null} onClick={openProof}>
+                Đóng phiếu
               </Button>
             )}
           </div>
@@ -419,6 +428,7 @@ export function ConversationDetailPanel({ id, basePath, role }: Props) {
           <p id="care-proof-hint" className={styles.note}>
             {`Viết từ ${CARE_PROOF_MIN_LENGTH} đến ${CARE_PROOF_MAX_LENGTH} ký tự.`}
           </p>
+          {session.status === 'closed' && <p className={styles.note}>Hội thoại vẫn đóng; chỉ phiếu chăm sóc được đóng.</p>}
           {proofError && <p role="alert" className={styles.error}>{proofError}</p>}
           <div className={styles.replyFooter}>
             <span id="care-proof-count" className={styles.counter}>{`${proofLength}/${CARE_PROOF_MAX_LENGTH}`}</span>
