@@ -4,7 +4,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import type { MetricSource, PeriodClosing, PeriodFacts } from '@/domain/metrics/ports/MetricSource'
-import { humanRequestKinds } from '@/application/agent/action-catalog'
+import { noAiCountKinds } from '@/application/agent/action-catalog'
 import { vnDayStart } from '@/application/agent/campaign/vn-day'
 import { PrismaBoardSource } from '@/infrastructure/db/board/PrismaBoardSource'
 import { collectSlips } from '@/infrastructure/db/ledger/PrismaSettlementRepository'
@@ -136,7 +136,7 @@ export class PrismaMetricSource implements MetricSource {
       WHERE htx_code = ${htx.htx_code} AND decided_at >= ${from} AND decided_at < ${to}
         AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
         AND decision_channel IS DISTINCT FROM 'autopilot'
-        AND kind <> ALL(${humanRequestKinds()}::text[])`
+        AND kind <> ALL(${noAiCountKinds()}::text[])`
     return rows[0] ?? { decided: 0, approved: 0 }
   }
 
@@ -151,7 +151,7 @@ export class PrismaMetricSource implements MetricSource {
         AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
         AND origin = 'agent'
         AND decision_channel IS DISTINCT FROM 'autopilot'
-        AND kind <> ALL(${humanRequestKinds()}::text[])`
+        AND kind <> ALL(${noAiCountKinds()}::text[])`
     return rows[0] ?? { decided: 0, approved: 0 }
   }
 
@@ -165,7 +165,7 @@ export class PrismaMetricSource implements MetricSource {
       WHERE htx_code = ${htxCode} AND origin = 'agent'
         AND execution_status IN ('executed_ok', 'exec_failed', 'stale', 'expired', 'bookkeeping_pending')
         AND COALESCE(decided_at, expires_at) >= ${from} AND COALESCE(decided_at, expires_at) < ${to}
-        AND kind <> ALL(${humanRequestKinds()}::text[])`
+        AND kind <> ALL(${noAiCountKinds()}::text[])`
     return rows[0] ?? { run: 0, ok: 0 }
   }
 

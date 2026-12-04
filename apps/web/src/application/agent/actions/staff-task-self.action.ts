@@ -49,6 +49,7 @@ export const staffTaskSelfAction: ActionDefinition<StaffTaskSelfPayload> = {
   origins: ['user'],
   starters: ['manager', 'officer', 'accountant'],
   autonomy: 'never',
+  requesterOnly: true,
   channels: ['web'],
   payloadSchema,
   editableFields: [],

@@ -23,6 +23,7 @@ import { prisma } from '@/infrastructure/db/prisma.client'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { moneyExceptionSwitches } from '@/lib/flags/two-person-money'
 import { agentProfile } from '@/domain/agent/agent-registry'
+import { requesterOnlyKinds } from '@/application/agent/action-catalog'
 import { WAITING_FOR_STAFF_APP } from '@/application/agent/actions/staff-task-create.action'
 
 type ProposalRow = {
@@ -294,6 +295,8 @@ export class PrismaProposalRepository implements ProposalRepository {
              correlation_id::text AS correlation_id, profile_version
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode} ${statusClause} ${kindClause} ${kindsClause} ${agentClause} ${requesterClause}
+        -- a private proposal (staff.task.self) is in no list, inbox or history, for anyone
+        AND kind <> ALL(${requesterOnlyKinds()}::text[])
         AND (NOT (status = 'proposed' AND expires_at <= now()) OR ${includeLapsed}::boolean)
       ORDER BY created_at DESC
       LIMIT ${filter.limit}

@@ -35,7 +35,8 @@ export const canSeeKind = (def: { approverRoles: readonly ApproverRole[] } | und
   role !== 'accountant' || Boolean(def?.approverRoles.includes('accountant'))
 /** The kinds an accountant may see in this cooperative: built-ins and installed app actions that list `accountant`. */
 export function accountantKinds(htxCode: string): string[] {
-  return [...Object.values(ACTION_CATALOG), ...appActionCatalog.listFor(htxCode)].filter((d) => canSeeKind(d, 'accountant')).map((d) => d.kind)
+  // A private (requesterOnly) kind lists the accountant as an approver only so the accountant can decide their own; it is never in their list.
+  return [...Object.values(ACTION_CATALOG), ...appActionCatalog.listFor(htxCode)].filter((d) => canSeeKind(d, 'accountant') && d.requesterOnly !== true).map((d) => d.kind)
 }
 export type AutonomyMode = 'auto' | 'unlockable' | 'never'
 
@@ -68,6 +69,11 @@ export interface ActionDefinition<P extends Record<string, unknown> = Record<str
    * decision, not an AI output, so the AI numbers leave it out. Built-in kinds only; a plugin action is never flagged.
    */
   humanRequest?: boolean
+  /**
+   * A proposal a person makes and decides for themselves in one request (staff.task.self): private to its requester. For anyone else it does
+   * not exist (not listed, not readable, not decidable), and no AI number counts it (`noAiCountKinds`). Built-in kinds only.
+   */
+  requesterOnly?: boolean
   /** The amount (VND, absolute) the action moves, read when the emergency self-approval rule judges it; null when it cannot be read. */
   moneyAmountVnd?(payload: P, approver: Tenant): Promise<bigint | null>
   /** An app action that touches food safety: never auto-runs, never decided in a batch. */
@@ -123,6 +129,21 @@ export const ACTION_CATALOG: Readonly<Record<string, ActionDefinition<any>>> = O
 /** The built-in kinds of a human money request. The readers of AI numbers filter by these kinds, not by `origin`. */
 export function humanRequestKinds(): string[] {
   return Object.values(ACTION_CATALOG).filter((d) => d.humanRequest === true).map((d) => d.kind)
+}
+
+/** The built-in kinds that are private to their requester. */
+export function requesterOnlyKinds(): string[] {
+  return Object.values(ACTION_CATALOG).filter((d) => d.requesterOnly === true).map((d) => d.kind)
+}
+
+/** The kinds no AI number may count (acceptance, median wait, HPDI proposals, execution rate): human requests and private proposals. */
+export function noAiCountKinds(): string[] {
+  return [...humanRequestKinds(), ...requesterOnlyKinds()]
+}
+
+/** True when the proposal is of a private kind and the caller is not the person who made it: such a proposal answers as an unknown id. */
+export function isHiddenFrom(kind: string, requestedBy: string | null, userId: string): boolean {
+  return getAction(kind)?.requesterOnly === true && requestedBy !== userId
 }
 
 /**
