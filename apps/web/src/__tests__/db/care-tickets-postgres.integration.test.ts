@@ -31,6 +31,9 @@ maybe('care tickets on a real Postgres', () => {
   const manager = { id: 'mgr-1', role: 'manager' as const }
   const officer = { id: 'off-1', role: 'officer' as const }
   const PROOF = 'Đã gọi lại khách và xử lý xong'
+  // Prisma puts the SQLSTATE and the server message in the error text: ``Code: `23514` ... violates check constraint "name"``.
+  const rejectsWith = (run: Promise<unknown>, sqlstate: string, constraint?: string) =>
+    expect(run).rejects.toThrow(new RegExp(`${sqlstate}[\\s\\S]*${constraint ?? ''}`))
 
   const newSession = async (htx: string, status = 'open') =>
     (
@@ -148,12 +151,16 @@ maybe('care tickets on a real Postgres', () => {
     const htx = newHtx()
     const id = await newSession(htx)
     await sessions.handOff(htx, id, 'off-1', 'needs_human')
-    await expect(
-      prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'closed', close_kind = 'resolved', closed_at = now(), resolution_proof_vi = ${PROOF} WHERE session_id = ${id}::uuid`
-    ).rejects.toThrow(/care_tickets_proof_check/)
-    await expect(
-      prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'closed', close_kind = 'resolved', closed_at = now(), closed_by = 'off-1', resolution_proof_vi = 'ngắn' WHERE session_id = ${id}::uuid`
-    ).rejects.toThrow()
+    await rejectsWith(
+      prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'closed', close_kind = 'resolved', closed_at = now(), resolution_proof_vi = ${PROOF} WHERE session_id = ${id}::uuid`,
+      '23514',
+      'care_tickets_proof_check'
+    )
+    await rejectsWith(
+      prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'closed', close_kind = 'resolved', closed_at = now(), closed_by = 'off-1', resolution_proof_vi = 'ngắn' WHERE session_id = ${id}::uuid`,
+      '23514',
+      'resolution_proof_vi_check'
+    )
     expect((await ticketsOf(id))[0].status).toBe('open')
   })
 
@@ -162,10 +169,11 @@ maybe('care tickets on a real Postgres', () => {
     const id = await newSession(htx)
     await writer.takeOver(htx, id, officer)
     await conversations.close(htx, id, officer, { resolutionProofVi: PROOF })
-    await expect(prisma.$executeRaw`UPDATE platform.care_tickets SET resolution_proof_vi = 'đổi lại lời giải quyết' WHERE session_id = ${id}::uuid`).rejects.toThrow(/DX409|is closed/)
-    await expect(prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'open', closed_at = NULL, close_kind = NULL WHERE session_id = ${id}::uuid`).rejects.toThrow(/DX409|reopened/)
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET resolution_proof_vi = 'đổi lại lời giải quyết' WHERE session_id = ${id}::uuid`, 'DX409', 'is closed')
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET closed_at = now() - interval '8 days' WHERE session_id = ${id}::uuid`, 'DX409', 'is closed')
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'open', closed_at = NULL, close_kind = NULL WHERE session_id = ${id}::uuid`, 'DX409', 'reopened')
     await prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 4, csat_recorded_at = now() WHERE session_id = ${id}::uuid`
-    await expect(prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 5 WHERE session_id = ${id}::uuid`).rejects.toThrow(/DX409|already has a score/)
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 5 WHERE session_id = ${id}::uuid`, 'DX409', 'already has a score')
   })
 
   it('opt-out, stale close and erase close the ticket as source_closed', async () => {
@@ -281,12 +289,51 @@ maybe('care tickets on a real Postgres', () => {
     await writer.takeOver(htx, second, officer)
     const [firstTicket] = await ticketsOf(first)
     expect((await ticketsOf(second))[0].previous_ticket_id).toBe(firstTicket.id)
-    // After 7 days the link is not made.
-    await prisma.$executeRaw`UPDATE platform.care_tickets SET closed_at = now() - interval '8 days' WHERE session_id = ${first}::uuid`
-    await prisma.$executeRaw`UPDATE platform.chat_sessions SET status = 'closed' WHERE id = ${second}::uuid`
-    const third = await make()
-    await writer.takeOver(htx, third, officer)
-    expect((await ticketsOf(third))[0].previous_ticket_id).toBeNull()
+  })
+
+  it('a resolved ticket closed 8 days ago is not linked as the previous one', async () => {
+    const htx = newHtx()
+    const channelUser = String(3_000_000_000 + ++n)
+    // A closed ticket cannot be edited (guard), so the old one is inserted as it would have been written 8 days ago.
+    const old = (
+      await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, last_message_at)
+        VALUES (${htx}, 'telegram', ${channelUser}, 'sales', 'closed', now() - interval '8 days') RETURNING id::text AS id`
+    )[0].id
+    await prisma.$executeRaw`
+      INSERT INTO platform.care_tickets (htx_code, session_id, source_channel, source_id, status, owner_user_id, opened_at, closed_at, closed_by, close_kind, resolution_proof_vi)
+      VALUES (${htx}, ${old}::uuid, 'telegram', 'old-1', 'closed', 'off-1', now() - interval '9 days', now() - interval '8 days', 'off-1', 'resolved', ${PROOF})`
+    const fresh = (
+      await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO platform.chat_sessions (htx_code, channel, external_user_id, workflow_kind, status, last_message_at)
+        VALUES (${htx}, 'telegram', ${channelUser}, 'sales', 'open', now()) RETURNING id::text AS id`
+    )[0].id
+    await writer.takeOver(htx, fresh, officer)
+    expect((await ticketsOf(fresh))[0]).toMatchObject({ status: 'open', previous_ticket_id: null })
+  })
+
+  it('erasing a customer replaces the proof of their tickets by the placeholder; the guard allows only that change', async () => {
+    const htx = newHtx()
+    const id = await newSession(htx)
+    await writer.takeOver(htx, id, officer)
+    await conversations.close(htx, id, officer, { resolutionProofVi: PROOF })
+    const other = await newSession(htx)
+    await writer.takeOver(htx, other, officer)
+    await conversations.close(htx, other, officer, { resolutionProofVi: PROOF })
+    const [customer] = await prisma.$queryRaw<{ external_user_id: string }[]>`SELECT external_user_id FROM platform.chat_sessions WHERE id = ${id}::uuid`
+    const erased = ticketSql.ERASED_PROOF_VI
+    // Any other change of a closed ticket's proof is still refused.
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET resolution_proof_vi = 'một nội dung khác hẳn' WHERE session_id = ${id}::uuid`, 'DX409', 'is closed')
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET resolution_proof_vi = NULL WHERE session_id = ${id}::uuid`, 'DX409')
+    await sessions.eraseForUser('telegram', { externalUserId: customer.external_user_id })
+    expect((await ticketsOf(id))[0]).toMatchObject({ status: 'closed', close_kind: 'resolved', closed_by: 'off-1', resolution_proof_vi: erased })
+    // Another customer's ticket keeps its proof.
+    expect((await ticketsOf(other))[0].resolution_proof_vi).toBe(PROOF)
+    // Closing data stays as it was: the guard still refuses everything but the placeholder.
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET closed_by = 'someone' WHERE session_id = ${id}::uuid`, 'DX409', 'is closed')
+    // Erasing again changes nothing and does not raise.
+    await sessions.eraseForUser('telegram', { externalUserId: customer.external_user_id })
+    expect((await ticketsOf(id))[0].resolution_proof_vi).toBe(erased)
   })
 
   it('the switch off writes no ticket row and close behaves as before', async () => {
