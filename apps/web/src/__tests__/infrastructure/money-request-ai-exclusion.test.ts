@@ -16,8 +16,8 @@ jest.mock('@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository', () => 
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn() }))
 
 const KINDS = ['ledger.adjust', 'settlement.payout', 'ticket.void']
-// The list the readers bind: the money requests plus the private staff.task.self (WP06-02), which no AI number counts either.
-const EXCLUDED = [...KINDS, 'staff.task.self'].sort()
+// The list the readers bind: the money requests plus the private staff.task.self (WP06-02) and staff.task.verify (WP18-02), which no AI number counts either.
+const EXCLUDED = [...KINDS, 'staff.task.self', 'staff.task.verify'].sort()
 const sqlOf = (call: unknown[]) => (call[0] as string[]).join('?')
 const queryRaw = prisma.$queryRaw as jest.Mock
 
