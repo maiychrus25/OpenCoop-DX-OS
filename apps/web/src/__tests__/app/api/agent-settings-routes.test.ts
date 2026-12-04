@@ -95,7 +95,17 @@ describe('Agent settings routes (C1, C2, C3 and the manager tab)', () => {
     expect(loadMock).toHaveBeenCalledWith('TC')
   })
 
+  // Red when: a rejected budget read answers 200 with an open budget. The agent then fails closed on the failed read.
+  test('a rejected budget read at the door the agent reads is an error answer with no open budget', async () => {
+    readBudgetMock.mockRejectedValueOnce(new Error('database unavailable'))
+    const res = await getInternalCall(new Request('http://web/api/internal/agent/settings'))
+    expect(res.status).toBe(500)
+    const text = await res.text()
+    expect(text).not.toContain('"exhausted":false')
+  })
+
   // Red when: the settings read tells the agent "not exhausted" for an unreadable budget, or blocks a cooperative that simply has no limit.
+  // (The mocked level is how the mapping is proven here; production reaches `unknown_error` only through the banner path, cooperativeBudgetLevel.)
   test('the door the agent reads: unknown_error blocks like exhausted, unconfigured does not', async () => {
     const door = async (level: string) => {
       readBudgetMock.mockResolvedValueOnce({ month: '2026-11', limit: level === 'unconfigured' ? null : 10, spent: 0, reserved: 0, level })

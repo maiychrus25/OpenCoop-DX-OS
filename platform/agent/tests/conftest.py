@@ -5,31 +5,10 @@ import functools
 import pytest
 
 from agent_registry_guard import refused_pairs
+from run_finish_guard import FinishCounts
 
 SUBMITTED: list[tuple[str, str]] = []
-# (fake instance, run id) -> [starts, finishes]; the web finishes a run once, so a second finish would be a repeat it must ignore.
-RUN_COUNTS: dict[tuple[int, str], list[int]] = {}
-
-
-def _counting_start(original):
-    @functools.wraps(original)
-    def start_run(self, *args, **kwargs):
-        run_id = original(self, *args, **kwargs)
-        RUN_COUNTS.setdefault((id(self), str(run_id)), [0, 0])[0] += 1
-        return run_id
-
-    return start_run
-
-
-def _counting_finish(original):
-    @functools.wraps(original)
-    def finish_run(self, *args, **kwargs):
-        run_id = str(args[0] if args else kwargs.get("run_id"))
-        if (id(self), run_id) in RUN_COUNTS:  # a run this fake started; others are not judged
-            RUN_COUNTS[(id(self), run_id)][1] += 1
-        return original(self, *args, **kwargs)
-
-    return finish_run
+FINISHES = FinishCounts()
 
 
 def _recording(original):
@@ -52,8 +31,8 @@ def pytest_collection_finish(session):
                 seen.add(value)
                 value.submit_proposal = _recording(vars(value)["submit_proposal"])
             if isinstance(value, type) and "finish_run" in vars(value) and "start_run" in vars(value) and getattr(value.finish_run, "__wrapped__", None) is None:
-                value.start_run = _counting_start(vars(value)["start_run"])
-                value.finish_run = _counting_finish(vars(value)["finish_run"])
+                value.start_run = FINISHES.wrap_start(vars(value)["start_run"])
+                value.finish_run = FINISHES.wrap_finish(vars(value)["finish_run"])
 
 
 @pytest.fixture(autouse=True)
@@ -68,9 +47,9 @@ def _agent_proposals_stay_inside_the_registry():
 @pytest.fixture(autouse=True)
 def _each_run_is_finished_at_most_once():
     """Fails a test in which an agent finished a run more often than it started it (fake gateways defined at module level)."""
-    RUN_COUNTS.clear()
+    FINISHES.clear()
     yield
-    repeated = sorted(run_id for (_, run_id), (started, finished) in RUN_COUNTS.items() if finished > started)
+    repeated = FINISHES.repeated()
     assert not repeated, f"each run is finished at most once; finished again: {repeated}"
 
 

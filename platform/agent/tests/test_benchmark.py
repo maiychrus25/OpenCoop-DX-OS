@@ -82,3 +82,22 @@ def test_an_external_benchmark_stops_before_any_case_while_the_switch_is_off(mon
     with pytest.raises(ValueError, match="DXOS_EXTERNAL_LLM"):
         benchmark.main(["--provider", name, "--model", "m", "--output", str(output)])
     assert not output.exists()
+
+
+def test_an_unknown_cost_is_reported_as_unknown_not_zero():
+    # Red when: the benchmark goes back to `or 0.0` and prints an unpriced paid call as a cost of 0.
+    results = [
+        SuiteResult(
+            "a7_assistant",
+            [
+                CaseResult(correct=True, latency_ms=10.0, tokens_in=1, tokens_out=1, cost_usd=0.25, error=None),
+                CaseResult(correct=True, latency_ms=10.0, tokens_in=1, tokens_out=1, cost_usd=None, error=None),
+            ],
+        )
+    ]
+
+    assert results[0].cost_usd is None
+    section = benchmark.format_section(results, "2026-11-26", "openai", "mystery")
+    assert "| a7_assistant | 2 | 2 | 10.0 | không rõ |" in section
+    assert "| **Tổng** | 2 | 2 | 10.0 | không rõ |" in section
+    assert benchmark._sum_costs([0.25, 0.5]) == 0.75

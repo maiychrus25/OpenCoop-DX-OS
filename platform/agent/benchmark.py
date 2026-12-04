@@ -27,6 +27,7 @@ from dxos_agent.agents.journal_review import _classify_entry
 from dxos_agent.agents.strategy import PLAN_SCHEMA, run_strategy
 from dxos_agent.config import Config
 from dxos_agent.providers.base import external_llm_enabled
+from dxos_agent.providers.pricing import add_cost
 from dxos_agent.providers import (
     AnthropicProvider,
     LLMMessage,
@@ -65,7 +66,7 @@ class CaseResult:
     latency_ms: float
     tokens_in: int
     tokens_out: int
-    cost_usd: float
+    cost_usd: float | None  # None: a paid call of unknown cost, never counted as 0
     error: str | None
 
 
@@ -87,8 +88,20 @@ class SuiteResult:
         return statistics.median(case.latency_ms for case in self.cases) if self.cases else 0.0
 
     @property
-    def cost_usd(self) -> float:
-        return sum(case.cost_usd for case in self.cases)
+    def cost_usd(self) -> float | None:
+        return _sum_costs(case.cost_usd for case in self.cases)
+
+
+def _sum_costs(costs) -> float | None:
+    """Sum where one unknown (None) cost makes the whole unknown."""
+    total: float | None = 0.0
+    for cost in costs:
+        total = add_cost(total, cost)
+    return total
+
+
+def _money(cost: float | None) -> str:
+    return "không rõ" if cost is None else f"{cost:.4f}"
 
 
 class _Replay(ReplayProvider):
@@ -406,7 +419,11 @@ def _run_case(runner: Callable[..., bool], case: Mapping[str, Any], real: LLMPro
         latency_ms=latency_ms,
         tokens_in=sum(int(run.get("tokens_in") or 0) for run in gateway.runs_finished),
         tokens_out=sum(int(run.get("tokens_out") or 0) for run in gateway.runs_finished),
-        cost_usd=sum(float(run.get("cost_estimate_usd") or 0.0) for run in gateway.runs_finished),
+        # A run that sent no cost is an internal one (0); a run that sent null is a paid call of unknown cost.
+        cost_usd=_sum_costs(
+            (float(run["cost_estimate_usd"]) if run.get("cost_estimate_usd") is not None else None) if "cost_estimate_usd" in run else 0.0
+            for run in gateway.runs_finished
+        ),
         error=error,
     )
 
@@ -427,12 +444,12 @@ def format_section(results: Sequence[SuiteResult], day: str, provider_name: str,
         "|---|---:|---:|---:|---:|",
     ]
     for suite in results:
-        lines.append(f"| {suite.name} | {suite.case_count} | {suite.correct_count} | {suite.median_ms:.1f} | {suite.cost_usd:.4f} |")
+        lines.append(f"| {suite.name} | {suite.case_count} | {suite.correct_count} | {suite.median_ms:.1f} | {_money(suite.cost_usd)} |")
     all_cases = [case for suite in results for case in suite.cases]
     total_median = statistics.median(case.latency_ms for case in all_cases) if all_cases else 0.0
     lines.append(
         f"| **Tổng** | {len(all_cases)} | {sum(c.correct for c in all_cases)} | {total_median:.1f} "
-        f"| {sum(c.cost_usd for c in all_cases):.4f} |"
+        f"| {_money(_sum_costs(c.cost_usd for c in all_cases))} |"
     )
     return "\n".join(lines) + "\n"
 

@@ -167,13 +167,21 @@ describe('Internal agent API routes', () => {
     patchRun(new Request(`http://web/api/internal/agent/runs/${RUN_UUID}`, { method: 'PATCH', body: JSON.stringify(body) }), { params: { id: RUN_UUID } })
 
   // Red when: the route answers a repeated finish as a fresh one (alert, 200 with the new body status) instead of the stored status.
-  test('a repeated PATCH does not change cost, status or audit', async () => {
+  // The "nothing changed in the table and no second audit event" half is proven on real Postgres (agent-budget-postgres, repeat finish).
+  test('a repeated PATCH answers the stored status with idempotent true and queues no alert', async () => {
     finishRunMock.mockResolvedValueOnce('already_finished')
     statusOfMock.mockResolvedValueOnce('ok')
     const res = await patchBody({ status: 'failed', cost_estimate_usd: 9, external_calls: 3, error_category: 'bookkeeping_or_infra_error' })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ data: { id: RUN_UUID, status: 'ok', idempotent: true } })
     expect(alertMock).not.toHaveBeenCalled()
+    expect(finishRunMock).toHaveBeenCalledTimes(1) // one repository call; its 'already_finished' answer is the only thing the route acts on
+  })
+
+  // Red when: an `ok` finish that carries an error_category is refused (a refused finish would leave the run running).
+  test('error_category on an ok finish is accepted, not a 400', async () => {
+    finishRunMock.mockResolvedValueOnce('finished')
+    expect((await patchBody({ status: 'ok', error_category: 'execution_domain_error' })).status).toBe(200)
   })
 
   // Red when: the route turns a null cost into 0 (or drops it) before the repository, so an unpriced model looks free.
