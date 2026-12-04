@@ -213,6 +213,8 @@ services:
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
       # Document lifecycle (versions, review, publish, the _store/ fence, the assistant's reading scope). Off unless "1" or "true".
       DXOS_DOC_LIFECYCLE: ${DXOS_DOC_LIFECYCLE:-}
+      # HPDI-Mini self-assessment (the five assessment routes and the screens built on them). Off unless "1" or "true": the routes answer 404.
+      DXOS_HPDI_ASSESSMENT: ${DXOS_HPDI_ASSESSMENT:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.
       DXOS_OUTBOX_SECRET: ${DXOS_OUTBOX_SECRET:-}
     volumes:
