@@ -3,9 +3,11 @@
 """The daily metric snapshot job: once a Vietnam day, quiet when the switch is off, retried after a failure."""
 import io
 import json
+import logging
 import urllib.error
 from datetime import datetime, time, timedelta, timezone
 
+from dxos_agent.agents import metric_snapshots
 from dxos_agent.agents.metric_snapshots import run_metric_snapshots
 from dxos_agent.client import CoreGatewayClient, GatewayHTTPError
 from dxos_agent.schedule import DailySchedule
@@ -50,13 +52,26 @@ def test_a_switch_that_is_off_is_a_quiet_no_op_and_the_day_is_recorded():
     assert gw.asked == ["real"]  # the 404 did not make it ask again the same day
 
 
-def test_without_a_stated_data_status_nothing_is_asked():
+def test_an_empty_data_status_means_not_configured_and_is_quiet(caplog):
     gw = FakeGateway([RESULT])
-    schedule = DailySchedule(AT)
 
-    for status in ("", "official", "REAL"):
-        assert run_metric_snapshots(gw, schedule, NOW, status) is None
-        schedule.last_day = None
+    with caplog.at_level(logging.DEBUG, logger="dxos_agent"):
+        assert run_metric_snapshots(gw, DailySchedule(AT), NOW, "") is None
+        assert run_metric_snapshots(gw, DailySchedule(AT), NOW, "  ") is None
+    assert gw.asked == []
+    assert not [r for r in caplog.records if r.levelno >= logging.INFO]  # debug at most: no warning for an operator who did not opt in
+
+
+def test_a_value_that_is_not_a_data_status_warns_once_a_day_for_the_process_not_per_cooperative(caplog):
+    metric_snapshots._warned_day = None
+    gw = FakeGateway([RESULT])
+
+    with caplog.at_level(logging.WARNING, logger="dxos_agent"):
+        for _cooperative in range(3):  # three cooperatives, each with its own schedule
+            assert run_metric_snapshots(gw, DailySchedule(AT), NOW, "official") is None
+        assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+        run_metric_snapshots(gw, DailySchedule(AT), NOW + timedelta(days=1), "REAL")  # the next Vietnam day warns again
+        assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
     assert gw.asked == []
 
 

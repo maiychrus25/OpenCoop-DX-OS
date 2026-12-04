@@ -11,12 +11,13 @@ import logging
 from typing import Any
 
 from ..client import CoreGatewayClient
-from ..schedule import DailySchedule
+from ..schedule import VN_TZ, DailySchedule
 
 log = logging.getLogger("dxos_agent")
 
-# What the figures of this cooperative are: the operator states it in DXOS_AGENT_METRIC_DATA_STATUS; there is no default.
+# What the figures are: the operator states it in DXOS_AGENT_METRIC_DATA_STATUS, one value for every cooperative this process serves; no default.
 DATA_STATUSES = ("real", "synthetic", "insufficient_evidence")
+_warned_day = None  # the Vietnam day of the last warning about a bad value
 
 
 def run_metric_snapshots(gateway: CoreGatewayClient, schedule: DailySchedule, now: datetime, data_status: str) -> dict[str, Any] | None:
@@ -26,10 +27,16 @@ def run_metric_snapshots(gateway: CoreGatewayClient, schedule: DailySchedule, no
     """
     if not schedule.is_due(now):
         return None
+    if not data_status.strip():
+        log.debug("Metric snapshot not configured (DXOS_AGENT_METRIC_DATA_STATUS is empty)")
+        return None
     if data_status not in DATA_STATUSES:
-        # Nothing is guessed: without a stated data status the snapshot is not asked for. Once a day, so the log is not flooded.
-        log.warning("Metric snapshot skipped: set DXOS_AGENT_METRIC_DATA_STATUS to one of %s", ", ".join(DATA_STATUSES))
-        schedule.record(now)
+        # Nothing is guessed. One warning per Vietnam day for the whole process, not one per cooperative.
+        global _warned_day
+        today = now.astimezone(VN_TZ).date()
+        if _warned_day != today:
+            _warned_day = today
+            log.warning("Metric snapshot skipped: DXOS_AGENT_METRIC_DATA_STATUS must be one of %s", ", ".join(DATA_STATUSES))
         return None
     result = gateway.post_metric_snapshots(data_status)
     schedule.record(now)  # also after a 404 (switch off): asked once a day, quietly
