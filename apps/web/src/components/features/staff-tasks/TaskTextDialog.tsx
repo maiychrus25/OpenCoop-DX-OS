@@ -3,7 +3,7 @@
 
 'use client'
 
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -18,17 +18,20 @@ interface Props {
   title: string
   label: string
   submitLabel: string
+  /** Shows "n/300 ký tự" under the field instead of the plain limit (the result of a done task). */
+  counter?: boolean
   onClose: () => void
   /** Resolves to null when the task moved, or the message the dialog shows. */
   onSubmit: (text: string) => Promise<string | null>
 }
 
 /** One required text for a task: the result when the assignee hands a task over, the reason when an acceptor sends it back. */
-export function TaskTextDialog({ task, title, label, submitLabel, onClose, onSubmit }: Props) {
+export function TaskTextDialog({ task, title, label, submitLabel, counter, onClose, onSubmit }: Props) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const trimmed = text.trim()
+  const counterId = useId()
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -55,10 +58,13 @@ export function TaskTextDialog({ task, title, label, submitLabel, onClose, onSub
             value={text}
             required
             aria-invalid={!!error}
+            aria-describedby={counter ? counterId : undefined}
             onChange={(e) => setText(e.target.value)}
           />
         </label>
-        <p className={styles.hint}>Tối đa {TASK_TEXT_MAX} ký tự.</p>
+        {counter
+          ? <p id={counterId} className={styles.counter}>{text.length}/{TASK_TEXT_MAX} ký tự</p>
+          : <p className={styles.hint}>Tối đa {TASK_TEXT_MAX} ký tự.</p>}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}>
           <Button variant="secondary" size="sm" onClick={close} disabled={busy}>Hủy</Button>
