@@ -16,7 +16,7 @@ Xây app FastAPI theo đúng cấu trúc của các mini-app trong kho (xem ví 
 app.yaml                 manifest (xem dưới)
 Dockerfile               FROM python:3.12.15-slim-bookworm; pip install --no-cache-dir -r /app/requirements.txt; USER 10001:10001;
                          CMD ["uvicorn", "<gói>.main:app", "--host", "0.0.0.0", "--port", "8080", "--root-path", "/apps/<id>", "--no-server-header"]
-requirements.txt         chỉ các dòng trong danh sách cho phép (dưới)
+requirements.txt         chỉ các dòng trong danh sách cho phép (dưới); luôn ghi opentelemetry-api==1.45.3 ngay dưới fastapi==0.162.2
 requirements-dev.txt     "-r requirements.txt", pytest==9.1.1, httpx2==2.16.0
 migrations/001_init.sql  mọi bảng có cột htx_code text NOT NULL; không có dữ liệu thật
 sample_data.sql          dữ liệu mẫu cho HTX "TC" (bắt buộc, dùng để chạy thử và chụp màn hình)
