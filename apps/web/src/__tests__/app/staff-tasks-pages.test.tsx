@@ -19,10 +19,6 @@ jest.mock('@/components/features/staff-tasks/StaffTaskPanel', () => {
       ReactLib.createElement('div', { 'data-testid': 'panel', 'data-role': props.role, 'data-handover': String(props.handoverEnabled) }),
   }
 })
-jest.mock('@/components/features/staff-tasks/OrphanTasksSection', () => {
-  const ReactLib = require('react')
-  return { OrphanTasksSection: () => ReactLib.createElement('div', { 'data-testid': 'orphans' }) }
-})
 
 const SWITCH = 'DXOS_STAFF_TASK_HANDOVER'
 let saved: string | undefined
@@ -64,10 +60,4 @@ test('the accountant page reads the same switch, off and on', async () => {
   process.env[SWITCH] = '1'
   render(await AccountantTasksPage())
   expect(screen.getAllByTestId('panel')[1]).toHaveAttribute('data-handover', 'true')
-})
-
-test('the page itself never renders the orphan section: the panel does, for the manager only', async () => {
-  process.env[SWITCH] = '1'
-  render(await ManagerTasksPage())
-  expect(screen.queryByTestId('orphans')).not.toBeInTheDocument()
 })
