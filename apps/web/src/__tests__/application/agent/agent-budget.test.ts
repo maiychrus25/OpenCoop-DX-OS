@@ -2,21 +2,23 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { blocksPaidCalls } from '@/domain/agent/budget'
+import { blocksPaidCalls, isSpendSpike } from '@/domain/agent/budget'
 import { alertBudgetThresholds, cooperativeBudgetLevel, readMonthlyBudget } from '@/application/agent/agent-budget'
 
 const loadMock = jest.fn()
 const spentMock = jest.fn()
 const queueBudgetAlertMock = jest.fn()
+const recentSpendMock = jest.fn()
+const spikeNotifier: { queueBudgetAlert: jest.Mock; queueSpikeAlert?: jest.Mock } = { queueBudgetAlert: queueBudgetAlertMock }
 
 jest.mock('@/infrastructure/db/agent/PrismaAgentSettingsRepository', () => ({
   PrismaAgentSettingsRepository: jest.fn().mockImplementation(() => ({ load: loadMock })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentRunRepository', () => ({
-  PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ spentBetween: spentMock })),
+  PrismaAgentRunRepository: jest.fn().mockImplementation(() => ({ spentBetween: spentMock, recentSpend: recentSpendMock })),
 }))
 jest.mock('@/application/telegram/telegram-services', () => ({
-  telegramNotifier: () => ({ queueBudgetAlert: queueBudgetAlertMock }),
+  telegramNotifier: () => spikeNotifier,
 }))
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
 
@@ -92,6 +94,53 @@ describe('Monthly agent budget alerts (C7)', () => {
     const budget = await readMonthlyBudget('TC', NOW)
     expect(budget.level).toBe('exhausted')
     expect(blocksPaidCalls(budget.level)).toBe(true)
+  })
+
+  describe('spending spike', () => {
+    const queueSpikeAlertMock = jest.fn()
+    beforeEach(() => {
+      recentSpendMock.mockReset()
+      queueSpikeAlertMock.mockReset()
+      spikeNotifier.queueSpikeAlert = queueSpikeAlertMock
+      spentMock.mockResolvedValue({ spent: 1, reserved: 0 })
+    })
+
+    // Red when: the rule is not "last 24 h > 3 x the daily mean of the 7 days before", or a mean of 0 counts as a spike.
+    test('more than three times the daily mean of the seven days before is a spike; a mean of 0 is not', () => {
+      expect(isSpendSpike(3.01, 7)).toBe(true) // mean 1
+      expect(isSpendSpike(3, 7)).toBe(false) // exactly 3 x is not more than 3 x
+      expect(isSpendSpike(100, 0)).toBe(false) // a first day of spending
+      expect(isSpendSpike(0, 7)).toBe(false)
+    })
+
+    // Red when: the alert is decided on a wrong window, goes to the wrong day key, or the mean is not the 7-day total divided by 7.
+    test('a spike queues one alert for the Vietnam day of now, with the daily mean', async () => {
+      recentSpendMock.mockResolvedValue({ last24h: 4, baseline: 7 })
+      await alertBudgetThresholds('TC', NOW)
+      expect(queueSpikeAlertMock).toHaveBeenCalledWith('TC', '2026-11-15', 4, 1, new Date('2026-11-14T17:00:00.000Z'))
+    })
+
+    // Red when: a run of unknown cost is counted as 0 in the sums, which would lower the mean and invent spikes. The repository leaves it out
+    // (SQL filter, proven on Postgres in agent-budget-postgres); here the rule sees only measured figures: no baseline and one measured run is no spike.
+    test('with no measured baseline there is no spike, whatever the last day cost', async () => {
+      recentSpendMock.mockResolvedValue({ last24h: 9, baseline: 0 })
+      await alertBudgetThresholds('TC', NOW)
+      expect(queueSpikeAlertMock).not.toHaveBeenCalled()
+    })
+
+    // Red when: the spike rule needs a monthly limit, or a failure of the spike read stops the threshold alerts.
+    test('the spike runs without a monthly limit and a failure in it never stops the threshold alerts', async () => {
+      loadMock.mockResolvedValue({ agents: {}, monthlyLimit: null })
+      recentSpendMock.mockResolvedValue({ last24h: 4, baseline: 7 })
+      await alertBudgetThresholds('TC', NOW)
+      expect(queueSpikeAlertMock).toHaveBeenCalledTimes(1)
+
+      loadMock.mockResolvedValue({ agents: {}, monthlyLimit: 10 })
+      spentMock.mockResolvedValue({ spent: 8.2, reserved: 0 })
+      recentSpendMock.mockRejectedValue(new Error('db down'))
+      await expect(alertBudgetThresholds('TC', NOW)).resolves.toBeUndefined()
+      expect(queueBudgetAlertMock).toHaveBeenCalledTimes(1)
+    })
   })
 
   // Red when: the held amount of a finished unknown-cost run is left out of the level, so its money vanishes from the budget.

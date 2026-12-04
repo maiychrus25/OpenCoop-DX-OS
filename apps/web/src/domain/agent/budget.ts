@@ -33,6 +33,30 @@ export function vnMonthBounds(month: string): { start: Date; end: Date } {
   }
 }
 
+/** The Vietnam calendar day of `now`, as `YYYY-MM-DD`. */
+export function vnDay(now: Date): string {
+  return new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+/** Start of the Vietnam calendar day of `now`, as an instant. */
+export function vnDayStart(now: Date): Date {
+  return new Date(Date.parse(`${vnDay(now)}T00:00:00.000Z`) - VN_OFFSET_MS)
+}
+
+/** The last 24 hours cost more than this many times the daily mean of the days before them. */
+export const SPIKE_FACTOR = 3
+/** Days before the last 24 hours that make the daily mean. */
+export const SPIKE_BASELINE_DAYS = 7
+
+/**
+ * A spike: more than three times the daily mean of the seven days before the last 24 hours. Both figures are measured costs only
+ * (a run of unknown cost is in neither). A mean of 0 is never a spike: a first day of spending has nothing to be compared with.
+ */
+export function isSpendSpike(last24h: number, baselineTotal: number): boolean {
+  const dailyMean = baselineTotal / SPIKE_BASELINE_DAYS
+  return dailyMean > 0 && last24h > SPIKE_FACTOR * dailyMean
+}
+
 /** `unconfigured` when the cooperative has no budget; `warn` from 80%; `exhausted` from 100%. */
 export function budgetLevel(limit: number | null, spent: number): BudgetLevel {
   if (limit === null) return 'unconfigured'
