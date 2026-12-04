@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { paramOf } from '@/lib/api/route-helpers'
+import { paramOf, requireRole } from '@/lib/api/route-helpers'
 import { NotFoundError } from '@/domain/errors'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { AcknowledgeDataQualityIssueUseCase } from '@/application/data-quality/DataQualityIssueUseCases'
@@ -16,6 +16,7 @@ export const dynamic = 'force-dynamic'
 async function acknowledge(_request: Request, context: unknown) {
   if (!isMetricShadowEnabled()) throw new NotFoundError()
   const tenant = await requireTenant()
+  requireRole(tenant, 'manager', 'accountant', 'officer')
   const id = await paramOf(context)
   const data = await new AcknowledgeDataQualityIssueUseCase(new PrismaDataQualityIssueRepository()).execute({ htxProfileId: tenant.htxProfileId, userId: tenant.userId, role: tenant.role }, id)
   return NextResponse.json({ data })

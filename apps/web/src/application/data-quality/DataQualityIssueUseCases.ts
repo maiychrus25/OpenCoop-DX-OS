@@ -78,13 +78,13 @@ export function toIssueView(issue: DataQualityIssue, role: DqActor['role']): Dat
 
 /**
  * The item as the caller may act on it. An id that is not the cooperative's and an id that does not exist are the same 404; an item of another
- * owner role is 403 (only the owner role or the manager acts).
+ * owner role is the same 404 (only the owner role or the manager acts, and a role never learns that an id it cannot see exists).
  */
 async function loadForAction(repo: DataQualityIssueRepository, actor: DqActor, id: string): Promise<DataQualityIssue> {
   if (actor.role === 'farmer') throw new ForbiddenError('Forbidden')
   const issue = await repo.get(actor.htxProfileId, id)
   if (!issue) throw new NotFoundError()
-  if (actor.role !== 'manager' && actor.role !== issue.owner_role) throw new ForbiddenError('Forbidden')
+  if (actor.role !== 'manager' && actor.role !== issue.owner_role) throw new NotFoundError()
   return issue
 }
 

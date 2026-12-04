@@ -84,6 +84,25 @@ describe('with the shadow flag off, all three routes answer 404 to everyone, bef
   })
 })
 
+describe('the role is checked before the query or the body', () => {
+  it('answers a farmer 403 on every route even with a bad query or body, and the flag still comes first', async () => {
+    signIn('farmer')
+    expect((await get('?limit=abc&status=nope')).status).toBe(403)
+    expect((await close('m1', { outcome: 'FIXED', note: 'x' })).status).toBe(403)
+    expect((await ack('m1')).status).toBe(403)
+    expect(mockStore.find((i) => i.id === 'm1')!.status).toBe('OPEN')
+    delete process.env.DXOS_METRIC_SHADOW
+    expect((await get('?limit=abc')).status).toBe(404)
+    expect((await close('m1', { outcome: 'FIXED', note: 'x' })).status).toBe(404)
+  })
+
+  it('still answers a staff role 400 for a bad query or body', async () => {
+    signIn('accountant')
+    expect((await get('?limit=abc')).status).toBe(400)
+    expect((await close('a1', { outcome: 'FIXED', note: 'x' })).status).toBe(400)
+  })
+})
+
 describe('GET /api/data-quality/issues', () => {
   it('shows the manager every open item of the cooperative and none of another cooperative, with the user ids', async () => {
     signIn('manager')
@@ -164,9 +183,11 @@ describe('POST /api/data-quality/issues/[id]/acknowledge', () => {
     expect(data).not.toHaveProperty('acknowledged_by_id')
   })
 
-  it('refuses another role, a farmer, and answers a second acknowledgement without a second write', async () => {
+  it('answers 404, the body of a missing id, for an item of another owner role; 403 for a farmer; and a second acknowledgement without a second write', async () => {
     signIn('officer')
-    expect((await ack('a1')).status).toBe(403)
+    const other = await ack('a1')
+    expect(other.status).toBe(404)
+    expect(await other.json()).toEqual(await (await ack('nope')).json())
     signIn('farmer')
     expect((await ack('a1')).status).toBe(403)
     expect(mockCalls.acknowledge).toBe(0)
@@ -198,11 +219,13 @@ describe('POST /api/data-quality/issues/[id]/resolve', () => {
     expect((await res.json()).data).toMatchObject({ id: 'm1', status: 'RESOLVED', exclude_from_kpi: false, resolution_note: NOTE, resolution_ref: 'INC-12', resolved_by_id: 'manager-1' })
   })
 
-  it('lets the owner role resolve or dismiss its own item, and refuses another role and a farmer', async () => {
+  it('lets the owner role resolve or dismiss its own item, answers 404 for another role\'s item and 403 for a farmer', async () => {
     signIn('accountant')
     expect((await close('a1', { outcome: 'DISMISSED', note: NOTE })).status).toBe(200)
-    expect((await close('o1', { outcome: 'RESOLVED', note: NOTE })).status).toBe(403)
-    expect((await close('m1', { outcome: 'RESOLVED', note: NOTE })).status).toBe(403)
+    const other = await close('o1', { outcome: 'RESOLVED', note: NOTE })
+    expect(other.status).toBe(404)
+    expect(await other.json()).toEqual(await (await close('nope', { outcome: 'RESOLVED', note: NOTE })).json())
+    expect((await close('m1', { outcome: 'RESOLVED', note: NOTE })).status).toBe(404)
     signIn('farmer')
     expect((await close('a2', { outcome: 'RESOLVED', note: NOTE })).status).toBe(403)
     expect(mockCalls.resolve).toBe(1)

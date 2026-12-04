@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
-import { jsonBody, paramOf } from '@/lib/api/route-helpers'
+import { jsonBody, paramOf, requireRole } from '@/lib/api/route-helpers'
 import { NotFoundError } from '@/domain/errors'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { ResolveDataQualityIssueUseCase } from '@/application/data-quality/DataQualityIssueUseCases'
@@ -23,6 +23,8 @@ const bodySchema = z.object({
 async function resolve(request: Request, context: unknown) {
   if (!isMetricShadowEnabled()) throw new NotFoundError()
   const tenant = await requireTenant()
+  // The role is checked before the body: a farmer with a bad body still gets 403.
+  requireRole(tenant, 'manager', 'accountant', 'officer')
   const id = await paramOf(context)
   const body = bodySchema.parse(await jsonBody(request))
   const data = await new ResolveDataQualityIssueUseCase(new PrismaDataQualityIssueRepository()).execute(

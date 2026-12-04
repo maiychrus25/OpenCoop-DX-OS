@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
+import { requireRole } from '@/lib/api/route-helpers'
 import { NotFoundError } from '@/domain/errors'
 import { isMetricShadowEnabled } from '@/lib/flags/metric-shadow'
 import { ListDataQualityIssuesUseCase } from '@/application/data-quality/DataQualityIssueUseCases'
@@ -23,6 +24,8 @@ async function list(request: Request) {
   // The flag is checked before the session, so with it off the route is the same 404 for everyone.
   if (!isMetricShadowEnabled()) throw new NotFoundError()
   const tenant = await requireTenant()
+  // The role is checked before the query: a farmer with a bad query still gets 403.
+  requireRole(tenant, 'manager', 'accountant', 'officer')
   const params = new URL(request.url).searchParams
   const query = querySchema.parse({ status: params.get('status') ?? undefined, limit: params.get('limit') ?? undefined, cursor: params.get('cursor') })
   const data = await new ListDataQualityIssuesUseCase(new PrismaDataQualityIssueRepository()).execute({ htxProfileId: tenant.htxProfileId, userId: tenant.userId, role: tenant.role }, query)
