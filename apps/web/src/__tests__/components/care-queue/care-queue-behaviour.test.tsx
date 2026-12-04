@@ -16,6 +16,7 @@ const fetchMock = jest.fn()
 global.fetch = fetchMock as never
 
 const OWNER_ID = 'u-owner'
+const LOAD_FAILED = 'Không thể tải dữ liệu. Vui lòng thử lại sau.'
 const clock = { state: 'on_track' as const, elapsedMinutes: 30, targetMinutes: 240 }
 const SUMMARY: TicketSummary = {
   open: 2,
@@ -118,7 +119,7 @@ describe('the status line', () => {
 })
 
 describe('a refresh keeps the list on screen', () => {
-  test('after a refusal the row stays, its dialog closes on Hủy with focus on the row, never on the body', async () => {
+  test('after a refusal the row stays, and Hủy hands focus back to the button that opened the dialog', async () => {
     let refreshed = false
     route(() => {
       if (refreshed) return new Promise(() => undefined)
@@ -126,9 +127,11 @@ describe('a refresh keeps the list on screen', () => {
     })
     render(<CareQueuePanel role="manager" viewerId={OWNER_ID} />)
     await screen.findByText('Khách #a1')
+    const opener = screen.getByRole('button', { name: 'Tạm dừng' })
     refreshed = true
     fetchMock.mockResolvedValueOnce(respond(409, { error: { code: 'TICKET_TRANSITION', message: 'x' } }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }))
+    opener.focus()
+    fireEvent.click(opener)
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Phiếu không còn ở trạng thái này.')
@@ -137,18 +140,84 @@ describe('a refresh keeps the list on screen', () => {
     expect(screen.queryByText('Đang tải phiếu...')).not.toBeInTheDocument()
 
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(document.activeElement).toBe(opener)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  test('Escape on a dialog with no request leaves focus on the button that opened it', async () => {
+    route(() => page([ticket()], null))
+    render(<CareQueuePanel role="manager" viewerId={OWNER_ID} />)
+    await screen.findByText('Khách #a1')
+    const opener = screen.getByRole('button', { name: 'Tạm dừng' })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(document.activeElement).toBe(opener)
+  })
+
+  test('when the opener is gone (a re-read during the dialog paused the ticket), focus goes to the row, never the body', async () => {
+    let refreshed = false
+    route(() => page([ticket({ pausedAt: refreshed ? '2026-12-03T17:00:00.000Z' : null })], null))
+    render(<CareQueuePanel role="manager" viewerId={OWNER_ID} />)
+    await screen.findByText('Khách #a1')
+    const opener = screen.getByRole('button', { name: 'Tạm dừng' })
+    refreshed = true
+    fetchMock.mockResolvedValueOnce(respond(409, { error: { code: 'TICKET_TRANSITION', message: 'x' } }))
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
+    await within(screen.getByRole('dialog')).findByRole('alert')
+    await screen.findByRole('button', { name: 'Tiếp tục' })
+    expect(opener.isConnected).toBe(false)
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy' }))
     await waitFor(() => expect(document.activeElement).toBe(card('ticket-1')))
     expect(document.activeElement).not.toBe(document.body)
   })
 
-  test('Escape on a dialog with no request also moves focus to the row, not the body', async () => {
-    route(() => page([ticket()], null))
+  test('when the opener is gone and the row is gone too, focus goes to the list heading, never the body', async () => {
+    let refreshed = false
+    route(() => page(refreshed ? [] : [ticket()], null))
     render(<CareQueuePanel role="manager" viewerId={OWNER_ID} />)
     await screen.findByText('Khách #a1')
+    const opener = screen.getByRole('button', { name: 'Tạm dừng' })
+    refreshed = true
+    fetchMock.mockResolvedValueOnce(respond(409, { error: { code: 'TICKET_TRANSITION', message: 'x' } }))
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
+    await within(screen.getByRole('dialog')).findByRole('alert')
+    await screen.findByText('Chưa có phiếu nào với bộ lọc này.')
+    expect(opener.isConnected).toBe(false)
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Hủy' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Phiếu chăm sóc', level: 2 })))
+  })
+
+  test('a failed re-read after a 200 does not move focus when a later read succeeds (Thử lại)', async () => {
+    let fail = false
+    route(() => (fail ? Promise.reject(new Error('x')) : page([ticket()], null)))
+    fetchMock.mockResolvedValueOnce(respond(200))
+    render(<CareQueuePanel role="manager" viewerId={OWNER_ID} />)
+    await screen.findByText('Khách #a1')
+    fail = true
     fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }))
-    fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(document.activeElement).toBe(card('ticket-1')))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
+    expect(await screen.findByText(LOAD_FAILED)).toBeInTheDocument()
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    await screen.findByText('Khách #a1')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    // Before the fix this read moved focus to the row (the 200's target survived the failed read).
+    expect(document.activeElement).not.toBe(card('ticket-1'))
+    expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Phiếu chăm sóc', level: 2 }))
   })
 
   test('after a 200 every page on screen is read again, and focus goes to a ticket from page two that is still listed', async () => {
