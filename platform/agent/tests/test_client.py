@@ -199,3 +199,15 @@ def test_start_run_sends_the_event_ids_only_when_it_has_them():
 
     assert "source_event_id" not in calls[0][2] and "correlation_id" not in calls[0][2]
     assert calls[1][2]["source_event_id"] == "7" and calls[1][2]["correlation_id"] == "c-1"
+
+
+def test_finish_run_sends_an_unknown_cost_as_null_and_the_error_category():
+    # Red when: the client turns a None cost into 0 (or drops it), or loses the error category.
+    calls: list = []
+    gateway = _gateway_with({"data": {"id": "run-1"}}, calls=calls)
+
+    gateway.finish_run("run-1", "ok", cost_estimate_usd=None, provider="openai", model="mystery", external_calls=1)
+    gateway.finish_run("run-2", "failed", error="x", error_category="provider_unavailable_or_timeout")
+
+    assert calls[0][2]["cost_estimate_usd"] is None and calls[0][2]["external_calls"] == 1
+    assert calls[1][2]["cost_estimate_usd"] == 0.0 and calls[1][2]["error_category"] == "provider_unavailable_or_timeout"
