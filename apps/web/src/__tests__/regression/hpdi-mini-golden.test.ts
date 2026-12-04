@@ -8,6 +8,7 @@
 // sha256 of the canonical text {"method":"hpdi-mini@1.0.0","P":..,"D":..,"I":..} taken once with python hashlib, outside the product code.
 
 import { HpdiMiniAssessmentUseCase } from '@/application/hpdi/HpdiMiniAssessmentUseCase'
+import { ConflictError } from '@/domain/errors'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import type { AssessmentRow, HpdiMiniAssessmentRepository, NewSnapshot, SnapshotRow } from '@/domain/hpdi/ports/HpdiMiniAssessmentRepository'
 import type { HpdiMiniResponse } from '@/domain/hpdi/hpdi-mini-assessment'
@@ -211,14 +212,16 @@ describe('HPDI-Mini golden, answer to closed snapshot to screen view', () => {
     expect((await useCaseOn(store, NOW).getState(manager)).latest).toMatchObject({ freshness: 'fresh', scores: { H: 60 } })
   })
 
-  // Characterization, no judgment: what the use case does today (core branch 9efef97e and later) when the round holds no stored answer. Turns red if the check "someone answered" is removed or its code changes.
+  // Characterization, no judgment: what the use case does today (core commit a5130db2 and later) when the round holds no stored answer. Turns red if the check "someone answered" is removed or its code changes.
   it('closing a round with no stored answer: today the use case refuses with ASSESSMENT_NO_RESPONSE (409) and writes nothing', async () => {
     const store = new MemoryStore()
     mockRepo.value = store
     const useCase = useCaseOn(store)
     const { assessmentId, rowVersion } = await useCase.start(manager)
     expect(store.rounds[0].responses).toEqual({})
-    await expect(useCase.submit(manager, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)).rejects.toMatchObject({ code: 'ASSESSMENT_NO_RESPONSE' })
+    const refused = useCase.submit(manager, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)
+    await expect(refused).rejects.toBeInstanceOf(ConflictError)
+    await expect(refused).rejects.toMatchObject({ code: 'ASSESSMENT_NO_RESPONSE' })
     expect(store.snapshots).toHaveLength(0)
     expect(store.rounds[0].status).toBe('collecting')
   })
