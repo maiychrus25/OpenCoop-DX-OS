@@ -13,7 +13,7 @@ import type { StaffTaskItem } from '@/components/features/staff-tasks/types'
 const task = (id: string, due: string, o: Partial<StaffTaskItem> = {}): StaffTaskItem => ({
   id, title_vi: `Việc ${id}`, note_vi: null, due_date: due, status: 'open', assignee_ref: 'user:u1', assignee_name: 'An',
   source_kind: 'care.handoff', source_session_id: null, conversation_href: null, created_at: '2026-12-01T00:00:00Z',
-  outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, acceptance_degraded: null, no_acceptor: null,
+  outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, acceptance_degraded: null, no_acceptor: null, source_ref: null,
   ...o,
 })
 const respond = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body })

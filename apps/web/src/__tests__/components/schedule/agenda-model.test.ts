@@ -7,7 +7,7 @@ import type { StaffTaskItem } from '@/components/features/staff-tasks/types'
 const task = (id: string, due: string, status: StaffTaskItem['status'] = 'open'): StaffTaskItem => ({
   id, title_vi: `Việc ${id}`, note_vi: null, due_date: due, status, assignee_ref: 'user:u1', assignee_name: 'An',
   source_kind: 'care.handoff', source_session_id: null, conversation_href: null, created_at: '2026-12-01T00:00:00Z',
-  outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, acceptance_degraded: null, no_acceptor: null,
+  outcome_vi: null, needs_acceptance: false, submitted_at: null, awaiting_acceptance: false, acceptance_degraded: null, no_acceptor: null, source_ref: null,
 })
 
 describe('vietnamDayKey', () => {
