@@ -45,7 +45,6 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
   const row = await prisma.htxProfile.findUnique({
     where: { htx_code: params.htx_code },
     select: {
-      htx_code: true,
       name: true,
       address: true,
       created_at: true,
@@ -68,7 +67,6 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
 
   // Picked field by field, so the view gets exactly the StorefrontData shape.
   const htx: StorefrontData = {
-    htx_code: row.htx_code,
     name: row.name,
     address: row.address,
     created_at: row.created_at,
@@ -79,20 +77,20 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
     _count: { households: row._count.households },
   }
   const [installedApps, careLink] = await Promise.all([
-    new PrismaInstalledAppRepository().list(row.htx_code).catch((cause) => {
-      logger.error('Public storefront mini-app lookup failed', { htx_code: row.htx_code, cause })
+    new PrismaInstalledAppRepository().list(params.htx_code).catch((cause) => {
+      logger.error('Public storefront mini-app lookup failed', { htx_code: params.htx_code, cause })
       return []
     }),
-    careEntryLink(row.htx_code),
+    careEntryLink(params.htx_code),
   ])
   const appLinks = publicApps.flatMap(({ id, label }) => {
     const app = installedApps.find((item) => item.id === id)
     if (!app) return []
-    const path = ['public', row.htx_code]
+    const path = ['public', params.htx_code]
     const tenant = appTenant(app, path)
-    if (tenant.kind !== 'public' || tenant.htxCode !== row.htx_code) return []
+    if (tenant.kind !== 'public' || tenant.htxCode !== params.htx_code) return []
     return [{ label, href: `/apps/${id}/${path.map(encodeURIComponent).join('/')}` }]
   })
 
-  return <StorefrontView htx={htx} exportedLots={htx.lots} appLinks={appLinks} careLink={careLink} />
+  return <StorefrontView htx={htx} htxCode={params.htx_code} appLinks={appLinks} careLink={careLink} />
 }
