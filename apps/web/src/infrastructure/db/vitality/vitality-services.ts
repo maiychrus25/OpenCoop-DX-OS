@@ -3,8 +3,6 @@
 
 import { GenerateVitalityStrategyUseCase, GetOrganizationVitalityUseCase, type VitalityOverview } from '@/application/vitality/GenerateVitalityStrategyUseCase'
 import { VitalityLlmAdapter } from '@/infrastructure/ai/VitalityLlmAdapter'
-import { PrismaAgentRunRepository } from '@/infrastructure/db/agent/PrismaAgentRunRepository'
-import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaStrategyPlanRepository } from '@/infrastructure/db/agent/PrismaStrategyPlanRepository'
 import { PostgresOrganizationVitalityReader } from '@/infrastructure/db/vitality/PostgresOrganizationVitalityReader'
 import { prisma } from '@/infrastructure/db/prisma.client'
@@ -34,7 +32,6 @@ export async function loadOrganizationVitality(
 export async function generateOrganizationVitalityStrategy(input: {
   htxCode: string
   orgName?: string
-  forceRefresh?: boolean
   gatewayToken?: string | null
 }): Promise<VitalityOverview> {
   const resolvedName =
@@ -44,13 +41,10 @@ export async function generateOrganizationVitalityStrategy(input: {
   return new GenerateVitalityStrategyUseCase({
     reader: new PostgresOrganizationVitalityReader(),
     plans: new PrismaStrategyPlanRepository(),
-    proposals: new PrismaProposalRepository(),
-    runs: new PrismaAgentRunRepository(),
     advisor: new VitalityLlmAdapter(),
   }).execute({
     htxCode: input.htxCode,
     orgName: resolvedName,
-    forceRefresh: input.forceRefresh,
     gatewayToken: input.gatewayToken,
   })
 }

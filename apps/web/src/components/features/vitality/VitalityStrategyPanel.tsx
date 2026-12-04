@@ -28,6 +28,8 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
   const unavailable = isVitalityUnavailable(initialData)
   const [data, setData] = useState<VitalityOverview | null>(unavailable ? null : initialData)
   const [busy, setBusy] = useState<'propose' | 'approve' | null>(null)
+  // A draft made on this page for display only: it is stored nowhere and has no proposal.
+  const [preview, setPreview] = useState<SerializedStrategyPlan | null>(null)
   const [message, setMessage] = useState<{ tone: 'info' | 'ok' | 'error'; text: string } | null>(null)
 
   if (!data) {
@@ -39,8 +41,9 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
   }
 
   const { snapshot, season, adoptedPlan, draftPlan, pendingProposalId } = data
-  const activePlan: SerializedStrategyPlan | null = draftPlan ?? adoptedPlan
-  const isDraft = Boolean(draftPlan && pendingProposalId)
+  const activePlan: SerializedStrategyPlan | null = preview ?? draftPlan ?? adoptedPlan
+  const isPreview = Boolean(preview)
+  const isDraft = !isPreview && Boolean(draftPlan && pendingProposalId)
 
   async function handlePropose() {
     setBusy('propose')
@@ -49,11 +52,11 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
       const res = await fetch('/api/vitality/strategy-propose', { method: 'POST' })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.data) {
-        setMessage({ tone: 'error', text: json.error?.message || 'Chưa tạo được đề xuất chiến lược mới.' })
+        setMessage({ tone: 'error', text: json.error?.message || 'Chưa lập được bản nháp chiến lược.' })
         return
       }
-      setData(json.data as VitalityOverview)
-      setMessage({ tone: 'ok', text: `AI đã chẩn đoán sức sống và tạo đề xuất chiến lược ${json.data.season} vào hàng chờ duyệt.` })
+      setPreview((json.data as VitalityOverview).draftPlan)
+      setMessage({ tone: 'info', text: `Đã lập bản nháp chiến lược ${json.data.season}. Bản này chỉ để xem: chưa gửi duyệt, vì đường duyệt qua tác nhân AI chưa có trong bản này.` })
     } catch {
       setMessage({ tone: 'error', text: 'Lỗi kết nối máy chủ khi phân tích sức sống.' })
     } finally {
@@ -121,7 +124,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
             data-testid="vitality-propose-btn"
           >
             <RefreshCw size={15} aria-hidden="true" />
-            {busy === 'propose' ? 'AI đang phân tích...' : 'AI Chẩn đoán & Đề xuất Chiến lược mới'}
+            {busy === 'propose' ? 'AI đang phân tích...' : 'AI Chẩn đoán & Lập bản nháp chiến lược'}
           </button>
           <Link href="/manager/ai" className={styles.secondaryLink}>
             Hộp duyệt AI
@@ -166,8 +169,8 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
             <Sparkles size={17} aria-hidden="true" />
             <h3>Chiến lược Quý {season}</h3>
             {activePlan && (
-              <span className={styles.statusTag} data-kind={isDraft ? 'draft' : 'adopted'}>
-                {isDraft ? 'Bản AI đề xuất · Chờ Giám đốc duyệt' : 'Đang áp dụng'}
+              <span className={styles.statusTag} data-kind={isDraft || isPreview ? 'draft' : 'adopted'}>
+                {isPreview ? 'Bản nháp · Chưa gửi duyệt' : isDraft ? 'Bản AI đề xuất · Chờ Giám đốc duyệt' : 'Đang áp dụng'}
               </span>
             )}
             {data.model && <span className={styles.modelMeta}>Nguồn phân tích: {data.model}</span>}
@@ -191,6 +194,12 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
             </div>
           )}
         </div>
+
+        {isPreview && (
+          <p className={styles.pillarBasis} data-testid="vitality-preview-note">
+            Đây là bản nháp chỉ để xem, không được lưu và chưa gửi duyệt. Việc duyệt qua tác nhân AI chưa có trong bản này.
+          </p>
+        )}
 
         {activePlan ? (
           <div className={styles.strategyColumns}>
@@ -236,7 +245,7 @@ export function VitalityStrategyPanel({ initialData }: { initialData: VitalityOv
         ) : (
           <p className={styles.pillarBasis}>
             Chưa có bản chiến lược nào trong quý {season}. Nhấn{' '}
-            <strong>&ldquo;AI Chẩn đoán & Đề xuất Chiến lược mới&rdquo;</strong> để AI phân tích 5 trụ cột sức sống và lập kế hoạch hành động ngay.
+            <strong>&ldquo;AI Chẩn đoán & Lập bản nháp chiến lược&rdquo;</strong> để AI phân tích 5 trụ cột sức sống và lập bản nháp kế hoạch hành động.
           </p>
         )}
       </div>
