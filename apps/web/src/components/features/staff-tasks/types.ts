@@ -25,6 +25,7 @@ export interface StaffTaskItem {
   /** Manager reading scope=all or accept only; null for everyone else. */
   acceptance_degraded: boolean | null
   no_acceptor: boolean | null
+  priority?: 'must' | 'should' | 'could' | 'wont' | null
 }
 
 export interface AssigneeOption {

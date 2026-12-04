@@ -4,7 +4,7 @@
 import React from 'react'
 import fs from 'fs'
 import path from 'path'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { SWRConfig } from 'swr'
 import { MyTaskAgenda } from '@/components/features/schedule/MyTaskAgenda'
@@ -23,11 +23,10 @@ const originalFetch = global.fetch
 
 // 17:30 UTC on 4 Dec 2026 is 00:30 on 5 Dec in Vietnam, while the UTC day is still 4 Dec.
 const CLOCK = new Date('2026-12-04T17:30:00Z')
-const originalTz = process.env.TZ
 
-function open(role: 'manager' | 'officer' = 'officer') {
+function open(role: 'manager' | 'officer' = 'officer', refreshInterval = 0) {
   return render(
-    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false, dedupingInterval: 0 }}>
+    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false, dedupingInterval: 0, refreshInterval }}>
       <MyTaskAgenda role={role} />
     </SWRConfig>,
   )
@@ -38,8 +37,8 @@ beforeEach(() => {
   global.fetch = fetchMock.mockReset() as never
 })
 afterEach(() => {
+  jest.restoreAllMocks()
   jest.useRealTimers()
-  process.env.TZ = originalTz
 })
 afterAll(() => {
   global.fetch = originalFetch
@@ -73,13 +72,25 @@ describe('MyTaskAgenda layout', () => {
     expect(screen.queryByText('Việc done')).not.toBeInTheDocument()
   })
 
-  test('the same clock in a browser zone far behind Vietnam still groups by the Vietnam day', async () => {
-    process.env.TZ = 'America/Los_Angeles'
+  test('the browser day does not decide: with the browser on 4 Dec and Vietnam on 5 Dec, 5 Dec is today', async () => {
+    jest.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026)
+    jest.spyOn(Date.prototype, 'getMonth').mockReturnValue(11)
+    jest.spyOn(Date.prototype, 'getDate').mockReturnValue(4)
     fetchMock.mockResolvedValue(respond({ tasks: [task('vn-today', '2026-12-05'), task('utc-yesterday', '2026-12-04')] }))
     open()
     const today = await screen.findByRole('heading', { level: 3, name: 'Hôm nay' })
     expect(within(today.closest('section') as HTMLElement).getByText('Việc vn-today')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Quá hạn' })).getByText('Việc utc-yesterday')).toBeInTheDocument()
+  })
+
+  test('the day changes at Vietnam midnight while the page stays open', async () => {
+    jest.setSystemTime(new Date('2026-12-04T16:30:00Z')) // 23:30 on 4 Dec in Vietnam
+    fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05')] }))
+    open()
+    expect(await screen.findByRole('heading', { level: 3, name: 'Ngày mai' })).toBeInTheDocument()
+    await act(async () => { jest.advanceTimersByTime(40 * 60 * 1000) }) // 00:10 on 5 Dec in Vietnam
+    expect(await screen.findByRole('heading', { level: 3, name: 'Hôm nay' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 3, name: 'Ngày mai' })).not.toBeInTheDocument()
   })
 
   test('shows the status in the tasks screen words, the waiting-for-acceptance text and an Mở việc link per task', async () => {
@@ -92,15 +103,42 @@ describe('MyTaskAgenda layout', () => {
     expect(screen.getByText('Đang làm')).toBeInTheDocument()
     expect(screen.getByText('Đã nộp, đang chờ nghiệm thu')).toBeInTheDocument()
     expect(screen.getByText('Chưa làm')).toBeInTheDocument()
-    const links = screen.getAllByRole('link', { name: 'Mở việc' })
+    const links = screen.getAllByRole('link', { name: /^Mở việc/ })
     expect(links).toHaveLength(2)
     links.forEach((link) => expect(link).toHaveAttribute('href', '/manager/tasks'))
+  })
+
+  test('each Mở việc link carries its task title in its accessible name', async () => {
+    fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05'), task('b', '2026-12-06')] }))
+    open('manager')
+    expect(await screen.findByRole('link', { name: 'Mở việc: Việc a' })).toHaveTextContent('Mở việc')
+    expect(screen.getByRole('link', { name: 'Mở việc: Việc b' })).toHaveTextContent('Mở việc')
+  })
+
+  test.each([
+    ['must', 'Phải làm'],
+    ['should', 'Nên làm'],
+    ['could', 'Có thể làm'],
+    ['wont', 'Chưa làm đợt này'],
+  ] as const)('a %s task shows its priority words "%s"', async (priority, label) => {
+    fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05', { priority })] }))
+    open()
+    expect(await screen.findByText(label)).toBeInTheDocument()
+  })
+
+  test('a task without a priority shows no priority words', async () => {
+    fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05'), task('b', '2026-12-05', { priority: null })] }))
+    open()
+    await screen.findByText('Việc b')
+    for (const label of ['Phải làm', 'Nên làm', 'Có thể làm', 'Chưa làm đợt này']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument()
+    }
   })
 
   test('an officer\'s links go to the officer tasks page', async () => {
     fetchMock.mockResolvedValue(respond({ tasks: [task('a', '2026-12-05')] }))
     open('officer')
-    expect(await screen.findByRole('link', { name: 'Mở việc' })).toHaveAttribute('href', '/officer/tasks')
+    expect(await screen.findByRole('link', { name: 'Mở việc: Việc a' })).toHaveAttribute('href', '/officer/tasks')
   })
 
   test('shows the list may be incomplete when exactly 200 tasks came back', async () => {
@@ -134,6 +172,20 @@ describe('MyTaskAgenda states', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(await screen.findByText('Việc a')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  test('a failed refresh shows only the error, as the tasks screen does, and the retry loads again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(respond({ tasks: [task('a', '2026-12-05')] }))
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce(respond({ tasks: [task('b', '2026-12-05')] }))
+    open('officer', 60_000)
+    expect(await screen.findByText('Việc a')).toBeInTheDocument()
+    await act(async () => { jest.advanceTimersByTime(60_000) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không thể tải dữ liệu')
+    expect(screen.queryByText('Việc a')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+    expect(await screen.findByText('Việc b')).toBeInTheDocument()
   })
 
   test('empty shows the line and a link to the tasks page', async () => {
