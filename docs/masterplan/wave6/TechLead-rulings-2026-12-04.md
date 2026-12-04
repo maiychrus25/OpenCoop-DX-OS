@@ -62,6 +62,9 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 31. **Chặn xoá theo lệnh giữ (phán quyết 20) phải nguyên tử:** kiểm lệnh giữ và xoá trong cùng một câu lệnh hoặc cùng một giao dịch có khoá, để một lệnh giữ đặt đúng lúc đó không bị lọt. Khi không đọc được lệnh giữ thì giữ dữ liệu và báo cho người dùng. Tắt `DXOS_DATA_LIFECYCLE` thì đường xoá không hỏi lệnh giữ (câu hỏi 13).
 32. **Câu kết quả của việc (`staff_tasks.outcome_vi`) bị che trong nhật ký kiểm toán** (`audit.redact_row`), migration `20261204081100`, xếp sau và dựng trên migration ghi chú `20261204081000` vì cả hai thay cùng hai hàm kiểm toán. Mọi migration sau này thay hai hàm đó phải bắt đầu từ thân mới nhất.
 33. **Nguồn gốc dữ liệu trên Action Hub:** bản cài demo thì mọi mục là `synthetic`; ngoài ra việc và phiếu chăm sóc mang cột của chính nó (trống là `insufficient_evidence`), đề xuất, cảnh báo và thẻ có giá trị là `real`, thẻ không có giá trị là `insufficient_evidence`.
+34. **Wave 6 không làm bộ quy đổi đơn vị cho chatbot.** Chế độ hợp tác xã hiện đã bỏ mọi con số không có trong ảnh chụp số liệu hoặc trong câu hỏi; bộ đánh giá (WP20-02) chứng minh điều đó trên 12 ca về số. Nếu sai: câu trả lời cần đổi đơn vị (kg sang tấn) sẽ bị cắt số thay vì được tính.
+35. **DX Journey (WP10-02):** chưa có nguồn đo bằng chứng trục P và trục D (câu hỏi 11), nên cổng tăng trưởng luôn từ chối quyết định `integrate` và chỉ ghi `hold` hoặc `stop`. Chỉ số của một quick win do quản lý tự nhập, vì sổ chỉ số (MetricRegistry) mới chạy ở chế độ bóng và không được nhập ở nơi khác. Nếu sai: không hợp tác xã nào qua được cổng cho tới khi PO nói cái gì được tính là bằng chứng.
+36. **Action Hub đặt ở đầu các trang tổng quan hiện có** của quản lý, cán bộ, kế toán và ở chế độ không ứng dụng, chỉ khi `DXOS_ACTION_HUB` bật; mọi thứ đang có giữ nguyên ở bên dưới; trang của nông hộ không đụng tới.
 
 ## 2. Câu hỏi cần PO quyết (đang dùng lựa chọn chặt hơn)
 
@@ -82,28 +85,37 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | 13 | **WP22-04, lệnh giữ khi công tắc tắt:** khi `DXOS_DATA_LIFECYCLE` tắt, đường xoá có vẫn phải hỏi lệnh giữ không? Ghi chú trong `createLegalHoldPort` nói lệnh giữ "không bao giờ mở khi lỗi", còn nguyên tắc chung là tắt công tắc thì không gì đổi. | Tắt công tắc thì không hỏi lệnh giữ (không thêm truy vấn, không thêm kiểu lỗi mới cho đường xoá đang chạy). |
 | 14 | **Bước quét bí mật (phán quyết 29):** PO cho phép viết lại lịch sử của riêng nhánh chưa gộp `feat/w6-action-hub-read` (đẩy đè) để gỡ commit bị báo nhầm, hay cho thêm đúng một dòng vào `.gitleaksignore`? | Chưa làm cả hai; bước quét bí mật đỏ ở mọi lượt CI. |
 | 15 | **WP20-02, mô hình `general`:** chấp nhận kiểm băm không sau công tắc (phán quyết 27), kèm việc bản cài phải có `ai-models/general/registry.json`? | Có, không công tắc. |
+| 16 | **WP20-02, chế độ thị trường và kỹ thuật:** câu trả lời ở hai chế độ này được phát dần từng chữ và không qua bước kiểm số như chế độ hợp tác xã. Áp bước kiểm số thì mất phát dần (phải chờ đủ câu mới hiện). PO chọn bên nào? | Giữ phát dần, không kiểm số ở hai chế độ này; đã ghi trong báo cáo đánh giá. |
+| 17 | **Nhãn nguồn gốc dữ liệu:** một bản cài dev chạy dữ liệu sinh bằng `make demo-data` vẫn được ghi là `real`, trừ khi đặt `DXOS_DEMO_REALM=1`. Có cần một dấu riêng cho dữ liệu sinh không? | Không thêm dấu; dựa vào `DXOS_DEMO_REALM`. |
 
-## 3. Trạng thái lúc 20:30 ngày 2026-12-04
+## 3. Trạng thái lúc 20:51 ngày 2026-12-04
 
-- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. **Chưa PR lát nào được mở, chưa mã nào của Wave 6 được gộp, chưa lát nào có kết quả CI trên Postgres thật.**
+- `integrate/wave6` = `be0a413a`. Chưa có `integrate/wave6-candidate`. **Chưa PR lát nào được mở, chưa mã nào của Wave 6 được gộp, chưa lượt CI nào của Wave 6 chạy xong** (chín lượt đang chạy hoặc đang xếp hàng), nên chưa lát nào có kết quả trên Postgres thật.
 - Khảo sát: xong cả bốn làn (chỉ đọc).
 - **Bước quét bí mật đỏ ở mọi lượt CI** vì một dòng báo nhầm (phán quyết 29, câu hỏi 14). Các job khác chạy bình thường.
-- Mỗi lát: Sonnet viết, người điều phối đọc diff, Opus duyệt độc lập, sửa theo vòng, duyệt lại phần sửa, rồi mới chạy CI trên đúng commit.
+- Mỗi lát: Sonnet viết (màn hình do Codex viết), người điều phối đọc diff, Opus duyệt độc lập, sửa theo vòng, duyệt lại phần sửa, rồi mới chạy CI trên đúng commit.
 
 | Làn | Lát | Nhánh | Đầu nhánh | Duyệt | CI |
 |---|---|---|---|---|---|
-| 3 | Chatbot từ chối khi không có ngữ cảnh | `fix/w6-chatbot-abstain-no-context` | `592af1b2` | đạt sau 1 vòng sửa | lượt 47341086205 đang chạy; bước quét bí mật đỏ (báo nhầm) |
-| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | `2fe7aa8c` | đạt sau 1 vòng sửa | lượt 47343196527 đang chờ |
-| 3 | Ghim băm mô hình `general` | `feat/w6-disease-general-pin` | `ac601cc1` | đạt sau 2 vòng sửa | lượt 47343428946 đang chờ (pytest chưa từng chạy ở máy người viết) |
-| 1 | Sổ ghi chú nhanh | `feat/w6-notes-store` | `6329003b` | đạt sau 1 vòng sửa | lượt 47344013471 đang chờ |
-| 2 | Nhật ký lượt bị từ chối | `feat/w6-rejection-audit` | `f11dc62e` | đạt sau 1 vòng sửa | lượt 47344286180 đang chờ |
-| 3 | Chặn xoá theo lệnh giữ | `feat/w6-hold-guard-delete-paths` | `dc0b0524` | **phải sửa** (kiểm và xoá chưa nguyên tử; bộ test Postgres sai một kỳ vọng) | chưa chạy |
-| 4 | Action Hub (đọc) | `feat/w6-action-hub-read` | `be024e7d` | **phải sửa** (kế toán không thấy yêu cầu tiền đang chờ của mình; nguồn gốc dữ liệu ghi cứng `real`) | chưa chạy |
-| 1 | My Work: liên kết nguồn, lý do giao lại, kết quả | `feat/w6-mywork-evidence` | `d813e354` | **phải sửa** (câu kết quả lọt vào nhật ký kiểm toán; khẳng định "không ai bị bỏ việc" chưa đúng) | chưa chạy |
-| 2 | Khoan sâu hai tín hiệu bất thường | `feat/w6-anomaly-drilldown` | `e4d1a885` | **phải sửa** (nguồn gốc dữ liệu do người gọi tự khai; số "phần đóng góp" có thể bị đọc thành đổ lỗi cho một người) | chưa chạy |
+| 3 | Chatbot từ chối khi không có ngữ cảnh | `fix/w6-chatbot-abstain-no-context` | `592af1b2` | đạt sau 1 vòng sửa | lượt 47341086205 chưa xong |
+| 2 | Ba lỗ hổng luồng chè (13-03, 13-06, 13-04) | `fix/w6-tea-flow-gaps` | `2fe7aa8c` | đạt sau 1 vòng sửa | lượt 47343196527 chưa xong |
+| 3 | Ghim băm mô hình `general` | `feat/w6-disease-general-pin` | `ac601cc1` | đạt sau 2 vòng sửa | lượt 47343428946 chưa xong (pytest chưa từng chạy ở máy người viết) |
+| 1 | Sổ ghi chú nhanh | `feat/w6-notes-store` | `6329003b` | đạt sau 1 vòng sửa | lượt 47344013471 chưa xong |
+| 2 | Nhật ký lượt bị từ chối | `feat/w6-rejection-audit` | `f11dc62e` | đạt sau 1 vòng sửa | lượt 47344286180 chưa xong |
+| 1 | My Work: liên kết nguồn, lý do giao lại, kết quả | `feat/w6-mywork-evidence` | `be9e4e0c` | đạt sau 2 vòng sửa | lượt 47346477835 chưa xong |
+| 4 | Action Hub (đọc) | `feat/w6-action-hub-read` | `29f902f9` | đạt sau 2 vòng sửa | lượt 47346425124 chưa xong |
+| 2 | Khoan sâu hai tín hiệu bất thường | `feat/w6-anomaly-drilldown` | `734f3ed5` | đạt sau 2 vòng sửa | lượt 47346431709 chưa xong (câu SQL chưa từng chạy) |
+| 3 | Chặn xoá theo lệnh giữ | `feat/w6-hold-guard-delete-paths` | `413f1d73` | đạt sau 2 vòng sửa | lượt 47347415595 chưa xong |
+| 3 | Bộ đánh giá chatbot (38 ca, mô hình giả) | `test/w6-chatbot-eval-set` | `7a89bafe` | đang duyệt | chưa chạy |
+| 2 | Hồi quy U03–U06 và thử lại phiếu cân | `test/w6-tea-flow-regression` | `7dd9dfea` | đang duyệt | chưa chạy |
+| 4 | DX Journey (sổ lịch sử, luật, hai route) | `feat/w6-dx-journey-backend` | đang viết | chưa | chưa |
+| 4 | Màn hình Action Hub, khung HPDI-Mini / Vitality | `feat/w6-action-hub-screen` | đang viết (Codex) | chưa | chưa |
+| 3 | Sổ yêu cầu của chủ thể dữ liệu | `feat/w6-dsr-request-store` | đang viết | chưa | chưa |
 
-- Chưa bắt đầu: ghi chú thành việc, bộ nối lịch, hàng đợi chăm sóc, liên kết SOP, test luồng U07 (làn 1); thử lại cân trong phiên, hồi quy U03–U06, test hợp đồng tắt plugin U11, nối hành động cho bất thường (làn 2); bộ đánh giá chatbot, đơn vị xác định, sổ yêu cầu chủ thể dữ liệu và route, xuất theo phân loại, bộ test âm P0 (làn 3); DX Journey, toàn bộ màn hình (làn 4).
-- Chỗ các lát chạm cùng tệp, phải gỡ khi dựng nhánh ứng viên: danh sách công tắc (manifest, tệp env mẫu, compose), dòng export của `scripts/db-integration.sh`, `pack-paths.test.ts`, bảng `telegram/coverage.ts`, hai hàm kiểm toán (phán quyết 32).
+- Điểm còn mở trong các lát đã đạt (mức nhẹ, chưa sửa): độ dài câu kết quả của việc đếm theo đơn vị UTF-16 (chặt hơn cột); gửi `/stop` lần hai làm mất câu báo lỗi mới; thẻ huỷ liên kết trên web (Telegram, Zalo) chưa hiện câu thông báo giữ dữ liệu; câu trả lời dạng danh sách đánh số của chatbot bị mất số thứ tự (bộ đánh giá phát hiện, chưa sửa).
+- Chưa bắt đầu: ghi chú thành việc, bộ nối lịch, hàng đợi chăm sóc, liên kết SOP, test luồng U07 (làn 1); test hợp đồng tắt plugin U11, nối hành động cho bất thường (làn 2); chặn lời khuyên không an toàn (chờ câu hỏi 9), xuất theo phân loại, bộ test âm P0 (làn 3); các màn hình còn lại: DX Journey, My Work, hàng đợi chăm sóc, khoan sâu bất thường, ghi chú, kiểm a11y/390/tối (làn 4).
+- Thứ tự bắt buộc khi dựng nhánh ứng viên: ghi chú → My Work → DX Journey (cùng thay hai hàm kiểm toán); Action Hub đọc → màn hình; chatbot từ chối → bộ đánh giá; luồng chè + nhật ký từ chối → hồi quy.
+- Chỗ các lát chạm cùng tệp, phải gỡ khi dựng nhánh ứng viên: danh sách công tắc (manifest, tệp env mẫu, compose), dòng export của `scripts/db-integration.sh`, `pack-paths.test.ts`, bảng `telegram/coverage.ts`, các số chốt (`modelsIn('core')`, `moved_tables()`), hai hàm kiểm toán (phán quyết 32).
 - Cần người thật, không làm được bằng mã: UAT U03–U06, U07, U08, U11, U13; thử nghiệm với người dùng chính của WP06-03; chữ ký Growth Gate của WP10-03; số đo độ trễ và chi phí trên mô hình thật.
 
 ## 4. Lỗ hổng đã biết, chưa xử lý
