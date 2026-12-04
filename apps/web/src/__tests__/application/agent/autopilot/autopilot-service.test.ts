@@ -11,7 +11,7 @@ import { ValidationError } from '@/domain/errors'
 const NOW = new Date('2026-11-27T05:00:00.000Z')
 const nowSeconds = NOW.getTime() / 1000
 
-const note = { title_vi: 'Ghi chú', approver_roles: ['manager', 'officer'] as ('manager' | 'officer')[], path: '/a', payload: { type: 'object', properties: { text: { type: 'string', maxLength: 10 } } } }
+const note = { title_vi: 'Ghi chú', approver_roles: ['manager', 'officer'] as ('manager' | 'officer')[], money: false, path: '/a', payload: { type: 'object', properties: { text: { type: 'string', maxLength: 10 } } } }
 const shop: AgentAppRecord = {
   appId: 'tea-shop',
   htxCodes: ['TC'],
