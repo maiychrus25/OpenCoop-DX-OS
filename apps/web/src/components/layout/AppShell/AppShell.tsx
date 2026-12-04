@@ -43,6 +43,8 @@ export interface AppShellProps {
   hideSidebar?: boolean
   /** Workspace demo mode (DXOS_WORKSPACE_DEMO), decided on the server. */
   demo?: boolean
+  /** Workspace Spotlight search for members, parcels and lots (DXOS_WORKSPACE_ENTITY_SEARCH), decided on the server. */
+  entitySearch?: boolean
   dashboardTitle?: string
   htxName?: string
   htxLocation?: string
@@ -61,6 +63,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   badgeStatus,
   hideSidebar = false,
   demo = false,
+  entitySearch = false,
   dashboardTitle,
   htxName,
   htxLocation,
@@ -122,6 +125,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           htxLocation={htxLocation}
           phone={phone}
           demo={demo}
+          entitySearch={entitySearch}
         >
           {children}
         </WorkspaceShell>

@@ -5,7 +5,7 @@ import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
 import type { BadgeStatuses } from '@/components/layout/WorkspaceShell/WorkspaceShell'
-import { isWorkspaceDemoEnabled } from '@/lib/workspace-demo'
+import { isWorkspaceDemoEnabled, isWorkspaceEntitySearchEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
@@ -47,6 +47,7 @@ export default async function OfficerLayout({ children }: { children: React.Reac
       dashboardTitle="Không gian kỹ thuật"
       role="officer" 
       demo={isWorkspaceDemoEnabled()}
+      entitySearch={isWorkspaceEntitySearchEnabled()}
       roles={session.user.roles}
       userId={session.user.id}
       htxCode={session.user.htxCode}

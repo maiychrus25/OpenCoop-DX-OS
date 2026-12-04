@@ -99,6 +99,8 @@ export interface WorkspaceShellProps {
   phone?: string
   /** Workspace demo mode: shows the "Chế độ trình diễn" band. Set by the server from DXOS_WORKSPACE_DEMO. */
   demo?: boolean
+  /** Workspace Spotlight search for members, parcels and lots; the server decides (DXOS_WORKSPACE_ENTITY_SEARCH). */
+  entitySearch?: boolean
 }
 
 type ActiveOverlay = 'launcher' | 'spotlight' | 'control' | 'profile' | 'help' | null
@@ -130,8 +132,11 @@ const APP_META_MAP: Record<Exclude<CoreAppId, 'route'>, { icon: WorkspaceIconNam
   )
 
 /** True when `page` is the catalogue route itself or a page under it (a household or lot detail). */
+// A page with a dot segment (/./, /../, a trailing /. or /..) or an encoded dot is refused: it could leave the route, so no window opens.
 function isRoutePage(routeHref: string, page: string | undefined): boolean {
-  return page !== undefined && (page === routeHref || page.startsWith(`${routeHref}/`))
+  if (page === undefined) return false
+  if (page !== routeHref && !page.startsWith(`${routeHref}/`)) return false
+  return !/(^|\/)\.\.?(\/|$)/.test(page) && !/%2e/i.test(page)
 }
 
 function getRoleLabel(role: string): string {
@@ -264,6 +269,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   dashboardTitle,
   htxName,
   demo = false,
+  entitySearch = false,
 }) => {
   const pathname = usePathname()
   // One key per account: userId, htxCode and role. The display name can repeat, so it never keys storage. A session without
@@ -733,12 +739,21 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     .map(item => ({ href: item.href, label: item.label, count: Number(item.badge) }))
   // The home says "nothing to do" only when the layout answered every open-work source of the role and each count is zero.
   // A failed source, or a role with no source (or a demo), gets no such sentence; a failed one gets an error line instead.
+  // Fail closed: a failed status counts even for a route the menu does not list; only the all-zero check reads the menu.
+  const statusValues = demo ? [] : Object.values(badgeStatus ?? {})
   const workSources = demo ? [] : navItems.filter(item => badgeStatus?.[item.href] !== undefined)
-  const workStatus: 'cleared' | 'failed' | null = workSources.some(item => badgeStatus?.[item.href] === 'failed')
+  // A status for a route the menu does not list cannot be read as zero, so it also blocks the sentence.
+  const everySourceListed = Object.keys(badgeStatus ?? {}).every(href => navItems.some(item => item.href === href))
+  const workStatus: 'cleared' | 'failed' | null = statusValues.includes('failed')
     ? 'failed'
-    : workSources.length > 0 && workSources.every(item => Number(item.badge ?? 0) === 0)
+    : everySourceListed && workSources.length > 0 && workSources.every(item => Number(item.badge ?? 0) === 0)
       ? 'cleared'
       : null
+  // The Spotlight searches members and lots only when the switch is on, the role is manager or officer, and the cooperative
+  // has the tea pack: the search route answers 200 with no data without it, which would read as "not found".
+  const searchRole = entitySearch && (role === 'manager' || role === 'officer') && routeItems.some(item => item.pack === 'tea-core')
+    ? role
+    : undefined
   const frameApps = useMemo(() => new Map(launcherApps.map(app => [`app:${app.id}`, app])), [launcherApps])
   const windows = useMemo(() => prefs.windows.filter(win => !isAppWindow(win.id) ||
     (windowNamespace.current === noteNamespace && frameApps.get(win.id)?.routes.some(item => isRoutePage(item.href, win.href))),
@@ -1469,7 +1484,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       <SpotlightModal
         open={overlay === 'spotlight'}
         commands={commands}
-        searchRole={role === 'manager' || role === 'officer' ? role : undefined}
+        searchRole={searchRole}
         onOpenResult={openCatalogRoute}
         onClose={closeOverlay}
       />
