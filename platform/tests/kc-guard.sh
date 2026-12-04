@@ -37,14 +37,17 @@ kcg_part() {
 
 # What one hung process of the container is waiting on. Reads only status, fd, task stat and wchan; never environ.
 kcg_proc_facts() {
-  # shellcheck disable=SC2016  # the script runs under sudo, $1 is the pid
-  kcg_part "process $1: status, fds, sockets, thread states, wchan" sudo -n sh -c '
-    grep -E "^(State|Threads|VmRSS):" /proc/$1/status
-    for n in 0 1 2; do echo "fd $n -> $(readlink /proc/$1/fd/$n)"; done
-    echo "open sockets: $(ls -l /proc/$1/fd | grep -c "socket:")"
+  # shellcheck disable=SC2016  # the script runs under sudo: $1 is the pid, $2 the proc root (a test can point it at a fake tree)
+  kcg_part "process $1: status, fds, sockets, thread states, wchan of every thread" sudo -n sh -c '
+    p="$2/$1"
+    # read, not grep: the two real runs printed "State:" with no value; the line is rebuilt as "Key: value" (the real file has a tab and units)
+    while IFS= read -r l; do case "$l" in State:*|Threads:*|VmRSS:*) echo "${l%%:*}: $(echo ${l#*:})";; esac; done < "$p/status"
+    for n in 0 1 2; do echo "fd $n -> $(readlink "$p/fd/$n")"; done
+    echo "open sockets: $(ls -l "$p/fd" | grep -c "socket:")"
     echo "thread states (count per state):"
-    cat /proc/$1/task/*/stat | sed "s/^.*) //" | cut -d" " -f1 | sort | uniq -c
-    echo "wchan: $(cat /proc/$1/wchan)"' _ "$1"
+    cat "$p"/task/*/stat | sed "s/^.*) //" | cut -d" " -f1 | sort | uniq -c
+    echo "thread wchan (count per value; pipe_read means waiting for bytes):"
+    for t in "$p"/task/*; do cat "$t/wchan"; echo; done | sort | uniq -c' _ "$1" "${KCG_PROC:-/proc}"
 }
 
 # shellcheck disable=SC2086  # $COMPOSE is a command with flags, split on purpose
