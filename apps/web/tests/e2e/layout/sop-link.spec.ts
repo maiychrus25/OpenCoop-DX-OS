@@ -17,11 +17,19 @@ import { mockSessionCookie } from '../helpers/forged-session'
 
 const SAMPLE_BANNER = 'Quy trình mẫu (dữ liệu minh hoạ). Chưa phải quy trình chính thức của hợp tác xã.'
 
+/** A local day `days` after today, as the page reads due dates (YYYY-MM-DD), so the task is never overdue on the day the spec runs. */
+function dayAfterToday(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 const pilotTask = {
   id: 't4',
   title_vi: 'Cân, lập phiếu: cân búp tươi của hộ mẫu và lập phiếu thu mua đủ khối lượng, tỉ lệ trừ và giá',
   note_vi: null,
-  due_date: '2026-12-05',
+  due_date: dayAfterToday(3),
   status: 'open',
   assignee_ref: 'user:manager-user-id',
   assignee_name: 'Quản lý',
@@ -52,10 +60,14 @@ const viewports = [
   { width: 1440, height: 900 },
 ]
 
+/** Answers every staff-task route the tasks page calls. The switch DXOS_STAFF_TASK_HANDOVER is on in the CI job, so the manager panel also asks for orphans. */
 async function mockTaskApi(page: Page) {
-  await page.route(/\/api\/staff-tasks(\?|$)/, async (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { tasks: [pilotTask] } })
-    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'x' } } })
+  await page.route(/\/api\/staff-tasks/, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/staff-tasks' && request.method() === 'GET') return route.fulfill({ json: { tasks: [pilotTask] } })
+    if (path === '/api/staff-tasks/orphans') return route.fulfill({ json: { orphans: [] } })
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_MOCKED', message: 'Không có trong bản mẫu.' } } })
   })
 }
 
@@ -70,6 +82,8 @@ for (const viewport of viewports) {
       await page.goto('/manager/tasks')
       const link = page.getByRole('link', { name: 'Xem quy trình mẫu' })
       await expect(link).toBeVisible()
+      // The link is a touch target: at least 44 px tall.
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
       await expect(link).toHaveAttribute('href', '/manager/tasks/sop/SOP-WEIGHING-RECEIPT')
       await shootLayout(page, 'sop-link', 'my-work')
       await expectNoOverflow(page)
