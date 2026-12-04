@@ -57,6 +57,8 @@ export interface ChatSessionRepository {
   clearFlowState(htxCode: string, channel: ChatSessionChannel, externalUserId: string, workflowKind?: ChatWorkflowKind): Promise<void>
   /** The user unlinked: their raw messages are deleted and their sessions closed with no flow state; summaries stay. Returns the messages deleted. */
   eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number>
+  /** Data lifecycle on: how many raw messages of this user `eraseForUser` kept because their cooperative is under a legal hold; 0 with the switch off. */
+  countHeldMessagesForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number>
   /** Retention: deletes this cooperative's raw messages created before the cutoff. Returns how many. */
   deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number>
   /** Closes one session if it is still open and idle since before `idleBefore`; false when a concurrent message already moved on. */

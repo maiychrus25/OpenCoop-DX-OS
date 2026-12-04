@@ -27,7 +27,9 @@ import { ConflictError } from '@/domain/errors'
 import { emitEvent, emitEvents } from '@/infrastructure/db/outbox/emit-event'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { closeTicketsForSessions, openLiveTicket, redactProofsOfCustomer, resumeOnCustomerMessage } from '@/infrastructure/db/care/care-ticket-sql'
+import { heldHtxCodes } from '@/infrastructure/db/governance/held-cooperatives'
 import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
+import { isDataLifecycleEnabled } from '@/lib/flags/data-lifecycle'
 import { closeTasksForSessions } from './PostgresStaffTaskRepository'
 
 type SessionDbRow = {
@@ -337,10 +339,21 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
     const externalUserId = who.externalUserId ?? null
     const userId = who.userId ?? null
     if (externalUserId === null && userId === null) return 0
+    // A hold lookup that fails throws before anything is deleted (fail closed).
+    const keep = await this.heldCodesWhenEnabled()
     return prisma.$transaction(async (tx) => {
-      const deleted = await tx.$executeRaw`
+      // Data lifecycle on: the messages of a cooperative under a whole-cooperative hold stay (the unlink itself still goes through).
+      const deleted = keep.length === 0
+        ? await tx.$executeRaw`
         DELETE FROM platform.chat_messages
         WHERE session_id IN (
+          SELECT id FROM platform.chat_sessions
+          WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+        )
+      `
+        : await tx.$executeRaw`
+        DELETE FROM platform.chat_messages
+        WHERE htx_code <> ALL(${keep}::text[]) AND session_id IN (
           SELECT id FROM platform.chat_sessions
           WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         )
@@ -361,6 +374,26 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
       await redactProofsOfCustomer(tx, channel, externalUserId, userId)
       return deleted
     })
+  }
+
+  private async heldCodesWhenEnabled(): Promise<string[]> {
+    return isDataLifecycleEnabled() ? [...(await heldHtxCodes(prisma))] : []
+  }
+
+  async countHeldMessagesForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+    const externalUserId = who.externalUserId ?? null
+    const userId = who.userId ?? null
+    if (externalUserId === null && userId === null) return 0
+    const keep = await this.heldCodesWhenEnabled()
+    if (keep.length === 0) return 0
+    const rows = await prisma.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM platform.chat_messages
+      WHERE htx_code = ANY(${keep}::text[]) AND session_id IN (
+        SELECT id FROM platform.chat_sessions
+        WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+      )
+    `
+    return rows[0]?.n ?? 0
   }
 
   async deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number> {

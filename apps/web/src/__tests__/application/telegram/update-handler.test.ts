@@ -8,6 +8,7 @@ import {
   type TelegramUpdateInput,
 } from '@/application/telegram/TelegramUpdateHandler'
 import { TELEGRAM_TEXT } from '@/application/telegram/messages'
+import { MESSAGES_KEPT_FOR_HOLD_VI } from '@/application/agent/session/held-messages-notice'
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { Proposal } from '@/domain/agent/proposal'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
@@ -444,6 +445,16 @@ describe('TelegramUpdateHandler', () => {
     const res = await handler.handle(callback(approveData))
     expect(res.answer_callback?.text).toBe(TELEGRAM_TEXT.notLinked)
     expect(decide).not.toHaveBeenCalled()
+  })
+
+  test('/stop adds the legal hold sentence only when messages were kept because of a hold', async () => {
+    const { handler, repo, sessions } = build()
+    await linkManager(handler, repo)
+    const heldMessageCount = jest.fn(async () => 2)
+    Object.assign(sessions, { heldMessageCount })
+    const stopped = await handler.handle(text('/stop'))
+    expect(stopped.replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_HOLD_VI}`)
+    expect(heldMessageCount).toHaveBeenCalledWith('telegram', { externalUserId: expect.any(String) })
   })
 
   test('/nhom links a group chat only from a group, and a private /nhom is ignored', async () => {

@@ -216,6 +216,11 @@ export class ChatSessionService {
     return this.repo.eraseForUser(channel, who)
   }
 
+  /** After an unlink: how many of the user's messages stayed because of a legal hold (0 with the data lifecycle switch off). */
+  heldMessageCount(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number> {
+    return this.repo.countHeldMessagesForUser(channel, who)
+  }
+
   listPendingSummaries(htxCode: string, limit = DEFAULT_SUMMARY_BATCH_LIMIT): Promise<UnsummarizedSessionSlice[]> {
     return this.repo.listUnsummarized(htxCode, DEFAULT_SUMMARY_MIN_DELTA, limit, DEFAULT_SUMMARY_TURNS_LIMIT)
   }

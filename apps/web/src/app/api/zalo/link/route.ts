@@ -5,6 +5,9 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { zaloCredentials, zaloLinkService } from '@/application/zalo/zalo-services'
 import { zaloInboundAvailable } from '@/application/zalo/inbound-availability'
+import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { keptForHoldNotice } from '@/application/agent/session/held-messages-notice'
+import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { requireTenant } from '@/lib/api/tenant'
 import { withErrorHandler } from '@/lib/api/withErrorHandler'
 
@@ -27,7 +30,9 @@ async function postZaloLink() {
 
 async function deleteZaloLink() {
   const tenant = await requireTenant()
-  return NextResponse.json({ data: { unlinked: await zaloLinkService().unlink(tenant.userId) } })
+  const unlinked = await zaloLinkService().unlink(tenant.userId)
+  const notice = await keptForHoldNotice(new ChatSessionService(new PostgresChatSessionRepository()), 'zalo', { userId: tenant.userId })
+  return NextResponse.json({ data: { unlinked, ...(notice ? { notice } : {}) } })
 }
 
 export const POST = withErrorHandler(postZaloLink)
