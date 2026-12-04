@@ -74,6 +74,8 @@ export interface DataSubjectRequestPage {
 export interface DataSubjectRequestPort {
   record(input: RecordDataSubjectRequestInput): Promise<DataSubjectRequestRecord>
   list(input: ListDataSubjectRequestsInput): Promise<DataSubjectRequestPage>
+  /** The request of this cooperative, or NotFoundError (the same answer for another cooperative's id). */
+  find(input: { htxId: string; id: string }): Promise<DataSubjectRequestRecord>
   verify(input: { htxId: string; id: string; identityCheck: DsrIdentityCheck; verifiedBy: string }): Promise<DataSubjectRequestRecord>
   /** `onHold` true: a legal hold covers the data, the request is (still) on_hold and nothing was decided. */
   decide(input: {
