@@ -225,7 +225,13 @@ maybe('DX Journey on a real Postgres', () => {
       const cols = { assessment_snapshot_id: 's', formula_version: 'f', mini_version: 'm' }
       const insert = () => prisma.$executeRawUnsafe(`INSERT INTO platform.dx_journey_records (htx_code, cycle_no, seq, stage, recorded_by, data_status, assessment_snapshot_id, formula_version, mini_version) VALUES ($1, 1, 1, 'assessment', 'u1', 'real', $2, $3, $4)`, v.htxCode, cols.assessment_snapshot_id, cols.formula_version, cols.mini_version)
       await insert()
-      await expect(insert()).rejects.toThrow(/dx_journey_records_position/)
+      // A unique violation carries the SQLSTATE and the key columns, not the constraint name (a CHECK violation does name it).
+      await expect(insert()).rejects.toThrow(/23505[\s\S]*\(htx_code, cycle_no, seq\)=/)
+      const unique = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace ns ON ns.oid = t.relnamespace
+        WHERE c.conname = 'dx_journey_records_position' AND c.contype = 'u' AND ns.nspname = 'platform' AND t.relname = 'dx_journey_records'`
+      expect(unique[0].n).toBe(1)
     })
   })
 
