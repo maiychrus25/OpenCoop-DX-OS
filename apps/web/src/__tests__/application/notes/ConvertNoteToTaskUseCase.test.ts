@@ -21,7 +21,7 @@ function setup(notes: QuickNote | null | (QuickNote | null)[]) {
   const deps = {
     notes: { find: jest.fn(async () => (reads.length > 1 ? reads.shift()! : reads[0])) },
     tasks: { find: jest.fn(async () => task) },
-    create: { execute: jest.fn(async () => ({ id: 'prop-1' }) as { id: string } | null) },
+    create: { execute: jest.fn(async (_input: unknown) => ({ id: 'prop-1' }) as { id: string } | null) },
     decide: { execute: jest.fn() },
     sleep: jest.fn(async () => undefined),
   }
