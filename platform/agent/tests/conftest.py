@@ -1,6 +1,42 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
+import functools
+
 import pytest
+
+from agent_registry_guard import refused_pairs
+
+SUBMITTED: list[tuple[str, str]] = []
+
+
+def _recording(original):
+    @functools.wraps(original)
+    def submit_proposal(self, proposal, *args, **kwargs):
+        SUBMITTED.append((str(proposal.get("agent")), str(proposal.get("kind"))))
+        return original(self, proposal, *args, **kwargs)
+
+    return submit_proposal
+
+
+def pytest_collection_finish(session):
+    """Wrap `submit_proposal` of every module-level fake gateway class the suite defines, so each (agent, kind) an agent
+    submits in a test is seen. It cannot see a fake defined inside a test function, a MagicMock, or a call that goes
+    through the real client to a running web (the shell smokes cover that)."""
+    seen: set[type] = set()
+    for item in session.items:
+        for value in vars(item.module).values():
+            if isinstance(value, type) and value not in seen and "submit_proposal" in vars(value):
+                seen.add(value)
+                value.submit_proposal = _recording(vars(value)["submit_proposal"])
+
+
+@pytest.fixture(autouse=True)
+def _agent_proposals_stay_inside_the_registry():
+    """Fails a test whose agent submitted a (agent, kind) pair the web registry would refuse with AGENT_KIND_NOT_ALLOWED."""
+    SUBMITTED.clear()
+    yield
+    refused = refused_pairs(SUBMITTED)
+    assert not refused, f"the agent registry would refuse {refused}: fix the agent or the registry seed"
 
 
 @pytest.fixture(autouse=True)
