@@ -19,6 +19,7 @@ type Dialog = 'answer' | 'review' | null
 
 const AXES: Axis[] = ['P', 'D', 'I']
 // The four options per axis, lowest to highest; the value is what is sent, the label is the wording of the design (06 section 4).
+// This one list feeds the respondent radios, the review table and the review radios.
 const AXIS_OPTIONS: Record<Axis, { value: HpdiMiniScoreOption; label: string }[]> = {
   P: [
     { value: 0, label: 'Giấy/truyền miệng' },
@@ -51,6 +52,9 @@ const CONFLICT_MESSAGE_VI: Record<string, string> = {
   ASSESSMENT_NO_RESPONSE: 'Chưa có câu trả lời nào để chốt.',
 }
 
+/** The option wording with its value, e.g. "Vài giờ (10)". */
+const wording = (axis: Axis, value: HpdiMiniScoreOption) => `${AXIS_OPTIONS[axis].find(option => option.value === value)?.label ?? ''} (${value})`
+
 type Outcome = { ok: true } | { ok: false; code: string | null; status: number }
 
 async function send(method: 'POST' | 'PUT', path: string, body: unknown): Promise<Outcome> {
@@ -77,7 +81,8 @@ export function HpdiMiniActions({ state }: { state: HpdiMiniStateView }) {
 
   function open(next: Exclude<Dialog, null>) {
     setMessage('')
-    setAnswers({})
+    // A respondent who already answered sees their own answers and can save changed ones.
+    setAnswers(next === 'answer' && draft?.myAnswers ? { ...draft.myAnswers } : {})
     setPicks({})
     setDialog(next)
   }
@@ -100,6 +105,10 @@ export function HpdiMiniActions({ state }: { state: HpdiMiniStateView }) {
       return
     }
     setMessage(CONFLICT_MESSAGE_VI[outcome.code ?? ''] ?? GENERIC_ERROR_VI)
+    // The picks were made on an older table: the manager picks again from the refreshed one.
+    if (outcome.code === 'STALE_ROW_VERSION') setPicks({})
+    // The assessment is closed: the dialog cannot be used any more, so the sentence moves to the card.
+    if (outcome.code === 'ASSESSMENT_CLOSED') close()
     if (outcome.status === 409) router.refresh()
   }
 
@@ -121,12 +130,14 @@ export function HpdiMiniActions({ state }: { state: HpdiMiniStateView }) {
 
   const liveRegion = <p aria-live="polite" className={styles.liveMessage}>{message}</p>
   const title = dialog === 'review' ? 'Chốt kết quả tự đánh giá' : 'Tự đánh giá HPDI-Mini'
+  // A fresh result is never restarted: there is no way to cancel a started assessment.
+  const canStartNow = state.canStart && !draft && (!latest || latest.freshness === 'stale')
 
   return (
     <>
       <div className={styles.actions}>
-        {state.canStart && !draft && <Button variant="primary" isLoading={busy} onClick={start}>Bắt đầu tự đánh giá</Button>}
-        {draft && draft.myAnswers === null && <Button variant="secondary" onClick={() => open('answer')}>Trả lời tự đánh giá</Button>}
+        {canStartNow && <Button variant="primary" isLoading={busy} onClick={start}>Bắt đầu tự đánh giá</Button>}
+        {draft && <Button variant="secondary" onClick={() => open('answer')}>Trả lời tự đánh giá</Button>}
         {draft && state.canSubmit && <Button variant="secondary" onClick={() => open('review')}>Xem và chốt kết quả</Button>}
         {latest && state.canExport && <a className={styles.csvLink} href={`/api/assessments/hpdi-mini/snapshots/${latest.snapshotId}/export.csv`}>Tải CSV</a>}
       </div>
@@ -135,17 +146,18 @@ export function HpdiMiniActions({ state }: { state: HpdiMiniStateView }) {
       {/* Kept mounted so the modal hands focus back to the trigger when it closes. */}
       <Modal isOpen={dialog !== null} onClose={close} title={title} size="md">
         {dialog === 'answer' && draft && (
-          <AnswerForm draft={draft} answers={answers} onChange={(axis, value) => setAnswers(prev => ({ ...prev, [axis]: value }))} onSubmit={submitAnswer} busy={busy} complete={answerComplete} message={liveRegion} />
+          <AnswerForm answers={answers} onChange={(axis, value) => setAnswers(prev => ({ ...prev, [axis]: value }))} onSubmit={submitAnswer} busy={busy} complete={answerComplete} />
         )}
         {dialog === 'review' && draft && (
-          <ReviewForm draft={draft} picks={picks} onChange={(axis, value) => setPicks(prev => ({ ...prev, [axis]: value }))} onSubmit={publish} busy={busy} complete={pickComplete} message={liveRegion} />
+          <ReviewForm draft={draft} picks={picks} onChange={(axis, value) => setPicks(prev => ({ ...prev, [axis]: value }))} onSubmit={publish} busy={busy} complete={pickComplete} />
         )}
+        {dialog !== null && liveRegion}
       </Modal>
     </>
   )
 }
 
-function AnswerForm(props: { draft: HpdiMiniDraftView; answers: Scores; onChange: (axis: Axis, value: HpdiMiniScoreOption) => void; onSubmit: () => void; busy: boolean; complete: boolean; message: React.ReactNode }) {
+function AnswerForm(props: { answers: Scores; onChange: (axis: Axis, value: HpdiMiniScoreOption) => void; onSubmit: () => void; busy: boolean; complete: boolean }) {
   const { answers, onChange, onSubmit, busy, complete } = props
   const answered = AXES.filter(axis => answers[axis] !== undefined).length
   const preview = complete ? computeHpdiMini({ P: answers.P!, D: answers.D!, I: answers.I!, recordedAt: null, asOf: new Date() }) : null
@@ -153,7 +165,7 @@ function AnswerForm(props: { draft: HpdiMiniDraftView; answers: Scores; onChange
     <form className={styles.dialogBody} onSubmit={event => { event.preventDefault(); onSubmit() }}>
       {AXES.map(axis => (
         <fieldset key={axis} className={styles.group}>
-          <legend className={styles.groupLegend}>{`Trục ${axis}`}</legend>
+          <legend className={styles.groupLegend}>{`Câu ${axis}`}</legend>
           {AXIS_OPTIONS[axis].map(option => (
             <label key={option.value} className={styles.option}>
               <input type="radio" name={`answer-${axis}`} value={option.value} checked={answers[axis] === option.value} onChange={() => onChange(axis, option.value)} />
@@ -169,13 +181,12 @@ function AnswerForm(props: { draft: HpdiMiniDraftView; answers: Scores; onChange
           <p>{`H ${Number(preview.tenths.H) / 10} · Mức ${preview.level}`}</p>
         </div>
       )}
-      {props.message}
       <Button type="submit" variant="primary" disabled={!complete} isLoading={busy}>Gửi câu trả lời</Button>
     </form>
   )
 }
 
-function ReviewForm(props: { draft: HpdiMiniDraftView; picks: Scores; onChange: (axis: Axis, value: HpdiMiniScoreOption) => void; onSubmit: () => void; busy: boolean; complete: boolean; message: React.ReactNode }) {
+function ReviewForm(props: { draft: HpdiMiniDraftView; picks: Scores; onChange: (axis: Axis, value: HpdiMiniScoreOption) => void; onSubmit: () => void; busy: boolean; complete: boolean }) {
   const { draft, picks, onChange, onSubmit, busy, complete } = props
   const responses = draft.responses ?? []
   const answeredRoles = draft.answeredRoles.length
@@ -187,13 +198,14 @@ function ReviewForm(props: { draft: HpdiMiniDraftView; picks: Scores; onChange: 
         <table className={styles.table}>
           <caption className={styles.caption}>Câu trả lời theo vai</caption>
           <thead>
-            <tr><th scope="col">Vai</th>{AXES.map(axis => <th key={axis} scope="col">{axis}</th>)}</tr>
+            <tr><th scope="col">Vai</th>{AXES.map(axis => <th key={axis} scope="col">{`Câu ${axis}`}</th>)}</tr>
           </thead>
           <tbody>
-            {responses.map(response => (
-              <tr key={response.role}>
+            {responses.map((response, index) => (
+              // The index keeps the key unique when two respondents share one role.
+              <tr key={`${response.role}-${index}`}>
                 <th scope="row">{ROLE_TITLE_VI[response.role]}</th>
-                {AXES.map(axis => <td key={axis}>{response.answers[axis]}</td>)}
+                {AXES.map(axis => <td key={axis}>{wording(axis, response.answers[axis])}</td>)}
               </tr>
             ))}
           </tbody>
@@ -218,18 +230,24 @@ function ReviewForm(props: { draft: HpdiMiniDraftView; picks: Scores; onChange: 
           )}
         </table>
       </div>
-      {AXES.map(axis => (
-        <fieldset key={axis} className={styles.group}>
-          <legend className={styles.groupLegend}>{`Chọn câu trả lời cuối cho trục ${axis}`}</legend>
-          {responses.map(response => (
-            <label key={response.role} className={styles.option}>
-              <input type="radio" name={`pick-${axis}`} value={response.answers[axis]} checked={picks[axis] === response.answers[axis]} onChange={() => onChange(axis, response.answers[axis])} />
-              <span>{`${ROLE_TITLE_VI[response.role]}: ${response.answers[axis]}`}</span>
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      {props.message}
+      {AXES.map(axis => {
+        // One radio per distinct value answered on this axis, ascending; the roles that chose it are named on it.
+        const values = Array.from(new Set(responses.map(response => response.answers[axis]))).sort((a, b) => a - b)
+        return (
+          <fieldset key={axis} className={styles.group}>
+            <legend className={styles.groupLegend}>{`Câu ${axis}`}</legend>
+            {values.map(value => {
+              const roles = Array.from(new Set(responses.filter(response => response.answers[axis] === value).map(response => response.role)))
+              return (
+                <label key={value} className={styles.option}>
+                  <input type="radio" name={`pick-${axis}`} value={value} checked={picks[axis] === value} onChange={() => onChange(axis, value)} />
+                  <span>{`${wording(axis, value)}: ${roles.map(role => ROLE_TITLE_VI[role]).join(', ')}`}</span>
+                </label>
+              )
+            })}
+          </fieldset>
+        )
+      })}
       <Button type="submit" variant="primary" disabled={!complete} isLoading={busy}>Chốt kết quả</Button>
     </form>
   )

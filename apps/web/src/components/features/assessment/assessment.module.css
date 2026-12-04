@@ -20,8 +20,8 @@
   .legend { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Answer and review dialog: scrolls inside itself, every control at least 44px, tokens only. */
-.dialogBody { display: flex; flex-direction: column; gap: 16px; max-height: 70vh; overflow-y: auto; min-width: 0; }
+/* Answer and review dialog body: the house Modal does the scrolling; every control at least 44px, tokens only. */
+.dialogBody { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--color-primary); font-size: 14px; font-weight: 700; }
 .actions a:focus-visible, .option input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
 .liveMessage { margin: 0; font-size: 13px; color: var(--color-danger); font-weight: 600; }

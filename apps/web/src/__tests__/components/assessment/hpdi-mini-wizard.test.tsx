@@ -67,10 +67,10 @@ beforeEach(() => {
 const sentBody = (call: number) => JSON.parse((fetchMock.mock.calls[call][1] as RequestInit).body as string)
 const sentMethod = (call: number) => (fetchMock.mock.calls[call][1] as RequestInit).method
 
-/** Picks one response's value for one axis, inside that axis's own group (the same value text can appear on several axes). */
+/** Picks one value for one axis, inside that axis's own group (the same wording can appear on several axes). */
 async function pick(dialog: HTMLElement, axis: 'P' | 'D' | 'I', label: string) {
   const user = userEvent.setup()
-  const group = within(dialog).getByRole('group', { name: `Chọn câu trả lời cuối cho trục ${axis}` })
+  const group = within(dialog).getByRole('group', { name: `Câu ${axis}` })
   await user.click(within(group).getByRole('radio', { name: label }))
 }
 
@@ -142,14 +142,94 @@ describe('HPDI-Mini answer dialog and review table', () => {
     // The manager picks each axis; nothing is pre-filled from an average.
     const submit = within(dialog).getByRole('button', { name: 'Chốt kết quả' })
     expect(submit).toBeDisabled()
-    await pick(dialog, 'P', 'Cán bộ: 10')
-    await pick(dialog, 'D', 'Quản lý: 10')
+    await pick(dialog, 'P', 'Công cụ điện tử cơ bản (10): Cán bộ')
+    await pick(dialog, 'D', 'Vài giờ (10): Quản lý, Cán bộ')
     expect(submit).toBeDisabled()
-    await pick(dialog, 'I', 'Cán bộ: 30')
+    await pick(dialog, 'I', 'Agentic tự hành (30): Cán bộ')
     await user.click(submit)
     expect(fetchMock.mock.calls[0][0]).toBe(`${PATH}/submit`)
     expect(sentMethod(0)).toBe('POST')
     expect(sentBody(0)).toEqual({ P: 10, D: 10, I: 30, rowVersion: 3 })
+  })
+
+  it('two roles with one answer give one radio naming both roles', async () => {
+    const user = userEvent.setup()
+    render(<HpdiMiniCard state={reviewerState()} />)
+    await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
+    const group = within(screen.getByRole('dialog')).getByRole('group', { name: 'Câu D' })
+    const radios = within(group).getAllByRole('radio')
+    expect(radios).toHaveLength(1)
+    expect(within(group).getByRole('radio', { name: 'Vài giờ (10): Quản lý, Cán bộ' })).toBeInTheDocument()
+  })
+
+  it('the radio the manager clicks is the one that is checked', async () => {
+    const user = userEvent.setup()
+    render(<HpdiMiniCard state={reviewerState()} />)
+    await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
+    const dialog = screen.getByRole('dialog')
+    await pick(dialog, 'P', 'Phần mềm rời, cảnh báo có thể bỏ qua (20): Quản lý')
+    const group = within(dialog).getByRole('group', { name: 'Câu P' })
+    expect(within(group).getByRole('radio', { name: 'Phần mềm rời, cảnh báo có thể bỏ qua (20): Quản lý' })).toBeChecked()
+    expect(within(group).getByRole('radio', { name: 'Công cụ điện tử cơ bản (10): Cán bộ' })).not.toBeChecked()
+  })
+
+  it('two respondents of one role render without a duplicate key warning', async () => {
+    const user = userEvent.setup()
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const twoManagers = state({
+      canSubmit: true,
+      draft: draft({
+        answeredRoles: ['manager'],
+        respondentCount: 2,
+        responses: [
+          { role: 'manager', answers: { P: 10, D: 10, I: 10 }, answeredAt: '2026-12-02T01:00:00.000Z', mine: false },
+          { role: 'manager', answers: { P: 20, D: 10, I: 10 }, answeredAt: '2026-12-02T02:00:00.000Z', mine: false },
+        ],
+      }),
+    })
+    render(<HpdiMiniCard state={twoManagers} />)
+    await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
+    const table = within(screen.getByRole('dialog')).getByRole('table')
+    expect(within(table).getAllByRole('rowheader', { name: 'Quản lý' })).toHaveLength(2)
+    expect(errors.mock.calls.some(args => String(args[0]).includes('same key'))).toBe(false)
+    errors.mockRestore()
+  })
+
+  it('table shows the wording with the value for each of the three axes', async () => {
+    const user = userEvent.setup()
+    render(<HpdiMiniCard state={reviewerState()} />)
+    await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
+    const table = within(screen.getByRole('dialog')).getByRole('table')
+    const manager = within(table).getByRole('rowheader', { name: 'Quản lý' }).closest('tr') as HTMLElement
+    const officer = within(table).getByRole('rowheader', { name: 'Cán bộ' }).closest('tr') as HTMLElement
+    expect(within(manager).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+      'Phần mềm rời, cảnh báo có thể bỏ qua (20)',
+      'Vài giờ (10)',
+      'Tự động theo quy tắc (10)',
+    ])
+    expect(within(officer).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+      'Công cụ điện tử cơ bản (10)',
+      'Vài giờ (10)',
+      'Agentic tự hành (30)',
+    ])
+  })
+
+  it('a respondent who answered sees their own answers checked', async () => {
+    const user = userEvent.setup()
+    render(
+      <HpdiMiniCard
+        state={state({ canStart: false, draft: draft({ myAnswers: { P: 20, D: 10, I: 30 } }) })}
+      />,
+    )
+    const dialog = await openAnswer(user)
+    expect(within(dialog).getByRole('radio', { name: 'Phần mềm rời, cảnh báo có thể bỏ qua' })).toBeChecked()
+    expect(within(dialog).getByRole('radio', { name: 'Vài giờ' })).toBeChecked()
+    expect(within(dialog).getByRole('radio', { name: 'Agentic tự hành' })).toBeChecked()
+    // Re-saving sends the changed answer, not the stored one.
+    await user.click(within(dialog).getByRole('radio', { name: 'Tự động theo quy tắc' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Gửi câu trả lời' }))
+    expect(sentMethod(0)).toBe('PUT')
+    expect(sentBody(0)).toEqual({ P: 20, D: 10, I: 10 })
   })
 
   it('409 reload path', async () => {
@@ -158,23 +238,41 @@ describe('HPDI-Mini answer dialog and review table', () => {
     render(<HpdiMiniCard state={reviewerState()} />)
     await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
     const dialog = screen.getByRole('dialog')
-    await pick(dialog, 'P', 'Cán bộ: 10')
-    await pick(dialog, 'D', 'Quản lý: 10')
-    await pick(dialog, 'I', 'Cán bộ: 30')
+    await pick(dialog, 'P', 'Công cụ điện tử cơ bản (10): Cán bộ')
+    await pick(dialog, 'D', 'Vài giờ (10): Quản lý, Cán bộ')
+    await pick(dialog, 'I', 'Agentic tự hành (30): Cán bộ')
     await user.click(within(dialog).getByRole('button', { name: 'Chốt kết quả' }))
     const live = within(dialog).getByText('Có câu trả lời mới, xem lại trước khi chốt')
     expect(live).toHaveAttribute('aria-live', 'polite')
     expect(mockRefresh).toHaveBeenCalled()
     expect(dialog.textContent).not.toMatch(/STALE_ROW_VERSION|409/)
+    // The picks were made on the old table: none stays checked and the submit is disabled again.
+    expect(within(dialog).getAllByRole('radio').some(radio => (radio as HTMLInputElement).checked)).toBe(false)
+    expect(within(dialog).getByRole('button', { name: 'Chốt kết quả' })).toBeDisabled()
+  })
+
+  it('after ASSESSMENT_CLOSED the dialog is gone and the sentence sits in a live region on the card', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(() => reply(409, 'ASSESSMENT_CLOSED'))
+    render(<HpdiMiniCard state={reviewerState()} />)
+    await user.click(screen.getByRole('button', { name: 'Xem và chốt kết quả' }))
+    const dialog = screen.getByRole('dialog')
+    await pick(dialog, 'P', 'Công cụ điện tử cơ bản (10): Cán bộ')
+    await pick(dialog, 'D', 'Vài giờ (10): Quản lý, Cán bộ')
+    await pick(dialog, 'I', 'Agentic tự hành (30): Cán bộ')
+    await user.click(within(dialog).getByRole('button', { name: 'Chốt kết quả' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const sentence = await screen.findByText('Lần tự đánh giá này đã được chốt, không sửa được nữa.')
+    expect(sentence.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+    expect(document.body.textContent).not.toContain('ASSESSMENT_CLOSED')
   })
 
   it.each([
     ['ASSESSMENT_COLLECTING', 'Đã có một lần tự đánh giá đang thu ý kiến.'],
     ['ASSESSMENT_SUPERSEDED', 'Kết quả mới nhất vừa thay đổi. Tải lại trang rồi thử lại.'],
-    ['ASSESSMENT_CLOSED', 'Lần tự đánh giá này đã được chốt, không sửa được nữa.'],
     ['ASSESSMENT_NO_RESPONSE', 'Chưa có câu trả lời nào để chốt.'],
     ['VALIDATION_ERROR', 'Chưa lưu được, thử lại sau.'],
-  ])('shows one plain sentence for %s and never the code', async (code, sentence) => {
+  ])('shows one plain sentence for %s inside the dialog and never the code', async (code, sentence) => {
     const user = userEvent.setup()
     fetchMock.mockImplementation(() => reply(code === 'VALIDATION_ERROR' ? 400 : 409, code))
     render(<HpdiMiniCard state={respondentState()} />)
