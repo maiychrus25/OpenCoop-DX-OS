@@ -6,7 +6,6 @@ import { DomainError } from '@/domain/errors'
 import { parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { isQuickNoteRole } from '@/domain/notes/quick-note-rules'
 import { NOTE_TASK_SOURCE_KIND, noteSourceId, TASK_PRIORITIES } from '@/domain/notes/note-to-task'
-import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { PostgresNoteTaskRepository } from '@/infrastructure/db/notes/PostgresNoteTaskRepository'
 import type { ActionDefinition } from '../action-catalog'
 import { isRealDay } from '../campaign/vn-day'
@@ -23,8 +22,8 @@ const payloadSchema = z
     done_when_vi: z.string().min(1).max(300),
     /** `user:<id>` of the person the task is for: the sender, nobody else (checked again in `execute`). */
     assignee_ref: z.string().min(1).max(64),
+    /** A display name only: safe from the payload because the row's assignee is `ref` (checked against the approver), never the name. */
     assignee_name: z.string().min(1).max(80),
-    data_status: z.custom<DataProvenance>(isDataProvenance),
   })
   .strict()
 
@@ -94,7 +93,6 @@ export const staffTaskSelfAction: ActionDefinition<StaffTaskSelfPayload> = {
       priority: payload.priority,
       dueDate: payload.due_date,
       assigneeName: payload.assignee_name,
-      dataStatus: payload.data_status,
     })
     if (result.outcome === 'note_missing') throw new DomainError(NOTE_GONE_MESSAGE)
     if (result.outcome === 'note_archived') throw new DomainError(NOTE_ARCHIVED_MESSAGE)

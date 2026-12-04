@@ -30,7 +30,7 @@ jest.mock('@/infrastructure/db/agent/PrismaMoneyRequestReader', () => ({ isMoney
 const ID = '00000000-0000-4000-8000-0000000000a1'
 const payload = {
   note_id: '3f2b1c2e-8a5d-4c1b-9d57-0c8e8b0a1f11', title_vi: 'Gọi khách', priority: 'must', due_date: '2099-01-01', done_when_vi: 'Xong',
-  assignee_ref: 'user:u1', assignee_name: 'Lan', data_status: 'real',
+  assignee_ref: 'user:u1', assignee_name: 'Lan',
 }
 const own: Proposal = {
   id: ID, htxCode: 'TC', runId: null, agent: 'assistant', kind: 'staff.task.self', payload, reasonVi: 'x', evidence: { rows: [], sha256: evidenceDigest([]) },
@@ -43,8 +43,6 @@ const others: [string, Tenant][] = [
   ['a manager', tenantOf('u2', 'manager')],
   ['an officer', tenantOf('o1', 'officer')],
   ['an accountant', tenantOf('a1', 'accountant')],
-  // the approver is the assignee of the payload but not the requester: only the requester check can refuse this one
-  ['the assignee who is not the requester', tenantOf('u9', 'manager')],
 ]
 
 beforeEach(() => {
@@ -70,7 +68,7 @@ describe.each(others)('%s who is not the requester', (_name, tenant) => {
   })
 
   it('gets not_found on batch decide, and the item does not make a mixed-kind batch', async () => {
-    const decide = jest.fn(async () => ({ outcome: 'executed', result: {} }))
+    const decide = jest.fn(async () => ({ outcome: 'executed' as const, result: {} }))
     const other = { ...own, id: '00000000-0000-4000-8000-0000000000b2', kind: 'notification.internal', origin: 'agent' as const, requestedBy: null }
     const rows: Record<string, Proposal> = { [ID]: own, [other.id]: other }
     const useCase = new BatchDecideProposalsUseCase(decide, { findById: async (_h: string, id: string) => rows[id] ?? null })

@@ -111,7 +111,7 @@ describe('ConvertNoteToTaskUseCase', () => {
     expect(made).toMatchObject({ kind: 'staff.task.self', origin: 'user', requestedBy: 'u1', requesterRole: 'manager', htxCode: 'TC' })
     expect(made.payload).toEqual({
       note_id: NOTE_ID, title_vi: 'Gọi khách', priority: 'must', due_date: '2099-01-01', done_when_vi: 'Khách xác nhận',
-      assignee_ref: 'user:u1', assignee_name: 'Lan', data_status: 'real',
+      assignee_ref: 'user:u1', assignee_name: 'Lan',
     })
     expect(deps.decide.execute).toHaveBeenCalledWith(expect.objectContaining({ proposalId: 'prop-1', tenant, decision: 'approve' }))
   })
@@ -123,11 +123,11 @@ describe('ConvertNoteToTaskUseCase', () => {
     expect(JSON.stringify(deps.create.execute.mock.calls)).not.toContain('chuỗi-bí-mật')
   })
 
-  it('takes the data status of the task from the note', async () => {
+  it('does not send a data status in the payload: the writing transaction takes it from the locked note', async () => {
     const { deps, useCase } = setup([note({ dataStatus: 'synthetic' }), converted])
     deps.decide.execute.mockResolvedValue({ outcome: 'executed', result: { task_id: 'task-1', created: true } })
     await useCase.execute(tenant, owner, NOTE_ID, input)
-    expect((deps.create.execute.mock.calls[0][0] as { payload: { data_status: string } }).payload.data_status).toBe('synthetic')
+    expect((deps.create.execute.mock.calls[0][0] as unknown as { payload: object }).payload).not.toHaveProperty('data_status')
   })
 
   it('answers 200-style (created false) when the decision only linked an existing task', async () => {

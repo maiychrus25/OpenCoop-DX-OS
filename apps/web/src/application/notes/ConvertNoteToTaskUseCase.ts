@@ -81,7 +81,6 @@ export class ConvertNoteToTaskUseCase {
         done_when_vi: input.done_when_vi,
         assignee_ref: formatAssigneeRef('user', owner.userId),
         assignee_name: userName,
-        data_status: note.dataStatus,
       },
       reasonVi: 'Chuyển ghi chú của chính người dùng thành việc của mình.',
       evidence: { rows: [], sha256: evidenceDigest([]) },
