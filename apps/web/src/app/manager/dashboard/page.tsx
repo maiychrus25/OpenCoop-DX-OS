@@ -17,6 +17,9 @@ import { loadDirectorBoard } from '@/lib/board/director-board-data'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { isActionHubEnabled } from '@/lib/flags/action-hub'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
 import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
@@ -70,6 +73,7 @@ export default async function ManagerDashboard() {
   const { htxCode, userId } = await requireTenant()
   const today = new Date()
   const hpdiMiniOn = isHpdiAssessmentEnabled()
+  const actionHubOn = isActionHubEnabled()
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -97,7 +101,7 @@ export default async function ManagerDashboard() {
 
   // A profile that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (hasProfile && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} hpdiMini={hpdiMiniOn ? await loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined} />
+    return <CoreDashboard role="manager" userName={session.user.name || 'Trưởng HTX'} htxName={htxName} cards={await loadDashboardCards('manager', htxCode)} hpdiMini={hpdiMiniOn ? await loadHpdiMiniCard(profileId, userId, 'manager', today) : undefined} actionHubOn={actionHubOn} />
   }
 
   let pending: { id: string; activity_type: string; entry_date: Date; activities?: { product_name: string | null }[]; parcel: { parcel_code: string; household: { name: string } } }[] = []
@@ -147,6 +151,7 @@ export default async function ManagerDashboard() {
           {htxName && <span className={styles.fieldSign} aria-hidden="true"><span>{htxName}</span></span>}
         </header>
       )}
+      {actionHubOn && hasProfile && <ActionHubPanel />}
       {hasProfile && board ? (
         <>
           <RainAlert />
@@ -182,7 +187,7 @@ export default async function ManagerDashboard() {
           </div>
 
           <HpdiMaturityCard hpdi={hpdi} legacyNamed={hpdiMiniOn} />
-          {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
+          {hpdiMini !== undefined && (actionHubOn ? <HpdiVitalityFrame state={hpdiMini} /> : <HpdiMiniCard state={hpdiMini} />)}
 
           <AppCards cards={cards} />
         </>
