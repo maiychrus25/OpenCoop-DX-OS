@@ -66,10 +66,11 @@ function detailBody(sessionOverrides: Record<string, unknown>, extra: Record<str
 async function renderWith(
   sessionOverrides: Record<string, unknown>,
   extra: Record<string, unknown>,
-  role: 'manager' | 'officer' = 'manager'
+  role: 'manager' | 'officer' = 'manager',
+  viewerId = ''
 ) {
   fetchJsonMock.mockResolvedValue(detailBody(sessionOverrides, extra))
-  render(<ConversationDetailPanel id={ID} basePath={`/${role}`} role={role} />)
+  render(<ConversationDetailPanel id={ID} basePath={`/${role}`} role={role} viewerId={viewerId} />)
   await screen.findByText('Trà ô long còn không?')
 }
 
@@ -88,11 +89,15 @@ function proofBox() {
 }
 
 function confirmButton() {
-  return screen.getByRole('button', { name: 'Đóng phiếu' })
+  return within(screen.getByRole('dialog', { name: 'Đóng phiếu chăm sóc' })).getByRole('button', { name: 'Đóng phiếu' })
 }
 
 function typeProof(text: string) {
   fireEvent.change(proofBox(), { target: { value: text } })
+}
+
+function buttonNames(): string[] {
+  return screen.queryAllByRole('button').map((b) => b.textContent?.trim() ?? '')
 }
 
 function jsonResponse(status: number, body: unknown) {
@@ -293,6 +298,74 @@ describe('ConversationDetailPanel: the ticket line and the dialog copy', () => {
     expect(within(dialog).getByText('Viết từ 10 đến 500 ký tự.')).toBeInTheDocument()
     expect(proofBox()).toHaveValue('')
     expect(screen.getByText('0/500')).toBeInTheDocument()
+  })
+})
+
+describe('ConversationDetailPanel: a closed conversation with a live ticket', () => {
+  const closedSession = { status: 'closed', assigned_to: null, assigned_to_me: false }
+  const closedBody = () => detailBody(closedSession, { ticket: ticket({ status: 'closed', closeKind: 'resolved' }) })
+
+  test('a manager sees only "Đóng phiếu", and the dialog says the conversation stays closed', async () => {
+    await renderWith(closedSession, { ticket: ticket() }, 'manager', 'm-1')
+    expect(screen.getByRole('button', { name: 'Đóng phiếu' })).toBeInTheDocument()
+    expect(buttonNames()).not.toContain('Đóng phiên')
+    expect(buttonNames()).not.toContain('Tiếp nhận tư vấn')
+    expect(buttonNames()).not.toContain('Trả lại cho AI')
+    expect(screen.queryByRole('textbox', { name: 'Trả lời khách' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng phiếu' }))
+    const dialog = screen.getByRole('dialog', { name: 'Đóng phiếu chăm sóc' })
+    expect(within(dialog).getByText('Hội thoại vẫn đóng; chỉ phiếu chăm sóc được đóng.')).toBeInTheDocument()
+  })
+
+  test('a manager closes the ticket with the exact body, and the button is gone after the re-read', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(jsonResponse(200, { data: {} }))
+    await renderWith(closedSession, { ticket: ticket() }, 'manager', 'm-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng phiếu' }))
+    typeProof(`  ${PROOF}  `)
+    fetchJsonMock.mockResolvedValue(closedBody())
+    fireEvent.click(confirmButton())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(global.fetch).toHaveBeenCalledWith(`/api/agent/conversations/${ID}/close`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolution_proof_vi: PROOF }),
+    })
+    expect(screen.queryByRole('button', { name: 'Đóng phiếu' })).not.toBeInTheDocument()
+    expect(screen.getByText('Phiếu chăm sóc: đã giải quyết')).toBeInTheDocument()
+  })
+
+  test('an officer who owns the ticket sees the button', async () => {
+    await renderWith(closedSession, { ticket: ticket({ ownerUserId: 'u-1' }) }, 'officer', 'u-1')
+    expect(screen.getByRole('button', { name: 'Đóng phiếu' })).toBeInTheDocument()
+  })
+
+  test('an officer who does not own the ticket sees the ticket line and no button', async () => {
+    await renderWith(closedSession, { ticket: ticket({ ownerUserId: 'u-1' }) }, 'officer', 'u-2')
+    expect(screen.queryByRole('button', { name: 'Đóng phiếu' })).not.toBeInTheDocument()
+    expect(screen.getByText('Phiếu chăm sóc: đang mở')).toBeInTheDocument()
+  })
+
+  test('with no viewer id and no ticket owner nobody sees the button', async () => {
+    await renderWith(closedSession, { ticket: ticket({ ownerUserId: null }) }, 'officer', '')
+    expect(screen.queryByRole('button', { name: 'Đóng phiếu' })).not.toBeInTheDocument()
+  })
+
+  test('a care_session_not_yours refusal keeps the dialog, shows its sentence and reads again', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(jsonResponse(409, { error: { code: 'care_session_not_yours', message: 'x' } }))
+    await renderWith(closedSession, { ticket: ticket() }, 'manager', 'm-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng phiếu' }))
+    typeProof(PROOF)
+    fetchJsonMock.mockClear()
+    fireEvent.click(confirmButton())
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Phiên đang do người khác tiếp nhận')
+    expect(proofBox()).toHaveValue(PROOF)
+    expect(fetchJsonMock).toHaveBeenCalledWith(`/api/agent/conversations/${ID}`)
+  })
+
+  test('an open conversation with a live ticket has no "Đóng phiếu" button, only "Đóng phiên"', async () => {
+    await renderWith({ status: 'open', assigned_to: null, assigned_to_me: false }, { ticket: ticket() }, 'manager', 'm-1')
+    expect(screen.getByRole('button', { name: 'Đóng phiên' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Đóng phiếu' })).not.toBeInTheDocument()
   })
 })
 

@@ -59,7 +59,7 @@ function detailBody(sessionOverrides: Record<string, unknown>, extra: Record<str
 
 async function renderWith(sessionOverrides: Record<string, unknown>, extra: Record<string, unknown>) {
   fetchJsonMock.mockResolvedValue(detailBody(sessionOverrides, extra))
-  render(<ConversationDetailPanel id={ID} basePath="/manager" role="manager" />)
+  render(<ConversationDetailPanel id={ID} basePath="/manager" role="manager" viewerId="" />)
   await screen.findByText('Trà ô long còn không?')
 }
 
@@ -125,5 +125,17 @@ describe('ConversationDetailPanel regression guard: closed ticket', () => {
   test('a closed conversation with a closed ticket has no close action', async () => {
     await renderWith({ status: 'closed' }, { ticket: CLOSED_TICKET })
     expect(buttonNames()).not.toContain('Đóng phiên')
+  })
+
+  test('a closed conversation with no ticket shows no proof action and sends no request', async () => {
+    await renderWith({ status: 'closed' }, { ticket: null })
+    expect(buttonNames()).not.toContain('Đóng phiếu')
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  test('a closed conversation with a closed ticket shows no proof action for a manager', async () => {
+    await renderWith({ status: 'closed', assigned_to: null, assigned_to_me: false }, { ticket: CLOSED_TICKET })
+    expect(buttonNames()).not.toContain('Đóng phiếu')
+    expect(global.fetch).not.toHaveBeenCalled()
   })
 })
