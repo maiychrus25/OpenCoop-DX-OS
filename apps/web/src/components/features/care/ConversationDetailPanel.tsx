@@ -182,9 +182,21 @@ export function ConversationDetailPanel({ id, basePath, role, viewerId }: Props)
     }
   }
 
+  // The dialog's focus trap focuses its first control on a timer; the proof box takes focus after that.
   useEffect(() => {
-    if (proofOpen) proofRef.current?.focus()
+    if (!proofOpen) return
+    const timer = window.setTimeout(() => proofRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
   }, [proofOpen])
+
+  // A re-read that shows the ticket no longer live closes the dialog: Confirm could only be refused or ignored now.
+  useEffect(() => {
+    if (proofOpen && !proofGuard.current && detail?.ticket?.status !== 'open') {
+      setProofOpen(false)
+      setProofText('')
+      setProofError('')
+    }
+  }, [detail, proofOpen])
 
   function openProof() {
     setProofText('')
@@ -290,7 +302,7 @@ export function ConversationDetailPanel({ id, basePath, role, viewerId }: Props)
           <span className={`${styles.pill} ${PILL_CLASS[session.status]}`}>{STATUS_LABEL[session.status]}</span>
           {session.assigned_to_me && <span className={styles.mine}>Bạn đang tiếp nhận</span>}
         </div>
-        {ticket && <p className={styles.note}>{ticketLine(ticket)}</p>}
+        {ticket && <p className={`${styles.note} ${styles.actionError}`}>{ticketLine(ticket)}</p>}
         {(canTakeOver || canReassign || canRelease || canClose || canCloseReopened) && (
           <div className={styles.actions}>
             {canTakeOver && (
@@ -409,6 +421,7 @@ export function ConversationDetailPanel({ id, basePath, role, viewerId }: Props)
 
       <Modal isOpen={proofOpen} onClose={dismissProof} title="Đóng phiếu chăm sóc" size="sm" describedBy="care-proof-hint">
         <form
+          className={styles.proofForm}
           onSubmit={(event) => {
             event.preventDefault()
             void submitProof()
