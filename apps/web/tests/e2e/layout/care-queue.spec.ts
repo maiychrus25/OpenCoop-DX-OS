@@ -4,7 +4,7 @@
 /**
  * Care queue screen (WP09-03): 390 and 1440 wide, light and dark, no page-level horizontal overflow, and the pause dialog works from the keyboard.
  *
- * Run by hand only: CI does not run this spec. Command, with the dev server started through playwright.config.ts:
+ * The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: Command, with the dev server started through playwright.config.ts:
  *   DXOS_CARE_TICKETS=true npx playwright test tests/e2e/layout/care-queue.spec.ts --project=chromium
  * (the switch must be on, or the pages answer 404).
  * The pages look up the session and the tenant in the database, which a machine without Postgres does not have: there the spec cannot pass.
@@ -14,6 +14,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 
 const SESSION_ID = '5f1c2a3e-0000-4000-8000-0000000000a1'
 const TICKET = {
@@ -71,6 +72,7 @@ for (const { name, viewport } of VIEWPORTS) {
       await expect(page.getByRole('heading', { name: 'Phiếu chăm sóc', level: 1 })).toBeVisible()
       await expect(page.getByText('Khách #a1')).toBeVisible()
       await expectNoOverflow(page)
+      await shootLayout(page, 'care-queue', 'queue')
       await context.close()
     })
   }
@@ -89,6 +91,7 @@ test('the pause dialog can be operated from the keyboard and closes with focus b
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Tạm dừng phiếu' })
   await expect(dialog).toBeVisible()
+  await shootLayout(page, 'care-queue', 'pause-dialog')
   // Confirm is disabled until a reason is chosen.
   await expect(dialog.getByRole('button', { name: 'Tạm dừng' })).toBeDisabled()
   await dialog.getByRole('radio', { name: 'Đang chờ khách trả lời' }).focus()

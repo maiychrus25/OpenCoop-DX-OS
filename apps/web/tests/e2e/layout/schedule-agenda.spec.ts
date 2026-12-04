@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-// Run by hand only: CI does not run this spec. It needs a dev server started with DXOS_QUICK_NOTES=true (the switch is read on the
+// The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand: It needs a dev server started with DXOS_QUICK_NOTES=true (the switch is read on the
 // server) and a database for the session and tenant lookup, so it cannot run on a machine without one. Command:
 //   cd apps/web && DXOS_QUICK_NOTES=true npx playwright test tests/e2e/layout/schedule-agenda.spec.ts
 // Layout checks on the manager schedule page (the agenda under the harvest calendar) at 390 x 844 and 1440 x 900, light and dark.
@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
+import { shootLayout } from '../helpers/layout-shot'
 
 // Due days are computed from the Vietnam day at run time, so the overdue group and the today group exist on any day the spec runs.
 const vietnamDayOffset = (days: number) => new Date(Date.now() + days * 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10)
@@ -43,6 +44,7 @@ for (const viewport of viewports) {
       await expect(page.getByRole('heading', { name: 'Quá hạn' })).toBeVisible()
       await expect(page.getByText('Gọi lại hộ chè Tuyết Mai', { exact: false })).toBeVisible()
       await expectNoOverflow(page)
+      await shootLayout(page, 'schedule-agenda', 'agenda')
     })
   }
 }
