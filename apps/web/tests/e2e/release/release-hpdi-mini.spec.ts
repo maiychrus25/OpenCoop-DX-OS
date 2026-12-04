@@ -100,6 +100,20 @@ test.describe('HPDI-Mini switch on', () => {
           expect(own.right, `dialog right edge, ${state} ${viewport.width} ${scheme}: ${JSON.stringify(own)}`).toBeLessThanOrEqual(own.inner)
           expect(own.contentScroll, `dialog content overflows horizontally, ${state} ${viewport.width} ${scheme}: ${JSON.stringify(own)}`).toBeLessThanOrEqual(own.contentClient)
         }
+        if (state === 'review') {
+          // Review table: a role name never breaks inside a word (its line boxes are at most its words), and each column header stays on one line.
+          const cells = await page.getByRole('dialog').locator('thead th, tbody th[scope="row"]').evaluateAll((elements) => elements.map((element) => {
+            const range = document.createRange()
+            range.selectNodeContents(element)
+            const lines = new Set(Array.from(range.getClientRects()).filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size
+            return { text: element.textContent ?? '', lines, words: (element.textContent ?? '').trim().split(/\s+/).length, header: element.closest('thead') !== null }
+          }))
+          expect(cells.length, `review table has its header and role cells, ${viewport.width} ${scheme}`).toBeGreaterThan(0)
+          for (const cell of cells) {
+            if (cell.header) expect(cell.lines, `header "${cell.text}" stays on one line, review ${viewport.width} ${scheme}`).toBe(1)
+            else expect(cell.lines, `role "${cell.text}" breaks inside a word, review ${viewport.width} ${scheme}`).toBeLessThanOrEqual(cell.words)
+          }
+        }
         await page.screenshot({ path: `${SHOT_DIR}/${state}-${viewport.width}-${scheme}.png`, fullPage: true })
       }
     }
