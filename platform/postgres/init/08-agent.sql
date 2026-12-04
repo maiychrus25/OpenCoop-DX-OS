@@ -529,7 +529,8 @@ CREATE OR REPLACE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON pla
 
 -- WP09-02 (first half): one ticket per hand-off episode of a care conversation, and the link from a staff task to it. Nothing writes a
 -- ticket unless DXOS_CARE_TICKETS is on. The Prisma migration 20261204071500_care_ticket_lifecycle holds the same statements (with the
--- rollback) for existing databases. The columns for pause, reopen and the customer score are not set by any code path yet.
+-- rollback) for existing databases. The columns for pause, reopen and the customer score are not set by any code path yet. With the switch off
+-- the application names neither the table nor the column in any statement, so turning it off is a rollback of the application side.
 CREATE TABLE IF NOT EXISTS platform.care_tickets (
   id                      uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   htx_code                text        NOT NULL,
@@ -565,7 +566,7 @@ CREATE INDEX IF NOT EXISTS care_tickets_htx_status ON platform.care_tickets (htx
 CREATE INDEX IF NOT EXISTS care_tickets_csat_pending ON platform.care_tickets (htx_code, feedback_asked_at)
   WHERE feedback_asked_at IS NOT NULL AND csat_score IS NULL;
 
--- A set score never changes. A closed ticket keeps its close; it goes back to open only from `resolved`, counted once, with a reason.
+-- A set score never changes. A closed ticket keeps its close (its proof changes only to the erasure placeholder, when the customer is erased); it goes back to open only from `resolved`, counted once, with a reason.
 -- The cooperative and the session of a ticket never change.
 CREATE OR REPLACE FUNCTION platform.care_tickets_guard() RETURNS trigger
 LANGUAGE plpgsql AS $fn$
@@ -582,7 +583,8 @@ BEGIN
         RAISE EXCEPTION 'care ticket % can only be reopened from resolved, once, with a reason', OLD.id USING ERRCODE = 'DX409';
       END IF;
     ELSIF NEW.close_kind IS DISTINCT FROM OLD.close_kind OR NEW.closed_at IS DISTINCT FROM OLD.closed_at
-       OR NEW.closed_by IS DISTINCT FROM OLD.closed_by OR NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi THEN
+       OR NEW.closed_by IS DISTINCT FROM OLD.closed_by
+       OR (NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi AND NEW.resolution_proof_vi IS DISTINCT FROM '[Đã xoá theo yêu cầu của khách]') THEN
       RAISE EXCEPTION 'care ticket % is closed', OLD.id USING ERRCODE = 'DX409';
     END IF;
   END IF;

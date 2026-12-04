@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
+import { closeTicketsForSessions, ERASED_PROOF_VI, markFirstResponse, openLiveTicket, redactProofsOfCustomer, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
 
 const executeRaw = jest.fn()
 const queryRaw = jest.fn()
@@ -26,7 +26,8 @@ describe('with the switch off no statement is sent', () => {
   it.each([
     ['openLiveTicket', () => openLiveTicket(tx, 'TC', 's-1', 'u1')],
     ['closeTicketsForSessions', () => closeTicketsForSessions(tx, 'TC', ['s-1'], 'released')],
-    ['markFirstResponse', () => markFirstResponse(tx, 's-1')],
+    ['markFirstResponse', () => markFirstResponse(tx, 'TC', 's-1')],
+    ['redactProofsOfCustomer', () => redactProofsOfCustomer(tx, 'telegram', '42', null)],
   ])('%s', async (_n, run) => {
     await run()
     expect(executeRaw).not.toHaveBeenCalled()
@@ -79,10 +80,23 @@ describe('with the switch on', () => {
   })
 
   it('markFirstResponse sets the time once', async () => {
-    await markFirstResponse(tx, 's-1')
+    await markFirstResponse(tx, 'TC', 's-1')
     const sql = text(executeRaw.mock.calls[0])
     expect(sql).toContain('first_response_at = now()')
     expect(sql).toContain('first_response_at IS NULL')
+    expect(sql).toContain('htx_code = ?')
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual(['s-1', 'TC'])
+  })
+
+  it('redactProofsOfCustomer sets the fixed placeholder on every ticket of the customer sessions, open or closed', async () => {
+    expect(ERASED_PROOF_VI.length).toBeGreaterThanOrEqual(10)
+    await redactProofsOfCustomer(tx, 'telegram', '42', 'u-7')
+    expect(executeRaw).toHaveBeenCalledTimes(1)
+    const sql = text(executeRaw.mock.calls[0])
+    expect(sql).toContain('SET resolution_proof_vi = ?')
+    expect(sql).toContain('channel = ? AND (external_user_id = ? OR linked_user_id = ?)')
+    expect(sql).not.toContain("status = 'open'")
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual([ERASED_PROOF_VI, ERASED_PROOF_VI, 'telegram', '42', 'u-7'])
   })
 })
 

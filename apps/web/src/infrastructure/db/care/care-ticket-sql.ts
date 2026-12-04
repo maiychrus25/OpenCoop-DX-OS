@@ -48,11 +48,25 @@ export async function closeTicketsForSessions(tx: Tx, htxCode: string | null, se
 }
 
 /** The first staff answer on the live ticket; later answers leave it alone. */
-export async function markFirstResponse(tx: Tx, sessionId: string): Promise<void> {
+export async function markFirstResponse(tx: Tx, htxCode: string, sessionId: string): Promise<void> {
   if (!isCareTicketsEnabled()) return
   await tx.$executeRaw`
     UPDATE platform.care_tickets SET first_response_at = now(), updated_at = now()
-    WHERE session_id = ${sessionId}::uuid AND status = 'open' AND first_response_at IS NULL
+    WHERE session_id = ${sessionId}::uuid AND htx_code = ${htxCode} AND status = 'open' AND first_response_at IS NULL
+  `
+}
+
+/** What replaces the staff-typed proof of a customer who was erased. At least 10 characters (the CHECK); the guard trigger allows exactly this change on a closed ticket. */
+export const ERASED_PROOF_VI = '[Đã xoá theo yêu cầu của khách]'
+
+/** Erasing a customer: the proof text of every ticket of their sessions (any cooperative, open or closed) becomes the placeholder, in the erasure's transaction. */
+export async function redactProofsOfCustomer(tx: Tx, channel: string, externalUserId: string | null, userId: string | null): Promise<void> {
+  if (!isCareTicketsEnabled()) return
+  await tx.$executeRaw`
+    UPDATE platform.care_tickets SET resolution_proof_vi = ${ERASED_PROOF_VI}, updated_at = now()
+    WHERE resolution_proof_vi IS NOT NULL AND resolution_proof_vi <> ${ERASED_PROOF_VI}
+      AND session_id IN (SELECT id FROM platform.chat_sessions
+                         WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId}))
   `
 }
 

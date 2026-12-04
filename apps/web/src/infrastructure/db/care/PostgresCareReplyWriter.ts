@@ -52,7 +52,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         UPDATE platform.chat_sessions SET turn_count = ${turn}, last_message_at = now(), entered_at = now(), updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
-      await markFirstResponse(tx, input.sessionId)
+      await markFirstResponse(tx, input.htxCode, input.sessionId)
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'care.session.staff_message', ${input.sessionId},
           ${JSON.stringify({ actor: input.staffId, session_id: input.sessionId })}::jsonb)

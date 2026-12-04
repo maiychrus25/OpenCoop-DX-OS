@@ -82,20 +82,24 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         `
         if (rows[0]?.status !== 'handed_off') return 'source_closed'
       }
-      // With care tickets on, the task is linked to the live ticket of its session, and a second task for one ticket is a duplicate; off, the column stays NULL.
+      // With care tickets on, the task is linked to the live ticket of its session, and a second task for one ticket is a duplicate. Off, the statement
+      // does not name the column or the table at all (empty fragments), so turning the switch off is a rollback even if the column is dropped.
       const careTickets = isCareTicketsEnabled()
+      const linkColumn = careTickets ? Prisma.sql`, care_ticket_id` : Prisma.empty
+      const linkValue = careTickets
+        ? Prisma.sql`, (SELECT t.id FROM platform.care_tickets t WHERE t.htx_code = ${task.htxCode} AND t.session_id = ${task.sourceSessionId}::uuid AND t.status = 'open')`
+        : Prisma.empty
       // A roster task shows the roster's own name; the payload's name is only the fallback.
       const inserted = await tx.$executeRaw`
         INSERT INTO platform.staff_tasks (htx_code, title_vi, note_vi, due_date, assignee_kind, assignee_ref, assignee_name,
                                           source_kind, source_session_id, source_proposal_id, proposal_id,
-                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status, care_ticket_id)
+                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status${linkColumn})
         VALUES (${task.htxCode}, ${task.titleVi}, ${task.noteVi}, ${task.dueDate}::date, ${task.assigneeKind}, ${task.assigneeRef},
                 COALESCE((SELECT left(name, 80) FROM platform.staff_roster
                           WHERE htx_code = ${task.htxCode} AND staff_ref = ${task.assigneeRef} AND ${task.assigneeKind} = 'roster'),
                          left(${task.assigneeName}, 80)),
                 ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid,
-                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null},
-                (SELECT t.id FROM platform.care_tickets t WHERE ${careTickets}::boolean AND t.session_id = ${task.sourceSessionId}::uuid AND t.status = 'open'))
+                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null}${linkValue})
         ON CONFLICT DO NOTHING
       `
       // No target on the conflict: a repeated proposal and a subject that already has an open task both write nothing.
