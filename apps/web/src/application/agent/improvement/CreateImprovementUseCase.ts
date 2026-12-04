@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { z } from 'zod'
+import { assertRunOfAgent, type RunExists } from '@/application/agent/assert-run-of-agent'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
 import { EVIDENCE_LOADERS, type EvidenceLoaders } from '@/application/agent/actions/journal-evidence'
 import { canonicalJson, evidenceDigest, sha256Hex } from '@/domain/agent/evidence'
@@ -54,7 +55,7 @@ export type CreateImprovementResult = { deduped: true } | { deduped: false; id: 
 export interface CreateImprovementDeps {
   improvements: Pick<ImprovementRepository, 'insertIfNew' | 'remove' | 'linkProposal'>
   proposals: Pick<ProposalRepository, 'create' | 'createdSince'>
-  runOwned(htxCode: string, runId: string): Promise<boolean>
+  runOwned: RunExists
   loaders?: EvidenceLoaders
 }
 
@@ -80,9 +81,7 @@ export class CreateImprovementUseCase {
 
   async execute(htxCode: string, body: CreateImprovementInput): Promise<CreateImprovementResult> {
     shapeOf(body)
-    if (body.run_id && !(await this.deps.runOwned(htxCode, body.run_id))) {
-      throw new ValidationError('INVALID_RUN_ID')
-    }
+    if (body.run_id) await assertRunOfAgent(this.deps.runOwned, htxCode, body.run_id, 'improvement')
 
     const stored = await this.deps.improvements.insertIfNew({
       htxCode,

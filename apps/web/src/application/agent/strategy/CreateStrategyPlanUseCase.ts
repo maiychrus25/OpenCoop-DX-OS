@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { z } from 'zod'
+import { assertRunOfAgent, type RunExists } from '@/application/agent/assert-run-of-agent'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
 import { EVIDENCE_LOADERS, type EvidenceLoaders } from '@/application/agent/actions/journal-evidence'
 import { strategyPlanValues } from '@/application/agent/actions/strategy-evidence'
@@ -53,7 +54,7 @@ export interface CreateStrategyPlanDeps {
   goals(htxCode: string): Promise<GoalDef[]>
   /** The season's figures; the baseline of every goal is last year's same quarter. */
   figures(htxCode: string, season: string): Promise<Figures>
-  runOwned(htxCode: string, runId: string): Promise<boolean>
+  runOwned: RunExists
   autopilot?: Pick<AutopilotRepository, 'get'>
   loaders?: EvidenceLoaders
 }
@@ -66,7 +67,7 @@ export class CreateStrategyPlanUseCase {
   constructor(private readonly deps: CreateStrategyPlanDeps) {}
 
   async execute(htxCode: string, body: CreateStrategyPlanInput): Promise<CreateStrategyPlanResult> {
-    if (body.run_id && !(await this.deps.runOwned(htxCode, body.run_id))) throw new ValidationError('INVALID_RUN_ID')
+    if (body.run_id) await assertRunOfAgent(this.deps.runOwned, htxCode, body.run_id, 'strategy')
 
     const lastYear = await this.deps.figures(htxCode, sameQuarterLastYear(body.season))
     const defs = new Map((await this.deps.goals(htxCode)).map((def) => [def.key, def]))

@@ -29,7 +29,8 @@ export interface FinishAgentRunInput {
 export interface AgentRunRepository {
   start(input: StartAgentRunInput): Promise<{ id: string }>
   finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<boolean>
-  existsForHtx(htxCode: string, id: string): Promise<boolean>
+  /** With `agent`, the run must also have been recorded under that agent name. */
+  existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean>
   /** Sum of the estimated cost of the cooperative's runs started in [start, end). */
   spentBetween(htxCode: string, start: Date, end: Date): Promise<number>
 }

@@ -219,4 +219,45 @@ describe('Internal agent API routes', () => {
     )
     expect(foreignRun.status).toBe(400)
   })
+
+  describe('POST /api/internal/agent/proposals run rules', () => {
+    const body = (extra: Record<string, unknown> = {}) => ({
+      agent: 'bulletin',
+      kind: 'bulletin.publish',
+      payload: {},
+      reason_vi: 'Bản tin',
+      evidence: { rows: [], sha256: 'root' },
+      ...extra,
+    })
+    const call = (b: unknown) => postProposal(new Request('http://web/api/internal/agent/proposals', { method: 'POST', body: JSON.stringify(b) }), undefined)
+
+    test('run_id is required', async () => {
+      const res = await call(body())
+      expect(res.status).toBe(400)
+      expect(createProposalExecuteMock).not.toHaveBeenCalled()
+      expect(existsForHtxMock).not.toHaveBeenCalled()
+    })
+
+    test('a run of another agent is refused', async () => {
+      existsForHtxMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+      const res = await call(body({ run_id: RUN_UUID }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('RUN_AGENT_MISMATCH')
+      expect(existsForHtxMock).toHaveBeenLastCalledWith('TC', RUN_UUID, 'bulletin')
+      expect(createProposalExecuteMock).not.toHaveBeenCalled()
+    })
+
+    test('a run of another cooperative is still INVALID_RUN_ID', async () => {
+      existsForHtxMock.mockResolvedValueOnce(false)
+      const res = await call(body({ run_id: RUN_UUID }))
+      expect((await res.json()).error.message).toBe('INVALID_RUN_ID')
+    })
+
+    test('a kind outside the allowlist answers 400 AGENT_KIND_NOT_ALLOWED and stores nothing', async () => {
+      createProposalExecuteMock.mockRejectedValueOnce(new ValidationError('AGENT_KIND_NOT_ALLOWED'))
+      const res = await call(body({ run_id: RUN_UUID, kind: 'miniapp.install' }))
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toBe('AGENT_KIND_NOT_ALLOWED')
+    })
+  })
 })
