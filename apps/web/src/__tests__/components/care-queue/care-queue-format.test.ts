@@ -8,6 +8,7 @@ import {
   dataStatusText,
   EMPTY_FILTER,
   formatVnDateTime,
+  VN_DATE_TIME_OPTIONS,
   ownerText,
   refusalMessage,
   satisfactionText,
@@ -115,6 +116,12 @@ describe('formatVnDateTime', () => {
     } finally {
       spies.forEach((spy) => spy.mockRestore())
     }
+  })
+
+  test('the formatter is built with the Vietnam zone option, so it does not follow the machine zone', () => {
+    // The machine here is Asia/Saigon, the same zone under another name: resolvedOptions cannot tell a missing option apart here.
+    // The option itself is what the formatter gets; without it the formatter follows the machine (red here, and on any other zone).
+    expect(VN_DATE_TIME_OPTIONS.timeZone).toBe('Asia/Ho_Chi_Minh')
   })
 
   test('a value that is not a date is empty', () => {
