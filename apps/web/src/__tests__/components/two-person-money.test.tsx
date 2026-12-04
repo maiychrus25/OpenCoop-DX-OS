@@ -120,7 +120,6 @@ describe('TodayTickets: a void sent to the second person', () => {
   })
 })
 
-const period = { id: 'p1', code: 'HTX-QT-2026', date_from: '2026-11-01', date_to: '2026-11-30', status: 'CLOSED', closed_by_name: 'Giám đốc' }
 const totals = { households: 2, leaf_amount_vnd: '2000000', advances_vnd: '500000', payable_vnd: '1500000', debt_out_vnd: '0' }
 const line = (id: string, name: string, payable: string, paidAt: string | null = null) => ({
   id, household_id: id, household_name: name, leaf_net_kg: 100, leaf_amount_vnd: '1500000', advances_vnd: '500000', debt_in_vnd: '0', payable_vnd: payable,
