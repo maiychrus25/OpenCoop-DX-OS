@@ -9,7 +9,7 @@ import {
   type JourneyViewer,
   type NewJourneyRecord,
 } from '@/application/dx-journey/DxJourneyService'
-import { UnprocessableError } from '@/domain/errors'
+import { PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
 import type { JourneyRecord } from '@/domain/dx-journey/journey-rules'
 
 const NOW = new Date('2026-12-04T00:00:00Z')
@@ -34,12 +34,13 @@ class FakeStore implements JourneyStore {
   }
 }
 
-const setup = (over: { snapshotAt?: Date | null; goals?: { key: string; labelVi: string }[] | null; task?: { status: 'open' | 'in_progress' | 'done'; closedReason: string | null; goalKey: string | null } | null } = {}) => {
+const setup = (over: { now?: Date; snapshotAt?: Date | null; goals?: { key: string; labelVi: string }[] | null; task?: { status: 'open' | 'in_progress' | 'done'; closedReason: string | null; goalKey: string | null } | null } = {}) => {
   const store = new FakeStore()
   const state = {
     snapshotAt: over.snapshotAt === undefined ? new Date('2026-11-20T00:00:00Z') : over.snapshotAt,
     goals: over.goals === undefined ? [{ key: GOAL, labelVi: 'Nhật ký đúng hạn' }] : over.goals,
-    directoryDown: false,
+    directoryError: null as Error | null,
+    directoryCalls: 0,
     seasons: [] as string[],
     task: over.task === undefined ? { status: 'open' as const, closedReason: null, goalKey: GOAL } : over.task,
   }
@@ -51,9 +52,9 @@ const setup = (over: { snapshotAt?: Date | null; goals?: { key: string; labelVi:
     store,
     readers,
     snapshots: { latestSnapshot: async () => (state.snapshotAt ? ({ id: 's1', assessedAt: state.snapshotAt, dataStatus: 'real', miniMethodId: 'hpdi-mini@1.0.0', formulaMethodId: 'hpdi-formula@1.0.0' } as never) : null) },
-    directory: { usersStrictWithRoles: async () => (state.directoryDown ? Promise.reject(new Error('down')) : ([{ ref: 'user:u1', name: 'An' }, { ref: 'user:u2', name: 'Bình' }, { ref: 'user:u3', name: 'Chi' }] as never)) },
+    directory: { usersStrictWithRoles: async () => { state.directoryCalls++; return state.directoryError ? Promise.reject(state.directoryError) : ([{ ref: 'user:u1', name: 'An' }, { ref: 'user:u2', name: 'Bình' }, { ref: 'user:u3', name: 'Chi' }] as never) } },
     evidence: new MissingJourneyEvidenceSource(),
-    now: () => NOW,
+    now: () => over.now ?? NOW,
   })
   return { svc, store, state }
 }
@@ -204,15 +205,32 @@ describe('overview', () => {
     await svc.record(viewer, pain({ sponsorUserId: 'u2' }))
     await svc.record(viewer, quickWin({ backupUserId: 'u3' }))
     expect((await svc.overview(viewer)).current).toMatchObject({ owner: 'u1', ownerName: 'An', backup: 'u3', backupName: 'Chi', sponsor: 'u2', sponsorName: 'Bình' })
-    state.directoryDown = true
+    state.directoryError = new PolicyCheckUnavailableError()
     expect((await svc.overview(viewer)).current).toMatchObject({ owner: 'u1', ownerName: null, sponsor: 'u2', sponsorName: null })
   })
 
-  it('asks for the plan of the current season (Vietnam day of now)', async () => {
+  it('lets any other directory error propagate', async () => {
     const { svc, state } = setup()
     await walkTo(svc, 'quick_win')
-    expect(state.seasons.every((s) => s === '2026-Q4')).toBe(true)
+    state.directoryError = new TypeError('bug')
+    await expect(svc.overview(viewer)).rejects.toThrow(TypeError)
+  })
+
+  it('does not ask the directory when the cycle names nobody', async () => {
+    const { svc, state } = setup()
+    await svc.overview(viewer)
+    await svc.record(viewer, { stage: 'assessment' })
+    state.directoryCalls = 0
+    await svc.overview(viewer)
+    expect(state.directoryCalls).toBe(0)
+  })
+
+  it('asks for the plan of the current season (Vietnam day of now)', async () => {
+    // 18:00 UTC on 31 December is already 1 January in Vietnam, so a UTC day would give 2026-Q4.
+    const { svc, state } = setup({ now: new Date('2026-12-31T18:00:00Z'), snapshotAt: new Date('2026-12-30T00:00:00Z') })
+    await walkTo(svc, 'quick_win')
     expect(state.seasons.length).toBeGreaterThan(0)
+    expect(state.seasons.every((s) => s === '2027-Q1')).toBe(true)
   })
 
   it('is empty for a cooperative that never started, and says an assessment is needed when there is no snapshot', async () => {
