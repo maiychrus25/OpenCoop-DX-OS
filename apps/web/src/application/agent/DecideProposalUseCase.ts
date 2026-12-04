@@ -381,8 +381,8 @@ export class DecideProposalUseCase {
       if (delay > 0) await this.sleep(delay)
       try {
         if (!(await this.repo.markExecuted(htxCode, proposal.id, result, audit))) {
-          // No approved row of this cooperative was left to record (already settled, or not ours): nothing was written. Ids only.
-          logger.error('agent.proposal.execution_not_recorded', { htxCode, proposalId: proposal.id })
+          // The update matched no approved row of this cooperative: an earlier try may have recorded it (its reply lost), or something else changed the row. Ids only.
+          logger.error('agent.proposal.execution_record_matched_no_row', { htxCode, proposalId: proposal.id })
         }
         return
       } catch (err) {
