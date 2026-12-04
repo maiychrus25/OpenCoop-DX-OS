@@ -177,7 +177,7 @@ maybe('WP22-04 negative cases across the hold guard, the request register and th
     expect((await rowOf(verifiedId)).status).toBe('verified')
   })
 
-  it('an export of data of A that is not classified is withheld from the manager, and the audit row holds counts only', async () => {
+  it('an export of a CONFIDENTIAL household record of A is withheld from the manager, and the audit row holds counts only', async () => {
     const name = `zqrightsname${run}`
     const hhA = await makeHousehold(a, name)
     const id = await verifiedRequest(a, hhA.id, 'access')
@@ -198,6 +198,7 @@ maybe('WP22-04 negative cases across the hold guard, the request register and th
   })
 
   it('switch off: the same delete in the held cooperative goes through, the hold is not consulted', async () => {
+    switchOff()
     const parcel = await makeDraftParcel(a)
     const entry = await makeEntry(a.parcel)
     await deleteEntry(a, entry.id)
