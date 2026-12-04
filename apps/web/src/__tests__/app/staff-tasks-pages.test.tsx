@@ -57,21 +57,17 @@ test('the officer page reads the same switch', async () => {
   expect(screen.getAllByTestId('panel')[1]).toHaveAttribute('data-handover', 'true')
 })
 
-test('the accountant page reads the same switch', async () => {
+test('the accountant page reads the same switch, off and on', async () => {
   authMock.mockImplementation(async () => ({ user: { role: 'accountant', id: 'u3' } }))
+  render(await AccountantTasksPage())
+  expect(screen.getByTestId('panel')).toHaveAttribute('data-handover', 'false')
   process.env[SWITCH] = '1'
   render(await AccountantTasksPage())
-  expect(screen.getByTestId('panel')).toHaveAttribute('data-handover', 'true')
+  expect(screen.getAllByTestId('panel')[1]).toHaveAttribute('data-handover', 'true')
 })
 
-test('the orphan section is on the manager page only, and only with the switch on', async () => {
-  render(await ManagerTasksPage())
-  expect(screen.queryByTestId('orphans')).not.toBeInTheDocument()
+test('the page itself never renders the orphan section: the panel does, for the manager only', async () => {
   process.env[SWITCH] = '1'
-  const { unmount } = render(await ManagerTasksPage())
-  expect(screen.getAllByTestId('orphans')).toHaveLength(1)
-  unmount()
-  authMock.mockImplementation(async () => ({ user: { role: 'officer', id: 'u2' } }))
-  render(await OfficerTasksPage())
+  render(await ManagerTasksPage())
   expect(screen.queryByTestId('orphans')).not.toBeInTheDocument()
 })
