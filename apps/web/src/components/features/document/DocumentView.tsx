@@ -42,6 +42,14 @@ const CATEGORIES = [
   { id: 'Archives/', name: 'Archives', description: 'Lưu trữ cũ' }
 ]
 
+/** The grant is a POST policy: the form carries its fields (key, type, policy, signature) and the file last. Shared with the lifecycle screens. */
+export function postToStorage(grant: { uploadUrl: string; fields: Record<string, string> }, body: Blob) {
+  const form = new FormData()
+  Object.entries(grant.fields).forEach(([name, value]) => form.append(name, value))
+  form.append('file', body)
+  return fetch(grant.uploadUrl, { method: 'POST', body: form })
+}
+
 /** `onAdopt` is given only while the document lifecycle is on; without it the flat list is exactly as before. */
 export function DocumentView({ htxCode, variant, canLabel = false, onAdopt }: { htxCode: string; variant?: 'officer'; canLabel?: boolean; onAdopt?: (file: { key: string; name: string }) => void }) {
   const root = documentRoot(htxCode)
@@ -179,14 +187,6 @@ export function DocumentView({ htxCode, variant, canLabel = false, onAdopt }: { 
   
   const handleMoveAction = (key: string) => {
     alert(`Tính năng di chuyển tài liệu đang phát triển: ${key}`)
-  }
-
-  // The grant is a POST policy: the form carries its fields (key, type, policy, signature) and the file last.
-  const postToStorage = (grant: { uploadUrl: string; fields: Record<string, string> }, body: Blob) => {
-    const form = new FormData()
-    Object.entries(grant.fields).forEach(([name, value]) => form.append(name, value))
-    form.append('file', body)
-    return fetch(grant.uploadUrl, { method: 'POST', body: form })
   }
 
   const handleUpload = async (e: React.FormEvent) => {
