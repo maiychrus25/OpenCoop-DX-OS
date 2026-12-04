@@ -67,6 +67,11 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/parcels/[id]/approve-harvest',
   ],
   miniApp: [
+    // The register of data-subject requests (WP22-04) is a manager's web record behind DXOS_DATA_LIFECYCLE; chat never opens or decides one.
+    'GET /api/data-subject-requests',
+    'POST /api/data-subject-requests',
+    'POST /api/data-subject-requests/[id]/verify',
+    'POST /api/data-subject-requests/[id]/decision',
     'GET /api/agent/proposals/mine',
     'POST /api/agent/proposals/[id]/withdraw',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.
