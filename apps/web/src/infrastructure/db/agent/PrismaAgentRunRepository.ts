@@ -104,7 +104,7 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
 
   /**
    * A run counts once: running and fresh -> its reservation (`reserved`); finished with a cost -> that cost (`spent`);
-   * finished with an unknown cost -> its reservation for the rest of the month (`reserved`, never `spent`, so no screen shows an invented
+   * finished with an unknown cost and no stored cost -> its reservation for the rest of the month (a cost that is stored counts in `spent`, never also here) (`reserved`, never `spent`, so no screen shows an invented
    * figure; a run that started on the internal model has none stored, hence the COALESCE); finished internal -> nothing.
    */
   async spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend> {
@@ -113,7 +113,7 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
         COALESCE(SUM(cost_estimate) FILTER (WHERE status <> 'running'), 0)::float8 AS spent,
         COALESCE(SUM(COALESCE(reserved_usd, ${RUN_RESERVE_USD}::numeric)) FILTER (
           WHERE (status = 'running' AND started_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}::int))
-             OR (status <> 'running' AND cost_status = 'unknown')
+             OR (status <> 'running' AND cost_status = 'unknown' AND cost_estimate IS NULL)
         ), 0)::float8 AS reserved
       FROM platform.agent_runs
       WHERE htx_code = ${htxCode}

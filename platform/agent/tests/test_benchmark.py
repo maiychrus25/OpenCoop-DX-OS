@@ -84,20 +84,27 @@ def test_an_external_benchmark_stops_before_any_case_while_the_switch_is_off(mon
     assert not output.exists()
 
 
-def test_an_unknown_cost_is_reported_as_unknown_not_zero():
-    # Red when: the benchmark goes back to `or 0.0` and prints an unpriced paid call as a cost of 0.
-    results = [
-        SuiteResult(
-            "a7_assistant",
-            [
-                CaseResult(correct=True, latency_ms=10.0, tokens_in=1, tokens_out=1, cost_usd=0.25, error=None),
-                CaseResult(correct=True, latency_ms=10.0, tokens_in=1, tokens_out=1, cost_usd=None, error=None),
-            ],
-        )
-    ]
+def _case_costing(**finish):
+    """One case run through the real `_run_case`: the runner finishes a run with exactly these fields, as an agent would."""
 
+    def runner(case, gateway, probe):
+        gateway.finish_run("run-1", "ok", tokens_in=1, tokens_out=1, **finish)
+        return True
+
+    return benchmark._run_case(runner, {}, None)
+
+
+def test_an_unknown_cost_is_reported_as_unknown_not_zero():
+    # Red when: _run_case in benchmark.py turns a null cost_estimate_usd into 0 again (`or 0.0`), so a paid call of unknown cost prints as free.
+    unknown = _case_costing(cost_estimate_usd=None, external_calls=1)
+    priced = _case_costing(cost_estimate_usd=0.25, external_calls=1)
+    internal = _case_costing()  # a rules or internal run sends no cost at all: that is a real 0
+    assert unknown.cost_usd is None
+    assert priced.cost_usd == 0.25
+    assert internal.cost_usd == 0.0
+    results = [SuiteResult("a7_assistant", [priced, unknown])]
     assert results[0].cost_usd is None
     section = benchmark.format_section(results, "2026-11-26", "openai", "mystery")
-    assert "| a7_assistant | 2 | 2 | 10.0 | không rõ |" in section
-    assert "| **Tổng** | 2 | 2 | 10.0 | không rõ |" in section
+    assert "| a7_assistant | 2 | 2 |" in section and "| không rõ |" in section
+    assert "| **Tổng** | 2 | 2 |" in section and section.rstrip().endswith("| không rõ |")
     assert benchmark._sum_costs([0.25, 0.5]) == 0.75

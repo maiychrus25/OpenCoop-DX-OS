@@ -85,6 +85,15 @@ maybe('agent budget: reservation, repeated finish and unknown cost on real Postg
     expect((await repo.spentBetween(HTX, start, end)).reserved).toBe(0.1)
   })
 
+  // Red when: the finished-unknown arm of `reserved` loses `cost_estimate IS NULL`, so a run with a stored cost counts in spent and reserved both.
+  it('a finished unknown-status run that holds a stored cost counts in spent and not in reserved', async () => {
+    const id = await startRun('openai')
+    await patch(id, { status: 'ok', provider: 'openai', model: 'mystery-model', external_calls: 1, cost_estimate_usd: null })
+    await prisma.$executeRawUnsafe(`UPDATE platform.agent_runs SET cost_estimate = 0.3 WHERE id = $1::uuid`, id)
+    expect((await row(id)).cost_status).toBe('unknown')
+    expect(await repo.spentBetween(HTX, start, end)).toEqual({ spent: 0.3, reserved: 0 })
+  })
+
   // Red when: error_category is stored with an ok finish, or an ok finish that carries one is refused.
   it('error_category is stored only with a status that is not ok', async () => {
     const ok = await startRun('ollama')
