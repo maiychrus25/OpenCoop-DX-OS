@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { ConflictError } from '@/domain/errors'
 import type { HpdiMiniResponse } from '@/domain/hpdi/hpdi-mini-assessment'
 import type { AssessmentRow, HpdiMiniAssessmentRepository, NewSnapshot, SnapshotRow } from '@/domain/hpdi/ports/HpdiMiniAssessmentRepository'
 
@@ -17,7 +19,8 @@ interface RawAssessment {
   published_at: Date | null
 }
 
-interface RawSnapshot extends Omit<NewSnapshot, 'pTenths' | 'dTenths' | 'iTenths' | 'hTenths' | 'respondentCount' | 'inputHash' | 'dataStatus' | 'assessedAt' | 'publishedBy'> {
+interface RawSnapshot extends Pick<NewSnapshot, 'level' | 'answers'> {
+  responses: Record<string, HpdiMiniResponse>
   id: string
   htx_profile_id: string
   assessment_id: string
@@ -71,6 +74,12 @@ const toSnapshot = (r: RawSnapshot): SnapshotRow => ({
   createdAt: r.created_at,
 })
 
+/** Raw SQL reports a unique violation as P2010 with the SQLSTATE in meta.code (23505), not as P2002. */
+function isUniqueViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false
+  return error.code === 'P2002' || (error.code === 'P2010' && String((error.meta as { code?: string } | undefined)?.code) === '23505')
+}
+
 const SNAPSHOT_COLUMNS = `id, htx_profile_id, assessment_id, p_tenths, d_tenths, i_tenths, h_tenths, level, answers, responses, respondent_count,
   input_hash, rounding_policy, data_status, assessed_at, published_by, supersedes_id, created_at`
 
@@ -84,11 +93,16 @@ export class PrismaHpdiMiniAssessmentRepository implements HpdiMiniAssessmentRep
   }
 
   async startCollecting(htxProfileId: string, createdBy: string): Promise<{ id: string; rowVersion: number }> {
-    const rows = await prisma.$queryRaw<{ id: string; row_version: number }[]>`
-      INSERT INTO core.assessments (htx_profile_id, mode, method_id, status, created_by)
-      VALUES (${htxProfileId}, 'mini', 'hpdi-mini@1.0.0', 'collecting', ${createdBy})
-      RETURNING id, row_version`
-    return { id: rows[0].id, rowVersion: rows[0].row_version }
+    try {
+      const rows = await prisma.$queryRaw<{ id: string; row_version: number }[]>`
+        INSERT INTO core.assessments (htx_profile_id, mode, method_id, status, created_by)
+        VALUES (${htxProfileId}, 'mini', 'hpdi-mini@1.0.0', 'collecting', ${createdBy})
+        RETURNING id, row_version`
+      return { id: rows[0].id, rowVersion: rows[0].row_version }
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictError('ASSESSMENT_COLLECTING', 'An assessment is already being collected for this cooperative.')
+      throw error
+    }
   }
 
   /** One statement, so two answers at once cannot lose each other: the merge happens inside the row lock. */
@@ -103,12 +117,21 @@ export class PrismaHpdiMiniAssessmentRepository implements HpdiMiniAssessmentRep
   }
 
   async publish(htxProfileId: string, id: string, rowVersion: number, snapshot: NewSnapshot): Promise<SnapshotRow | 'not_found' | 'closed' | 'stale_row_version'> {
+    try {
+      return await this.publishInTransaction(htxProfileId, id, rowVersion, snapshot)
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictError('ASSESSMENT_SUPERSEDED', 'The latest assessment changed while publishing; reload and try again.')
+      throw error
+    }
+  }
+
+  private publishInTransaction(htxProfileId: string, id: string, rowVersion: number, snapshot: NewSnapshot): Promise<SnapshotRow | 'not_found' | 'closed' | 'stale_row_version'> {
     return prisma.$transaction(async (tx) => {
-      const closed = await tx.$queryRaw<{ id: string }[]>`
+      const closed = await tx.$queryRaw<{ responses: Record<string, HpdiMiniResponse> }[]>`
         UPDATE core.assessments
         SET status = 'published', published_at = now(), updated_at = now(), row_version = row_version + 1
         WHERE id = ${id} AND htx_profile_id = ${htxProfileId} AND status = 'collecting' AND row_version = ${rowVersion}
-        RETURNING id`
+        RETURNING responses`
       if (!closed[0]) {
         const why = await this.missingOrClosed(tx, htxProfileId, id)
         return why ?? 'stale_row_version'
@@ -116,15 +139,18 @@ export class PrismaHpdiMiniAssessmentRepository implements HpdiMiniAssessmentRep
       const previous = await tx.$queryRaw<{ id: string }[]>`
         SELECT s.id FROM core.assessment_snapshots s
         WHERE s.htx_profile_id = ${htxProfileId}
-          AND NOT EXISTS (SELECT 1 FROM core.assessment_snapshots n WHERE n.supersedes_id = s.id)`
+          AND NOT EXISTS (SELECT 1 FROM core.assessment_snapshots n WHERE n.supersedes_id = s.id)
+        ORDER BY s.created_at DESC, s.id LIMIT 1`
+      // The snapshot freezes exactly what the assessment stored, never a caller's copy.
+      const frozen = closed[0].responses
       // Two publishes racing on the same latest snapshot: the unique supersedes_id lets one in and refuses the other (P2002, the caller answers 409).
       const rows = await tx.$queryRawUnsafe<RawSnapshot[]>(
         `INSERT INTO core.assessment_snapshots (htx_profile_id, assessment_id, mode, mini_method_id, formula_method_id, p_tenths, d_tenths, i_tenths, h_tenths, level,
            answers, responses, respondent_count, input_hash, data_status, assessed_at, published_by, supersedes_id)
-         VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14, $15)
+         VALUES ($1, $2, 'mini', 'hpdi-mini@1.0.0', 'hpdi-formula@1.0.0', $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13::timestamptz, $14, $15)
          RETURNING ${SNAPSHOT_COLUMNS}`,
         htxProfileId, id, snapshot.pTenths, snapshot.dTenths, snapshot.iTenths, snapshot.hTenths, snapshot.level,
-        JSON.stringify(snapshot.answers), JSON.stringify(snapshot.responses), snapshot.respondentCount, snapshot.inputHash,
+        JSON.stringify(snapshot.answers), JSON.stringify(frozen), Object.keys(frozen).length, snapshot.inputHash,
         snapshot.dataStatus, snapshot.assessedAt, snapshot.publishedBy, previous[0]?.id ?? null
       )
       return toSnapshot(rows[0])
@@ -137,7 +163,8 @@ export class PrismaHpdiMiniAssessmentRepository implements HpdiMiniAssessmentRep
         s.input_hash, s.rounding_policy, s.data_status, s.assessed_at, s.published_by, s.supersedes_id, s.created_at
       FROM core.assessment_snapshots s
       WHERE s.htx_profile_id = ${htxProfileId}
-        AND NOT EXISTS (SELECT 1 FROM core.assessment_snapshots n WHERE n.supersedes_id = s.id)`
+        AND NOT EXISTS (SELECT 1 FROM core.assessment_snapshots n WHERE n.supersedes_id = s.id)
+      ORDER BY s.created_at DESC, s.id LIMIT 1`
     return rows[0] ? toSnapshot(rows[0]) : null
   }
 

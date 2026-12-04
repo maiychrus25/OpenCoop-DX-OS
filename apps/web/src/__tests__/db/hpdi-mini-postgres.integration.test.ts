@@ -17,6 +17,7 @@ const maybe = url ? describe : describe.skip
 
 maybe('HPDI-Mini assessments on a real Postgres', () => {
   let prisma: import('@prisma/client').PrismaClient
+  let errors: typeof import('@/domain/errors')
   let repo: import('@/infrastructure/db/hpdi/PrismaHpdiMiniAssessmentRepository').PrismaHpdiMiniAssessmentRepository
 
   const run = String(Date.now())
@@ -29,8 +30,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
   const snapshot = (overrides: Record<string, unknown> = {}) => ({
     pTenths: 200, dTenths: 100, iTenths: 100, hTenths: 600, level: 2 as const,
     answers: { P: 20 as const, D: 10 as const, I: 10 as const },
-    responses: { u1: response('u1') },
-    respondentCount: 1, inputHash: 'a'.repeat(64), dataStatus: 'synthetic' as const,
+    inputHash: 'a'.repeat(64), dataStatus: 'synthetic' as const,
     assessedAt: new Date('2026-12-04T00:00:00Z'), publishedBy: 'u1', ...overrides,
   })
 
@@ -56,6 +56,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
   beforeAll(async () => {
     process.env.DATABASE_URL = url
     ;({ prisma } = require('@/infrastructure/db/prisma.client'))
+    errors = require('@/domain/errors')
     const { PrismaHpdiMiniAssessmentRepository } = require('@/infrastructure/db/hpdi/PrismaHpdiMiniAssessmentRepository')
     repo = new PrismaHpdiMiniAssessmentRepository()
   })
@@ -65,7 +66,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
   it('one collecting assessment per cooperative (second start is P2002)', async () => {
     const htx = await newHtx()
     await repo.startCollecting(htx, 'u1')
-    await expect(repo.startCollecting(htx, 'u2')).rejects.toMatchObject({ code: expect.stringMatching(/P2002|P2010/) })
+    await expect(repo.startCollecting(htx, 'u2')).rejects.toBeInstanceOf(errors.ConflictError)
     expect((await repo.findCollecting(htx))?.createdBy).toBe('u1')
     await expect(repo.findCollecting(await newHtx())).resolves.toBeNull()
   })
@@ -95,7 +96,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     await expect(repo.publish(await newHtx(), id, rowVersion, snapshot())).resolves.toBe('not_found')
     expect(await attempt('UPDATE core.assessments SET created_by = $1 WHERE id = $2', 'x', id)).toMatch(/never changes|restrict/i)
     expect(await attempt('DELETE FROM core.assessments WHERE id = $1', id)).toMatch(/append-only/)
-    expect(await attempt('TRUNCATE core.assessments')).toMatch(/append-only/)
+    expect(await attempt('TRUNCATE core.assessments CASCADE')).toMatch(/append-only/)
   })
 
   it('snapshot UPDATE/DELETE/TRUNCATE raise restrict_violation (inside a rolled-back transaction)', async () => {
@@ -104,7 +105,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     const s = (await repo.publish(htx, id, rowVersion, snapshot())) as { id: string }
     expect(await attempt('UPDATE core.assessment_snapshots SET level = 3 WHERE id = $1', s.id)).toMatch(/append-only/)
     expect(await attempt('DELETE FROM core.assessment_snapshots WHERE id = $1', s.id)).toMatch(/append-only/)
-    expect(await attempt('TRUNCATE core.assessment_snapshots')).toMatch(/append-only/)
+    expect(await attempt('TRUNCATE core.assessment_snapshots CASCADE')).toMatch(/append-only/)
   })
 
   it('CHECK refuses mode full, is_official true, p_tenths 150, h_tenths < 100', async () => {
@@ -123,6 +124,15 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     expect(await attempt(snap('300, 300, 300, 0', 5), htx, id)).toMatch(/assessment_snapshots_check/)
   })
 
+  it('the snapshot freezes the responses stored in the assessment, not a caller copy', async () => {
+    const htx = await newHtx()
+    const a = await repo.startCollecting(htx, 'u1')
+    const put = await repo.putResponse(htx, a.id, response('u1')) as { rowVersion: number }
+    const s = await repo.publish(htx, a.id, put.rowVersion, snapshot({ responses: { x: response('x') }, respondentCount: 9 }))
+    expect(s).toMatchObject({ respondentCount: 1 })
+    expect(Object.keys((s as { responses: object }).responses)).toEqual(['u1'])
+  })
+
   it('HP08: S1 published, A2 published -> S2.supersedes_id = S1, S1 row byte-identical before and after, latestSnapshot = S2', async () => {
     const htx = await newHtx()
     const a1 = await repo.startCollecting(htx, 'u1')
@@ -137,7 +147,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     await expect(repo.snapshotById(await newHtx(), s1.id)).resolves.toBeNull()
   })
 
-  it('two publishes racing on the same latest: one 409 (unique supersedes_id)', async () => {
+  it('the unique index refuses a second successor of the same snapshot', async () => {
     const htx = await newHtx()
     const a1 = await repo.startCollecting(htx, 'u1')
     const s1 = (await repo.publish(htx, a1.id, a1.rowVersion, snapshot())) as { id: string }
