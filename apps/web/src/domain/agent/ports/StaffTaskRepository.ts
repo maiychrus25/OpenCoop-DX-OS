@@ -89,12 +89,20 @@ export interface StaffTaskRepository {
   /** The web user's own tasks that are still `open` (the menu badge). */
   openCountForUser(htxCode: string, userId: string): Promise<number>
   list(htxCode: string, filter: StaffTaskFilter): Promise<StaffTask[]>
+  /** Every task that is not done and belongs to a web user (all of them, no list cap), or only those of `assigneeUserId`. Oldest due date first. */
+  listUnfinishedUserTasks(htxCode: string, assigneeUserId?: string): Promise<StaffTask[]>
   /** One task of this cooperative, or null. */
   find(htxCode: string, id: string): Promise<StaffTask | null>
   /** Moves to `in_progress` or `done`; null when the task is not of this cooperative, and a ConflictError for a forbidden move. `onlyAssignee` puts the owner check in the UPDATE itself (a ForbiddenError when the row is not that web user's, even if it changed hands after the caller looked). */
   transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string): Promise<StaffTask | null>
   /** Gives a task that is not done to another assignee; same null and ConflictError as `transition`. */
   reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null>
+  /**
+   * Gives the listed tasks of web user `fromUserId` that are still not done to `to`, in one transaction: the submission of each is cleared
+   * and each writes the same `staff.task.reassigned` event as `reassign`. A task that is no longer `fromUserId`'s or is done by now is left
+   * out of the answer; any other failure (a guard error) undoes the whole call (ConflictError).
+   */
+  reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask[]>
   /**
    * The assignee (`owner`, in the UPDATE itself) hands an in-progress `needs_acceptance` task over for acceptance: sets `submitted_at` and
    * `outcome_vi`. Null for another cooperative; ForbiddenError when the row is not the owner's; ConflictError for a task that is not

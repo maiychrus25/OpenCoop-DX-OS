@@ -470,6 +470,83 @@ maybe('staff tasks on a real Postgres', () => {
       expect(await tasks.find(HTX, second.id)).toMatchObject({ status: 'in_progress', assigneeRef: 'm1', submittedAt: null })
     })
 
+    describe('bulk reassignment and the orphan list (WP05-02)', () => {
+      const TO = { kind: 'user' as const, ref: 'o9', name: 'Cán bộ mới' }
+      const submittedTask = async (assigneeRef: string, extra: object = {}) => {
+        const { id } = await makeStepTask({ assigneeRef, assigneeName: 'Người cũ', ...extra })
+        await tasks.transition(HTX, id, 'in_progress', `user:${assigneeRef}`, assigneeRef)
+        await tasks.submit(HTX, id, assigneeRef, 'Khớp', `user:${assigneeRef}`)
+        return id
+      }
+
+      it('lists every unfinished task of web users, of one person or of all, and never a done one or another cooperative', async () => {
+        const ref = `lst${++seq}`
+        const open = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+        const doing = await submittedTask(ref)
+        const finished = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+        await tasks.transition(HTX, finished, 'done', `user:${ref}`)
+        expect((await tasks.listUnfinishedUserTasks(HTX, ref)).map((t) => t.id).sort()).toEqual([open, doing].sort())
+        expect((await tasks.listUnfinishedUserTasks(HTX)).map((t) => t.id)).toEqual(expect.arrayContaining([open, doing]))
+        expect((await tasks.listUnfinishedUserTasks(HTX)).map((t) => t.id)).not.toContain(finished)
+        expect(await tasks.listUnfinishedUserTasks('OTHER', ref)).toEqual([])
+      })
+
+      it('moves every unfinished task of the person in one transaction, clears the submissions the trigger guards, and writes one event each', async () => {
+        const ref = `gone${++seq}`
+        const plain = (await makeStepTask({ assigneeRef: ref, assigneeName: 'Người cũ', stepCode: 'S8', needsAcceptance: false })).id
+        const submitted = await submittedTask(ref)
+        const finished = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+        await tasks.transition(HTX, finished, 'done', `user:${ref}`)
+        const stays = (await makeStepTask({ assigneeRef: `other${seq}`, assigneeName: 'Người khác' })).id
+        const moved = await tasks.reassignMany(HTX, ref, [plain, submitted, finished], TO, 'user:m1')
+        expect(moved.map((t) => t.id).sort()).toEqual([plain, submitted].sort())
+        for (const id of [plain, submitted]) {
+          expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: 'o9', assigneeName: 'Cán bộ mới', submittedAt: null })
+          expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([{ actor: 'user:m1', new_data: { actor: 'user:m1', task_id: id } }])
+        }
+        expect(await tasks.find(HTX, submitted)).toMatchObject({ status: 'in_progress', outcomeVi: 'Khớp' })
+        expect(await tasks.find(HTX, finished)).toMatchObject({ status: 'done', assigneeRef: ref })
+        expect(await eventsOf(finished, 'staff.task.reassigned')).toEqual([])
+        expect(await tasks.find(HTX, stays)).toMatchObject({ assigneeRef: `other${seq}` })
+        // the trigger still refuses a change of hands while submitted: the new assignee submits, then nobody can move it by a plain UPDATE
+        await tasks.submit(HTX, submitted, 'o9', 'Làm lại', 'user:o9')
+        await expect(prisma.$executeRaw`UPDATE platform.staff_tasks SET assignee_ref = 'x1' WHERE id = ${submitted}::uuid`).rejects.toThrow(/DX409|submitted/)
+      })
+
+      it('only moves tasks of the named person in this cooperative: another cooperative, or a task that changed hands, is left alone', async () => {
+        const ref = `own${++seq}`
+        const mine = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+        const handedOver = (await makeStepTask({ assigneeRef: `new${seq}`, stepCode: 'S8', needsAcceptance: false })).id
+        expect(await tasks.reassignMany('OTHER', ref, [mine], TO, 'user:m9')).toEqual([])
+        expect((await tasks.reassignMany(HTX, ref, [mine, handedOver], TO, 'user:m1')).map((t) => t.id)).toEqual([mine])
+        expect(await tasks.find(HTX, handedOver)).toMatchObject({ assigneeRef: `new${seq}` })
+        expect(await tasks.reassignMany(HTX, ref, [], TO, 'user:m1')).toEqual([])
+      })
+
+      it('all or nothing: when the database refuses one task, none of the others moves and no event is written', async () => {
+        const ref = `atom${++seq}`
+        const first = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false })).id
+        const second = (await makeStepTask({ assigneeRef: ref, stepCode: 'S8', needsAcceptance: false, titleVi: 'boom' })).id
+        // A test-only trigger that refuses the second task, as the staff_tasks guard would refuse a forbidden change of hands.
+        await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION platform.t_bulk_boom() RETURNS trigger LANGUAGE plpgsql AS $f$
+          BEGIN
+            IF NEW.title_vi = 'boom' AND NEW.assignee_ref <> OLD.assignee_ref THEN RAISE EXCEPTION 'DX409 boom' USING ERRCODE = 'DX409'; END IF;
+            RETURN NEW;
+          END $f$`)
+        await prisma.$executeRawUnsafe('CREATE TRIGGER t_bulk_boom BEFORE UPDATE ON platform.staff_tasks FOR EACH ROW EXECUTE FUNCTION platform.t_bulk_boom()')
+        try {
+          await expect(tasks.reassignMany(HTX, ref, [first, second], TO, 'user:m1')).rejects.toMatchObject({ code: 'STAFF_TASK_TRANSITION' })
+        } finally {
+          await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS t_bulk_boom ON platform.staff_tasks')
+          await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS platform.t_bulk_boom()')
+        }
+        for (const id of [first, second]) {
+          expect(await tasks.find(HTX, id)).toMatchObject({ assigneeRef: ref })
+          expect(await eventsOf(id, 'staff.task.reassigned')).toEqual([])
+        }
+      })
+    })
+
     it('the trigger refuses an assignee change while the task is submitted, whoever writes it', async () => {
       const { id } = await makeStepTask()
       await tasks.transition(HTX, id, 'in_progress', 'user:a1', 'a1')

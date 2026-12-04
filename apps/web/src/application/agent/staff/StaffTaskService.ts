@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { StaffTask, StaffTaskRepository, StaffTaskStatus } from '@/domain/agent/ports/StaffTaskRepository'
-import { assignableRolesFor, PILOT_STEPS, pilotSourceKind } from '@/domain/agent/pilot-raci'
+import { assignableRolesFor, PILOT_STEPS, pilotSourceKind, type PilotRole } from '@/domain/agent/pilot-raci'
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
 import { conversationPath } from '@/application/care/conversation-link'
@@ -56,6 +56,19 @@ export interface StaffTaskView {
   acceptance_degraded: boolean | null
 }
 
+/** Why a task is on the orphan list: its assignee is no longer an active member, or it waits for acceptance and nobody can accept it. */
+export type OrphanReason = 'assignee_inactive' | 'no_acceptor'
+export type OrphanTaskView = StaffTaskView & { orphan_reason: OrphanReason }
+
+/** Why a task stayed with its old assignee in a bulk reassignment. */
+export type NotMovedReason = 'ROLE_CANNOT_HOLD' | 'ACCEPTOR_IS_TARGET' | 'CHANGED'
+export interface BulkReassignResult {
+  moved: StaffTaskView[]
+  not_moved: { task_id: string; title_vi: string; reason: NotMovedReason }[]
+}
+
+const ALL_ROLES: readonly PilotRole[] = ['manager', 'officer', 'accountant']
+
 export type TaskListScope = 'mine' | 'all' | 'accept'
 
 const ACCEPTANCE_REQUIRED_MESSAGE = 'Việc này cần được nghiệm thu: hãy gửi nghiệm thu, người có trách nhiệm sẽ đóng việc.'
@@ -64,7 +77,7 @@ const NO_USER_MESSAGE = 'Người nhận không có trong danh sách cán bộ c
 /** The web side of staff tasks: who may see and move which task. The cooperative always comes from the viewer. */
 export class StaffTaskService {
   constructor(
-    private readonly tasks: Pick<StaffTaskRepository, 'list' | 'find' | 'transition' | 'reassign' | 'submit' | 'accept' | 'reject'>,
+    private readonly tasks: Pick<StaffTaskRepository, 'list' | 'listUnfinishedUserTasks' | 'find' | 'transition' | 'reassign' | 'reassignMany' | 'submit' | 'accept' | 'reject'>,
     private readonly directory: Pick<StaffAssigneeDirectory, 'usersStrict' | 'usersStrictWithRoles'>,
     private readonly acceptors: Pick<AcceptorResolver, 'resolve'>
   ) {}
@@ -184,6 +197,64 @@ export class StaffTaskService {
     return this.view(viewer, moved)
   }
 
+  /**
+   * What is stuck (managers only): tasks not done whose assignee is no longer an active member of the cooperative, and tasks waiting for
+   * acceptance that nobody can accept (no active manager, or the only one is the person who submitted). The cooperative is the viewer's.
+   * An unreadable directory is a 503, never an empty list.
+   */
+  async orphans(viewer: TaskViewer): Promise<OrphanTaskView[]> {
+    if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX xem được việc mồ côi.')
+    const tasks = await this.tasks.listUnfinishedUserTasks(viewer.htxCode)
+    const active = new Set((await this.activeUsers(viewer.htxCode)).map((u) => u.ref))
+    const awaiting = tasks.filter((t) => active.has(formatAssigneeRef('user', t.assigneeRef)) && isAwaiting(t))
+    const byStep = (await this.acceptorsByStep(viewer.htxCode, awaiting, false))!
+    const out: OrphanTaskView[] = []
+    for (const t of tasks) {
+      if (!active.has(formatAssigneeRef('user', t.assigneeRef))) out.push({ ...this.view(viewer, t), orphan_reason: 'assignee_inactive' })
+      else if (isAwaiting(t)) {
+        const judged = judgement(byStep.get(t.stepCode ?? '')!, t)
+        if (judged.noAcceptor) out.push({ ...this.view(viewer, t, judged), orphan_reason: 'no_acceptor' })
+      }
+    }
+    return out
+  }
+
+  /**
+   * Hands every not-done task of `fromRef` to `toRef` (managers only; both are `user:<id>`; `toRef` an active member). Each task follows the
+   * rules of a single reassign (the role of its step, the submission cleared) and the rule of acceptance: a task whose only possible
+   * acceptor is `toRef` is not moved (`ACCEPTOR_IS_TARGET`), as one that `toRef` may not hold (`ROLE_CANNOT_HOLD`); the rest move in one
+   * transaction with one audit event each. The answer lists both groups. Nothing is written when the directory cannot be read.
+   */
+  async reassignBulk(viewer: TaskViewer, fromRef: string, toRef: string): Promise<BulkReassignResult> {
+    if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX giao lại được việc.')
+    const from = parseAssigneeRef(fromRef)
+    const target = parseAssigneeRef(toRef)
+    if (from.kind !== 'user' || target.kind !== 'user' || from.ref === target.ref) throw new UnprocessableError('INVALID_ASSIGNEE', NO_USER_MESSAGE)
+    const tasks = await this.tasks.listUnfinishedUserTasks(viewer.htxCode, from.ref)
+    const chosen = (await this.activeUsers(viewer.htxCode)).find((u) => u.ref === formatAssigneeRef('user', target.ref))
+    if (!chosen) throw new UnprocessableError('INVALID_ASSIGNEE', NO_USER_MESSAGE)
+
+    const notMoved: BulkReassignResult['not_moved'] = []
+    const movable: StaffTask[] = []
+    const holders = new Map<string, Set<string>>() // step code ('' = not a step) -> refs that may hold such a task
+    const acceptors = new Map<string, Acceptors>()
+    for (const t of tasks) {
+      const key = t.stepCode ?? ''
+      if (!holders.has(key)) holders.set(key, new Set((await this.candidates(viewer.htxCode, t)).map((u) => u.ref)))
+      if (!holders.get(key)!.has(formatAssigneeRef('user', target.ref))) { notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'ROLE_CANNOT_HOLD' }); continue }
+      if (t.needsAcceptance) {
+        if (!acceptors.has(key)) acceptors.set(key, await this.acceptors.resolve(viewer.htxCode, t.stepCode))
+        const ids = acceptors.get(key)!.userIds
+        if (ids.length > 0 && ids.every((id) => id === target.ref)) { notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'ACCEPTOR_IS_TARGET' }); continue }
+      }
+      movable.push(t)
+    }
+    const moved = await this.tasks.reassignMany(viewer.htxCode, from.ref, movable.map((t) => t.id), { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`)
+    const movedIds = new Set(moved.map((t) => t.id))
+    for (const t of movable) if (!movedIds.has(t.id)) notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'CHANGED' })
+    return { moved: moved.map((t) => this.view(viewer, t)), not_moved: notMoved }
+  }
+
   /** Who a manager can give a task to: the cooperative's active officers and managers with a web account; for a pilot step task (`taskId`), the users holding the role of the step. */
   async assignees(viewer: TaskViewer, taskId?: string): Promise<{ ref: string; name: string; role?: 'officer' | 'manager' | 'accountant' }[]> {
     if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX giao lại được việc.')
@@ -197,6 +268,16 @@ export class StaffTaskService {
     if (!task?.stepCode) return this.users(htxCode)
     try {
       return await this.directory.usersStrictWithRoles(htxCode, assignableRolesFor(pilotSourceKind(task.stepCode)))
+    } catch (error) {
+      if (error instanceof PolicyCheckUnavailableError) throw new PolicyCheckUnavailableError('Chưa kiểm tra được danh sách cán bộ. Vui lòng thử lại sau.')
+      throw error
+    }
+  }
+
+  /** Every active web user of the cooperative whatever the role (a departed member is not in it). */
+  private async activeUsers(htxCode: string) {
+    try {
+      return await this.directory.usersStrictWithRoles(htxCode, ALL_ROLES)
     } catch (error) {
       if (error instanceof PolicyCheckUnavailableError) throw new PolicyCheckUnavailableError('Chưa kiểm tra được danh sách cán bộ. Vui lòng thử lại sau.')
       throw error

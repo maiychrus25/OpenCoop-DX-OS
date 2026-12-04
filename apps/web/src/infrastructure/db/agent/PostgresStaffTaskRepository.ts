@@ -173,6 +173,16 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return rows.map(toTask)
   }
 
+  async listUnfinishedUserTasks(htxCode: string, assigneeUserId?: string): Promise<StaffTask[]> {
+    const rows = await prisma.$queryRaw<TaskRow[]>`
+      SELECT ${COLUMNS} FROM platform.staff_tasks
+      WHERE htx_code = ${htxCode} AND status <> 'done' AND assignee_kind = 'user'
+        AND (${assigneeUserId ?? null}::text IS NULL OR assignee_ref = ${assigneeUserId ?? null})
+      ORDER BY due_date ASC, created_at ASC, id ASC
+    `
+    return rows.map(toTask)
+  }
+
   async find(htxCode: string, id: string): Promise<StaffTask | null> {
     const rows = await prisma.$queryRaw<TaskRow[]>`SELECT ${COLUMNS} FROM platform.staff_tasks WHERE id = ${id}::uuid AND htx_code = ${htxCode}`
     return rows[0] ? toTask(rows[0]) : null
@@ -207,6 +217,33 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         RETURNING ${COLUMNS}
       `
     )
+  }
+
+  async reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask[]> {
+    if (!taskIds.length) return []
+    try {
+      const rows = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
+        const moved: TaskRow[] = []
+        for (const id of taskIds) {
+          // The same UPDATE as reassign (the submission goes with the change of hands), and still only a task of the person it is taken from.
+          const done = await tx.$queryRaw<TaskRow[]>`
+            UPDATE platform.staff_tasks
+            SET assignee_kind = ${to.kind}, assignee_ref = ${to.ref}, assignee_name = ${to.name.slice(0, 80)}, submitted_at = NULL, updated_at = now()
+            WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status <> 'done' AND assignee_kind = 'user' AND assignee_ref = ${fromUserId}
+            RETURNING ${COLUMNS}
+          `
+          if (!done[0]) continue
+          await tx.$executeRaw`SELECT audit.record_event('web', 'staff.task.reassigned', ${id}, ${JSON.stringify({ actor, task_id: id })}::jsonb)`
+          moved.push(done[0])
+        }
+        return moved
+      })
+      return rows.map(toTask)
+    } catch (e) {
+      if (!isGuardError(e)) throw e
+      throw new ConflictError('STAFF_TASK_TRANSITION', 'Không giao lại hàng loạt được; chưa việc nào được đổi.')
+    }
   }
 
   async submit(htxCode: string, id: string, owner: string, outcomeVi: string | null, actor: string): Promise<StaffTask | null> {
