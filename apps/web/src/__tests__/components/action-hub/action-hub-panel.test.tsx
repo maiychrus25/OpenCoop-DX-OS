@@ -11,7 +11,7 @@ const fetchMock = jest.fn()
 global.fetch = fetchMock as never
 
 const item = (overrides: Record<string, unknown> = {}) => ({
-  id: 't1', kind: 'task', titleVi: 'Gọi lại khách hỏi giá', dueDate: '2026-12-03', overdue: false, ownerVi: 'An', goalKey: null,
+  id: 't1', kind: 'task', titleVi: 'Gọi lại khách hỏi giá', dueDate: '2026-12-03', overdue: false, ownerVi: 'An', goalKey: null, goalLabelVi: null,
   href: '/officer/tasks/t1', action: 'start_task', dataStatus: 'real', createdAt: null, ...overrides,
 })
 const block = (key: string, state: string, items: unknown[] = [], partial = false) => ({ key, state, items, partial })
@@ -269,6 +269,45 @@ describe('ActionHubPanel, skeleton shape and a failed block retry', () => {
     expect(screen.queryByText('Chưa tải được việc cần làm trước. Vui lòng thử lại.')).not.toBeInTheDocument()
     expect(screen.getAllByText('Gọi lại khách hỏi giá').length).toBeGreaterThan(0)
     expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+  })
+})
+
+describe('ActionHubPanel, the goal name on a task row', () => {
+  const GOAL = 'Sản lượng chè tươi vụ xuân 2026 của hợp tác xã'
+
+  test('a task with a goal name shows it in its row, in the top list and in a block list', async () => {
+    const named = item({ goalLabelVi: GOAL, goalKey: 'yield_kg' })
+    readyWith(hub({ top: [named], blocks: [block('tasks_mine', 'ok', [named])] }))
+    const { container } = render(<ActionHubPanel />)
+    const list = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
+    const topRow = within(list).getByText(`Mục tiêu: ${GOAL}`).closest('li') as HTMLElement
+    expect(topRow).toHaveTextContent('Gọi lại khách hỏi giá')
+    const section = (await screen.findByRole('heading', { name: 'Việc của tôi' })).closest('section') as HTMLElement
+    const blockRow = within(section).getByText(`Mục tiêu: ${GOAL}`).closest('li') as HTMLElement
+    expect(blockRow).toHaveTextContent('Gọi lại khách hỏi giá')
+    expect(container.textContent).not.toContain('yield_kg')
+  })
+
+  test('the goal name is one more span after the owner, as text, and never as markup', async () => {
+    readyWith(hub({ top: [item({ goalLabelVi: '<b>Vụ xuân</b>' })] }))
+    const { container } = render(<ActionHubPanel />)
+    const list = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
+    expect(within(list).getByText('Mục tiêu: <b>Vụ xuân</b>')).toBeInTheDocument()
+    expect(container.querySelector('b')).toBeNull()
+  })
+
+  test.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an empty string', ''],
+    ['a blank string', '   '],
+    ['a number', 42],
+  ])('%s shows no goal text at all', async (_label, value) => {
+    const row = item({ goalLabelVi: value })
+    readyWith(hub({ top: [row], blocks: [block('tasks_mine', 'ok', [row])] }))
+    const { container } = render(<ActionHubPanel />)
+    await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
+    expect(container.textContent).not.toContain('Mục tiêu')
   })
 })
 
