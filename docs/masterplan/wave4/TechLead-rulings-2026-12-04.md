@@ -314,7 +314,7 @@ Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói côn
 
 **Sổ chỉ số (WP16-03)**
 
-46. Bộ ghi quan sát chờ khoá tối đa 5 giây cho mỗi chỉ số (`SET LOCAL lock_timeout = '5s'`). Hết hạn là sự cố của riêng chỉ số đó trong lượt đó: nó nằm trong `changed` với `reason: busy`, các chỉ số khác vẫn được ghi, lượt chạy sau ghi lại. **Chưa kiểm chứng:** hình dạng lỗi mà Prisma trả cho SQLSTATE 55P03; mã đang đoán (P2010 kèm `meta.code`, hoặc khớp theo câu chữ). Bước test "busy" trên Postgres thật sẽ quyết định.
+46. Bộ ghi quan sát chờ khoá tối đa 5 giây cho mỗi chỉ số (`SET LOCAL lock_timeout = '5s'`). Hết hạn là sự cố của riêng chỉ số đó trong lượt đó: nó nằm trong `changed` với `reason: busy`, các chỉ số khác vẫn được ghi, lượt chạy sau ghi lại. Hình dạng lỗi mà Prisma trả cho SQLSTATE 55P03 lúc viết mã là suy đoán (P2010 kèm `meta.code`, hoặc khớp theo câu chữ). **Đã kiểm trên Postgres thật** (CI 47250417564, job 144764951517): bước test "busy" qua và log có dòng "Metric figure busy: lock wait timed out, not written" cho `settlement.period_total_vnd`. Log không cho biết nhánh nào trong hai nhánh nhận dạng đã khớp.
 47. Một lượt chạy đã đọc nguồn trước khi lượt khác ghi dòng mới hơn thì không ghi gì lên trên dòng đó; số của nó tính vào `existing`, không phải `changed`.
 48. Trong dual run, tỷ lệ duyệt của AI mang `comparison: different_window`: số v1 (28 ngày đến hết kỳ) đặt cạnh số HPDI (30 ngày đến lúc đọc báo cáo). Chênh lệch đo cả định nghĩa lẫn thời điểm, không phải lỗi. Số HPDI và số của A10 không đổi (đúng mục 11 của PO).
 49. Số của kỳ còn dòng chưa trả mang `quality.provisional`. Tỷ lệ qua lần đầu cũng là tạm tính khi điều kiện (c) còn mở, tức chưa có kỳ nào sau nó của HTX được chốt.
@@ -333,3 +333,11 @@ Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói côn
 ### 5.6. Câu hỏi thêm cần PO quyết
 
 53. Nhãn dữ liệu của công việc ghi chỉ số hằng ngày là một giá trị cho mọi HTX trên cùng một máy chủ (phán quyết 50). Một máy chủ vừa có HTX thật vừa có HTX demo sẽ ghi cùng một nhãn cho cả hai. Chấp nhận trong giai đoạn chạy bóng, hay cần nhãn theo từng HTX trước khi PO xem đối chiếu?
+
+### 5.7. Ứng viên thứ hai của Wave 4 (09:35)
+
+54. Commit ứng viên mới là `1309a864`: ứng viên cũ `a4a2388b` cộng sáu làn của đợt hai (PR #293 việc mồ côi, giao lại hàng loạt, ngoại lệ demo; #294 giai đoạn B và `para seed`; #295 UI nghiệm thu việc và tiền hai người; #296 UI vòng đời tài liệu; #297 probe #280; #298 sổ chỉ số). Đây chính là đầu nhánh `ci/w4b-all-lanes`, trước đó chỉ dùng để chạy CI. Tech Lead lấy nó làm ứng viên vì cổng phải xanh **trên đúng commit ứng viên**: dựng lại một commit khác với cùng nội dung sẽ phải chạy lại toàn bộ cổng. Cái giá: lịch sử có các commit gộp mang tên nhánh CI và một commit `chore(ci-branch)` sửa test ratchet mà làn probe sau đó cũng sửa (nội dung cuối là hợp của hai làn, đã đối chiếu). `integrate/wave4-candidate` đã được nâng lên `1309a864` (fast-forward); `integrate/wave4` vẫn ở `a4a2388b` cho tới khi CI Quality Gate (47250417564) và Release Acceptance (47251405806) xanh trên commit này.
+55. Góp ý nhỏ của reviewer, ghi lại, chưa làm (không chặn ứng viên):
+    - việc và tiền: thêm việc `stays` vào danh sách id của test giao lại thứ nhất, để test đó cũng chứng minh rào "việc của người khác"; test thứ hai đã chứng minh rào này;
+    - sổ chỉ số M1: khi hai lượt ghi chạy cùng lúc và nguồn đổi giữa hai lần đọc, số mới hơn của lượt chậm bị bỏ và tính là `existing` cho tới lượt chạy sau (tự lành; chỉ là số chạy bóng). Cách sửa gợi ý: lấy thời điểm đọc của từng chỉ số làm mốc thay thế;
+    - sổ chỉ số M3: mục "busy" nên nằm trong `not_stored` thay vì `changed`.
