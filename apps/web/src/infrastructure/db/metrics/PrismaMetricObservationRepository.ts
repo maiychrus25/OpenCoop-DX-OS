@@ -81,7 +81,7 @@ export class PrismaMetricObservationRepository implements MetricObservationRepos
       FROM core.metric_observations o
       WHERE o.htx_profile_id = ${htxProfileId} AND o.metric_id = ${metricId} AND o.version = ${version} AND ${scope} AND ${window}
         AND NOT EXISTS (SELECT 1 FROM core.metric_observations s WHERE s.supersedes_id = o.id)
-      ORDER BY o.as_of DESC, o.created_at DESC
+      ORDER BY o.period_to DESC, o.as_of DESC, o.created_at DESC
       LIMIT 1`.then((rows) => rows[0] ?? null)
   }
 

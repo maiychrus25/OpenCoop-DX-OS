@@ -31,6 +31,37 @@ export interface DataQualityBadge {
 export const metricRecordId = (metricId: string, version: number, scopeKey: string, windowFrom: Date, windowTo: Date): string =>
   `${metricId}@${version}|${scopeKey}|${windowFrom.toISOString()}/${windowTo.toISOString()}`
 
+export interface ParsedMetricRecordId {
+  metricId: string
+  version: number
+  scopeKey: string
+  windowFrom: Date
+  windowTo: Date
+}
+
+/**
+ * The inverse of `metricRecordId`, and the only place that reads that format back. The window is the last `|` segment (`<from>/<to>`, ISO
+ * dates hold neither character); the metric id and the version end at the first `|` (a metric id has no `|` or `@`); the scope is what lies
+ * between, whatever it holds. Null for anything that is not such an id.
+ */
+export function parseMetricRecordId(recordId: string): ParsedMetricRecordId | null {
+  const lastBar = recordId.lastIndexOf('|')
+  const firstBar = recordId.indexOf('|')
+  if (firstBar < 0 || lastBar <= firstBar) return null
+  const head = recordId.slice(0, firstBar)
+  const at = head.lastIndexOf('@')
+  const [from, to, ...extra] = recordId.slice(lastBar + 1).split('/')
+  const version = Number(head.slice(at + 1))
+  const windowFrom = new Date(from ?? '')
+  const windowTo = new Date(to ?? '')
+  if (at < 1 || extra.length > 0 || !Number.isInteger(version) || Number.isNaN(windowFrom.getTime()) || Number.isNaN(windowTo.getTime())) return null
+  return { metricId: head.slice(0, at), version, scopeKey: recordId.slice(firstBar + 1, lastBar), windowFrom, windowTo }
+}
+
+/** The start of every record id of one metric version and scope (`scopeKey` null: of any `period:` scope), for a lookup by prefix. */
+export const metricRecordPrefix = (metricId: string, version: number, scopeKey: string | null): string =>
+  scopeKey === null ? `${metricId}@${version}|period:` : `${metricId}@${version}|${scopeKey}|`
+
 const isZero = (value: string | null) => value !== null && /^-?0+(\.0+)?$/.test(value)
 const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
 

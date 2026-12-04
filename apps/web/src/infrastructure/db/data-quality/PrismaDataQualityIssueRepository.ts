@@ -3,7 +3,7 @@
 
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
-import type { DataQualityIssue, DataQualityIssueRepository, DataQualityPage, NewDataQualityIssue, OpenIssue } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import type { DataQualityIssue, DataQualityIssueRepository, DataQualityPage, NewDataQualityIssue, OpenIssue, OpenIssueAt } from '@/domain/data-quality/ports/DataQualityIssueRepository'
 import type { DqOwnerRole, DqStatus } from '@/domain/data-quality/rules'
 
 const COLUMNS = Prisma.sql`i.id, i.htx_profile_id, i.rule_id, i.severity, i.source_table, i.source_record_id, i.data_status, i.status, i.owner_role,
@@ -41,6 +41,15 @@ export class PrismaDataQualityIssueRepository implements DataQualityIssueReposit
     return prisma.$queryRaw<OpenIssue[]>`
       SELECT id, rule_id, severity FROM core.dq_quarantine_items
       WHERE htx_profile_id = ${htxProfileId} AND source_table = ${sourceTable} AND source_record_id = ANY(${[...recordIds]}::text[])
+        AND status IN ('OPEN', 'ACKNOWLEDGED')
+      ORDER BY detected_at DESC, id DESC`
+  }
+
+  openWithPrefix(htxProfileId: string, sourceTable: string, prefix: string): Promise<OpenIssueAt[]> {
+    // starts_with, not LIKE: a `%` or `_` in a scope key is an ordinary character, so nothing needs escaping.
+    return prisma.$queryRaw<OpenIssueAt[]>`
+      SELECT id, rule_id, severity, source_record_id FROM core.dq_quarantine_items
+      WHERE htx_profile_id = ${htxProfileId} AND source_table = ${sourceTable} AND starts_with(source_record_id, ${prefix})
         AND status IN ('OPEN', 'ACKNOWLEDGED')
       ORDER BY detected_at DESC, id DESC`
   }

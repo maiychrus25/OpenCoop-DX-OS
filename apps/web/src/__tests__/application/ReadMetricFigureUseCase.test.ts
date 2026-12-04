@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
-import type { DataQualityIssueRepository, OpenIssue } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import type { DataQualityIssueRepository, OpenIssue, OpenIssueAt } from '@/domain/data-quality/ports/DataQualityIssueRepository'
 import type { MetricFigureRepository, PublishedMetricObservation } from '@/domain/metrics/ports/MetricFigureRepository'
 import { metricRecordId } from '@/domain/metrics/quality'
 import { ReadMetricFigureUseCase } from '@/application/metrics/ReadMetricFigureUseCase'
@@ -17,7 +17,7 @@ const stored = (over: Partial<PublishedMetricObservation & { htx: string }> = {}
   created_at: new Date('2026-11-29T00:20:01Z'), ...over,
 })
 
-function build(rows: ReturnType<typeof stored>[] = [], issues: Record<string, OpenIssue[]> = {}) {
+function build(rows: ReturnType<typeof stored>[] = [], issues: Record<string, OpenIssue[]> = {}, open: Record<string, OpenIssueAt[]> = {}) {
   const calls: string[] = []
   const figures: MetricFigureRepository = {
     latest: async (htx, metricId, version, scopeKey, windowDays) => {
@@ -30,6 +30,7 @@ function build(rows: ReturnType<typeof stored>[] = [], issues: Record<string, Op
   }
   const issueRepo = {
     openFor: async (htx: string, table: string, ids: readonly string[]) => { calls.push(`openFor:${htx}:${table}:${ids.join(',')}`); return ids.flatMap((id) => issues[`${htx}|${id}`] ?? []) },
+    openWithPrefix: async (htx: string, table: string, prefix: string) => { calls.push(`openWithPrefix:${htx}:${table}:${prefix}`); return (open[htx] ?? []).filter((i) => i.source_record_id.startsWith(prefix)) },
   } as unknown as DataQualityIssueRepository
   return { calls, useCase: new ReadMetricFigureUseCase(figures, issueRepo, () => NOW) }
 }
@@ -47,7 +48,7 @@ describe('ReadMetricFigureUseCase', () => {
     expect(calls.filter((c) => c.startsWith('latest'))).toEqual(['latest:leaf.net_kg:htx:1'])
   })
 
-  it('missing snapshot is missing with no value, never 0', async () => {
+  it('missing snapshot is missing with no value', async () => {
     const { useCase } = build([])
     const view = await useCase.one(caller(), Q, 'manager')
     expect(view).toMatchObject({ value: null, numerator: null, state: 'missing', published: false, observation_id: null, as_of: null })
@@ -77,16 +78,68 @@ describe('ReadMetricFigureUseCase', () => {
     expect((await useCase.one(caller(), { metric_id: 'ai.proposal_approval_rate', version: 1, scope: 'htx' }, 'manager')).lineage!.published_by).toBe('manager:u-1')
   })
 
-  it('error issue marks error, and only an issue about this exact figure and window does', async () => {
+  it('error issue marks error', async () => {
+    const issue = { id: 'i-1', rule_id: 'DQ-VAL-06', severity: 'P0_BLOCKER' }
+    const { useCase } = build([stored()], { [`htx-1|${recordId}`]: [issue] })
+    expect((await useCase.one(caller(), Q, 'manager')).badge).toMatchObject({ quality_status: 'error', level: 'bad', open_issues: [issue] })
+  })
+
+  it('an issue about another window does not flag the figure', async () => {
     const issue = { id: 'i-1', rule_id: 'DQ-VAL-06', severity: 'P0_BLOCKER' }
     const other = metricRecordId('leaf.net_kg', 1, 'htx', new Date(FROM.getTime() - 86400000), FROM)
-    const { useCase } = build([stored()], { [`htx-1|${recordId}`]: [issue], [`htx-1|${other}`]: [{ id: 'i-2', rule_id: 'DQ-VAL-07', severity: 'P0_BLOCKER' }] })
-    const view = await useCase.one(caller(), Q, 'manager')
-    expect(view.badge).toMatchObject({ quality_status: 'error', level: 'bad', open_issues: [issue] })
-    // The figure of another day has the other item only for its own window: this one is clean.
+    // An item about the day before leaves the figure of this day clean.
+    const { useCase } = build([stored()], { [`htx-1|${other}`]: [issue] })
+    expect((await useCase.one(caller(), Q, 'manager')).badge.open_issues).toEqual([])
+    // The item about this day does not flag the figure of the next day.
     const clean = build([stored({ period_from: new Date(FROM.getTime() + 86400000), period_to: new Date(TO.getTime() + 86400000) })], { [`htx-1|${recordId}`]: [issue] })
     expect((await clean.useCase.one(caller(), Q, 'manager')).badge.open_issues).toEqual([])
   })
+
+  describe('a source failure leaves no row, only its item', () => {
+    const NEWER = metricRecordId('leaf.net_kg', 1, 'htx', TO, new Date(TO.getTime() + 86400000))
+    const OLDER = metricRecordId('leaf.net_kg', 1, 'htx', new Date(FROM.getTime() - 86400000), FROM)
+    const failure = (recordId: string, over: Partial<OpenIssueAt> = {}): OpenIssueAt => ({ id: 'f-1', rule_id: 'DQ-VAL-06', severity: 'P0_BLOCKER', source_record_id: recordId, ...over })
+
+    it('an open DQ-VAL-06 item of a newer window than the stored row makes the figure error and bad', async () => {
+      const { useCase } = build([stored()], {}, { 'htx-1': [failure(NEWER)] })
+      const view = await useCase.one(caller(), Q, 'manager')
+      expect(view).toMatchObject({ published: true, value: '79.4' })
+      expect(view.badge).toMatchObject({ quality_status: 'error', level: 'bad', open_issues: [{ id: 'f-1', rule_id: 'DQ-VAL-06' }] })
+    })
+
+    it('with no stored row any open DQ-VAL-06 item of the figure is missing with the P0 making it bad', async () => {
+      const { useCase } = build([], {}, { 'htx-1': [failure(OLDER)] })
+      const view = await useCase.one(caller(), Q, 'manager')
+      expect(view).toMatchObject({ state: 'missing', value: null, published: false })
+      expect(view.badge).toMatchObject({ quality_status: 'missing', level: 'bad', reason: 'NO_PUBLISHED_SNAPSHOT', open_issues: [{ id: 'f-1' }] })
+    })
+
+    it('a failure older than the stored row, a failure of another scope or metric, another rule and an unparsable id do not flag it', async () => {
+      const { useCase } = build([stored()], {}, { 'htx-1': [
+        failure(OLDER), failure(metricRecordId('leaf.net_kg', 1, 'htx', TO, TO), { id: 'same-end' }), failure(NEWER, { id: 'v7', rule_id: 'DQ-VAL-07' }), failure('leaf.net_kg@1|htx|garbage', { id: 'bad-id' }),
+        failure(metricRecordId('leaf.net_kg', 1, 'htx2', TO, new Date(TO.getTime() + 86400000)), { id: 'other-scope' }),
+      ] })
+      const view = await useCase.one(caller(), Q, 'manager')
+      expect(view.badge).toMatchObject({ quality_status: 'ok', level: 'good', open_issues: [] })
+    })
+
+    it('na stays neutral with an open failure, and a figure of the other cooperative is not asked', async () => {
+      const q = { metric_id: 'northstar.settlement_line_ok_rate', version: 1, scope: 'period:P1' }
+      const na = stored({ metric_id: 'northstar.settlement_line_ok_rate', scope_key: 'period:P1', period_from: TO, period_to: TO, state: 'na', value: null })
+      const id = metricRecordId('northstar.settlement_line_ok_rate', 1, 'period:P1', TO, new Date(TO.getTime() + 1000))
+      const { useCase, calls } = build([na], {}, { 'htx-1': [failure(id)], 'htx-2': [failure(id, { id: 'theirs' })] })
+      expect((await useCase.one(caller(), q, 'manager')).badge).toMatchObject({ quality_status: 'not_applicable', level: 'neutral' })
+      expect(calls.filter((c) => c.startsWith('openWithPrefix')).every((c) => c.startsWith('openWithPrefix:htx-1:'))).toBe(true)
+    })
+
+    it('a list of period metrics looks for failures by the period prefix', async () => {
+      const closing = metricRecordId('settlement.period_total_vnd', 1, 'period:P1', TO, TO)
+      const { useCase } = build([], {}, { 'htx-1': [failure(closing)] })
+      const view = (await useCase.list(caller())).find((v) => v.metric_id === 'settlement.period_total_vnd')!
+      expect(view.badge).toMatchObject({ level: 'bad', open_issues: [{ id: 'f-1' }] })
+    })
+  })
+
 
   it('a tea figure reads na PACK_NOT_ENABLED for a cooperative without tea-core, with no read; unknown packs read as tea; the AI rate is unaffected', async () => {
     const { useCase, calls } = build([stored(), stored({ id: 'obs-ai', metric_id: 'ai.proposal_approval_rate', value: '0.5000' })])

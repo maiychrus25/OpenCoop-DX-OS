@@ -6,8 +6,9 @@ import { findMetric, METRIC_CATALOG, type MetricCatalogEntry } from '@/domain/me
 import type { MetricFigureView, MetricLineage, MetricViewer } from '@/domain/metrics/figure'
 import { redactLineage } from '@/domain/metrics/lineage-redaction'
 import type { MetricFigureRepository, PublishedMetricObservation } from '@/domain/metrics/ports/MetricFigureRepository'
-import { classifyFigure, metricRecordId } from '@/domain/metrics/quality'
-import type { DataQualityIssueRepository } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import { classifyFigure, metricRecordId, metricRecordPrefix, parseMetricRecordId } from '@/domain/metrics/quality'
+import type { DataQualityIssueRepository, OpenIssue } from '@/domain/data-quality/ports/DataQualityIssueRepository'
+import { DQ_SOURCE_ERROR } from '@/domain/data-quality/rules'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import type { MetricCaller } from './MetricReader'
 
@@ -60,7 +61,7 @@ export class ReadMetricFigureUseCase {
     const row = await this.figures.latest(caller.htxProfileId, entry.id, entry.version, scope, entry.window === 'window' ? 1 : null)
     // A period nobody published (or one of another cooperative: the same answer) is not found; the cooperative's own scope is `missing`.
     if (!row && scope !== null && scope.startsWith('period:')) throw new NotFoundError('Kỳ quyết toán chưa có số đã công bố.')
-    const open = row ? await this.issues.openFor(caller.htxProfileId, SOURCE_TABLE, [metricRecordId(row.metric_id, row.version, row.scope_key, row.period_from, row.period_to)]) : []
+    const open = await this.openIssues(caller.htxProfileId, entry, scope, row)
     const badge = classifyFigure(row, entry, open, now)
     if (!row) {
       return { ...head, scope: scope ?? 'period', value: null, numerator: null, denominator: null, state: 'missing', published: false, observation_id: null, period_from: null, period_to: null, as_of: null, read_at: null, badge }
@@ -74,6 +75,21 @@ export class ReadMetricFigureUseCase {
       if (lineage) view.lineage = lineage
     }
     return view
+  }
+
+  /**
+   * The open items that count for the figure: those about its exact window, and an open source error (DQ-VAL-06) of a window newer than the
+   * stored row, or any such error when there is no row. A failed read stores no row, so its item is the only trace of it.
+   */
+  private async openIssues(htxProfileId: string, entry: MetricCatalogEntry, scope: string | null, row: PublishedMetricObservation | null): Promise<OpenIssue[]> {
+    const exact = row ? await this.issues.openFor(htxProfileId, SOURCE_TABLE, [metricRecordId(row.metric_id, row.version, row.scope_key, row.period_from, row.period_to)]) : []
+    const failures = (await this.issues.openWithPrefix(htxProfileId, SOURCE_TABLE, metricRecordPrefix(entry.id, entry.version, scope))).filter((i) => {
+      if (i.rule_id !== DQ_SOURCE_ERROR) return false
+      const parsed = parseMetricRecordId(i.source_record_id)
+      return parsed !== null && (row === null || parsed.windowTo.getTime() > row.period_to.getTime())
+    })
+    const seen = new Set(exact.map((i) => i.id))
+    return [...exact, ...failures.filter((i) => !seen.has(i.id)).map(({ id, rule_id, severity }) => ({ id, rule_id, severity }))]
   }
 
   private async lineage(htxProfileId: string, row: PublishedMetricObservation, viewer: MetricViewer): Promise<MetricLineage | null> {
