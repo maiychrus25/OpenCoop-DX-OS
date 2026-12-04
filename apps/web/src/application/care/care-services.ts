@@ -2,7 +2,11 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { ChatSessionService } from '@/application/agent/session/ChatSessionService'
+import { StaffAssigneeDirectory } from '@/application/agent/staff/StaffAssigneeDirectory'
+import { PolicyCheckUnavailableError } from '@/domain/errors'
 import { localDay } from '@/domain/shared/local-day'
+import { PrismaStaffSyncRepository } from '@/infrastructure/db/agent/PrismaStaffSyncRepository'
+import { KeycloakAdminAdapter } from '@/infrastructure/db/auth/keycloak-admin.adapter'
 import { PostgresCareRequestRepository } from '@/infrastructure/db/agent/PostgresCareRequestRepository'
 import { PostgresChatSessionRepository } from '@/infrastructure/db/agent/PostgresChatSessionRepository'
 import { PostgresCareReplyWriter } from '@/infrastructure/db/care/PostgresCareReplyWriter'
@@ -72,4 +76,15 @@ export function conversationService(): ConversationService {
 /** Pause, resume, reopen, the ticket list and the stats (all behind DXOS_CARE_TICKETS in their routes). */
 export function careTicketOps(): PostgresCareTicketOps {
   return new PostgresCareTicketOps()
+}
+
+/** Names of the cooperative's active managers and officers by user id, the directory the staff-task screens use. Empty while Keycloak cannot be asked: a list never fails for a name. */
+export async function careOwnerNames(htxCode: string): Promise<Map<string, string>> {
+  const directory = new StaffAssigneeDirectory(new KeycloakAdminAdapter(), new PrismaStaffSyncRepository())
+  try {
+    return new Map((await directory.usersStrictWithRoles(htxCode, ['manager', 'officer'])).map((u) => [u.ref.replace(/^user:/, ''), u.name]))
+  } catch (error) {
+    if (error instanceof PolicyCheckUnavailableError) return new Map()
+    throw error
+  }
 }

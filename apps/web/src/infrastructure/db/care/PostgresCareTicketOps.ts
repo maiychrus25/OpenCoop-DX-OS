@@ -7,6 +7,7 @@ import { businessMinutesBetween, careSlaState, type CareSlaTicket, type SlaClock
 import { ConflictError, NotFoundError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { toTicketView, type TicketRow } from '@/infrastructure/db/care/PostgresCareTicketReader'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
+import { HANDOFF_REASONS, type HandoffReason } from '@/domain/agent/chat-session'
 import { isDataProvenance, type DataProvenance } from '@/domain/shared/data-provenance'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
@@ -22,10 +23,34 @@ const STATS_ROW_LIMIT = 20000
 
 type Actor = { id: string; role: 'manager' | 'officer' }
 type Row = TicketRow & { session_id: string; paused_business_minutes: number; db_now: Date }
-export type TicketListItem = TicketView & { sessionId: string; sla: { response: SlaClock; resolution: SlaClock }; dataStatus: DataProvenance | null }
+export type TicketListItem = TicketView & {
+  sessionId: string
+  sla: { response: SlaClock; resolution: SlaClock }
+  dataStatus: DataProvenance | null
+  /** The session's handoff reason; null when it has none. */
+  topic: HandoffReason | null
+  channel: string
+  /** The label the conversations list shows ("Khách #xxxx" from the session id); never the customer's channel id. */
+  customerLabel: string
+  /** A missing score is null, never 0. */
+  csat: { askedAt: string | null; score: number | null }
+}
+export type TopicFilter = HandoffReason | 'none'
+export type ListFilter = { status: 'open' | 'closed'; sla?: 'warning' | 'breached'; topic?: TopicFilter; ownerUserId?: string; cursor: number }
 
-const COLUMNS = Prisma.raw(`id::text AS id, session_id::text AS session_id, status, owner_user_id, opened_at, first_response_at, close_kind, closed_at, resolution_proof_vi,
-  reopen_count, previous_ticket_id::text AS previous_ticket_id, paused_at, paused_business_minutes`)
+const COLUMN_LIST = ['id::text AS id', 'session_id::text AS session_id', 'status', 'owner_user_id', 'opened_at', 'first_response_at', 'close_kind', 'closed_at', 'resolution_proof_vi',
+  'reopen_count', 'previous_ticket_id::text AS previous_ticket_id', 'paused_at', 'paused_business_minutes']
+const COLUMNS = Prisma.raw(COLUMN_LIST.join(', '))
+/** The same columns qualified with the ticket alias `t`, for the queries that join the session. */
+const T_COLUMNS = Prisma.raw(COLUMN_LIST.map((c) => `t.${c}`).join(', '))
+
+/** The conversation label of `sessionView` (application/care/conversation-view.ts): the same rule, so the queue and the conversations list agree. */
+export const customerLabelOf = (sessionId: string): string => `Khách #${sessionId.replace(/-/g, '').slice(0, 4)}`
+
+/** The topic condition on the joined session `s`; it runs in SQL, so before every limit. */
+const topicCondition = (topic: TopicFilter | undefined) =>
+  topic === undefined ? Prisma.empty : topic === 'none' ? Prisma.sql`AND s.handoff_reason IS NULL` : Prisma.sql`AND s.handoff_reason = ${topic}`
+export const isTopicFilter = (v: string): v is TopicFilter => v === 'none' || (HANDOFF_REASONS as readonly string[]).includes(v)
 
 function slaOf(r: Row, now: Date) {
   const t: CareSlaTicket = { openedAt: r.opened_at, firstResponseAt: r.first_response_at, pausedAt: r.paused_at, pausedBusinessMinutes: r.paused_business_minutes, closedAt: r.closed_at, closeKind: r.close_kind }
@@ -104,13 +129,18 @@ export class PostgresCareTicketOps {
    * Tickets of the cooperative: open ones oldest first, closed ones newest first, 50 a page, `cursor` is the position already seen. With `sla` only the
    * open tickets whose response or resolution clock is in that state are kept; they are scanned oldest first, at most SLA_SCAN_LIMIT per request.
    */
-  async list(htxCode: string, filter: { status: 'open' | 'closed'; sla?: 'warning' | 'breached'; cursor: number }): Promise<{ items: TicketListItem[]; nextCursor: string | null }> {
+  async list(htxCode: string, filter: ListFilter): Promise<{ items: TicketListItem[]; nextCursor: string | null }> {
     const now = new Date()
     const open = filter.status === 'open'
     const scan = filter.sla !== undefined ? SLA_SCAN_LIMIT : LIST_PAGE_SIZE + 1
-    const order = open ? Prisma.sql`opened_at ASC, id ASC` : Prisma.sql`closed_at DESC, id DESC`
-    const rows = await prisma.$queryRaw<(Row & { data_status: string | null })[]>`
-      SELECT ${COLUMNS}, data_status FROM platform.care_tickets WHERE htx_code = ${htxCode} AND status = ${filter.status} ORDER BY ${order} LIMIT ${scan} OFFSET ${filter.cursor}
+    const order = open ? Prisma.sql`t.opened_at ASC, t.id ASC` : Prisma.sql`t.closed_at DESC, t.id DESC`
+    const owner = filter.ownerUserId === undefined ? Prisma.empty : Prisma.sql`AND t.owner_user_id = ${filter.ownerUserId}`
+    // The session is joined on its id and the cooperative: one row per ticket, never another cooperative's session.
+    const rows = await prisma.$queryRaw<(Row & { data_status: string | null; feedback_asked_at: Date | null; csat_score: number | null; handoff_reason: string | null; channel: string })[]>`
+      SELECT ${T_COLUMNS}, t.data_status, t.feedback_asked_at, t.csat_score, s.handoff_reason, s.channel
+      FROM platform.care_tickets t JOIN platform.chat_sessions s ON s.id = t.session_id AND s.htx_code = t.htx_code
+      WHERE t.htx_code = ${htxCode} AND t.status = ${filter.status} ${owner} ${topicCondition(filter.topic)}
+      ORDER BY ${order} LIMIT ${scan} OFFSET ${filter.cursor}
     `
     const items: TicketListItem[] = []
     let consumed = 0
@@ -119,10 +149,46 @@ export class PostgresCareTicketOps {
       consumed++
       const sla = slaOf(r, now)
       if (filter.sla && !(sla.response.state === filter.sla || sla.resolution.state === filter.sla)) continue
-      items.push({ ...toTicketView(r), sessionId: r.session_id, sla, dataStatus: isDataProvenance(r.data_status) ? r.data_status : null })
+      items.push({
+        ...toTicketView(r), sessionId: r.session_id, sla, dataStatus: isDataProvenance(r.data_status) ? r.data_status : null,
+        topic: (HANDOFF_REASONS as readonly (string | null | undefined)[]).includes(r.handoff_reason) ? (r.handoff_reason as HandoffReason) : null,
+        channel: r.channel, customerLabel: customerLabelOf(r.session_id),
+        csat: { askedAt: r.feedback_asked_at ? r.feedback_asked_at.toISOString() : null, score: r.csat_score ?? null },
+      })
     }
     const more = consumed < rows.length || (filter.sla !== undefined && rows.length === SLA_SCAN_LIMIT)
     return { items, nextCursor: more ? String(filter.cursor + consumed) : null }
+  }
+
+  /**
+   * The queue header: open tickets per topic (exact, counted in SQL) and how many are warning or breached on each clock (the oldest SLA_SCAN_LIMIT open
+   * tickets only; `partial` says the scan was cut). Counts only: no average, no percentage, no score.
+   */
+  async summary(htxCode: string) {
+    const now = new Date()
+    const [groups, rows] = await Promise.all([
+      prisma.$queryRaw<{ topic: string | null; n: number; synthetic: boolean | null; unknown: boolean | null }[]>`
+        SELECT s.handoff_reason AS topic, count(*)::int AS n, bool_or(t.data_status = 'synthetic') AS synthetic,
+               bool_or(t.data_status IS NULL OR t.data_status = 'insufficient_evidence') AS unknown
+        FROM platform.care_tickets t JOIN platform.chat_sessions s ON s.id = t.session_id AND s.htx_code = t.htx_code
+        WHERE t.htx_code = ${htxCode} AND t.status = 'open' GROUP BY s.handoff_reason
+      `,
+      prisma.$queryRaw<Row[]>`
+        SELECT ${COLUMNS} FROM platform.care_tickets WHERE htx_code = ${htxCode} AND status = 'open' ORDER BY opened_at ASC, id ASC LIMIT ${SLA_SCAN_LIMIT + 1}
+      `,
+    ])
+    const byTopic: Record<TopicFilter, number> = { none: 0, complaint: 0, health: 0, needs_human: 0, timeout: 0, guard_refused: 0, send_failed: 0, staff_takeover: 0 }
+    for (const g of groups) byTopic[g.topic !== null && isTopicFilter(g.topic) ? g.topic : 'none'] += Number(g.n)
+    const scanned = rows.slice(0, SLA_SCAN_LIMIT)
+    const sla = { response: { warning: 0, breached: 0 }, resolution: { warning: 0, breached: 0 } }
+    for (const r of scanned) {
+      const { response, resolution } = slaOf(r, now)
+      if (response.state === 'warning' || response.state === 'breached') sla.response[response.state]++
+      if (resolution.state === 'warning' || resolution.state === 'breached') sla.resolution[resolution.state]++
+    }
+    const open = groups.reduce((n, g) => n + Number(g.n), 0)
+    const dataStatus = groups.some((g) => g.synthetic) ? ('synthetic' as const) : open === 0 || groups.some((g) => g.unknown) ? ('insufficient_evidence' as const) : ('real' as const)
+    return { open, byTopic, sla, scanned: scanned.length, partial: rows.length > SLA_SCAN_LIMIT, dataStatus }
   }
 
   /** The manager's numbers for tickets opened in [from, to), Vietnam days. The CSAT average counts only scores that exist. */

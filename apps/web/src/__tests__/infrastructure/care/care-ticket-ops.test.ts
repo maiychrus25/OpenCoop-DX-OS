@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { Prisma } from '@prisma/client'
 import { CSAT_ASK_TEXT, resolveLiveTicket, resumeOnCustomerMessage } from '@/infrastructure/db/care/care-ticket-sql'
 import { PostgresCareTicketOps, SLA_SCAN_LIMIT } from '@/infrastructure/db/care/PostgresCareTicketOps'
 
@@ -15,6 +16,7 @@ jest.mock('@/infrastructure/db/prisma.client', () => ({
 }))
 const sql = (call: unknown[]) => ((call[0] as { strings?: string[] }).strings ?? (call[0] as string[])).join('?').replace(/\s+/g, ' ')
 
+const flat = (call: unknown[]) => Prisma.sql(call[0] as TemplateStringsArray, ...call.slice(1)).sql.replace(/\s+/g, ' ')
 const ago = (h: number) => new Date(Date.now() - h * 3_600_000)
 const row = (over: Record<string, unknown> = {}) => ({
   id: 't1', session_id: 's1', status: 'open', owner_user_id: 'u1', opened_at: ago(1), first_response_at: null, close_kind: null, closed_at: null,
@@ -165,6 +167,81 @@ describe('list', () => {
     const out = await new PostgresCareTicketOps().list('TC', { status: 'open', sla: 'breached', cursor: 500 })
     expect(out.items).toEqual([])
     expect(out.nextCursor).toBe('1000')
+  })
+})
+
+describe('list: queue fields and filters', () => {
+  const ops = new PostgresCareTicketOps()
+  const SID = 'ab12cdef-0000-4000-8000-000000000001'
+
+  it('carries topic, channel, the conversations label and the score; a missing score is null, never 0', async () => {
+    queryRaw.mockResolvedValueOnce([
+      row({ id: 'a', session_id: SID, handoff_reason: 'complaint', channel: 'zalo', feedback_asked_at: ago(1), csat_score: null }),
+      row({ id: 'b', handoff_reason: null, channel: 'telegram', feedback_asked_at: null, csat_score: 5 }),
+      row({ id: 'c', handoff_reason: 'odd', channel: 'web' }),
+    ])
+    const out = await ops.list('TC', { status: 'open', cursor: 0 })
+    expect(out.items[0]).toMatchObject({ topic: 'complaint', channel: 'zalo', customerLabel: 'Khách #ab12', csat: { askedAt: expect.any(String), score: null } })
+    expect(out.items[1]).toMatchObject({ topic: null, csat: { askedAt: null, score: 5 } })
+    expect(out.items[2]).toMatchObject({ topic: null, csat: { askedAt: null, score: null } })
+    expect(JSON.stringify(out.items)).not.toContain('external')
+  })
+
+  it('joins the session on its id and the cooperative; the topic and owner filters sit in the WHERE, before the limit', async () => {
+    queryRaw.mockResolvedValue([])
+    await ops.list('TC', { status: 'open', topic: 'health', ownerUserId: 'u9', cursor: 0 })
+    const text = flat(queryRaw.mock.calls[0])
+    expect(text).toContain('JOIN platform.chat_sessions s ON s.id = t.session_id AND s.htx_code = t.htx_code')
+    expect(text.indexOf('s.handoff_reason = ?')).toBeGreaterThan(0)
+    expect(text.indexOf('s.handoff_reason = ?')).toBeLessThan(text.indexOf('LIMIT'))
+    expect(text.indexOf('t.owner_user_id = ?')).toBeLessThan(text.indexOf('LIMIT'))
+    expect(Prisma.sql(queryRaw.mock.calls[0][0], ...queryRaw.mock.calls[0].slice(1)).values).toEqual(expect.arrayContaining(['health', 'u9']))
+    queryRaw.mockClear()
+    await ops.list('TC', { status: 'open', topic: 'none', cursor: 0 })
+    expect(flat(queryRaw.mock.calls[0])).toContain('s.handoff_reason IS NULL')
+  })
+})
+
+describe('summary', () => {
+  const ops = new PostgresCareTicketOps()
+  const group = (topic: string | null, n: number, over: Record<string, unknown> = {}) => ({ topic, n, synthetic: false, unknown: false, ...over })
+
+  it('counts per topic including none, and per clock state with the shared SLA rules', async () => {
+    queryRaw
+      .mockResolvedValueOnce([group('complaint', 2), group(null, 1)])
+      .mockResolvedValueOnce([row({ id: 'late', opened_at: ago(24 * 20) }), row({ id: 'fresh', opened_at: new Date() }), row({ id: 'late2', opened_at: ago(24 * 20), first_response_at: ago(24 * 19) })])
+    const out = await ops.summary('TC')
+    expect(out.open).toBe(3)
+    expect(out.byTopic).toMatchObject({ complaint: 2, none: 1, health: 0 })
+    expect(out.sla.response.breached).toBe(1)
+    expect(out.sla.resolution.breached).toBe(2)
+    expect(out.partial).toBe(false)
+    expect(out.dataStatus).toBe('real')
+    expect(Object.keys(out).sort()).toEqual(['byTopic', 'dataStatus', 'open', 'partial', 'scanned', 'sla'])
+  })
+
+  it('says partial when more open tickets than the scan limit exist, and scans exactly the limit', async () => {
+    queryRaw.mockResolvedValueOnce([group(null, SLA_SCAN_LIMIT + 1)]).mockResolvedValueOnce(Array.from({ length: SLA_SCAN_LIMIT + 1 }, (_, i) => row({ id: `t${i}`, opened_at: new Date() })))
+    const out = await ops.summary('TC')
+    expect(out.partial).toBe(true)
+    expect(out.scanned).toBe(SLA_SCAN_LIMIT)
+    expect(out.open).toBe(SLA_SCAN_LIMIT + 1)
+  })
+
+  it('dataStatus: synthetic wins, no open ticket or an unknown one is insufficient_evidence, never real by default', async () => {
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+    expect((await ops.summary('TC')).dataStatus).toBe('insufficient_evidence')
+    queryRaw.mockResolvedValueOnce([group('health', 1, { unknown: true }), group(null, 1, { synthetic: true })]).mockResolvedValueOnce([])
+    expect((await ops.summary('TC')).dataStatus).toBe('synthetic')
+    queryRaw.mockResolvedValueOnce([group('health', 1, { unknown: true })]).mockResolvedValueOnce([])
+    expect((await ops.summary('TC')).dataStatus).toBe('insufficient_evidence')
+  })
+
+  it('both reads are scoped by the cooperative and join the session on both keys', async () => {
+    queryRaw.mockResolvedValue([])
+    await ops.summary('TC')
+    expect(sql(queryRaw.mock.calls[0])).toContain('s.htx_code = t.htx_code')
+    for (const c of queryRaw.mock.calls) expect(sql(c)).toContain('htx_code =')
   })
 })
 
