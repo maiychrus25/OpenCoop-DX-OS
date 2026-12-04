@@ -72,6 +72,8 @@ export interface JournalFilters {
   household_id?: string // for farmer scope filtering
   /** The cooperative the entries belong to; set by chat reads, which have no session to scope them. */
   htx_profile_id?: string
+  /** Only entries with an activity whose safe harvest date is after this instant. With `parcel_id` the page limit does not apply: every such entry of that parcel comes back, so a withdrawal check never misses a spray behind newer entries of other kinds. Without `parcel_id` the normal paging stays. */
+  blocking_after?: Date
 }
 
 export interface JournalPort {
