@@ -5,14 +5,19 @@ import type { AppNotification, AppNotifier, AppNotifyBudget, AppNotifyContext } 
 import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import { ForbiddenError } from '@/domain/errors'
 import { logger } from '@/lib/logger'
-import { EVENT_OPS, FEEDBACK_ASKED_OP, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
+import { EVENT_OPS, FEEDBACK_ASKED_OP, type RunOutcome, type WorkflowCoreOp, type WorkflowCoreStore, type WorkflowRunKey } from '@/domain/workflow-core/ops'
 import { isPlainText } from '@/application/care/guard'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { ChatSessionService } from '@/application/agent/session/ChatSessionService'
 
 export type WorkflowCoreResult = { htxCode: string; status: 'done' | 'duplicate' | 'skipped' | 'failed' | 'limited'; reason?: string }
 /** `eventId` is the `id` of the outbox envelope; event ops (nudge, handoff, feedback) refuse to run without a real one. */
-export type WorkflowCoreInput = { eventId?: number | null; subject?: string | null }
+export type WorkflowCoreInput = {
+  eventId?: number | null
+  subject?: string | null
+  /** The key day of a scheduled run being replayed (YYYY-MM-DD). Set by the retry sweeper only: the route's schema does not accept it. Event ops ignore it. */
+  replayDay?: string
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** The key day of an event op: the key is (op, event id), whatever day it arrives. */
@@ -48,7 +53,8 @@ export class WorkflowCoreService {
 
   async run(op: WorkflowCoreOp, ctx: Ctx, input: WorkflowCoreInput): Promise<WorkflowCoreResult> {
     const now = (this.deps.now ?? (() => new Date()))()
-    const day = vietnamDay(now)
+    // shortcut: replayDay only changes the run key, the data window is still "now"; BE-2 must make the window follow the day before any caller sets it
+    const day = input.replayDay ?? vietnamDay(now)
     // An event op acts on what the outbox says happened, never on the body: the n8n webhook has no secret, so the body may be forged.
     const event = EVENT_OPS.includes(op) ? await this.verifiedEvent(op, ctx, input) : null
     const sessionId = event === null ? null : sessionOf(event)
@@ -61,27 +67,50 @@ export class WorkflowCoreService {
     if (event !== null && sessionId === null) return skipped(ctx, 'no_session')
     // The sessions stay open after the switch is turned off, but the cooperative asked for no care: nothing is sent for them.
     if (event !== null && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return skipped(ctx, 'care_off')
-    if (!(await this.deps.store.claim(key))) return { htxCode: ctx.htxCode, status: 'duplicate' }
+    const claim = await this.deps.store.claim(key, { eventId: event === null ? null : (input.eventId ?? null), appId: ctx.appId })
+    if (claim === null) return { htxCode: ctx.htxCode, status: 'duplicate' }
+    const { attempt } = claim
     try {
       const outcome = await this.perform(op, ctx, sessionId, now, key, event)
       if ('skip' in outcome) {
-        await this.deps.store.release(key)
+        // A skip is not "done": the row stays free to take, so a redelivery may run again, as it could when the row was deleted.
+        await this.end(key, attempt, { status: 'skipped', reason: outcome.skip })
         return skipped(ctx, outcome.skip)
       }
       if ('notify' in outcome) {
-        for (const notification of outcome.notify) {
-          const sent = await this.deps.notifier.send(ctx, notification, CARE_NOTIFY_BUDGET)
+        // Resumes after the steps an earlier attempt sent: a retry after notification 2 of 2 failed sends only the second.
+        // Resuming at effectsDone relies on every attempt building the same notification list in the same order (true today: nudge_staff has two fixed steps, handoff_notify one).
+        for (let i = claim.effectsDone; i < outcome.notify.length; i++) {
+          const sent = await this.deps.notifier.send(ctx, outcome.notify[i], CARE_NOTIFY_BUDGET)
           if (sent.limited) {
-            // Released, and reported as limited (the route answers 429): the event is not "done", a retry may send it.
-            await this.deps.store.release(key)
+            // Reported as limited (the route answers 429): the run is not "done", a retry may send it, from this step on.
+            await this.end(key, attempt, { status: 'limited', reason: 'rate_limited' })
             return { htxCode: ctx.htxCode, status: 'limited', reason: 'rate_limited' }
+          }
+          if (!(await this.deps.store.markEffect(key, attempt, i + 1))) {
+            logger.warn('workflow-core: the run was taken over by another attempt; this one stops sending', { op, htxCode: ctx.htxCode, attempt })
+            return { htxCode: ctx.htxCode, status: 'duplicate' }
           }
         }
       }
+      await this.end(key, attempt, { status: 'done' })
       return { htxCode: ctx.htxCode, status: 'done' }
     } catch (error) {
-      await this.deps.store.release(key)
+      try {
+        const state = await this.deps.store.fail(key, attempt, errorCodeOf(error))
+        if (state === 'dead_letter') logger.error('workflow-core: the run is a dead letter', { op, htxCode: ctx.htxCode, attempt })
+        if (state === 'fenced') logger.warn('workflow-core: a fenced attempt failed; the run belongs to another attempt', { op, htxCode: ctx.htxCode, attempt })
+      } catch (recordError) {
+        // The lease expires and the next delivery takes the run over: the original error is the one to report.
+        logger.error('workflow-core: the failure could not be recorded', { op, htxCode: ctx.htxCode, error: recordError })
+      }
       throw error
+    }
+  }
+
+  private async end(key: WorkflowRunKey, attempt: number, outcome: RunOutcome): Promise<void> {
+    if (!(await this.deps.store.finish(key, attempt, outcome))) {
+      logger.warn('workflow-core: a fenced finish, the run belongs to another attempt now', { op: key.op, htxCode: key.htxCode, attempt, status: outcome.status })
     }
   }
 
@@ -144,7 +173,7 @@ export class WorkflowCoreService {
     // The customer may be in two cooperatives: the text names this one, and their next message goes to it.
     const text = name ? `[${name}] ${FEEDBACK_TEXT}` : FEEDBACK_TEXT
     const asked: WorkflowRunKey = { op: FEEDBACK_ASKED_OP, htxCode: ctx.htxCode, subject: session.id, day: key.day }
-    if (!(await store.claim(asked))) return { skip: 'already_asked' }
+    if (!(await store.claimMarker(asked))) return { skip: 'already_asked' }
     try {
       await this.deps.sessions.markEntered(ctx.htxCode, session.id)
       await this.deps.telegram.enqueue([{ htxCode: ctx.htxCode, chatId: session.externalUserId, op: 'send', text, purpose: 'reply' }])
@@ -160,6 +189,13 @@ export class WorkflowCoreService {
     }
     return { done: true }
   }
+}
+
+/** `error.code ?? error.name`, never the message: a message can carry a customer's text or SQL parameters. */
+function errorCodeOf(error: unknown): string {
+  const e = error as { code?: unknown; name?: unknown } | null
+  const pick = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && String(v) !== '' ? String(v) : null
+  return (pick(e?.code) ?? pick(e?.name) ?? 'Error').slice(0, 120)
 }
 
 function skipped(ctx: Ctx, reason: string): WorkflowCoreResult {
