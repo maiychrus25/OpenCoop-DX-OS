@@ -424,6 +424,7 @@ ALTER TABLE platform.workflow_core_runs ALTER COLUMN id SET DEFAULT gen_random_u
 ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'done'
   CHECK (status IN ('running', 'done', 'skipped', 'limited', 'failed', 'dead_letter', 'dismissed'));
 ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 1 CHECK (attempts >= 1);
+ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS failures int NOT NULL DEFAULT 0 CHECK (failures >= 0);
 ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS lease_until timestamptz NULL;
 ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NULL;
 ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS effects_done smallint NOT NULL DEFAULT 0 CHECK (effects_done >= 0);

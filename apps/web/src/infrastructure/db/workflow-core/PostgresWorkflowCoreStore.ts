@@ -20,7 +20,7 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
               ${meta.eventId}::bigint, ${meta.appId}, (SELECT version FROM platform.installed_apps WHERE id = ${meta.appId}))
       ON CONFLICT (op, htx_code, subject, day) DO UPDATE
         SET status = 'running', attempts = platform.workflow_core_runs.attempts + 1, lease_until = EXCLUDED.lease_until,
-            next_attempt_at = NULL, finished_at = NULL, updated_at = now()
+            next_attempt_at = NULL, finished_at = NULL, error_code = NULL, outcome_reason = NULL, updated_at = now()
         WHERE platform.workflow_core_runs.status IN ('skipped', 'limited', 'failed')
            OR (platform.workflow_core_runs.status = 'running' AND platform.workflow_core_runs.lease_until < now())
       RETURNING attempts, effects_done
@@ -53,10 +53,11 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
   async fail(key: WorkflowRunKey, attempt: number, errorCode: string): Promise<'failed' | 'dead_letter' | 'fenced'> {
     const rows = await prisma.$queryRaw<{ status: 'failed' | 'dead_letter' }[]>`
       UPDATE platform.workflow_core_runs
-      SET status = CASE WHEN attempts >= ${MAX_RUN_ATTEMPTS} THEN 'dead_letter' ELSE 'failed' END,
+      SET failures = failures + 1,
+          status = CASE WHEN failures + 1 >= ${MAX_RUN_ATTEMPTS} THEN 'dead_letter' ELSE 'failed' END,
           error_code = ${errorCode}, lease_until = NULL, finished_at = now(), updated_at = now(),
-          next_attempt_at = CASE WHEN attempts >= ${MAX_RUN_ATTEMPTS} THEN NULL
-                                 ELSE now() + least(interval '2 hours', interval '5 minutes' * power(2, attempts - 1)) END
+          next_attempt_at = CASE WHEN failures + 1 >= ${MAX_RUN_ATTEMPTS} THEN NULL
+                                 ELSE now() + least(interval '2 hours', interval '5 minutes' * power(2, failures)) END
       WHERE op = ${key.op} AND htx_code = ${key.htxCode} AND subject = ${key.subject} AND day = ${key.day}::date
         AND attempts = ${attempt} AND status = 'running'
       RETURNING status

@@ -53,6 +53,7 @@ export class WorkflowCoreService {
 
   async run(op: WorkflowCoreOp, ctx: Ctx, input: WorkflowCoreInput): Promise<WorkflowCoreResult> {
     const now = (this.deps.now ?? (() => new Date()))()
+    // shortcut: replayDay only changes the run key, the data window is still "now"; BE-2 must make the window follow the day before any caller sets it
     const day = input.replayDay ?? vietnamDay(now)
     // An event op acts on what the outbox says happened, never on the body: the n8n webhook has no secret, so the body may be forged.
     const event = EVENT_OPS.includes(op) ? await this.verifiedEvent(op, ctx, input) : null
@@ -78,6 +79,7 @@ export class WorkflowCoreService {
       }
       if ('notify' in outcome) {
         // Resumes after the steps an earlier attempt sent: a retry after notification 2 of 2 failed sends only the second.
+        // Resuming at effectsDone relies on every attempt building the same notification list in the same order (true today: nudge_staff has two fixed steps, handoff_notify one).
         for (let i = claim.effectsDone; i < outcome.notify.length; i++) {
           const sent = await this.deps.notifier.send(ctx, outcome.notify[i], CARE_NOTIFY_BUDGET)
           if (sent.limited) {

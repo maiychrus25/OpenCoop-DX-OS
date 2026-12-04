@@ -2,7 +2,7 @@
 -- SPDX-FileCopyrightText: 2026 OpenTea Developers
 -- WP12-02 (first half): platform.workflow_core_runs becomes a run ledger. It was a bare key row (a claim was an INSERT, a release a DELETE), so a
 -- crash after the claim lost the event and a retry after a partial send repeated the notifications already sent. The row now carries a status,
--- the attempt count, a lease, how many notification steps are done, and a dead letter. Additive and re-runnable; old rows and the
+-- the attempt count (claims, also the fencing token), the failure count (the only count that dead-letters a run), a lease, how many notification steps are done, and a dead letter. Additive and re-runnable; old rows and the
 -- `care.feedback_asked` markers get the defaults (status 'done', attempts 1) and are never claimed again, as before. `id` is added NULL and the
 -- default is set in a second statement, so the table is not rewritten; old rows keep a NULL id. The table lives outside Prisma's models
 -- (platform/postgres/init/08-agent.sql holds the same statements for new databases). Guarded like 20261202150000_staff_tasks.
@@ -13,7 +13,7 @@
 --      dismissed stay: the old build reads them as done, which is what an ended run means.)
 --   2. DROP INDEX IF EXISTS platform.workflow_core_runs_id, platform.workflow_core_runs_due, platform.workflow_core_runs_stale,
 --      platform.workflow_core_runs_list, platform.workflow_core_runs_event;
---   3. ALTER TABLE platform.workflow_core_runs DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS status, DROP COLUMN IF EXISTS attempts,
+--   3. ALTER TABLE platform.workflow_core_runs DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS status, DROP COLUMN IF EXISTS attempts, DROP COLUMN IF EXISTS failures,
 --      DROP COLUMN IF EXISTS lease_until, DROP COLUMN IF EXISTS next_attempt_at, DROP COLUMN IF EXISTS effects_done, DROP COLUMN IF EXISTS event_id,
 --      DROP COLUMN IF EXISTS app_id, DROP COLUMN IF EXISTS app_version, DROP COLUMN IF EXISTS outcome_reason, DROP COLUMN IF EXISTS error_code,
 --      DROP COLUMN IF EXISTS finished_at, DROP COLUMN IF EXISTS updated_at;   (the CHECKs go with their columns)
@@ -29,6 +29,7 @@ BEGIN
     ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'done'
       CHECK (status IN ('running', 'done', 'skipped', 'limited', 'failed', 'dead_letter', 'dismissed'));
     ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 1 CHECK (attempts >= 1);
+    ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS failures int NOT NULL DEFAULT 0 CHECK (failures >= 0);
     ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS lease_until timestamptz NULL;
     ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NULL;
     ALTER TABLE platform.workflow_core_runs ADD COLUMN IF NOT EXISTS effects_done smallint NOT NULL DEFAULT 0 CHECK (effects_done >= 0);

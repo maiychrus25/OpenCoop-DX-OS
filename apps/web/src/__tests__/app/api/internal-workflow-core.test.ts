@@ -165,7 +165,7 @@ describe('POST /api/internal/workflow-core/[appId]/[op]', () => {
     expect(runs.size).toBe(0) // the run is limited, so free to take again
   })
 
-  it('ignores replay_day in the body: a scheduled run is keyed on the day it runs, never on a day the caller names', async () => {
+  it('replay_day in the body is ignored: a scheduled run is keyed on the day it runs, never on a day the caller names', async () => {
     const res = await call('care.daily_digest', { htx_code: 'TC', replay_day: '2020-01-01' })
     expect(res.status).toBe(200)
     expect(Array.from(runs).some((k) => k.includes('2020-01-01'))).toBe(false)

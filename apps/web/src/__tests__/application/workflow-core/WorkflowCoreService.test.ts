@@ -28,7 +28,7 @@ const manifest = {
 }
 const ctx = { appId: 'tea-shop', manifest, htxCode: 'TC', htxProfileId: 'htx-tc' }
 
-type LedgerRow = { status: string; attempts: number; effectsDone: number; leaseActive: boolean; reason?: string; errorCode?: string }
+type LedgerRow = { status: string; attempts: number; failures: number; effectsDone: number; leaseActive: boolean; reason?: string; errorCode?: string }
 
 class FakeStore implements WorkflowCoreStore {
   /** The ledger, with the claim, fence and fail rules of PostgresWorkflowCoreStore. */
@@ -54,7 +54,7 @@ class FakeStore implements WorkflowCoreStore {
   async claim(key: WorkflowRunKey, _meta: RunMeta) {
     const found = this.rows.get(this.k(key))
     if (!found) {
-      this.rows.set(this.k(key), { status: 'running', attempts: 1, effectsDone: 0, leaseActive: true })
+      this.rows.set(this.k(key), { status: 'running', attempts: 1, failures: 0, effectsDone: 0, leaseActive: true })
       return { attempt: 1, effectsDone: 0 }
     }
     if (['skipped', 'limited', 'failed'].includes(found.status) || (found.status === 'running' && !found.leaseActive)) {
@@ -80,13 +80,14 @@ class FakeStore implements WorkflowCoreStore {
   async fail(key: WorkflowRunKey, attempt: number, errorCode: string) {
     const found = this.owned(key, attempt)
     if (!found) return 'fenced' as const
-    found.status = found.attempts >= MAX_RUN_ATTEMPTS ? 'dead_letter' : 'failed'
+    found.failures += 1
+    found.status = found.failures >= MAX_RUN_ATTEMPTS ? 'dead_letter' : 'failed'
     found.errorCode = errorCode
     return found.status as 'failed' | 'dead_letter'
   }
   async claimMarker(key: WorkflowRunKey) {
     if (this.rows.has(this.k(key))) return false
-    this.rows.set(this.k(key), { status: 'done', attempts: 1, effectsDone: 0, leaseActive: false })
+    this.rows.set(this.k(key), { status: 'done', attempts: 1, failures: 0, effectsDone: 0, leaseActive: false })
     return true
   }
   async release(key: WorkflowRunKey) {
@@ -465,10 +466,33 @@ describe('the run ledger (a crash or a partial send is not a lost or repeated no
       expect(t.store.row(key)?.status).not.toBe('dead_letter')
       await expect(nudge(t)).rejects.toThrow()
     }
-    expect(t.store.row(key)).toMatchObject({ status: 'dead_letter', attempts: 12 })
+    expect(t.store.row(key)).toMatchObject({ status: 'dead_letter', failures: 12 })
     const calls = t.notifier.send.mock.calls.length
     expect((await nudge(t)).status).toBe('duplicate')
     expect(t.notifier.send.mock.calls).toHaveLength(calls)
+  })
+  it('eleven skips and then one failure leave the run retryable, not a dead letter', async () => {
+    const t = setup({ lastRole: 'staff' })
+    for (let i = 0; i < 11; i++) expect((await nudge(t)).status).toBe('skipped')
+    t.store.sessions.get(SESSION)!.lastRole = 'user'
+    t.notifier.send.mockRejectedValueOnce(new Error('boom'))
+    await expect(nudge(t)).rejects.toThrow('boom')
+    expect(t.store.row(key)).toMatchObject({ status: 'failed', attempts: 12, failures: 1 })
+    expect((await nudge(t)).status).toBe('done')
+  })
+  it('the twelfth failure is a dead letter even when skips came in between', async () => {
+    const t = setup()
+    t.notifier.send.mockRejectedValue(new Error('x'))
+    for (let i = 1; i <= MAX_RUN_ATTEMPTS; i++) {
+      if (i === 6) {
+        t.store.sessions.get(SESSION)!.lastRole = 'staff'
+        expect((await nudge(t)).status).toBe('skipped')
+        t.store.sessions.get(SESSION)!.lastRole = 'user'
+      }
+      expect(t.store.row(key)?.status).not.toBe('dead_letter')
+      await expect(nudge(t)).rejects.toThrow()
+    }
+    expect(t.store.row(key)).toMatchObject({ status: 'dead_letter', failures: 12, attempts: 13 })
   })
   it('keeps error.code (or error.name), never error.message', async () => {
     const t = setup()

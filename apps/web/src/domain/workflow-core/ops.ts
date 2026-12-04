@@ -36,7 +36,7 @@ export interface WorkflowRunKey {
 
 /** A lease that is not renewed: a run that sends nothing for this long is taken over by the next delivery. */
 export const RUN_LEASE_SECONDS = 300
-/** Equal to the outbox dispatcher's 12 transient tries (`platform/outbox`, `classify.go`): a run is never given up earlier than the dispatcher. */
+/** Failures (not claims: skips and limits do not count) before a run is a dead letter. 12 equals the outbox dispatcher's transient tries (`platform/outbox`, `classify.go`), which redeliver only to a `responseNode` workflow; n8n `onReceived` workflows are not redelivered at all. */
 export const MAX_RUN_ATTEMPTS = 12
 /** What a claim hands back: this attempt's number (the fence) and how many notification steps an earlier attempt already sent. */
 export interface RunClaim {
@@ -83,7 +83,7 @@ export interface WorkflowCoreStore {
   markEffect(key: WorkflowRunKey, attempt: number, effectsDone: number): Promise<boolean>
   /** Ends the attempt as done, skipped or limited. Fenced: false when another attempt owns the run now. */
   finish(key: WorkflowRunKey, attempt: number, outcome: RunOutcome): Promise<boolean>
-  /** Ends the attempt with an error: `failed` (retry later) or `dead_letter` once `MAX_RUN_ATTEMPTS` is reached. */
+  /** Ends the attempt with an error: `failed` (retry later) or `dead_letter` at the `MAX_RUN_ATTEMPTS`th failure. */
   fail(key: WorkflowRunKey, attempt: number, errorCode: string): Promise<'failed' | 'dead_letter' | 'fenced'>
   /** The old run-once marker (`care.feedback_asked`): true when this call made it. It has no lease and no attempts. */
   claimMarker(key: WorkflowRunKey): Promise<boolean>

@@ -29,7 +29,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
   const row = async (k: K) =>
     (
       await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT status, attempts, effects_done, error_code, outcome_reason, event_id, app_id, app_version, lease_until, next_attempt_at, finished_at
+        SELECT status, attempts, failures, effects_done, error_code, outcome_reason, event_id, app_id, app_version, lease_until, next_attempt_at, finished_at
         FROM platform.workflow_core_runs WHERE op = ${k.op} AND htx_code = ${k.htxCode} AND subject = ${k.subject} AND day = ${k.day}::date`
     )[0]
   const expireLease = (k: K) =>
@@ -61,7 +61,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
     expect(await row(k)).toMatchObject({ status: 'running', attempts: 1, event_id: BigInt(7), app_id: 'wf-ledger-app', app_version: '3.4.5' })
   })
 
-  it('an expired lease is taken over with attempt 2, and a live lease is not', async () => {
+  it('an expired lease is taken over with attempt 2', async () => {
     const k = keyOf()
     await store.claim(k, meta)
     await store.markEffect(k, 1, 1)
@@ -92,9 +92,23 @@ maybe('the workflow run ledger on a real Postgres', () => {
     expect(await store.fail(k, 3, 'P2002')).toBe('failed')
     expect(await row(k)).toMatchObject({ status: 'failed', error_code: 'P2002' })
     expect(await store.claim(k, meta)).toEqual({ attempt: 4, effectsDone: 0 })
+    // A running row never shows the previous error or reason.
+    expect(await row(k)).toMatchObject({ status: 'running', error_code: null, outcome_reason: null })
   })
 
-  it('a stale attempt cannot finish, fail or mark an effect', async () => {
+  it('skips and limits do not add to failures', async () => {
+    const k = keyOf()
+    for (let i = 1; i <= 11; i++) {
+      await store.claim(k, meta)
+      await store.finish(k, i, i % 2 ? { status: 'skipped', reason: 'r' } : { status: 'limited', reason: 'rate_limited' })
+    }
+    expect(await row(k)).toMatchObject({ attempts: 11, failures: 0 })
+    expect(await store.claim(k, meta)).toMatchObject({ attempt: 12 })
+    expect(await store.fail(k, 12, 'Error')).toBe('failed')
+    expect(await row(k)).toMatchObject({ status: 'failed', attempts: 12, failures: 1 })
+  })
+
+  it('a stale attempt cannot finish or mark an effect', async () => {
     const k = keyOf()
     await store.claim(k, meta)
     await expireLease(k)
@@ -107,7 +121,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
     expect(await store.finish(k, 2, { status: 'done' })).toBe(false) // an ended run is not running: nothing to finish twice
   })
 
-  it('old rows without status columns read as done, and so do markers', async () => {
+  it('old rows without status columns read as done', async () => {
     const k = keyOf()
     // The statement of the build before the ledger: only the key columns.
     await prisma.$executeRaw`INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day) VALUES (${k.op}, ${k.htxCode}, ${k.subject}, ${k.day}::date)`
@@ -135,7 +149,7 @@ maybe('the workflow run ledger on a real Postgres', () => {
     }
     expect(await store.claim(k, meta)).toMatchObject({ attempt: 12 })
     expect(await store.fail(k, 12, 'Error')).toBe('dead_letter')
-    expect(await row(k)).toMatchObject({ status: 'dead_letter', attempts: 12, next_attempt_at: null })
+    expect(await row(k)).toMatchObject({ status: 'dead_letter', attempts: 12, failures: 12, next_attempt_at: null })
     expect(await store.claim(k, meta)).toBeNull()
   })
 
