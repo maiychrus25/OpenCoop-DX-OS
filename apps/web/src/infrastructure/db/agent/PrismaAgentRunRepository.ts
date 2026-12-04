@@ -17,8 +17,8 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const correlationId = input.correlationId ?? null
-      // The cooperative is the token's. A given id is taken only if no other cooperative's run or proposal already carries it,
-      // so a caller cannot attach its run to someone else's trace.
+      // The cooperative is the token's. A given id is taken only if a run or proposal of the SAME cooperative already carries it:
+      // an unknown id and another cooperative's id fail alike, so the answer reveals nothing about other cooperatives.
       const rows = await tx.$queryRaw<{ id: string; correlation_id: string }[]>`
         INSERT INTO platform.agent_runs (
           htx_code, agent, trigger, provider, model, prompt_version, input_hash, correlation_id, profile_version, source_event_id
@@ -28,9 +28,9 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
           ${input.provider ?? null}, ${input.model ?? null},
           ${input.promptVersion ?? null}, ${input.inputHash ?? null},
           COALESCE(${correlationId}::uuid, gen_random_uuid()), ${input.profileVersion ?? null}, ${input.sourceEventId ?? null}
-        WHERE ${correlationId}::uuid IS NULL OR NOT (
-          EXISTS (SELECT 1 FROM platform.agent_runs WHERE correlation_id = ${correlationId}::uuid AND htx_code <> ${input.htxCode})
-          OR EXISTS (SELECT 1 FROM platform.agent_proposals WHERE correlation_id = ${correlationId}::uuid AND htx_code <> ${input.htxCode})
+        WHERE ${correlationId}::uuid IS NULL OR (
+          EXISTS (SELECT 1 FROM platform.agent_runs WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
+          OR EXISTS (SELECT 1 FROM platform.agent_proposals WHERE correlation_id = ${correlationId}::uuid AND htx_code = ${input.htxCode})
         )
         RETURNING id::text AS id, correlation_id::text AS correlation_id
       `
