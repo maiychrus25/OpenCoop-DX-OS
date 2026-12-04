@@ -266,6 +266,46 @@ maybe('DX Journey on a real Postgres', () => {
     expect(JSON.stringify([noteEvents, taskEvents])).not.toMatch(/bí mật/)
   })
 
+  it('offers a manager only the people, goal and open tasks of the own cooperative, and writes nothing', async () => {
+    const [a, b] = [await newCoop(), await newCoop()]
+    await adoptPlan(a.htxCode)
+    await adoptPlan(b.htxCode)
+    const [openA, doneA, otherGoalA, openB] = [await newTask(a.htxCode), await newTask(a.htxCode), await newTask(a.htxCode, 'goal_none'), await newTask(b.htxCode)]
+    await finishTask(doneA)
+    const { DxJourneyService, MissingJourneyEvidenceSource } = require('@/application/dx-journey/DxJourneyService')
+    const { PostgresJourneyReaders } = require('@/infrastructure/db/dx-journey/PostgresDxJourneyStore')
+    const { PrismaHpdiMiniAssessmentRepository } = require('@/infrastructure/db/hpdi/PrismaHpdiMiniAssessmentRepository')
+    // The directory is Keycloak in production; here each cooperative has its own person.
+    const directory = { usersStrictWithRoles: async (htx: string) => [{ ref: htx === a.htxCode ? 'user:ua' : 'user:ub', name: htx === a.htxCode ? 'An' : 'Bình', role: 'manager' }] }
+    const svc = new DxJourneyService({ store, readers: new PostgresJourneyReaders(), snapshots: new PrismaHpdiMiniAssessmentRepository(), directory, evidence: new MissingJourneyEvidenceSource() })
+    const counts = async () =>
+      (await prisma.$queryRaw<{ journey: number; audit: number }[]>`
+        SELECT (SELECT count(*) FROM platform.dx_journey_records)::int AS journey,
+               (SELECT count(*) FROM audit.events WHERE table_name IN ('dx_journey_records', 'staff_tasks', 'strategy_plans'))::int AS audit`)[0]
+    const before = await counts()
+
+    const answerA = await svc.choices(a)
+    expect(answerA.people).toEqual([{ userId: 'ua', name: 'An', role: 'manager' }])
+    expect(answerA.goals).toEqual([{ key: GOAL, labelVi: 'Nhật ký đúng hạn' }])
+    // The finished task and the task of a goal outside the plan are not offered; the task of B never is.
+    expect(answerA.tasks.map((t: { id: string }) => t.id)).toEqual([openA])
+    expect(answerA.tasks[0]).toMatchObject({ titleVi: 'Chốt sổ nhật ký', assigneeName: 'An', status: 'open', goalKey: GOAL })
+    expect(answerA.tasksPartial).toBe(false)
+    expect(JSON.stringify(answerA)).not.toContain(openB)
+    expect(JSON.stringify(answerA)).not.toContain(otherGoalA)
+
+    const answerB = await svc.choices(b)
+    expect(answerB.people).toEqual([{ userId: 'ub', name: 'Bình', role: 'manager' }])
+    expect(answerB.tasks.map((t: { id: string }) => t.id)).toEqual([openB])
+
+    // A cooperative with no plan this season gets goals null and no task.
+    const c = await newCoop()
+    await newTask(c.htxCode)
+    expect(await svc.choices(c)).toMatchObject({ goals: null, tasks: [], tasksPartial: false })
+
+    expect(await counts()).toEqual(before)
+  })
+
   it('two simultaneous appends at one position give one row and one conflict', async () => {
     const v = await newCoop()
     const row = { htxCode: v.htxCode, cycleNo: 1, seq: 1, stage: 'assessment' as const, recordedBy: 'u1', dataStatus: 'real' as const, assessmentSnapshotId: 's', formulaVersion: 'f', miniVersion: 'm' }
