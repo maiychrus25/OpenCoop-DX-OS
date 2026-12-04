@@ -12,7 +12,7 @@ from typing import Any, Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from ..client import CoreGatewayClient
-from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
+from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from ..settings import AgentSettings, choose_providers
 
@@ -178,6 +178,7 @@ def _handle_request(
     intent: dict[str, Any] = dict(UNKNOWN)
     usage: dict[str, Any] = {"provider": primary.name, "model": primary.model, "tokens_in": 0, "tokens_out": 0}
     error: str | None = None
+    error_category: str | None = None
     try:
         used, result = _complete_with_fallback(chain, messages)
         intent = _checked_intent(result.data, request)
@@ -191,6 +192,7 @@ def _handle_request(
     except ProviderError as exc:
         # A provider or schema error is `unknown` for the web, and the run records why.
         error = str(exc)[:1000]
+        error_category = error_category_for(exc)
 
     external_calls = sum(getattr(p, "requests_sent", 0) for p in chain if p.external) - external_before
     gateway.finish_run(
@@ -200,6 +202,7 @@ def _handle_request(
         tokens_out=usage.get("tokens_out", 0),
         cost_estimate_usd=usage.get("cost_estimate_usd", 0.0),
         error=error,
+        error_category=error_category if error else None,
         provider=usage["provider"],
         model=usage["model"],
         external_calls=external_calls,

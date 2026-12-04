@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient, GatewayHTTPError
 from ..evidence import canonical_json, sha256_hex
-from ..providers.base import LLMMessage, LLMProvider, ProviderError
+from ..providers.base import LLMMessage, LLMProvider, ProviderError, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER, parse_utc, vn_day
 
@@ -217,12 +217,12 @@ def run_daily_campaign(
     try:
         res = gateway.post_campaign(body)
     except GatewayHTTPError as exc:
-        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], **usage)
+        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], error_category=error_category_for(exc), **usage)
         if exc.status_code in REFUSAL_STATUSES:  # the web refused this body; the same body would be refused again today
             return CampaignOutcome(status="refused", run_id=run_id, campaign_id=None)
         raise  # 401, 403 and other errors: a fresh token or a later cycle may succeed, so the caller retries
     except Exception as exc:  # network errors: the caller retries on the next cycle
-        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], **usage)
+        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], error_category=error_category_for(exc), **usage)
         raise
     gateway.finish_run(run_id, status="ok", **usage)
     return CampaignOutcome(status="existing" if res.get("existing") else "posted", run_id=run_id, campaign_id=res.get("id"))

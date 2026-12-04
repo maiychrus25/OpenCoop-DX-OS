@@ -8,6 +8,7 @@ from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from ..client import CoreGatewayClient, GatewayHTTPError
+from ..providers.base import error_category_for
 from ..evidence import build_evidence, canonical_json, sha256_hex
 
 log = logging.getLogger("dxos_agent")
@@ -135,7 +136,7 @@ def submit_rule_run(
             else:
                 submitted += 1
     except Exception as exc:
-        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000])
+        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000], error_category=error_category_for(exc))
         raise
     gateway.finish_run(run_id, status="ok", provider=RULES_PROVIDER, model=RULES_MODEL)
     return RuleRun(run_id=run_id, submitted=submitted, deduped=deduped, refused=refused)

@@ -11,6 +11,8 @@ export interface MonthlyBudget {
   month: string
   limit: number | null
   spent: number
+  /** Held by runs that are still going; counts toward the level, not toward `spent`. */
+  reserved: number
   level: BudgetLevel
 }
 
@@ -19,8 +21,8 @@ export async function readMonthlyBudget(htxCode: string, now: Date = new Date())
   const month = vnMonth(now)
   const { start, end } = vnMonthBounds(month)
   const snapshot = await new PrismaAgentSettingsRepository().load(htxCode)
-  const spent = await new PrismaAgentRunRepository().spentBetween(htxCode, start, end)
-  return { month, limit: snapshot.monthlyLimit, spent, level: budgetLevel(snapshot.monthlyLimit, spent) }
+  const { spent, reserved } = await new PrismaAgentRunRepository().spentBetween(htxCode, start, end)
+  return { month, limit: snapshot.monthlyLimit, spent, reserved, level: budgetLevel(snapshot.monthlyLimit, spent + reserved) }
 }
 
 /**
@@ -30,11 +32,15 @@ export async function readMonthlyBudget(htxCode: string, now: Date = new Date())
 export async function alertBudgetThresholds(htxCode: string, now: Date = new Date()): Promise<void> {
   try {
     const budget = await readMonthlyBudget(htxCode, now)
-    if (budget.limit === null || budget.level === 'none' || budget.level === 'ok') return
+    if (budget.limit === null) return
+    // The warnings say "đã dùng X" with the spent figure, so they are decided on spent alone: money only held by a running run must not
+    // queue a once-a-month 100% alert that the run's real cost may never reach. Blocking paid calls still uses spent plus held.
+    const alertLevel = budgetLevel(budget.limit, budget.spent)
+    if (alertLevel === 'ok') return
     const monthStart = vnMonthBounds(budget.month).start
     const notifier = telegramNotifier()
     await notifier.queueBudgetAlert(htxCode, budget.month, 80, budget.spent, budget.limit, monthStart)
-    if (budget.level === 'exhausted') {
+    if (alertLevel === 'exhausted') {
       await notifier.queueBudgetAlert(htxCode, budget.month, 100, budget.spent, budget.limit, monthStart)
     }
   } catch (err) {
@@ -42,12 +48,12 @@ export async function alertBudgetThresholds(htxCode: string, now: Date = new Dat
   }
 }
 
-/** Banner state for the inbox: a failed lookup shows no banner rather than failing the page. */
+/** Banner state for the inbox: a failed lookup is `unknown_error` (blocks paid calls), never "no problem". */
 export async function cooperativeBudgetLevel(htxCode: string): Promise<BudgetLevel> {
   try {
     return (await readMonthlyBudget(htxCode)).level
   } catch (err) {
     logger.error('Agent: could not read the monthly budget', { htxCode, err })
-    return 'none'
+    return 'unknown_error'
   }
 }

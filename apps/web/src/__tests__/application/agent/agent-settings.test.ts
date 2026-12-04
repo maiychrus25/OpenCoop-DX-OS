@@ -30,7 +30,8 @@ describe('AgentSettingsUseCase.read', () => {
       limit: null,
       spent: 1.25,
       month: '2026-12',
-      level: 'none',
+      reserved: 0,
+      level: 'unconfigured',
     })
   })
 
@@ -80,6 +81,16 @@ describe('AgentSettingsUseCase.read', () => {
 
     const view = await new AgentSettingsUseCase(repo).read('ST', new Date('2026-12-01T00:00:00Z'))
     expect(view.agents.assistant.provider).toBe('ollama')
+  })
+
+  // Red when: `exhausted` for the agent is computed from level === 'exhausted' only, so an unreadable budget lets paid calls through.
+  it('unknown_error and exhausted both say exhausted to the agent', async () => {
+    const repo = { load: jest.fn().mockResolvedValue({ agents: {}, crossCheckThresholds: null }), availableProviders: jest.fn().mockResolvedValue(['ollama']) } as unknown as AgentSettingsRepository
+    for (const [level, expected] of [['unknown_error', true], ['exhausted', true], ['unconfigured', false], ['ok', false], ['warn', false]] as const) {
+      mockReadMonthlyBudget.mockResolvedValueOnce({ limit: 10, spent: 1, reserved: 0, month: '2026-12', level })
+      const view = await new AgentSettingsUseCase(repo).read('ST', new Date('2026-12-01T00:00:00Z'))
+      expect(view.budget.exhausted).toBe(expected)
+    }
   })
 
   // WP19-03 N14: the settings read never invents a budget. When the spend cannot be read it throws, so the settings route fails and the

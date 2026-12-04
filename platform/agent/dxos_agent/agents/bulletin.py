@@ -10,7 +10,7 @@ from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient
 from ..evidence import canonical_json, market_evidence_row, sha256_hex
-from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError
+from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from ..settings import THRESHOLD_DEFAULTS
 from .common import Proposal, parse_utc, proposal, rows_of, utc_text, vn_day, vn_date_text
@@ -138,6 +138,7 @@ def run_bulletin(
             model=provider.model,
             external_calls=_external_requests(chain) - external_before,
             error=str(exc)[:1000],
+            error_category=error_category_for(exc),
         )
         return BulletinOutcome(status="skipped", run_id=run_id, submitted=0, deduped=0)
 
@@ -168,7 +169,7 @@ def run_bulletin(
         )
         res = gateway.submit_proposal(_body(run_id, item))
     except Exception as exc:
-        gateway.finish_run(run_id, status="failed", provider=used.name, model=result.model, error=str(exc)[:1000])
+        gateway.finish_run(run_id, status="failed", provider=used.name, model=result.model, error=str(exc)[:1000], error_category=error_category_for(exc))
         raise
     gateway.finish_run(
         run_id,

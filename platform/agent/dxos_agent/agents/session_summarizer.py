@@ -7,7 +7,7 @@ from typing import Any, Mapping
 
 from ..client import CoreGatewayClient
 from ..fence import fenced_json
-from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash
+from ..providers.base import LLMMessage, LLMProvider, LLMResult, ProviderError, compute_input_hash, error_category_for
 from ..providers.pricing import estimate_cost_usd
 from ..schedule import DailySchedule, IntervalSchedule
 from ..settings import AgentSettings, choose_providers
@@ -155,6 +155,7 @@ def _summarize_one(
             run_id=run_id,
             status="failed",
             error=str(exc)[:300],
+            error_category=error_category_for(exc),
             provider=active.name,
             model=active.model,
         )

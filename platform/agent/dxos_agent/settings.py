@@ -129,7 +129,7 @@ def choose_providers(
     if not external.model:
         return internal, None
     if settings.budget_has_limit and not is_priced(external.model):
-        # An unpriced model costs 0, so the limit would never fill; treat it as an exhausted budget.
+        # An unpriced model has an unknown cost, so the limit could not be kept; treat it as an exhausted budget.
         log.warning("Model %s has no known price; agent %s stays on the local provider while a budget limit is set", external.model, agent)
         return internal, None
     return external, internal

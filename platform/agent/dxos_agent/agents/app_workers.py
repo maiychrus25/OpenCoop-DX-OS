@@ -14,6 +14,7 @@ from ..client import WORKER_EVENT_TIMEOUT_SECONDS, CoreGatewayClient  # noqa: F4
 from ..evidence import canonical_json, sha256_hex
 from ..schedule import IntervalSchedule
 from .app_suggestions import AGENT_PREFIX, declared_actions, fetch_proposals, proposals_from
+from ..providers.base import error_category_for
 from .common import RULES_MODEL, RULES_PROMPT_VERSION, RULES_PROVIDER, RuleRun, submit_rule_run
 
 log = logging.getLogger("dxos_agent")
@@ -152,6 +153,6 @@ def _record_failed_run(gateway, agent_name: str, worker: str, event: Mapping[str
             agent=agent_name, trigger="event", provider=RULES_PROVIDER, model=RULES_MODEL, prompt_version=RULES_PROMPT_VERSION,
             input_hash=sha256_hex(canonical_json({"event_id": event.get("id"), "worker": worker})), **_event_ids(event),
         )
-        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000])
+        gateway.finish_run(run_id, status="failed", provider=RULES_PROVIDER, model=RULES_MODEL, error=str(exc)[:1000], error_category=error_category_for(exc))
     except Exception:
         log.exception("%s: could not record the failed run of worker %s", agent_name, worker)

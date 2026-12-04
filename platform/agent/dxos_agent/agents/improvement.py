@@ -14,8 +14,8 @@ from typing import Any, Mapping, Sequence
 from ..client import CoreGatewayClient, GatewayHTTPError
 from ..evidence import canonical_json, sha256_hex
 from ..fence import fenced_json
-from ..providers.base import LLMMessage, LLMProvider
-from ..providers.pricing import estimate_cost_usd
+from ..providers.base import LLMMessage, LLMProvider, error_category_for
+from ..providers.pricing import add_cost, estimate_cost_usd
 from ..settings import THRESHOLD_DEFAULTS
 from .common import RULES_MODEL, RULES_PROVIDER, VN_TZ, clamp, parse_utc, vn_day
 from .daily_campaign import GOAL_LABELS_VI
@@ -143,7 +143,7 @@ class _Usage:
     model: str = RULES_MODEL
     tokens_in: int = 0
     tokens_out: int = 0
-    cost_estimate_usd: float = 0.0
+    cost_estimate_usd: float | None = 0.0
 
     def as_kwargs(self, external_calls: int) -> dict[str, Any]:
         return {
@@ -551,7 +551,7 @@ def _rationale(providers: Sequence[LLMProvider], candidate: Candidate, usage: _U
         usage.tokens_in += result.tokens_in
         usage.tokens_out += result.tokens_out
         if provider.external:
-            usage.cost_estimate_usd += estimate_cost_usd(result.model, result.tokens_in, result.tokens_out)
+            usage.cost_estimate_usd = add_cost(usage.cost_estimate_usd, estimate_cost_usd(result.model, result.tokens_in, result.tokens_out))
         return text
     return fallback_rationale(candidate)
 
@@ -617,7 +617,7 @@ def run_improvement(
             )
             measured += 1
     except Exception as exc:
-        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], **usage.as_kwargs(_external_requests(providers) - external_before))
+        gateway.finish_run(run_id, status="failed", error=str(exc)[:1000], error_category=error_category_for(exc), **usage.as_kwargs(_external_requests(providers) - external_before))
         if isinstance(exc, GatewayHTTPError) and exc.status_code in REFUSAL_STATUSES:
             return ImprovementOutcome(status="refused", run_id=run_id, proposed=proposed, measured=measured)
         raise  # 401, 403, 5xx and network errors: the next cycle retries; posted rows are deduped by the web

@@ -648,3 +648,15 @@ BEGIN
     CREATE INDEX IF NOT EXISTS agent_proposals_correlation ON platform.agent_proposals (correlation_id);
   END IF;
 END $$;
+
+-- WP21-02 (S5): the budget and cost columns of platform.agent_runs; the same statements as migration 20261204073100_agent_run_budget_and_cost.
+DO $$
+BEGIN
+  IF to_regclass('platform.agent_runs') IS NOT NULL THEN
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS reserved_usd numeric(12,4) NULL CHECK (reserved_usd >= 0);
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS cost_status text NULL CHECK (cost_status IN ('measured', 'internal', 'unknown'));
+    ALTER TABLE platform.agent_runs ADD COLUMN IF NOT EXISTS error_category text NULL
+      CHECK (error_category IN ('budget_exhausted_or_unpriced', 'external_llm_disabled', 'provider_unavailable_or_timeout', 'policy_or_rbac_blocked', 'evidence_stale_or_invalid', 'execution_domain_error', 'bookkeeping_or_infra_error'));
+    CREATE INDEX IF NOT EXISTS agent_runs_running ON platform.agent_runs (htx_code, started_at) WHERE status = 'running';
+  END IF;
+END $$;

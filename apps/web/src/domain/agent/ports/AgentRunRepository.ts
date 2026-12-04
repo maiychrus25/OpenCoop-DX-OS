@@ -2,6 +2,18 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 export type AgentRunTrigger = 'schedule' | 'event' | 'manual' | 'message'
+/** The seven `error_category` codes of the agent tables (the SQL CHECK repeats them; a test pins that the two lists are equal). */
+export const AGENT_ERROR_CATEGORIES = [
+  'budget_exhausted_or_unpriced',
+  'external_llm_disabled',
+  'provider_unavailable_or_timeout',
+  'policy_or_rbac_blocked',
+  'evidence_stale_or_invalid',
+  'execution_domain_error',
+  'bookkeeping_or_infra_error',
+] as const
+export type AgentErrorCategory = (typeof AGENT_ERROR_CATEGORIES)[number]
+
 export type AgentRunTerminalStatus = 'ok' | 'failed' | 'skipped'
 
 export interface StartAgentRunInput {
@@ -30,13 +42,25 @@ export interface FinishAgentRunInput {
   /** Provider calls that left the server during the run; each run with calls gets one audit event. */
   externalCalls?: number | null
   error?: string | null
+  errorCategory?: AgentErrorCategory | null
+}
+
+/** `already_finished`: the run was finished before; nothing was changed. */
+export type FinishRunResult = 'finished' | 'already_finished' | 'not_found'
+
+/** Money counted against the month: finished runs by cost, running runs (younger than the TTL) by reservation; never both. */
+export interface PeriodSpend {
+  spent: number
+  reserved: number
 }
 
 export interface AgentRunRepository {
   start(input: StartAgentRunInput): Promise<{ id: string; correlationId: string }>
-  finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<boolean>
+  finish(htxCode: string, id: string, input: FinishAgentRunInput): Promise<FinishRunResult>
+  /** The stored status of the cooperative's run, or null when it is not theirs. */
+  statusOf(htxCode: string, id: string): Promise<string | null>
   /** With `agent`, the run must also have been recorded under that agent name. */
   existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean>
-  /** Sum of the estimated cost of the cooperative's runs started in [start, end). */
-  spentBetween(htxCode: string, start: Date, end: Date): Promise<number>
+  /** What the cooperative's runs started in [start, end) count against the month. */
+  spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend>
 }
