@@ -83,7 +83,7 @@ describe('eraseForUser', () => {
     it('a failure (lock, hold condition or anything else) rolls back: nothing erased, every message of the person counts as kept, the caller is told', async () => {
       executeRaw.mockRejectedValue(new Error('db down'))
       const result = await repo.eraseForUser('telegram', { userId: 'u-1' })
-      expect(result).toEqual({ deleted: 0, keptForHold: 3, holdCheckFailed: true })
+      expect(result).toEqual({ deleted: 0, keptForHold: 3, eraseFailed: true })
     })
 
     it('a failure and no count either: still reported as not erased', async () => {
@@ -94,7 +94,7 @@ describe('eraseForUser', () => {
         if (t.includes('count(*)')) throw new Error('db down')
         return []
       })
-      await expect(repo.eraseForUser('telegram', { userId: 'u-1' })).resolves.toEqual({ deleted: 0, keptForHold: 0, holdCheckFailed: true })
+      await expect(repo.eraseForUser('telegram', { userId: 'u-1' })).resolves.toEqual({ deleted: 0, keptForHold: 0, eraseFailed: true })
     })
   })
 

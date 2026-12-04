@@ -79,6 +79,13 @@ export async function lockAndAssertNotHeld(tx: Tx, hold: DeleteHold | undefined,
 }
 
 /**
+ * How long the transaction of `ifNotHeld` may stay open. Prisma's default is 5 seconds; one object-store delete normally takes well under a
+ * second, so 30 seconds covers a slow store without keeping a pool connection and a cooperative lock open for long. A store slower than
+ * this rolls the transaction back and frees the lock while the object may still be going: that gap is documented in rules-and-limits.md.
+ */
+export const OBJECT_DELETE_TX_TIMEOUT_MS = 30_000
+
+/**
  * Runs `action` only while the cooperative is not under a whole-cooperative hold, with the cooperative locked `FOR SHARE` for the whole action
  * (an object-store delete cannot join a database transaction, so the lock is what makes the check exact). Returns false when it was held.
  * A failed read throws: the caller fails closed.
@@ -89,5 +96,5 @@ export async function ifNotHeld(htxCode: string, action: () => Promise<void>, db
     if ((await heldHtxCodes(tx, [htxCode])).has(htxCode)) return false
     await action()
     return true
-  })
+  }, { timeout: OBJECT_DELETE_TX_TIMEOUT_MS, maxWait: OBJECT_DELETE_TX_TIMEOUT_MS })
 }

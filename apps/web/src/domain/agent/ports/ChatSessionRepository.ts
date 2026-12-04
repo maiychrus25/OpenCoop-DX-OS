@@ -41,7 +41,8 @@ export interface AppendChatMessageInput {
 export interface EraseResult {
   deleted: number
   keptForHold: number
-  holdCheckFailed?: boolean
+  /** The erase transaction failed and nothing was erased (the hold could not be read, or any other statement failed); `keptForHold` then counts every message of the person. */
+  eraseFailed?: boolean
 }
 
 export interface ChatSessionRepository {
@@ -64,7 +65,7 @@ export interface ChatSessionRepository {
   /**
    * The user unlinked: their raw messages are deleted and their sessions closed with no flow state; summaries stay. With the data lifecycle
    * switch on, the messages of a cooperative under a legal hold are kept (`keptForHold`), and when the hold cannot be read nothing is
-   * erased and every message counts as kept (`holdCheckFailed`). With it off `keptForHold` is 0.
+   * erased, every message counts as kept and `eraseFailed` is set. With it off `keptForHold` is 0.
    */
   eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<EraseResult>
   /** Retention: deletes this cooperative's raw messages created before the cutoff. Returns how many. */

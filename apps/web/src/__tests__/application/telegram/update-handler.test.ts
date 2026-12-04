@@ -8,7 +8,7 @@ import {
   type TelegramUpdateInput,
 } from '@/application/telegram/TelegramUpdateHandler'
 import { TELEGRAM_TEXT } from '@/application/telegram/messages'
-import { MESSAGES_KEPT_FOR_HOLD_VI, MESSAGES_KEPT_FOR_NOW_VI } from '@/application/agent/session/held-messages-notice'
+import { MESSAGES_KEPT_FOR_HOLD_VI, MESSAGES_NOT_ERASED_VI } from '@/application/agent/session/held-messages-notice'
 import type { Campaign, CampaignItem, CampaignStatus } from '@/domain/agent/campaign'
 import type { Proposal } from '@/domain/agent/proposal'
 import { appActionCatalog } from '@/application/agent/app-actions/default-app-actions'
@@ -168,7 +168,7 @@ function build(options: {
   }
   const decide = jest.fn(async () => options.outcome ?? { outcome: 'executed', result: { approved_count: 1 } })
   const notifier = { syncDecision: jest.fn(async () => undefined) }
-  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async (): Promise<{ deleted: number; keptForHold: number; holdCheckFailed?: boolean }> => ({ deleted: 0, keptForHold: 0 })) }
+  const sessions = { recordUserTurnAndBuildContext: jest.fn(), endFlow: jest.fn(async () => undefined), eraseForUser: jest.fn(async (): Promise<{ deleted: number; keptForHold: number; eraseFailed?: boolean }> => ({ deleted: 0, keptForHold: 0 })) }
   const handler = new TelegramUpdateHandler({
     repo: repo as unknown as TelegramRepository,
     proposals: {
@@ -453,8 +453,8 @@ describe('TelegramUpdateHandler', () => {
     sessions.eraseForUser.mockResolvedValueOnce({ deleted: 0, keptForHold: 2 })
     expect((await handler.handle(text('/stop'))).replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_HOLD_VI}`)
     await linkManager(handler, repo)
-    sessions.eraseForUser.mockResolvedValueOnce({ deleted: 0, keptForHold: 4, holdCheckFailed: true })
-    expect((await handler.handle(text('/stop'))).replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_KEPT_FOR_NOW_VI}`)
+    sessions.eraseForUser.mockResolvedValueOnce({ deleted: 0, keptForHold: 4, eraseFailed: true })
+    expect((await handler.handle(text('/stop'))).replies[0].text).toBe(`${TELEGRAM_TEXT.unlinked} ${MESSAGES_NOT_ERASED_VI}`)
   })
 
   test('/nhom links a group chat only from a group, and a private /nhom is ignored', async () => {
