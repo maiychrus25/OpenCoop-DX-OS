@@ -10,10 +10,13 @@ const importsOf = (source: string) => Array.from(source.matchAll(/from\s+['"]([^
 const LEGACY_HPDI = /hpdi-maturity|hpdi-data|PrismaHpdiSource|vitality/i
 const MINI_HPDI = /assessment\/|hpdi-mini/i
 
-const assessmentFiles = fs
-  .readdirSync(path.join(SRC, 'components/features/assessment'))
-  .filter(name => /\.(tsx?|css)$/.test(name))
-  .map(name => `components/features/assessment/${name}`)
+const assessmentFiles = [
+  ...fs
+    .readdirSync(path.join(SRC, 'components/features/assessment'))
+    .filter(name => /\.(tsx?|css)$/.test(name))
+    .map(name => `components/features/assessment/${name}`),
+  'domain/hpdi/hpdi-mini-assessment.ts',
+]
 
 // The legacy tea H-P-D-I chain: none of its files may depend on the HPDI-Mini screens or data.
 const legacyFiles = ['components/features/board/HpdiMaturityCard.tsx', 'lib/board/hpdi-data.ts', 'domain/hpdi/hpdi-maturity.ts', 'infrastructure/db/hpdi/PrismaHpdiSource.ts']

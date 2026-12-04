@@ -7,6 +7,8 @@ import { auth } from '@/auth'
 import { loadHpdiMaturity } from '@/lib/board/hpdi-data'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { loadDirectorBoard } from '@/lib/board/director-board-data'
+import { PrismaHpdiSource } from '@/infrastructure/db/hpdi/PrismaHpdiSource'
+import { prisma } from '@/infrastructure/db/prisma.client'
 import type { HpdiMiniStateView } from '@/application/hpdi/hpdi-mini-views'
 import { computeHpdiMaturity, type HpdiRawMetrics } from '@/domain/hpdi/hpdi-maturity'
 import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
@@ -26,6 +28,7 @@ jest.mock('@/lib/board/director-board-data', () => ({ loadDirectorBoard: jest.fn
 jest.mock('@/components/features/board/DirectorBoardView', () => ({ DirectorBoardView: () => <div data-testid="director-board" /> }))
 jest.mock('@/lib/board/hpdi-data', () => ({ loadHpdiMaturity: jest.fn().mockResolvedValue(null) }))
 jest.mock('@/lib/board/hpdi-mini-data', () => ({ loadHpdiMiniCard: jest.fn() }))
+jest.mock('@/infrastructure/db/hpdi/PrismaHpdiSource', () => ({ PrismaHpdiSource: jest.fn() }))
 jest.mock('@/lib/apps/dashboard-loader', () => ({ loadDashboardCards: jest.fn().mockResolvedValue([]) }))
 jest.mock('@/components/features/dashboard/NoticesAndWeather', () => ({ NoticesAndWeather: () => null, RainAlert: () => null }))
 jest.mock('@/components/features/dashboard/PendingJournals', () => ({ PendingJournals: () => null }))
@@ -57,6 +60,8 @@ describe('HPDI-Mini on the manager dashboard', () => {
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(loadHpdiMiniCard).toHaveBeenCalledWith('profile-1', 'u1', 'manager', expect.any(Date))
     expect(loadHpdiMaturity).not.toHaveBeenCalled()
+    expect(PrismaHpdiSource).not.toHaveBeenCalled()
+    expect(prisma.journalEntry.findMany).not.toHaveBeenCalled()
   })
 
   it('switch on, a tea cooperative: the legacy card and the mini card are two regions with two names', async () => {
