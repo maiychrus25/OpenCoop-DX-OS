@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { alertBudgetThresholds } from '@/application/agent/agent-budget'
+import { AGENT_ERROR_CATEGORIES } from '@/domain/agent/ports/AgentRunRepository'
 import { NotFoundError, ValidationError } from '@/domain/errors'
 import { PrismaAgentRunRepository } from '@/infrastructure/db/agent/PrismaAgentRunRepository'
 import { requireAgentCaller } from '@/lib/api/internal-agent-auth'
@@ -22,6 +23,7 @@ const finishRunSchema = z.object({
   cost_estimate: z.number().nonnegative().optional().nullable(),
   external_calls: z.number().int().nonnegative().optional().nullable(),
   error: z.string().max(2000).optional().nullable(),
+  error_category: z.enum(AGENT_ERROR_CATEGORIES).optional().nullable(),
 })
 
 async function patchInternalAgentRun(request: Request, context: unknown) {
@@ -38,7 +40,7 @@ async function patchInternalAgentRun(request: Request, context: unknown) {
 
   const repo = new PrismaAgentRunRepository()
   const costEstimate = body.cost_estimate_usd ?? body.cost_estimate ?? null
-  const updated = await repo.finish(caller.htxCode, id, {
+  const result = await repo.finish(caller.htxCode, id, {
     status: body.status,
     provider: body.provider ?? null,
     model: body.model ?? null,
@@ -47,10 +49,16 @@ async function patchInternalAgentRun(request: Request, context: unknown) {
     costEstimate,
     externalCalls: body.external_calls ?? null,
     error: body.error ?? null,
+    errorCategory: body.error_category ?? null,
   })
 
-  if (!updated) {
+  if (result === 'not_found') {
     throw new NotFoundError('Agent run not found')
+  }
+  if (result === 'already_finished') {
+    // A repeat changes nothing: no audit event, no alert; the answer carries the stored status.
+    const stored = await repo.statusOf(caller.htxCode, id)
+    return NextResponse.json({ data: { id, status: stored, idempotent: true } }, { status: 200 })
   }
 
   if (costEstimate && costEstimate > 0) {

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { readMonthlyBudget } from '@/application/agent/agent-budget'
+import { blocksPaidCalls } from '@/domain/agent/budget'
 import {
   DEFAULT_REPORT_TIME,
   CONFIGURABLE_AGENTS,
@@ -71,7 +72,7 @@ export class AgentSettingsUseCase {
         monthly_limit_usd: budget.limit,
         spent_usd: budget.spent,
         month: budget.month,
-        exhausted: budget.level === 'exhausted',
+        exhausted: blocksPaidCalls(budget.level),
       },
     }
   }
