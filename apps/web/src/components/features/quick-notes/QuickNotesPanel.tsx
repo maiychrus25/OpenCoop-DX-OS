@@ -222,7 +222,10 @@ export function QuickNotesPanel({ role }: { role: QuickNoteRole }) {
                   role={role}
                   onChanged={(message) => {
                     // A note that is gone takes its card, and the sentence with it: the sentence goes to the status line.
-                    if (message) setNotice(message)
+                    if (message) {
+                      setNotice(message)
+                      setNoticeLink(false)
+                    }
                     void refresh(filter)
                   }}
                   onConvert={setConverting}

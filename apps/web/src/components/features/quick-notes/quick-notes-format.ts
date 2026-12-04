@@ -3,7 +3,6 @@
 
 import { CONTENT_MAX, TAG_MAX, TAGS_MAX, type TriageState } from '@/domain/notes/quick-note-rules'
 import type { TaskPriority } from '@/domain/notes/note-to-task'
-import { formatVietnamTime } from '@/components/features/workflow-runs/labels'
 
 export { CONTENT_MAX, TAG_MAX, TAGS_MAX }
 export const PAGE_SIZE = 50
@@ -68,5 +67,28 @@ export const isTagValid = (tag: string): boolean => {
   return length >= 1 && length <= TAG_MAX
 }
 
+/** The zone is named in the formatter, so a browser-zone reading can never reach the card. */
+export const VIETNAM_TIME_FORMAT = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
 /** When a note last changed, in Vietnam time (never the browser's zone). */
-export const changedAt = (iso: string): string => formatVietnamTime(iso)
+export const changedAt = (iso: string): string => VIETNAM_TIME_FORMAT.format(new Date(iso))
+
+/**
+ * The 400 sentence of "Chuyển thành việc". VALIDATION_ERROR is the dialog's own sentence; a policy block carries its own Vietnamese reason;
+ * the database's answer is English text, so it is not shown. Any other code gets the refusal sentence.
+ */
+export async function toTaskBadRequestMessage(response: Response): Promise<string> {
+  const json = await response.json().catch(() => null)
+  const error = json?.error ?? {}
+  if (error.code === 'VALIDATION_ERROR') return TO_TASK_VALIDATION
+  if (error.code !== 'DATABASE_ERROR' && typeof error.message === 'string' && error.message.trim()) return error.message
+  return (typeof error.code === 'string' && REFUSAL[error.code]) || FALLBACK
+}
