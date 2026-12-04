@@ -9,7 +9,10 @@
 // every other row it writes is deleted by cooperative code, and the cooperatives are its own (QA<run>), so it needs no other suite.
 //
 // DELIVERY IS AT-LEAST-ONCE PER NOTIFICATION STEP; IDEMPOTENT AT STEP GRANULARITY. No fixture claims exactly-once: the ledger decides who
-// may send and from which step on, not whether a send really arrived. C5, C8 and C15 name the limit they document.
+// may send and from which step on, not whether a send really arrived. C5, C8 and C15 name the limit they document. A step that was sent but
+// not yet recorded is sent once more for each crash between its send and its record. A weekly run scheduled on a day other than Monday is
+// replayed over the week that ended on its Monday, so the week in which it failed is not reported by the replay (known limit; the shipped
+// plugin runs on Monday, and no fixture pins the other behaviour).
 //
 // Real here: PostgresWorkflowCoreStore, CoreAppNotifier (in-app rows, the Telegram queue and the budget), PrismaTelegramRepository,
 // ChatSessionService on PostgresChatSessionRepository, the retry sweeper and the five /api/workflow-runs route handlers.
@@ -301,6 +304,11 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
     expect(await side(w)).toEqual({ inApp: [1, 1], telegram: [1, 1], budget: 2 })
     expect(await row(s.key)).toMatchObject({ status: 'done', attempts: 2, failures: 0, effects_done: 2 })
     expect(await runCount(w.code, NUDGE)).toBe(1) // one run, still keyed by the event, not by the day
+    // The same event delivered again straight through the service on the next Vietnam day (no stored replay day to lean on): a duplicate.
+    const settled = { side: await side(w), row: await row(s.key) }
+    expect(await build('2026-12-03T17:00:30Z').run(NUDGE, w.ctx, { eventId: s.eventId })).toMatchObject({ status: 'duplicate' })
+    expect(await runCount(w.code, NUDGE)).toBe(1)
+    expect({ side: await side(w), row: await row(s.key) }).toEqual(settled)
   })
 
   it('a failed digest of day D replayed after midnight sends nothing for D and leaves D+1 alone', async () => {
@@ -325,35 +333,36 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
     expect(await row(scheduleKey(w, DIGEST, D))).toMatchObject({ status: 'skipped', attempts: 2 }) // and D stays as the replay left it
   })
 
-  it('a failed weekly run replayed on Monday 00:01 stays in last week', async () => {
+  it('a failed Monday weekly run replayed after midnight keeps its week key and reports its own week', async () => {
     const w = await world()
     const sessionId = await session(w, { lastMessageAt: '2026-12-03T05:00:00Z' })
-    // Last week's figures (Friday 27 November) and the new week's (Thursday 3 December).
+    // The run keyed Monday 30 November reports 23-30 November (Friday 27 November is inside it). Thursday 3 December comes after that key
+    // and belongs to the week reported by the key of Monday 7 December.
     await demandMessage(w, sessionId, 2, 'Chè Mẫu Sen', '2026-11-27T05:00:00Z')
     await demandMessage(w, sessionId, 4, 'Chè Mẫu Quế', '2026-12-03T05:00:00Z')
-    const OLD_WEEK = '2026-11-30' // the Monday of the week that ends on Sunday 6 December
-    const NEW_WEEK = '2026-12-07'
+    const OLD_KEY = '2026-11-30'
+    const NEW_KEY = '2026-12-07'
     expect(await side(w)).toEqual(NONE)
-    // Injection: the notifier throws on Sunday 23:58 Vietnam time.
-    await expect(build('2026-12-06T16:58:00Z', { sendFails: true }).run(DEMAND, w.ctx, {})).rejects.toMatchObject({ code: 'CHAOS' })
-    expect(await row(scheduleKey(w, DEMAND, OLD_WEEK))).toMatchObject({ status: 'failed', attempts: 1, failures: 1 })
-    await makeDue(scheduleKey(w, DEMAND, OLD_WEEK))
-    // Monday 00:01: the replay keeps the old week's key and reads the 7 days that end with that key's day.
-    expect(await sweeper('2026-12-06T17:01:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DEMAND, day: OLD_WEEK, status: 'done' }] })
+    // Injection: the notifier throws on the shipped schedule, Monday 07:00 Vietnam time.
+    await expect(build('2026-11-30T00:00:00Z', { sendFails: true }).run(DEMAND, w.ctx, {})).rejects.toMatchObject({ code: 'CHAOS' })
+    expect(await row(scheduleKey(w, DEMAND, OLD_KEY))).toMatchObject({ status: 'failed', attempts: 1, failures: 1 })
+    await makeDue(scheduleKey(w, DEMAND, OLD_KEY))
+    // Tuesday 00:01 Vietnam time: the replay keeps the Monday key and reads the 7 days that end with that Vietnam day.
+    expect(await sweeper('2026-11-30T17:01:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DEMAND, day: OLD_KEY, status: 'done' }] })
     expect(await side(w)).toEqual({ inApp: [0, 1], telegram: [0, 1], budget: 1 })
     const afterReplay = await bodies(w.manager.id)
     expect(afterReplay[0]).toContain('Chè Mẫu Sen')
-    expect(afterReplay[0]).not.toContain('Chè Mẫu Quế') // no figure of the new week under the old key
-    expect(await row(scheduleKey(w, DEMAND, OLD_WEEK))).toMatchObject({ status: 'done', attempts: 2, failures: 1, effects_done: 1 })
-    expect(await runCount(w.code, DEMAND, NEW_WEEK)).toBe(0)
-    // Monday 08:00: the new week's own run, under its own key, with the new week's figures only.
-    expect(await build('2026-12-07T01:00:00Z').run(DEMAND, w.ctx, {})).toMatchObject({ status: 'done' })
+    expect(afterReplay[0]).not.toContain('Chè Mẫu Quế') // no figure of the later week under the old key
+    expect(await row(scheduleKey(w, DEMAND, OLD_KEY))).toMatchObject({ status: 'done', attempts: 2, failures: 1, effects_done: 1 })
+    expect(await runCount(w.code, DEMAND, NEW_KEY)).toBe(0)
+    // Monday 7 December 07:00: the next week's own run, under its own key, with the figures of 30 November to 7 December only.
+    expect(await build('2026-12-07T00:00:00Z').run(DEMAND, w.ctx, {})).toMatchObject({ status: 'done' })
     expect(await side(w)).toEqual({ inApp: [0, 2], telegram: [0, 2], budget: 2 }) // one budget row per week key
     const bothWeeks = await bodies(w.manager.id)
     expect(bothWeeks[1]).toContain('Chè Mẫu Quế')
     expect(bothWeeks[1]).not.toContain('Chè Mẫu Sen')
-    expect(await row(scheduleKey(w, DEMAND, NEW_WEEK))).toMatchObject({ status: 'done', attempts: 1, failures: 0, effects_done: 1 })
-    expect(await row(scheduleKey(w, DEMAND, OLD_WEEK))).toMatchObject({ status: 'done', attempts: 2 })
+    expect(await row(scheduleKey(w, DEMAND, NEW_KEY))).toMatchObject({ status: 'done', attempts: 1, failures: 0, effects_done: 1 })
+    expect(await row(scheduleKey(w, DEMAND, OLD_KEY))).toMatchObject({ status: 'done', attempts: 2 })
     expect(await runCount(w.code, DEMAND)).toBe(2)
   })
 
@@ -386,8 +395,9 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
     expect(await row(s.key)).toMatchObject({ status: 'running', attempts: 1, failures: 0, effects_done: 0 }) // the step is not recorded
     await expireLease(s.key)
     expect(await build('2026-12-03T10:06:00Z').run(NUDGE, w.ctx, { eventId: s.eventId })).toMatchObject({ status: 'done' })
-    // THE LIMIT, documented and not a defect: a step that was sent but not recorded is sent again. The interrupted step has at most 2
-    // copies; every other step has exactly 1. The send and its record cannot share a transaction (two repositories).
+    // THE LIMIT, documented and not a defect: a step that was sent but not recorded is sent again, one more copy of that step for each crash
+    // between its send and its record (one crash here, so 2). Every other step has exactly 1. The send and its record cannot share a
+    // transaction (two repositories). The 2 is the documented limit of today: a later improvement of the product changes it on purpose.
     expect(await side(w)).toEqual({ inApp: [2, 1], telegram: [2, 1], budget: 3 })
     expect(await row(s.key)).toMatchObject({ status: 'done', attempts: 2, failures: 0, effects_done: 2 })
   })
@@ -437,7 +447,7 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
     expect(await store.markEffect(s.key, 1, 2)).toBe(false)
     expect(await store.finish(s.key, 1, { status: 'done' })).toBe(false)
     expect(await store.fail(s.key, 1, 'Late')).toBe('fenced')
-    expect(await side(w)).toEqual({ inApp: [2, 1], telegram: [2, 1], budget: 3 }) // at most 2 copies of one step; the slow worker sent nothing more
+    expect(await side(w)).toEqual({ inApp: [2, 1], telegram: [2, 1], budget: 3 }) // the documented limit of today (one crash, one more copy of that step); an improvement changes this number on purpose
     expect(await row(s.key)).toMatchObject({ status: 'done', attempts: 2, failures: 0, effects_done: 2, error_code: null }) // the state is attempt 2's
   })
 
@@ -551,7 +561,7 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
         await emptyBudget(w)
       }
     }
-    expect(await row(mixed.key)).toMatchObject({ status: 'skipped', attempts: 22, failures: 11 }) // 22 claims, 11 failures: not a dead letter
+    expect(await row(mixed.key)).toMatchObject({ status: 'skipped', attempts: 22, failures: 11, effects_done: 0 }) // 22 claims, 11 failures: not a dead letter
     expect(await side(w)).toEqual(NONE)
 
     // Twelve real failures dead-letter.
@@ -642,20 +652,22 @@ maybe('chaos fixtures of the workflow run ledger on a real Postgres', () => {
 
   it('a scheduled replay for a cooperative that turned care off sends nothing and is not picked again', async () => {
     const w = await world()
-    await session(w, { lastMessageAt: '2026-12-03T16:00:00Z' })
-    const key = scheduleKey(w, DIGEST, '2026-12-03')
+    const sessionId = await session(w, { lastMessageAt: '2026-11-27T05:00:00Z' })
+    // The weekly op: it has figures to report, so without the care check its replay would send (a replayed digest never sends anyway).
+    await demandMessage(w, sessionId, 2, 'Chè Mẫu Sen', '2026-11-27T05:00:00Z')
+    const key = scheduleKey(w, DEMAND, '2026-11-30')
     expect(await side(w)).toEqual(NONE)
-    // Injection: the notifier throws on the first run.
-    await expect(build('2026-12-03T16:58:00Z', { sendFails: true }).run(DIGEST, w.ctx, {})).rejects.toMatchObject({ code: 'CHAOS' })
+    // Injection: the notifier throws on the first run, Monday 07:00 Vietnam time.
+    await expect(build('2026-11-30T00:00:00Z', { sendFails: true }).run(DEMAND, w.ctx, {})).rejects.toMatchObject({ code: 'CHAOS' })
     expect(await row(key)).toMatchObject({ status: 'failed', attempts: 1, failures: 1 })
     // The cooperative turns customer care off, then the run falls due.
     await prisma.$executeRaw`UPDATE platform.agent_settings SET enabled = false WHERE htx_code = ${w.code} AND agent = 'customer_care'`
     await makeDue(key)
-    expect(await sweeper('2026-12-03T17:02:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DIGEST, day: '2026-12-03', status: 'skipped' }] })
+    expect(await sweeper('2026-11-30T17:01:00Z').execute(w.code, 20)).toEqual({ picked: 1, results: [{ op: DEMAND, day: '2026-11-30', status: 'skipped' }] })
     expect(await side(w)).toEqual(NONE)
     expect(await row(key)).toMatchObject({ status: 'skipped', attempts: 2, failures: 1, effects_done: 0, outcome_reason: 'care_off' })
     // Not picked again, now or later.
-    expect(await sweeper('2026-12-03T17:10:00Z').execute(w.code, 20)).toEqual({ picked: 0, results: [] })
+    expect(await sweeper('2026-11-30T17:10:00Z').execute(w.code, 20)).toEqual({ picked: 0, results: [] })
     expect(await store.dueRuns(w.code, 50)).toEqual([])
     expect(await row(key)).toMatchObject({ status: 'skipped', attempts: 2 })
   })
