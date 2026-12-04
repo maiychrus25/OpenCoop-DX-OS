@@ -14,10 +14,10 @@ import { formatVnd } from '@/lib/ledger/money'
 import type { SettlementDetail, SettlementLine, SettlementPeriod, SettlementTotals } from '@/lib/ledger/types'
 import { dayMonthYear } from '@/lib/weighing/format'
 import { ReauthDialog } from './ReauthDialog'
+import { PENDING_TEXT, RESUMED_NOTICE, pendingProposalId, withdrawRequest } from './money-request'
 import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from './reauth-draft'
 import styles from './ledger.module.css'
 
-const RESUMED_NOTICE = 'Đã xác nhận lại. Anh/chị kiểm tra thông tin rồi bấm xác nhận lần nữa.'
 const METHOD_LABELS: Record<'TRANSFER' | 'CASH', string> = { TRANSFER: 'Chuyển khoản', CASH: 'Tiền mặt' }
 const kg = (value: number | string) => Number(value).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const isZero = (vnd: string) => BigInt(vnd) === BigInt(0)
@@ -62,6 +62,10 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   const [payError, setPayError] = useState('')
   const [payBusy, setPayBusy] = useState(false)
   const [payResumed, setPayResumed] = useState(false)
+  /** Open payout requests sent in this view: line id to the request id the withdraw needs. */
+  const [pendingLines, setPendingLines] = useState<Record<string, string>>({})
+  const [withdrawingLine, setWithdrawingLine] = useState<string | null>(null)
+  const [payMessage, setPayMessage] = useState('')
 
   const load = useCallback(() => fetchJson<{ data: SettlementDetail }>(`/api/settlements/${periodId}`)
     .then(body => { setDetail(body.data); setLoadError('') })
@@ -168,18 +172,49 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
     else if (paying?.id) await signInAgain(payoutKey, userId, { lineId: paying.id, method, ref } satisfies PayoutDraft)
   }
 
+  function forgetLine(lineId: string) {
+    setPendingLines(p => {
+      const next = { ...p }
+      delete next[lineId]
+      return next
+    })
+  }
+
+  async function withdrawPayout(lineId: string) {
+    const proposalId = pendingLines[lineId]
+    if (!proposalId) return
+    setWithdrawingLine(lineId)
+    setPayMessage('')
+    const result = await withdrawRequest(proposalId)
+    setWithdrawingLine(null)
+    if (result.ok) { forgetLine(lineId); return }
+    setPayMessage(result.message)
+    // Already decided or lapsed: the request is no longer open, so the row shows the list's state again.
+    if (result.settled) { forgetLine(lineId); void load() }
+  }
+
   async function confirmPay() {
     if (!paying?.id) return
+    const lineId = paying.id
     setPayBusy(true)
     setPayError('')
     try {
-      const res = await fetch(`/api/settlements/${periodId}/lines/${paying.id}/payout`, {
+      const res = await fetch(`/api/settlements/${periodId}/lines/${lineId}/payout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ method, ...(ref.trim() ? { ref: ref.trim() } : {}) }),
       })
       const json = await res.json().catch(() => ({}))
       if (isReauthRequired(res.status, json)) { setReauth('payout'); return }
+      const proposalId = pendingProposalId(res.status, json)
+      if (proposalId) {
+        // Two-person mode: nothing is paid yet, the row waits for the second person.
+        discardDraft(payoutKey)
+        setPendingLines(p => ({ ...p, [lineId]: proposalId }))
+        setPayMessage('')
+        setPaying(null)
+        return
+      }
       if (!res.ok) { setPayError(json?.error?.message || 'Không ghi được chi trả.'); return }
       discardDraft(payoutKey)
       setPaying(null)
@@ -211,6 +246,7 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
           {closed && period.closed_by_name ? ` · Chốt bởi ${period.closed_by_name}` : ''}
         </p>
         {notice && <p role="status" className={`${styles.status} ${styles.pad}`}>{notice}</p>}
+        {payMessage && <p role="alert" className={`${styles.error} ${styles.pad}`}>{payMessage}</p>}
 
         {lines.length === 0 ? (
           <p className={`${kit.muted} ${styles.pad}`}>Kỳ này chưa có phiếu cân hay phiếu ứng nào.</p>
@@ -225,32 +261,42 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {lines.map(line => (
-                  <tr key={line.household_id}>
-                    <td>{line.household_name}</td>
-                    <td>{kg(line.leaf_net_kg)}</td>
-                    <td>{formatVnd(line.leaf_amount_vnd)} đ</td>
-                    <td>{formatVnd(line.advances_vnd)} đ</td>
-                    <td>{formatVnd(line.debt_in_vnd)} đ</td>
-                    <td><strong>{formatVnd(line.payable_vnd)} đ</strong></td>
-                    <td>{formatVnd(line.debt_out_vnd)} đ</td>
-                    {closed && (
-                      <td>
-                        {isZero(line.payable_vnd) ? 'Không có khoản chi trả'
-                          : line.paid_at ? `Đã trả · ${line.payment_method ? METHOD_LABELS[line.payment_method] : ''}${line.payment_ref ? ` · ${line.payment_ref}` : ''}`
-                          : 'Chưa trả'}
-                      </td>
-                    )}
-                    {closed && (
-                      <td className={styles.rowActions}>
-                        {line.id && <Link href={`${basePath}/settlements/${periodId}/slip/${line.id}`} className={styles.link}>Phiếu</Link>}
-                        {line.id && !isZero(line.payable_vnd) && !line.paid_at && (
-                          <Button size="sm" variant="secondary" aria-label={`Ghi đã trả ${line.household_name}`} onClick={() => openPay(line)}>Ghi đã trả</Button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
+                {lines.map(line => {
+                  const lineId = line.id
+                  return (
+                    <tr key={line.household_id}>
+                      <td>{line.household_name}</td>
+                      <td>{kg(line.leaf_net_kg)}</td>
+                      <td>{formatVnd(line.leaf_amount_vnd)} đ</td>
+                      <td>{formatVnd(line.advances_vnd)} đ</td>
+                      <td>{formatVnd(line.debt_in_vnd)} đ</td>
+                      <td><strong>{formatVnd(line.payable_vnd)} đ</strong></td>
+                      <td>{formatVnd(line.debt_out_vnd)} đ</td>
+                      {closed && (
+                        <td>
+                          {isZero(line.payable_vnd) ? 'Không có khoản chi trả'
+                            : line.paid_at ? `Đã trả · ${line.payment_method ? METHOD_LABELS[line.payment_method] : ''}${line.payment_ref ? ` · ${line.payment_ref}` : ''}`
+                            : 'Chưa trả'}
+                        </td>
+                      )}
+                      {closed && (
+                        <td className={styles.rowActions}>
+                          {line.id && <Link href={`${basePath}/settlements/${periodId}/slip/${line.id}`} className={styles.link}>Phiếu</Link>}
+                          {lineId && !isZero(line.payable_vnd) && !line.paid_at && (
+                            pendingLines[lineId] ? (
+                              <span className={styles.pendingBox}>
+                                <span role="status" className={styles.pending}>{PENDING_TEXT}</span>
+                                <Button size="sm" variant="secondary" aria-label={`Rút yêu cầu chi trả ${line.household_name}`} isLoading={withdrawingLine === lineId} onClick={() => withdrawPayout(lineId)}>Rút yêu cầu</Button>
+                              </span>
+                            ) : (
+                              <Button size="sm" variant="secondary" aria-label={`Ghi đã trả ${line.household_name}`} onClick={() => openPay(line)}>Ghi đã trả</Button>
+                            )
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  )
+                })}
               </tbody>
               <tfoot>
                 <tr>
