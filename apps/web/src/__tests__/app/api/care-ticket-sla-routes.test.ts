@@ -94,6 +94,16 @@ describe('pause, resume, reopen', () => {
 })
 
 describe('list and stats', () => {
+  it.each(['1', undefined])('the list items carry no dataStatus key, as before the Action Hub (DXOS_ACTION_HUB %p)', async (hub) => {
+    if (hub === undefined) delete process.env.DXOS_ACTION_HUB
+    else process.env.DXOS_ACTION_HUB = hub
+    ops.list.mockResolvedValue({ items: [{ id: 't1', sessionId: 's1', status: 'open', dataStatus: 'synthetic' }], nextCursor: null })
+    const body = await (await list(get(), none)).json()
+    expect(body).toEqual({ data: { items: [{ id: 't1', sessionId: 's1', status: 'open' }], nextCursor: null } })
+    expect('dataStatus' in body.data.items[0]).toBe(false)
+    delete process.env.DXOS_ACTION_HUB
+  })
+
   it('list defaults to open tickets from the start, and a sla filter forces open', async () => {
     ops.list.mockResolvedValue({ items: [], nextCursor: null })
     await list(get(), none)

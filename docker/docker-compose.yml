@@ -218,6 +218,8 @@ services:
       DXOS_QUICK_NOTES: ${DXOS_QUICK_NOTES:-}
       # DX Journey (WP10-02): the two /api/dx-journey routes. Off unless "1" or "true": they answer 404.
       DXOS_DX_JOURNEY: ${DXOS_DX_JOURNEY:-}
+      # Action Hub (WP08-02): GET /api/action-hub, the role home read. Off unless "1" or "true": the route answers 404.
+      DXOS_ACTION_HUB: ${DXOS_ACTION_HUB:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}

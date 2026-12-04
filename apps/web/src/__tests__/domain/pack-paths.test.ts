@@ -55,7 +55,7 @@ const CORE_PAGES = [
   'dx-journey',
 ]
 const CORE_API = [
-  'agent', 'app-store', 'assessments', 'auth', 'banks', 'bulletin', 'care', 'chatbot', 'data-quality', 'debug', 'dev-login', 'documents', 'dx-journey', 'geocode', 'health', 'htx', 'internal',
+  'action-hub', 'agent', 'app-store', 'assessments', 'auth', 'banks', 'bulletin', 'care', 'chatbot', 'data-quality', 'debug', 'dev-login', 'documents', 'dx-journey', 'geocode', 'health', 'htx', 'internal',
   'iot', 'mcp', 'members', 'metrics', 'notifications', 'platform', 'profile', 'public', 'ready', 'register', 'search', 'session',
   'staff-tasks', 'step-owners', 'telegram', 'tts', 'weather', 'ngsi-ld', 'workflow-runs', 'workspace',
 ]
