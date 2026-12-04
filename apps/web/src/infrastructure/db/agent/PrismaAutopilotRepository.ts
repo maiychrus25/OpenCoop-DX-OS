@@ -132,10 +132,9 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
   async claimDue(htxCode: string, limit: number): Promise<DueProposal[]> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:autopilot', true)`
+      // MATERIALIZED: the limited locking subquery runs once; re-run per row of a semi join it would skip the rows this statement already updated and over-claim.
       return tx.$queryRaw<DueProposal[]>`
-        UPDATE platform.agent_proposals p
-        SET run_claimed_at = now()
-        WHERE p.id IN (
+        WITH due AS MATERIALIZED (
           SELECT id FROM platform.agent_proposals
           WHERE htx_code = ${htxCode} AND status = 'proposed' AND run_at IS NOT NULL AND run_at <= now()
             AND run_claimed_at IS NULL
@@ -143,6 +142,10 @@ export class PrismaAutopilotRepository implements AutopilotRepository {
           LIMIT ${limit}
           FOR UPDATE SKIP LOCKED
         )
+        UPDATE platform.agent_proposals p
+        SET run_claimed_at = now()
+        FROM due
+        WHERE p.id = due.id
           AND p.run_claimed_at IS NULL
         RETURNING p.id::text AS id, p.agent, p.kind
       `
