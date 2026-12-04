@@ -135,7 +135,7 @@ describe('agent.settings.update staleness', () => {
       markStale: jest.fn().mockResolvedValue(true),
       markExpired: jest.fn(),
       markExecuted: jest.fn(),
-      markFailed: jest.fn(),
+      markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(),
     }
     const loaders = {
       ...EVIDENCE_LOADERS,

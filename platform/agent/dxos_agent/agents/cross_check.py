@@ -208,6 +208,8 @@ def run_cross_check(
     now: datetime,
     thresholds: Mapping[str, Any] | None = None,
     trigger: str = "schedule",
+    source_event_id: str | None = None,
+    correlation_id: str | None = None,
 ) -> RuleRun | None:
     today = vn_day(now)
     advances = rows_of(gateway.graphql(ADVANCES_QUERY, {"since": (today - timedelta(days=ADVANCE_LOOKBACK_DAYS)).isoformat()}), "input_advances")
@@ -223,4 +225,4 @@ def run_cross_check(
     proposals = advance_alerts(advances, items, sprayings, parcels, today, thresholds, alerted) + norm_alerts(
         tickets, parcels, alerted, today, thresholds
     )
-    return submit_rule_run(gateway, AGENT_NAME, proposals, trigger=trigger)
+    return submit_rule_run(gateway, AGENT_NAME, proposals, trigger=trigger, source_event_id=source_event_id, correlation_id=correlation_id)

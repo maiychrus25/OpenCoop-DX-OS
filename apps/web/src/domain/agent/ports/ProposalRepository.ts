@@ -28,6 +28,8 @@ export interface CreateProposalRecord {
   requestedByRole?: Proposal['requestedByRole']
   sourceRef?: string | null
   replyChannel?: Proposal['replyChannel']
+  /** `<agent>@<version>` from the registry, set by the web (never taken from the caller); agent proposals only. */
+  profileVersion?: string | null
 }
 
 export interface ProposalFilter {
@@ -49,6 +51,9 @@ export interface PolicyAudit {
   rules: PolicyRule[]
   digest: string
   verdicts?: PolicyVerdict[]
+  /** The rule set of this evaluation, and the one the proposal was created under (null when it has none). */
+  version?: string
+  created_version?: string | null
 }
 
 export interface ProposalDecisionRecord {
@@ -95,6 +100,13 @@ export interface ProposalRepository {
     meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'> & { reasonVi?: string }
   ): Promise<boolean>
   markExpired(htxCode: string, id: string, meta?: Pick<ExecutionAuditMeta, 'actorId' | 'autopilot'>): Promise<boolean>
-  markExecuted(id: string, result: Record<string, unknown>, meta?: ExecutionAuditMeta): Promise<void>
-  markFailed(id: string, error: string, meta?: ExecutionAuditMeta): Promise<void>
+  /** Records an approved proposal as executed. False when no row of this cooperative was still `approved` (nothing written, no audit event). */
+  markExecuted(htxCode: string, id: string, result: Record<string, unknown>, meta?: ExecutionAuditMeta): Promise<boolean>
+  /** Records an approved proposal as failed, with the error category. False when no row of this cooperative was still `approved`. */
+  markFailed(htxCode: string, id: string, error: string, meta: ExecutionAuditMeta | undefined, category: ExecutionErrorCategory): Promise<boolean>
+  /** The action ran but `markExecuted` could not be written: keeps the result and marks the row `bookkeeping_pending` (no audit event). A later read settles it as executed. */
+  markBookkeepingPending(htxCode: string, id: string, result: Record<string, unknown>): Promise<boolean>
 }
+
+/** The `error_category` a failed execution is written with (the columns S2 created). */
+export type ExecutionErrorCategory = 'execution_domain_error' | 'bookkeeping_or_infra_error'

@@ -135,8 +135,8 @@ describe('deciding an item moves a draft campaign to partial', () => {
       markRejected: jest.fn(),
       markStale: jest.fn(),
       markExpired: jest.fn(),
-      markExecuted: jest.fn(async () => undefined),
-      markFailed: jest.fn(async () => undefined),
+      markExecuted: jest.fn(async () => true),
+      markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(async () => true),
     }
   }
 

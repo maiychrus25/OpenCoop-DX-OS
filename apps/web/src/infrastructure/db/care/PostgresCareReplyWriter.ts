@@ -2,9 +2,11 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import type { CareReplyPart, CareReplyWriter } from '@/application/care/CareService'
-import type { StaffActor, StaffOutcome, StaffReplyWriter, StaffSessionActions } from '@/application/care/ConversationService'
+import type { StaffActor, StaffCloseOptions, StaffOutcome, StaffReplyWriter, StaffSessionActions } from '@/application/care/ConversationService'
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { closeTasksForSessions } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
+import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /**
@@ -51,6 +53,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         UPDATE platform.chat_sessions SET turn_count = ${turn}, last_message_at = now(), entered_at = now(), updated_at = now()
         WHERE id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode}
       `
+      await markFirstResponse(tx, input.htxCode, input.sessionId)
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'care.session.staff_message', ${input.sessionId},
           ${JSON.stringify({ actor: input.staffId, session_id: input.sessionId })}::jsonb)
@@ -71,6 +74,7 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
       `
       await emitEvent(tx, { topic: 'chat.session.handed_off', htxCode, subject: sessionId, payload: { session_id: sessionId, assigned_to: actor.id, actor: actor.id, reason } })
+      await openLiveTicket(tx, htxCode, sessionId, actor.id)
       return 'ok'
     })
   }
@@ -88,14 +92,23 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
             WHERE o.htx_code = s.htx_code AND o.channel = s.channel AND o.external_user_id = s.external_user_id
               AND o.workflow_kind = s.workflow_kind AND o.status = 'open')
       `
+      if (changed > 0) await closeTicketsForSessions(tx, htxCode, [sessionId], 'released')
       return changed > 0 ? 'ok' : 'conflict'
     })
   }
 
-  async close(htxCode: string, sessionId: string, actor: StaffActor): Promise<StaffOutcome> {
+  /** With a live care ticket (DXOS_CARE_TICKETS on) the close needs evidence and resolves the ticket in the same transaction; without one it is as it always was. */
+  async close(htxCode: string, sessionId: string, actor: StaffActor, options?: StaffCloseOptions): Promise<StaffOutcome> {
     return this.transition(htxCode, sessionId, actor, 'care.session.close', async (tx, s) => {
-      if (s.status === 'closed') return 'conflict'
+      if (s.status === 'closed') {
+        // A reopened ticket outlives its closed chat (reopening does not revive the session): the same close resolves just the ticket. The session did not change, so no session audit row.
+        if (!isCareTicketsEnabled()) return 'conflict'
+        const reopened = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi, sessionClosed: true })
+        return reopened === 'none' ? 'conflict' : reopened === 'ok' ? 'ticket_only' : reopened
+      }
       if (s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager') return 'not_yours'
+      const ticket = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi })
+      if (ticket !== 'none' && ticket !== 'ok') return ticket
       await tx.$executeRaw`
         UPDATE platform.chat_sessions SET status = 'closed', active_flow = NULL, active_step = NULL, updated_at = now()
         WHERE id = ${sessionId}::uuid AND htx_code = ${htxCode}
@@ -111,13 +124,14 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
     sessionId: string,
     actor: StaffActor,
     action: string,
-    run: (tx: Tx, session: LockedSession) => Promise<StaffOutcome>
+    run: (tx: Tx, session: LockedSession) => Promise<StaffOutcome | 'ticket_only'>
   ): Promise<StaffOutcome> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actor.id}`}, true)`
       const session = await lockSession(tx, htxCode, sessionId)
       if (!session) return 'not_found' as const
       const outcome = await run(tx, session)
+      if (outcome === 'ticket_only') return 'ok' as const
       if (outcome !== 'ok') return outcome
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${action}, ${sessionId}, ${JSON.stringify({ actor: actor.id, session_id: sessionId })}::jsonb)

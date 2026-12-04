@@ -1,0 +1,19 @@
+{
+  "agents": [
+    { "agent": "journal-review", "owner": "ai_lead", "profileVersion": 1, "role": "Checks journal entries against the hard rules and proposes approve or reject.", "retrievalScope": ["journal_entries"], "allowedKinds": ["journal.approve", "journal.reject"] },
+    { "agent": "field-watch", "owner": "ai_lead", "profileVersion": 1, "role": "Watches sensors and weather and proposes notices.", "retrievalScope": ["sensor_readings", "weather_cache", "journal_entries"], "allowedKinds": ["notification.households", "notification.internal"] },
+    { "agent": "disease-watch", "owner": "ai_lead", "profileVersion": 1, "role": "Groups disease reports and proposes an inspection and a notice.", "retrievalScope": ["disease_reports", "parcels"], "allowedKinds": ["disease.inspection", "notification.households"] },
+    { "agent": "harvest-ready", "owner": "ai_lead", "profileVersion": 1, "role": "Proposes a harvest approval when a parcel is ready and clear of waiting periods.", "retrievalScope": ["parcels", "parcel_crop_cycles", "journal_entries"], "allowedKinds": ["harvest.approve"] },
+    { "agent": "bulletin", "owner": "ai_lead", "profileVersion": 1, "role": "Drafts the market bulletin from market data.", "retrievalScope": ["market_data"], "allowedKinds": ["bulletin.publish"] },
+    { "agent": "staff-tasks", "owner": "ai_lead", "profileVersion": 1, "role": "Turns decided proposals and care hand-offs into staff tasks.", "retrievalScope": [], "allowedKinds": ["staff.task.create"] },
+    { "agent": "cross-check", "owner": "ai_lead", "profileVersion": 1, "role": "Cross-checks advances, tickets and parcels and proposes an internal notice.", "retrievalScope": ["input_advances", "parcels", "fresh_leaf_tickets"], "allowedKinds": ["notification.internal"] },
+    { "agent": "improvement", "owner": "ai_lead", "profileVersion": 1, "role": "Weekly improvement ideas (A10): a setting change or an adopted idea.", "retrievalScope": ["agent_settings", "improvements"], "allowedKinds": ["agent.settings.update", "improvement.adopt"] },
+    { "agent": "strategy", "owner": "ai_lead", "profileVersion": 1, "role": "Season plan draft (A11).", "retrievalScope": ["strategy_plans"], "allowedKinds": ["strategy.adopt"] },
+    { "agent": "app-builder", "owner": "ai_lead", "profileVersion": 1, "role": "Mini-app factory (A12): spec approval, install, the custom books app.", "retrievalScope": ["app_build_requests"], "allowedKinds": ["app.spec.approve", "miniapp.install", "app.custom-books.book.create"] },
+    { "agent": "assistant", "owner": "ai_lead", "profileVersion": 1, "role": "Telegram assistant (A7): its drafts are user drafts, not agent proposals.", "retrievalScope": [], "allowedKinds": [] },
+    { "agent": "daily-campaign", "owner": "ai_lead", "profileVersion": 1, "role": "Daily campaign (A9): groups proposals, proposes nothing.", "retrievalScope": [], "allowedKinds": [] },
+    { "agent": "customer_care", "owner": "ai_lead", "profileVersion": 1, "role": "Customer care (A13): answers through the care service, proposes nothing.", "retrievalScope": [], "allowedKinds": [] },
+    { "agent": "session-summarizer", "owner": "ai_lead", "profileVersion": 1, "role": "Summarizes chat sessions; proposes nothing.", "retrievalScope": [], "allowedKinds": [] }
+  ],
+  "appAgent": { "owner": "app_publisher", "profileVersion": 1, "role": "A mini-app's own suggestion loop; may propose only its own app.<id>.* actions." }
+}

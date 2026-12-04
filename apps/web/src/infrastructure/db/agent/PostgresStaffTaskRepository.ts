@@ -14,6 +14,7 @@ import type {
 } from '@/domain/agent/ports/StaffTaskRepository'
 import { ConflictError, ForbiddenError } from '@/domain/errors'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import type { AssigneeKind } from '@/domain/agent/staff-assignee'
 import type { PilotStepCode } from '@/domain/agent/pilot-raci'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
@@ -73,6 +74,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
   async createFromApproval(task: NewStaffTask): Promise<CreateTaskOutcome> {
     return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:staff-task', true)`
+      if (task.sourceTicketId) {
+        // The ticket is the source: it must be open and of this cooperative (a missing table is a closed source, not an error).
+        if (!isCareTicketsEnabled()) return 'source_closed'
+        const rows = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM platform.care_tickets WHERE id = ${task.sourceTicketId}::uuid AND htx_code = ${task.htxCode} FOR SHARE
+        `
+        if (rows[0]?.status !== 'open') return 'source_closed'
+      }
       if (task.sourceSessionId) {
         // FOR SHARE makes a concurrent close wait for this insert, or this check see the close.
         const rows = await tx.$queryRaw<{ status: string }[]>`
@@ -81,17 +90,26 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         `
         if (rows[0]?.status !== 'handed_off') return 'source_closed'
       }
+      // With care tickets on, the task is linked to the live ticket of its session, and a second task for one ticket is a duplicate. Off, the statement
+      // does not name the column or the table at all (empty fragments), so turning the switch off is a rollback even if the column is dropped.
+      const careTickets = isCareTicketsEnabled()
+      const linkColumn = careTickets ? Prisma.sql`, care_ticket_id` : Prisma.empty
+      const linkValue = careTickets && task.sourceTicketId
+        ? Prisma.sql`, ${task.sourceTicketId}::uuid`
+        : careTickets
+        ? Prisma.sql`, (SELECT t.id FROM platform.care_tickets t WHERE t.htx_code = ${task.htxCode} AND t.session_id = ${task.sourceSessionId}::uuid AND t.status = 'open')`
+        : Prisma.empty
       // A roster task shows the roster's own name; the payload's name is only the fallback.
       const inserted = await tx.$executeRaw`
         INSERT INTO platform.staff_tasks (htx_code, title_vi, note_vi, due_date, assignee_kind, assignee_ref, assignee_name,
                                           source_kind, source_session_id, source_proposal_id, proposal_id,
-                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status)
+                                          step_code, subject_kind, subject_id, needs_acceptance, goal_key, data_status${linkColumn})
         VALUES (${task.htxCode}, ${task.titleVi}, ${task.noteVi}, ${task.dueDate}::date, ${task.assigneeKind}, ${task.assigneeRef},
                 COALESCE((SELECT left(name, 80) FROM platform.staff_roster
                           WHERE htx_code = ${task.htxCode} AND staff_ref = ${task.assigneeRef} AND ${task.assigneeKind} = 'roster'),
                          left(${task.assigneeName}, 80)),
                 ${task.sourceKind}, ${task.sourceSessionId}::uuid, ${task.sourceProposalId}::uuid, ${task.proposalId}::uuid,
-                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null})
+                ${task.stepCode ?? null}, ${task.subject?.kind ?? null}, ${task.subject?.id ?? null}, ${task.needsAcceptance ?? false}, ${task.goalKey ?? null}, ${task.dataStatus ?? null}${linkValue})
         ON CONFLICT DO NOTHING
       `
       // No target on the conflict: a repeated proposal and a subject that already has an open task both write nothing.
@@ -125,6 +143,14 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         SELECT 1 FROM platform.staff_tasks
         WHERE htx_code = ${htxCode} AND step_code = ${stepCode} AND subject_kind = ${subject.kind} AND subject_id = ${subject.id} AND status <> 'done'
       ) AS ok
+    `
+    return rows[0]?.ok === true
+  }
+
+  async isSourceTicketOpen(htxCode: string, ticketId: string): Promise<boolean> {
+    if (!isCareTicketsEnabled()) return false
+    const rows = await prisma.$queryRaw<{ ok: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM platform.care_tickets WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode} AND status = 'open') AS ok
     `
     return rows[0]?.ok === true
   }

@@ -5,6 +5,7 @@
 import type { AgentAppRecord } from '@/application/agent/app-actions/AppActionCatalog'
 import { AppCheckUnavailableError } from '@/application/agent/app-actions/AppCheckUnavailableError'
 import { evidenceDigest, canonicalJson, sha256Hex } from '@/domain/agent/evidence'
+import { POLICY_VERSION } from '@/application/agent/policy'
 import type { Proposal } from '@/domain/agent/proposal'
 
 const mockCheck = jest.fn()
@@ -32,7 +33,7 @@ const shrimp: AgentAppRecord = {
         name: 'record_feeding',
         title_vi: 'Ghi cho ăn',
         risk: 'medium',
-        approver_roles: ['manager', 'officer'],
+        approver_roles: ['manager', 'officer'], money: false,
         path: '/agent/actions/record-feeding',
         editable: ['amount_kg'],
         guardrails: { bounds: { amount_kg: { max: 200, reason_vi: 'Lượng cho ăn tối đa 200 kg một lần.' } }, checks: ['pond_active'] },
@@ -68,8 +69,8 @@ function setup(p: Proposal) {
     markRejected: jest.fn(async () => ({ ...p, status: 'rejected' as const })),
     markStale: jest.fn(async () => true),
     markExpired: jest.fn(async () => true),
-    markExecuted: jest.fn(async () => undefined),
-    markFailed: jest.fn(async () => undefined),
+    markExecuted: jest.fn(async () => true),
+    markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(async () => true),
   }
   const execute = jest.fn(async () => ({ done: true }))
   const useCase = new DecideProposalUseCase(repo, undefined, execute)
@@ -142,7 +143,7 @@ describe('decide with the policy layer', () => {
     const [, , decision] = repo.claim.mock.calls[0] as unknown as [string, string, { policy: { rules: string[]; digest: string } }]
     expect(decision.policy.rules).toEqual(expect.arrayContaining(['bounds', 'plugin_checks']))
     expect(decision.policy.digest).toMatch(/^[0-9a-f]{64}$/)
-    const [, , meta] = repo.markExecuted.mock.calls[0] as unknown as [string, unknown, { policy: unknown }]
+    const [, , , meta] = repo.markExecuted.mock.calls[0] as unknown as [string, string, unknown, { policy: unknown }]
     expect(meta.policy).toEqual(decision.policy)
 
     const withNull = setup(proposal({ policy: null }))
@@ -162,7 +163,7 @@ describe('decide with the policy layer', () => {
     const p = proposal()
     const repo = {
       findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(),
-      markStale: jest.fn(async () => true), markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn(),
+      markStale: jest.fn(async () => true), markExpired: jest.fn(), markExecuted: jest.fn(async () => true), markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(),
     }
     const useCase = new DecideProposalUseCase(repo as never, undefined, jest.fn(async () => ({})), campaigns as never)
     const decide = (extra: object = {}) => useCase.execute({ proposalId: p.id, tenant: manager, userName: 'T', decision: 'approve', channel: 'web', ...extra })
@@ -182,27 +183,53 @@ describe('the autopilot channel (defence in depth)', () => {
     ...shrimp,
     agent: { ...shrimp.agent, actions: [{ ...shrimp.agent.actions[0], risk: 'low', ...action }] },
   })
-  const requireHuman = { evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', verdicts: [{ rule: 'food_safety' as const, outcome: 'require_human' as const, reason_vi: 'x' }] }
+  const requireHuman = { evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION, verdicts: [{ rule: 'food_safety' as const, outcome: 'require_human' as const, reason_vi: 'x' }] }
+
+  // The current version, so the defence block (not the version block) is what refuses these.
+  const currentPolicy = { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION }
 
   it.each([
-    ['medium risk', shrimp, {}],
-    ['money', lowShrimp({ money: true }), {}],
-    ['food_safety', lowShrimp({ food_safety: true, risk: 'medium' }), {}],
+    ['medium risk', shrimp, { policy: currentPolicy }],
+    ['money', lowShrimp({ money: true }), { policy: currentPolicy }],
+    ['food_safety', lowShrimp({ food_safety: true, risk: 'medium' }), { policy: currentPolicy }],
     ['a stored require_human verdict', lowShrimp({}), { policy: requireHuman }],
   ])('refuses %s: policy_blocked, nothing claimed or executed', async (_name, app, over) => {
     mockApps = [app]
     const { repo, execute, approve } = setup(proposal({ risk: 'low', ...over }))
     const outcome = await approve({ channel: 'autopilot' })
-    expect(outcome.outcome).toBe('policy_blocked')
+    expect(outcome).toMatchObject({ outcome: 'policy_blocked', reasons: [{ reason_vi: 'Việc này cần người duyệt, không tự chạy.' }] })
     expect(repo.claim).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
 
+  const current = { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION }
+
   it('still runs a low, auto kind', async () => {
     mockApps = [lowShrimp({})]
-    const { repo, approve } = setup(proposal({ risk: 'low' }))
+    const { repo, approve } = setup(proposal({ risk: 'low', policy: current }))
     expect((await approve({ channel: 'autopilot' })).outcome).not.toBe('policy_blocked')
     expect(repo.claim).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['another version', { ...current, policy_version: 'policy@0' }],
+    ['no version', { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd' }],
+    ['no stored policy', undefined],
+  ])('autopilot refuses a proposal stored under %s', async (_name, policy) => {
+    mockApps = [lowShrimp({})]
+    const { repo, execute, approve } = setup(proposal({ risk: 'low', policy }))
+    expect(await approve({ channel: 'autopilot' })).toEqual({ outcome: 'policy_blocked', reasons: [{ rule: 'rbac', reason_vi: 'Bộ luật đã đổi, cần người duyệt.' }] })
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('a person still decides it with a fresh evaluation, and the audit names both versions', async () => {
+    mockApps = [lowShrimp({})]
+    const { repo, execute, approve } = setup(proposal({ risk: 'low', policy: { ...current, policy_version: 'policy@0' } }))
+    expect((await approve()).outcome).not.toBe('policy_blocked')
+    expect(execute).toHaveBeenCalled()
+    const [, , decision] = repo.claim.mock.calls[0] as unknown as [string, string, { policy: { version: string; created_version: string } }]
+    expect(decision.policy).toMatchObject({ version: POLICY_VERSION, created_version: 'policy@0' })
   })
 
   it('does not apply to a person on the web', async () => {

@@ -4,6 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { CreateProposalUseCase } from '@/application/agent/CreateProposalUseCase'
+import { assertRunOfAgent } from '@/application/agent/assert-run-of-agent'
 import { APP_AGENT_PATTERN, KNOWN_AGENTS } from '@/domain/agent/proposal'
 import { ValidationError } from '@/domain/errors'
 import { PrismaAgentRunRepository } from '@/infrastructure/db/agent/PrismaAgentRunRepository'
@@ -17,7 +18,8 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 const MAX_PROPOSAL_BYTES = 256 * 1024
 
 const createProposalSchema = z.object({
-  run_id: z.string().uuid().optional().nullable(),
+  // Required: every agent proposal belongs to a run of the same agent in the same cooperative.
+  run_id: z.string().uuid(),
   // `app:<id>` is a mini-app's own suggestion loop (M9).
   agent: z.union([z.enum(KNOWN_AGENTS), z.string().regex(APP_AGENT_PATTERN)]),
   kind: z.string().trim().min(1).max(128),
@@ -51,17 +53,13 @@ async function postInternalAgentProposal(request: Request) {
   }
   const body = createProposalSchema.parse(rawBody)
 
-  if (body.run_id) {
-    const runOwned = await new PrismaAgentRunRepository().existsForHtx(caller.htxCode, body.run_id)
-    if (!runOwned) {
-      throw new ValidationError('INVALID_RUN_ID')
-    }
-  }
+  const runs = new PrismaAgentRunRepository()
+  await assertRunOfAgent((htxCode, runId, agent) => runs.existsForHtx(htxCode, runId, agent), caller.htxCode, body.run_id, body.agent)
 
   const useCase = new CreateProposalUseCase(new PrismaProposalRepository(), undefined, new PrismaAutopilotRepository())
   const created = await useCase.execute({
     htxCode: caller.htxCode,
-    runId: body.run_id ?? null,
+    runId: body.run_id,
     agent: body.agent,
     kind: body.kind,
     payload: body.payload,

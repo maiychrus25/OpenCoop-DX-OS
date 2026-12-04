@@ -67,7 +67,7 @@ async function run(request: Request, context: { params: Promise<{ appId: string;
     }
   }
   const allFailed = results.length > 0 && results.every((r) => r.status === 'failed')
-  // 429 when the care budget is used up: the claim is released, so a retry of the outbox event sends it.
+  // 429 when the care budget is used up: the run is left `limited` (resumable from the step not yet sent). Nothing re-sends the event today (n8n answers the webhook at once, so the outbox does not see the 429); a later slice sweeps limited runs.
   const status = allFailed ? 500 : results.some((r) => r.status === 'limited') ? 429 : 200
   return NextResponse.json({ data: { op, results } }, { status })
 }

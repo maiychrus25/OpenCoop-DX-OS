@@ -17,7 +17,7 @@ const snapshot: SnapshotRow = {
 
 describe('HPDI-Mini CSV export', () => {
   it('golden CSV for a fixed snapshot, one row per answer, never a user id', () => {
-    const { csv, filename } = hpdiMiniCsv(snapshot)
+    const { csv, filename } = hpdiMiniCsv(snapshot, new Date('2026-12-05T00:00:00Z'))
     expect(filename).toBe('hpdi-mini-2026-12-04.csv')
     expect(csv).toBe([
       '"Phương pháp","Ngày đánh giá","H","P","D","I","Mức","Nguồn dữ liệu","Số người trả lời","Vai đã trả lời"',
@@ -26,5 +26,11 @@ describe('HPDI-Mini CSV export', () => {
       '"Người trả lời 2 (kế toán)","2026-12-03","","10","10","10","","","",""',
     ].join('\r\n'))
     expect(csv).not.toMatch(/user-secret/)
+  })
+
+  it('golden CSV for a stale snapshot: numbers stay, the source cell says it is no longer current evidence', () => {
+    const { csv } = hpdiMiniCsv(snapshot, new Date('2027-03-10T00:00:00Z'))
+    expect(csv.split('\r\n')[1]).toBe('"hpdi-mini@1.0.0","2026-12-04","60","20","10","10","2","Chưa đủ bằng chứng (đã quá 90 ngày)","2","quản lý; kế toán"')
+    expect(csv.split('\r\n')).toHaveLength(4)
   })
 })

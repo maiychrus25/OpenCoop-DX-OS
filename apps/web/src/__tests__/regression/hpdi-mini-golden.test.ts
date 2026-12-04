@@ -211,16 +211,94 @@ describe('HPDI-Mini golden, answer to closed snapshot to screen view', () => {
     expect((await useCaseOn(store, NOW).getState(manager)).latest).toMatchObject({ freshness: 'fresh', scores: { H: 60 } })
   })
 
-  // Characterization, no judgment: what the use case does today when the round holds no stored answer. Turns red if submit starts refusing it or counting respondents differently.
-  it('closing a round with no stored answer: today the use case writes the snapshot from the manager answers in the call, with respondent count 0', async () => {
+  // Characterization, no judgment: what the use case does today (core branch 9efef97e and later) when the round holds no stored answer. Turns red if the check "someone answered" is removed or its code changes.
+  it('closing a round with no stored answer: today the use case refuses with ASSESSMENT_NO_RESPONSE (409) and writes nothing', async () => {
     const store = new MemoryStore()
     mockRepo.value = store
     const useCase = useCaseOn(store)
     const { assessmentId, rowVersion } = await useCase.start(manager)
     expect(store.rounds[0].responses).toEqual({})
-    const result = await useCase.submit(manager, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)
-    expect(result).toMatchObject({ scores: { H: 60, P: 20, D: 10, I: 10 }, level: 2, source: { respondentRoles: [], respondentCount: 0 }, coverage: { answeredRoles: 0, expectedRoles: 3 } })
-    expect(store.snapshots).toHaveLength(1)
-    expect(store.snapshots[0]).toMatchObject({ respondentCount: 0, responses: {}, answers: { P: 20, D: 10, I: 10 } })
+    await expect(useCase.submit(manager, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion)).rejects.toMatchObject({ code: 'ASSESSMENT_NO_RESPONSE' })
+    expect(store.snapshots).toHaveLength(0)
+    expect(store.rounds[0].status).toBe('collecting')
+  })
+})
+
+// Older golden, kept as written on the core branch: it runs against a stub store with no collecting round, so it never exercises stored answers (the golden above does).
+// WP03-05 golden: every answer combination through the use case, to the stored snapshot, to the view. The expected numbers come from
+// the table below, worked out by hand from the spec (H = 100 - P - D - I; level by the H cut-offs 80/60/40/20; radii by axis ceiling 100/30/30/30),
+// never from calling the formula a second time.
+
+const OLDER_SCORES = [0, 10, 20, 30] as const
+const OLDER_LEVEL_FLOORS: readonly [number, 1 | 2 | 3 | 4][] = [[80, 1], [60, 2], [40, 3], [20, 4]]
+
+// Hand-checked rows (every level and both ends of H).
+const OLDER_HAND_CHECKED: Record<string, { H: number; level: number }> = {
+  '0/0/0': { H: 100, level: 1 }, '0/10/10': { H: 80, level: 1 }, '10/10/10': { H: 70, level: 2 }, '20/10/10': { H: 60, level: 2 },
+  '20/20/10': { H: 50, level: 3 }, '20/20/20': { H: 40, level: 3 }, '30/20/20': { H: 30, level: 4 }, '30/30/20': { H: 20, level: 4 },
+  '30/30/30': { H: 10, level: 5 },
+}
+
+const stubStore = (): { repo: HpdiMiniAssessmentRepository; stored: () => NewSnapshot } => {
+  let last: NewSnapshot | null = null
+  const repo: HpdiMiniAssessmentRepository = {
+    findCollecting: jest.fn().mockResolvedValue(null),
+    startCollecting: jest.fn(),
+    putResponse: jest.fn(),
+    latestSnapshot: jest.fn(),
+    snapshotById: jest.fn(),
+    publish: jest.fn(async (htx: string, id: string, _rv: number, s: NewSnapshot): Promise<SnapshotRow> => {
+      last = s
+      return { ...s, id: 's1', htxProfileId: htx, assessmentId: id, miniMethodId: 'hpdi-mini@1.0.0', formulaMethodId: 'hpdi-formula@1.0.0', roundingPolicy: 'half_up_1dp_h_residual', isOfficial: false, responses: {}, respondentCount: 0, supersedesId: null, createdAt: NOW }
+    }),
+  }
+  return { repo, stored: () => last as NewSnapshot }
+}
+
+const olderCombos = OLDER_SCORES.flatMap((P) => OLDER_SCORES.flatMap((D) => OLDER_SCORES.map((I) => ({ P, D, I }))))
+const olderManager = { htxProfileId: 'htx', userId: 'u1', role: 'manager' as const }
+
+describe('HPDI-Mini golden (older): a stub store with no collecting round, 64 answer combinations', () => {
+  it('has 64 distinct combinations', () => {
+    expect(new Set(olderCombos.map((c) => `${c.P}/${c.D}/${c.I}`)).size).toBe(64)
+  })
+
+  it.each(olderCombos)('P$P D$D I$I -> stored snapshot and view agree with the table', async ({ P, D, I }) => {
+    const { repo, stored } = stubStore()
+    const view = await new HpdiMiniAssessmentUseCase(repo, () => NOW).submit(olderManager, 'a1', { P, D, I }, 1)
+    const h = 100 - P - D - I
+    const level = OLDER_LEVEL_FLOORS.find(([floor]) => h >= floor)?.[1] ?? 5
+    expect(h).toBeGreaterThanOrEqual(10)
+    expect(stored()).toMatchObject({ pTenths: P * 10, dTenths: D * 10, iTenths: I * 10, hTenths: h * 10, level, answers: { P, D, I } })
+    expect(view).toMatchObject({ scores: { H: h, P, D, I }, level, isOfficialScore: false, freshness: 'fresh', labelVi: 'Mức HPDI-Mini (tự đánh giá)' })
+    expect(view.radar?.axisMax).toEqual({ H: 100, P: 30, D: 30, I: 30 })
+    expect(view.radar?.radii.H).toBeCloseTo(h / 100, 10)
+    expect(view.radar?.radii.P).toBeCloseTo(P / 30, 10)
+    expect(view.radar?.radii.D).toBeCloseTo(D / 30, 10)
+    expect(view.radar?.radii.I).toBeCloseTo(I / 30, 10)
+  })
+
+  it.each(Object.entries(OLDER_HAND_CHECKED))('hand-checked %s -> H%p', async (key, expected) => {
+    const [P, D, I] = key.split('/').map(Number) as [0 | 10 | 20 | 30, 0 | 10 | 20 | 30, 0 | 10 | 20 | 30]
+    const { repo } = stubStore()
+    const view = await new HpdiMiniAssessmentUseCase(repo, () => NOW).submit(olderManager, 'a1', { P, D, I }, 1)
+    expect(view.scores?.H).toBe(expected.H)
+    expect(view.level).toBe(expected.level)
+  })
+
+  it('input_hash is pinned for 20/10/10 (sha256 of the canonical method-tagged text)', async () => {
+    const { repo, stored } = stubStore()
+    await new HpdiMiniAssessmentUseCase(repo, () => NOW).submit(olderManager, 'a1', { P: 20, D: 10, I: 10 }, 1)
+    expect(stored()).toMatchObject({ inputHash: 'c62270ce0ccf3f73b3e0dcb6f097e28904931832039f784026f861712af1daf4' })
+  })
+
+  it('the hash differs for every combination', async () => {
+    const hashes = new Set<string>()
+    for (const c of olderCombos) {
+      const { repo, stored } = stubStore()
+      await new HpdiMiniAssessmentUseCase(repo, () => NOW).submit(olderManager, 'a1', c, 1)
+      hashes.add(stored().inputHash)
+    }
+    expect(hashes.size).toBe(64)
   })
 })
