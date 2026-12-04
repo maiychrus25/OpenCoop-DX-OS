@@ -47,7 +47,7 @@ const MINI_TITLE = 'Mức HPDI-Mini (tự đánh giá)'
 /** Every model the legacy source reads, plus the raw SQL calls that mention the legacy tables. */
 const legacyCalls = () => {
   const c = prisma as unknown as Record<string, Record<string, jest.Mock>>
-  const sqlCalls = (c.$queryRaw as jest.Mock).mock.calls.filter(([strings]: [TemplateStringsArray]) => LEGACY_SQL_MARKERS.some(marker => strings.join(' ').includes(marker)))
+  const sqlCalls = (c.$queryRaw as unknown as jest.Mock).mock.calls.filter(([strings]: [TemplateStringsArray]) => LEGACY_SQL_MARKERS.some(marker => strings.join(' ').includes(marker)))
   return {
     'journalEntry.count': c.journalEntry.count.mock.calls.length,
     'freshLeafTicket.count': c.freshLeafTicket.count.mock.calls.length,
@@ -59,7 +59,7 @@ const legacyCalls = () => {
 const clearWatch = () => {
   const c = prisma as unknown as Record<string, Record<string, jest.Mock>>
   for (const m of [c.journalEntry, c.freshLeafTicket, c.household, c.processingBatch]) for (const fn of Object.values(m)) fn.mockClear()
-  ;(c.$queryRaw as jest.Mock).mockClear()
+  ;(c.$queryRaw as unknown as jest.Mock).mockClear()
 }
 
 describe('the HPDI-Mini card reads none of the legacy tea source', () => {
