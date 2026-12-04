@@ -99,28 +99,84 @@ maybe('the correlation id of an agent run, its proposal, its audit events and it
     expect((await repo.findById(HTX, created!.id))?.correlationId).not.toBe(foreign.correlationId)
   })
 
-  it('a run cannot attach itself to the trace of another cooperative, and can join its own', async () => {
+  it('a run joins a trace only when its own cooperative already carries the id: unknown and foreign ids fail alike', async () => {
     const first = await runs.start({ htxCode: HTX, agent: 'bulletin', trigger: 'event', provider: 'replay' })
     const joined = await runs.start({ htxCode: HTX, agent: 'bulletin', trigger: 'event', provider: 'replay', correlationId: first.correlationId })
     expect(joined.correlationId).toBe(first.correlationId)
-    await expect(runs.start({ htxCode: OTHER, agent: 'bulletin', trigger: 'event', provider: 'replay', correlationId: first.correlationId })).rejects.toThrow('INVALID_CORRELATION_ID')
+
+    // A trace the cooperative knows only through a proposal can be joined too.
+    const lone = await repo.create(record(7))
+    const loneId = (await repo.findById(HTX, lone!.id))!.correlationId!
+    expect((await runs.start({ htxCode: HTX, agent: 'bulletin', trigger: 'event', provider: 'replay', correlationId: loneId })).correlationId).toBe(loneId)
+
+    const attempt = async (htxCode: string, correlationId: string) => {
+      try {
+        await runs.start({ htxCode, agent: 'bulletin', trigger: 'event', provider: 'replay', correlationId })
+      } catch (err) {
+        return err as Error
+      }
+      throw new Error('expected INVALID_CORRELATION_ID')
+    }
+    const unknown = await attempt(HTX, '00000000-0000-4000-8000-0000000000aa')
+    const foreign = await attempt(OTHER, first.correlationId)
+    const foreignProposal = await attempt(OTHER, loneId)
+    expect(unknown.message).toBe('INVALID_CORRELATION_ID')
+    expect(foreign.message).toBe(unknown.message)
+    expect(foreignProposal.message).toBe(unknown.message)
+    expect(foreign.constructor).toBe(unknown.constructor)
+    // The refused attempts left no run behind.
+    const [{ n }] = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM platform.agent_runs WHERE htx_code = ${OTHER} AND correlation_id IN (${first.correlationId}::uuid, ${loneId}::uuid)`
+    expect(Number(n)).toBe(0)
   })
 
-  it('audit details hold ids only, no payload or reason text', async () => {
+  it('audit details added by this slice hold ids only; payload text appears only under the four legacy keys', async () => {
+    const LEGACY_KEYS = ['result', 'note', 'error', 'edited']
+    const RESULT_MARKER = 'result-marker-2b8e'
+    const NOTE_MARKER = 'note-marker-5d40'
+    const ERROR_MARKER = 'error-marker-a617'
+    const EDIT_MARKER = 'edit-marker-c93f'
+    const markers = [PAYLOAD_MARKER, REASON_MARKER, RESULT_MARKER, NOTE_MARKER, ERROR_MARKER, EDIT_MARKER]
+
     // The scan can fail: it finds a marker in anything that holds one, and the proposal row does hold both.
     expect(leaks({ payload: { marker: PAYLOAD_MARKER } }, PAYLOAD_MARKER)).toBe(true)
-    const created = await repo.create(record(4))
-    const [row] = await prisma.$queryRaw<{ payload: unknown; reason_vi: string }[]>`SELECT payload, reason_vi FROM platform.agent_proposals WHERE id = ${created!.id}::uuid`
+    const probe = await repo.create(record(4))
+    const [row] = await prisma.$queryRaw<{ payload: unknown; reason_vi: string }[]>`SELECT payload, reason_vi FROM platform.agent_proposals WHERE id = ${probe!.id}::uuid`
     expect(leaks(row.payload, PAYLOAD_MARKER)).toBe(true)
     expect(row.reason_vi).toBe(REASON_MARKER)
 
-    await repo.claim(HTX, created!.id, decision)
-    await repo.markExecuted(created!.id, { ok: true }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s4'] })
-    const events = [...(await auditOf(created!.id)), ...(await outboxOf(created!.id))]
-    expect(events.length).toBe(5)
-    for (const event of events) {
-      expect(leaks(event, PAYLOAD_MARKER)).toBe(false)
-      expect(leaks(event, REASON_MARKER)).toBe(false)
+    // Executed (and approved, with a money-style edit), rejected, failed.
+    await repo.claim(HTX, probe!.id, { ...decision, editedPayload: { n: 4, marker: EDIT_MARKER }, policy: { rules: [], digest: 'd', verdicts: [], version: 'policy@1', created_version: 'policy@1' } })
+    await repo.markExecuted(probe!.id, { note_text: RESULT_MARKER }, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s4'] })
+    const rejected = await repo.create(record(5))
+    await repo.markRejected(HTX, rejected!.id, { ...decision, note: NOTE_MARKER })
+    const failed = await repo.create(record(6))
+    await repo.claim(HTX, failed!.id, decision)
+    await repo.markFailed(failed!.id, ERROR_MARKER, { agent: 'bulletin', kind: 'notification.internal', subjectIds: ['s6'] })
+
+    const events: { op: string; details: Record<string, unknown> }[] = []
+    for (const id of [probe!.id, rejected!.id, failed!.id]) {
+      for (const e of await auditOf(id)) events.push({ op: e.op, details: e.new_data })
+      for (const e of await outboxOf(id)) events.push({ op: e.topic, details: e.payload })
+    }
+    expect(events.map((e) => e.op).sort()).toEqual([
+      'agent.proposal.approved', 'agent.proposal.approved', 'agent.proposal.created', 'agent.proposal.created', 'agent.proposal.created',
+      'agent.proposal.executed', 'agent.proposal.failed', 'agent.proposal.rejected',
+      'core.proposal.created', 'core.proposal.created', 'core.proposal.created',
+      'core.proposal.decided', 'core.proposal.decided', 'core.proposal.decided',
+    ].sort())
+
+    // Every key (at any depth, named by its first-level key) that holds a marker, per marker.
+    const holders = (marker: string) => events.flatMap((e) => Object.entries(e.details).filter(([, v]) => leaks(v, marker)).map(([key]) => `${e.op}:${key}`))
+    // The legacy keys are the known gap: they still carry text (a result, a note, an error, an edit before/after).
+    expect(holders(RESULT_MARKER)).toEqual(['agent.proposal.executed:result'])
+    expect(holders(NOTE_MARKER)).toEqual(['agent.proposal.rejected:note'])
+    expect(holders(ERROR_MARKER)).toEqual(['agent.proposal.failed:error'])
+    expect(holders(EDIT_MARKER)).toEqual(['agent.proposal.approved:edited'])
+    // The payload and reason text reach no key at all, except the edit's "before" copy of the payload.
+    expect(holders(REASON_MARKER)).toEqual([])
+    expect(holders(PAYLOAD_MARKER)).toEqual(['agent.proposal.approved:edited'])
+    for (const marker of markers) {
+      for (const holder of holders(marker)) expect(LEGACY_KEYS).toContain(holder.split(':')[1])
     }
   })
 })
