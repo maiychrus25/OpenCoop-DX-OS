@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import type { StaffTask, StaffTaskRepository, StaffTaskStatus } from '@/domain/agent/ports/StaffTaskRepository'
+import type { HandoverReasonCode, StaffTask, StaffTaskRepository, StaffTaskStatus } from '@/domain/agent/ports/StaffTaskRepository'
 import { assignableRolesFor, PILOT_STEPS, pilotSourceKind, type PilotRole } from '@/domain/agent/pilot-raci'
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
 import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
@@ -36,6 +36,8 @@ export interface StaffTaskView {
   subject_kind: string | null
   subject_id: string | null
   subject_href: string | null
+  /** Where the task came from and the page for it that the reader's role may open; null when no such page exists for the role. */
+  source_ref: { kind: SourceRefKind; href: string } | null
   goal_key: string | null
   outcome_vi: string | null
   needs_acceptance: boolean
@@ -55,6 +57,8 @@ export interface StaffTaskView {
    */
   acceptance_degraded: boolean | null
 }
+
+export type SourceRefKind = 'conversation' | 'settlement' | 'leaf_ticket'
 
 /** Why a task is on the orphan list: its assignee is no longer an active member, or it waits for acceptance and nobody can accept it. */
 export type OrphanReason = 'assignee_inactive' | 'no_acceptor'
@@ -126,7 +130,8 @@ export class StaffTaskService {
     return out
   }
 
-  async act(viewer: TaskViewer, id: string, action: 'start' | 'done'): Promise<StaffTaskView> {
+  /** `outcomeVi` (already validated by the route while DXOS_STAFF_TASK_HANDOVER is on) is stored when the task is done. */
+  async act(viewer: TaskViewer, id: string, action: 'start' | 'done', outcomeVi?: string): Promise<StaffTaskView> {
     const task = await this.tasks.find(viewer.htxCode, id)
     if (!task) throw new NotFoundError('Không tìm thấy việc này.')
     const own = task.assigneeKind === 'user' && task.assigneeRef === viewer.userId
@@ -135,7 +140,12 @@ export class StaffTaskService {
     if (ownerOnly && !own) throw new ForbiddenError(action === 'start' ? 'Chỉ người được giao mới bắt đầu được việc này.' : 'Đây không phải việc của bạn.')
     // A task that needs acceptance is closed by `accept` alone, whoever asks (WP05-01 section C).
     if (action === 'done' && task.needsAcceptance && task.status !== 'done') throw new ForbiddenError(ACCEPTANCE_REQUIRED_MESSAGE, 'ACCEPTANCE_REQUIRED')
-    const moved = await this.tasks.transition(viewer.htxCode, id, action === 'start' ? 'in_progress' : 'done', `user:${viewer.userId}`, ownerOnly ? viewer.userId : undefined)
+    const to = action === 'start' ? 'in_progress' : 'done'
+    const owner = ownerOnly ? viewer.userId : undefined
+    // Without an outcome the call is exactly what it was before WP05-04.
+    const moved = outcomeVi === undefined
+      ? await this.tasks.transition(viewer.htxCode, id, to, `user:${viewer.userId}`, owner)
+      : await this.tasks.transition(viewer.htxCode, id, to, `user:${viewer.userId}`, owner, outcomeVi)
     if (!moved) throw new NotFoundError('Không tìm thấy việc này.')
     return this.view(viewer, moved)
   }
@@ -189,7 +199,7 @@ export class StaffTaskService {
    * Only to a cooperative member with a web account: a roster task is acked by the staff app once, so it cannot be handed back to the roster.
    * A pilot step task goes only to a user holding the role that does the step; reassigning clears the submission (the new assignee submits).
    */
-  async reassign(viewer: TaskViewer, id: string, assigneeRef: string): Promise<StaffTaskView> {
+  async reassign(viewer: TaskViewer, id: string, assigneeRef: string, reasonCode?: HandoverReasonCode): Promise<StaffTaskView> {
     if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX giao lại được việc.')
     const task = await this.tasks.find(viewer.htxCode, id)
     if (!task) throw new NotFoundError('Không tìm thấy việc này.')
@@ -197,7 +207,10 @@ export class StaffTaskService {
     const users = await this.candidates(viewer.htxCode, task)
     const chosen = target.kind === 'user' ? users.find((u) => u.ref === formatAssigneeRef('user', target.ref)) : undefined
     if (!chosen) throw new UnprocessableError('INVALID_ASSIGNEE', NO_USER_MESSAGE)
-    const moved = await this.tasks.reassign(viewer.htxCode, id, { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`)
+    const to = { kind: 'user' as const, ref: target.ref, name: chosen.name }
+    const moved = reasonCode
+      ? await this.tasks.reassign(viewer.htxCode, id, to, `user:${viewer.userId}`, reasonCode)
+      : await this.tasks.reassign(viewer.htxCode, id, to, `user:${viewer.userId}`)
     if (!moved) throw new NotFoundError('Không tìm thấy việc này.')
     return this.view(viewer, moved)
   }
@@ -230,7 +243,7 @@ export class StaffTaskService {
    * acceptor is `toRef` is not moved (`ACCEPTOR_IS_TARGET`), as one that `toRef` may not hold (`ROLE_CANNOT_HOLD`); the rest move in one
    * transaction with one audit event each. The answer lists both groups. Nothing is written when the directory cannot be read.
    */
-  async reassignBulk(viewer: TaskViewer, fromRef: string, toRef: string): Promise<BulkReassignResult> {
+  async reassignBulk(viewer: TaskViewer, fromRef: string, toRef: string, reasonCode?: HandoverReasonCode): Promise<BulkReassignResult> {
     if (viewer.role !== 'manager') throw new ForbiddenError('Chỉ trưởng HTX giao lại được việc.')
     const from = parseAssigneeRef(fromRef)
     const target = parseAssigneeRef(toRef)
@@ -258,7 +271,7 @@ export class StaffTaskService {
     // takes the next movable ones and ends: moved tasks leave `from_ref`, so repeating is idempotent and never moves a task twice.
     const batch = movable.slice(0, BULK_REASSIGN_LIMIT)
     const remaining = movable.length - batch.length
-    const moved = await this.tasks.reassignMany(viewer.htxCode, from.ref, batch.map((t) => t.id), { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`)
+    const moved = await this.tasks.reassignMany(viewer.htxCode, from.ref, batch.map((t) => t.id), { kind: 'user', ref: target.ref, name: chosen.name }, `user:${viewer.userId}`, reasonCode)
     const movedIds = new Set(moved.map((t) => t.id))
     for (const t of batch) if (!movedIds.has(t.id)) notMoved.push({ task_id: t.id, title_vi: t.titleVi, reason: 'CHANGED' })
     return { moved: moved.map((t) => this.view(viewer, t)), remaining, not_moved: notMoved }
@@ -323,6 +336,7 @@ export class StaffTaskService {
       subject_kind: t.subjectKind,
       subject_id: t.subjectId,
       subject_href: subjectHref(viewer.role, t),
+      source_ref: sourceRef(viewer.role, t),
       goal_key: t.goalKey,
       outcome_vi: t.outcomeVi,
       needs_acceptance: t.needsAcceptance,
@@ -338,6 +352,22 @@ export class StaffTaskService {
 /** The screen of the row a task is about; only a settlement period has one that every staff role of this flow can open. */
 function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
   return t.subjectKind === 'settlement_period' && t.subjectId && role !== 'officer' ? `/${role}/settlements/${encodeURIComponent(t.subjectId)}` : null
+}
+
+/**
+ * What the task came from and the page for it that this role may open. A settlement row or a leaf ticket comes first (the business row),
+ * then the conversation; a proposal or a care ticket has no page of its own (a care ticket is reached through its conversation).
+ * A member settlement has only the list of settlements, a leaf ticket only the list of tickets (no page per row exists).
+ */
+function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['source_ref'] {
+  const encoded = t.subjectId ? encodeURIComponent(t.subjectId) : null
+  if (role !== 'officer') {
+    if (t.subjectKind === 'settlement_period' && encoded) return { kind: 'settlement', href: `/${role}/settlements/${encoded}` }
+    if (t.subjectKind === 'member_settlement') return { kind: 'settlement', href: `/${role}/settlements` }
+    if (t.subjectKind === 'fresh_leaf_ticket') return { kind: 'leaf_ticket', href: `/${role}/leaf-tickets` }
+  }
+  if (t.sourceSessionId && role !== 'accountant') return { kind: 'conversation', href: conversationPath(role, t.sourceSessionId) }
+  return null
 }
 
 const isAwaiting = (t: StaffTask): boolean => t.needsAcceptance && t.status === 'in_progress' && t.submittedAt !== null

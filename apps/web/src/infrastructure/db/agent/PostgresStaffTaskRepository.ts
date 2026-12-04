@@ -4,6 +4,7 @@
 import { Prisma } from '@prisma/client'
 import type {
   CreateTaskOutcome,
+  HandoverReasonCode,
   NewStaffTask,
   StaffTask,
   StaffTaskFilter,
@@ -216,13 +217,13 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     return rows[0] ? toTask(rows[0]) : null
   }
 
-  async transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string): Promise<StaffTask | null> {
+  async transition(htxCode: string, id: string, to: 'in_progress' | 'done', actor: string, onlyAssignee?: string, outcomeVi?: string): Promise<StaffTask | null> {
     const from = to === 'done' ? ['open', 'in_progress'] : ['open']
     const owner = onlyAssignee ?? null
     return this.write(htxCode, id, actor, to === 'done' ? 'staff.task.done' : 'staff.task.started', async (tx) => {
       const set =
         to === 'done'
-          ? Prisma.sql`status = 'done', closed_reason = 'done', done_at = now()`
+          ? Prisma.sql`status = 'done', closed_reason = 'done', done_at = now(), outcome_vi = COALESCE(${outcomeVi ?? null}::text, outcome_vi)`
           : Prisma.sql`status = 'in_progress', started_at = now()`
       return tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks SET ${set}, updated_at = now()
@@ -235,7 +236,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
     }, owner)
   }
 
-  async reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask | null> {
+  async reassign(htxCode: string, id: string, to: { kind: AssigneeKind; ref: string; name: string }, actor: string, reasonCode?: HandoverReasonCode): Promise<StaffTask | null> {
     return this.write(htxCode, id, actor, 'staff.task.reassigned', (tx) =>
       tx.$queryRaw<TaskRow[]>`
         UPDATE platform.staff_tasks
@@ -244,10 +245,10 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status <> 'done'
         RETURNING ${COLUMNS}
       `
-    )
+    , null, reasonCode ? { reason_code: reasonCode } : {})
   }
 
-  async reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string): Promise<StaffTask[]> {
+  async reassignMany(htxCode: string, fromUserId: string, taskIds: readonly string[], to: { kind: AssigneeKind; ref: string; name: string }, actor: string, reasonCode?: HandoverReasonCode): Promise<StaffTask[]> {
     if (!taskIds.length) return []
     try {
       const rows = await prisma.$transaction(async (tx) => {
@@ -262,7 +263,7 @@ export class PostgresStaffTaskRepository implements StaffTaskRepository {
             RETURNING ${COLUMNS}
           `
           if (!done[0]) continue
-          await tx.$executeRaw`SELECT audit.record_event('web', 'staff.task.reassigned', ${id}, ${JSON.stringify({ actor, task_id: id })}::jsonb)`
+          await tx.$executeRaw`SELECT audit.record_event('web', 'staff.task.reassigned', ${id}, ${JSON.stringify({ actor, task_id: id, ...(reasonCode ? { reason_code: reasonCode } : {}) })}::jsonb)`
           moved.push(done[0])
         }
         return moved
