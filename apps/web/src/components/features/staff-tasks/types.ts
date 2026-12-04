@@ -27,6 +27,7 @@ export interface StaffTaskItem {
   no_acceptor: boolean | null
   /** Where the task came from and the page for it this role may open (WP05-04); null when there is none. */
   source_ref: { kind: SourceRefKind; href: string } | null
+  priority?: 'must' | 'should' | 'could' | 'wont' | null
 }
 
 export type SourceRefKind = 'conversation' | 'settlement' | 'leaf_ticket' | 'proposal'
