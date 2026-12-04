@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import DataQualityIssuesPage from '@/app/manager/data-quality/issues/page'
+import { IssueQueue } from '@/components/features/data-quality/IssueQueue'
 
 const mockRequireTenant = jest.fn()
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: (...args: unknown[]) => mockRequireTenant(...args) }))
@@ -75,6 +76,19 @@ afterAll(() => {
   else process.env.DXOS_METRIC_SHADOW = originalFlag
 })
 
+// The queue element the page returns: its props are what the browser receives as the page payload.
+function findQueue(node: unknown): React.ReactElement | null {
+  if (!node || typeof node !== 'object') return null
+  const element = node as React.ReactElement<{ children?: unknown }>
+  if (element.type === IssueQueue) return element
+  const children = element.props?.children
+  for (const child of Array.isArray(children) ? children : [children]) {
+    const found = findQueue(child)
+    if (found) return found
+  }
+  return null
+}
+
 describe('manager data quality issue page', () => {
   test('switch off answers 404 before the tenant is read', async () => {
     process.env.DXOS_METRIC_SHADOW = ''
@@ -145,6 +159,34 @@ describe('manager data quality issue page', () => {
     const closed = await renderPage({ status: 'RESOLVED' })
     expect(closed.innerHTML).not.toContain(ACK_USER)
     expect(closed.innerHTML).not.toContain(RES_USER)
+  })
+
+  // Turns red if a row carries a user id as a prop: the page payload would then reach the browser even though the HTML does not show it.
+  test('no user id reaches the props of the queue', async () => {
+    seed({
+      OPEN: [issue({ acknowledged_by_id: ACK_USER, resolved_by_id: RES_USER })],
+      RESOLVED: [issue({ id: 'dq-res-2', status: 'RESOLVED', resolution_note: 'Đã đối chiếu lại nguồn, số đúng', acknowledged_by_id: ACK_USER, resolved_by_id: RES_USER })],
+    })
+    for (const searchParams of [{}, { status: 'RESOLVED' }]) {
+      const queue = findQueue(await DataQualityIssuesPage({ searchParams }))
+      expect(queue).not.toBeNull()
+      const sections = (queue as React.ReactElement<{ sections: { items: Record<string, unknown>[] }[] }>).props.sections
+      const keys = sections.flatMap((section) => section.items.flatMap((item) => Object.keys(item)))
+      expect(keys.filter((key) => key.endsWith('_by_id'))).toEqual([])
+      const payload = JSON.stringify(sections)
+      expect(payload).not.toContain(ACK_USER)
+      expect(payload).not.toContain(RES_USER)
+    }
+  })
+
+  // Turns red if a single status falls back to "no work" when its list is empty.
+  test('a single status with nothing in it says the neutral sentence, never "no work"', async () => {
+    await renderPage({ status: 'ACKNOWLEDGED' })
+    expect(screen.getByText('Chưa có mục nào trong danh sách này.')).toBeInTheDocument()
+    expect(screen.queryByText('Chưa có việc cần xử lý')).not.toBeInTheDocument()
+    await renderPage({ status: 'OPEN', cursor: 'abc-no-match' })
+    expect(screen.getAllByText('Chưa có mục nào trong danh sách này.')).toHaveLength(2)
+    expect(screen.queryByText('Chưa có việc cần xử lý')).not.toBeInTheDocument()
   })
 
   test('nothing to do shows "Chưa có việc cần xử lý"', async () => {

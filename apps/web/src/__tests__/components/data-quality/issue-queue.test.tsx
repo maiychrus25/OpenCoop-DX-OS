@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import { IssueQueue, type IssueRow, type IssueSection } from '@/components/features/data-quality/IssueQueue'
 
@@ -119,6 +119,7 @@ describe('IssueQueue actions', () => {
     expect(await screen.findByText('Mục này không còn tồn tại hoặc không thuộc HTX của anh/chị. Danh sách đã được tải lại.')).toBeInTheDocument()
   })
 
+  // Turns red if the three buttons lose their aria-label: the house Button hides its text while it spins (visibility), and jsdom applies no CSS.
   test('while a request runs every button keeps its accessible name', async () => {
     fetchMock.mockReturnValue(new Promise(() => undefined))
     render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
@@ -127,5 +128,67 @@ describe('IssueQueue actions', () => {
     expect(screen.getByRole('button', { name: 'Đã nhận' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Đã xử lý' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Bỏ qua' })).toBeDisabled()
+    expect(ack()).toHaveAttribute('aria-label', 'Đã nhận')
+    expect(resolve()).toHaveAttribute('aria-label', 'Đã xử lý')
+    expect(dismiss()).toHaveAttribute('aria-label', 'Bỏ qua')
+  })
+
+  // Turns red if a control or the counter loses its link to the item's heading or to the note counter.
+  test('each control is described by its item heading, and the note is linked to its counter', async () => {
+    render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    const heading = document.getElementById('dq-dq-1-rule')
+    expect(heading).toHaveTextContent('DQ-VAL-06')
+    expect(ack()).toHaveAttribute('aria-describedby', 'dq-dq-1-rule')
+    expect(dismiss()).toHaveAttribute('aria-describedby', 'dq-dq-1-rule')
+    const described = (note().getAttribute('aria-describedby') ?? '').split(' ')
+    expect(described).toContain('dq-dq-1-rule')
+    const counter = described.map((id) => document.getElementById(id)).find((el) => el?.textContent === '0/2000')
+    expect(counter).toBeDefined()
+  })
+
+  // Turns red if a note of 9 characters is counted before trimming, or if the trimmed length is not used.
+  test('a note of 9 characters with spaces around it stays disabled', async () => {
+    render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.change(note(), { target: { value: '  abcdefghi  ' } })
+    expect(resolve()).toBeDisabled()
+    expect(dismiss()).toBeDisabled()
+    fireEvent.click(dismiss())
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  // Turns red if the item's controls unlock on the 200 before the refreshed list arrives.
+  test('after a success the item stays locked until the refreshed list arrives', async () => {
+    const { rerender } = render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.click(ack())
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled())
+    expect(ack()).toBeDisabled()
+    expect(ack()).toHaveAttribute('aria-label', 'Đã nhận')
+    rerender(<IssueQueue sections={sections([row({ status: 'ACKNOWLEDGED' })])} emptyText="Chưa có việc cần xử lý" />)
+    expect(screen.getByRole('button', { name: 'Đã xử lý' })).toBeInTheDocument()
+    fireEvent.change(note(), { target: { value: NOTE } })
+    expect(resolve()).toBeEnabled()
+  })
+
+  // Turns red if a 400 that is not a validation error shows the note sentence, or if the validation error does not.
+  test('a validation error shows the note sentence; any other 400 shows the general one', async () => {
+    fetchMock.mockResolvedValueOnce(respond(400, { error: { code: 'VALIDATION_ERROR', message: 'Validation Error' } }))
+    const first = render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.change(note(), { target: { value: NOTE } })
+    fireEvent.click(dismiss())
+    expect(await screen.findByText('Ghi chú chưa hợp lệ: cần ít nhất 10 ký tự và không quá 2000 ký tự.')).toBeInTheDocument()
+    first.unmount()
+    fetchMock.mockResolvedValueOnce(respond(400, { error: { code: 'DATABASE_ERROR', message: 'Database Error' } }))
+    render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.change(note(), { target: { value: NOTE } })
+    fireEvent.click(dismiss())
+    expect(await screen.findByText('Không thực hiện được. Vui lòng thử lại.')).toBeInTheDocument()
+  })
+
+  // Turns red if a 401 shows the general sentence instead of asking the manager to sign in again.
+  test('401 says to sign in again', async () => {
+    fetchMock.mockResolvedValue(respond(401, { error: { code: 'UNAUTHORIZED', message: 'Unauthorized' } }))
+    render(<IssueQueue sections={sections([row()])} emptyText="Chưa có việc cần xử lý" />)
+    fireEvent.click(ack())
+    expect(await screen.findByText('Phiên đăng nhập đã hết. Hãy đăng nhập lại.')).toBeInTheDocument()
   })
 })

@@ -23,13 +23,14 @@ export const SEVERITY_LABEL: Record<DqSeverity, string> = {
 
 export const DIMENSION_LABEL: Record<DqDimension, string> = {
   completeness: 'Đầy đủ',
-  freshness: 'Cập nhật',
+  freshness: 'Độ mới',
   validity: 'Hợp lệ',
 }
 
 /** Only these detail keys are shown, each with its own label: the writer's hashes are evidence, not for the screen. */
 const DETAIL_LABELS: Record<string, string> = { error: 'Mã lỗi khi đọc nguồn' }
-const SHORT_CODE = /^[A-Za-z0-9_.-]{1,32}$/
+// The only writer stores an upper-case code (SOURCE_ERROR); a phone number or a name can never match this.
+const SHORT_CODE = /^[A-Z][A-Z0-9_]{0,31}$/
 
 /** The item as the queue screen gets it. The user ids of the view never make it this far. */
 export interface IssueRow {

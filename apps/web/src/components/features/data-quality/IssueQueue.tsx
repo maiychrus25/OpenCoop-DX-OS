@@ -5,7 +5,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AlertOctagon, AlertTriangle, Info } from 'lucide-react'
 import { Pill } from '@/components/ui/Pill'
 import { DATA_PROVENANCE_LABELS_VI } from '@/domain/shared/data-provenance'
@@ -19,17 +19,19 @@ export interface IssueSection { key: string; title: string; items: IssueRow[]; n
 
 const SUCCESS: Record<IssueActionKind, string> = {
   ack: 'Đã ghi nhận: mục này đã được nhận. Danh sách đã được cập nhật.',
-  RESOLVED: 'Đã đóng mục là đã xử lý. Số liệu đã lưu không thay đổi.',
+  RESOLVED: 'Đã đóng mục: đã xử lý. Số liệu đã lưu không thay đổi.',
   DISMISSED: 'Đã bỏ qua mục. Số liệu đã lưu không thay đổi.',
 }
 const FAILED = 'Không thực hiện được. Vui lòng thử lại.'
+const NOTE_REFUSED = 'Ghi chú chưa hợp lệ: cần ít nhất 10 ký tự và không quá 2000 ký tự.'
 
 /** The sentence for a refusal: each status and code has its own, so the manager knows what happened. */
 function refusal(status: number, code: string | undefined): string {
   if (status === 403) return code === 'DQ_DISMISS_FORBIDDEN' ? 'Chỉ quản lý được bỏ qua mục chặn (P0).' : 'Anh/chị không có quyền thực hiện thao tác này.'
   if (status === 404) return 'Mục này không còn tồn tại hoặc không thuộc HTX của anh/chị. Danh sách đã được tải lại.'
   if (status === 409) return 'Mục này vừa được đóng ở nơi khác. Danh sách đã được tải lại.'
-  if (status === 400) return 'Ghi chú chưa hợp lệ: cần ít nhất 10 ký tự và không quá 2000 ký tự.'
+  if (status === 401) return 'Phiên đăng nhập đã hết. Hãy đăng nhập lại.'
+  if (status === 400 && code === 'VALIDATION_ERROR') return NOTE_REFUSED
   return FAILED
 }
 
@@ -48,6 +50,9 @@ export function IssueQueue({ sections, emptyText }: Props) {
   const live = useRef<HTMLParagraphElement>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
   const [message, setMessage] = useState('')
+  // The item that just succeeded stays locked until the refreshed list (a new `sections`) arrives: no false "closed elsewhere" from a second click.
+  const [settled, setSettled] = useState<string | null>(null)
+  useEffect(() => setSettled(null), [sections])
 
   // The ref is set before any state, so a second click in the same act sends nothing.
   async function run(item: IssueRow, action: IssueActionKind, body?: { outcome: CloseOutcome; note: string; ref?: string }) {
@@ -63,6 +68,7 @@ export function IssueQueue({ sections, emptyText }: Props) {
       const response = await fetch(`/api/data-quality/issues/${encodeURIComponent(item.id)}/${path}`, init)
       if (response.ok) {
         setMessage(SUCCESS[action])
+        setSettled(item.id)
         router.refresh()
       } else {
         const json = await response.json().catch(() => null)
@@ -120,6 +126,8 @@ export function IssueQueue({ sections, emptyText }: Props) {
                     {!closed && (
                       <IssueActions
                         item={item}
+                        headingId={`dq-${item.id}-rule`}
+                        locked={settled === item.id}
                         pending={pending}
                         onAcknowledge={() => run(item, 'ack')}
                         onClose={(outcome, note, ref) => run(item, outcome, { outcome, note, ...(ref ? { ref } : {}) })}

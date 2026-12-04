@@ -22,7 +22,7 @@ const CURSOR_MAX = 64
 const UNKNOWN_STATUS = 'Trạng thái này không có trong danh sách. Hãy chọn một mục ở trên.'
 const BAD_CURSOR = 'Liên kết trang này không hợp lệ. Hãy mở lại danh sách từ đầu.'
 const EMPTY_OPEN = 'Chưa có việc cần xử lý'
-const EMPTY_CLOSED = 'Chưa có mục nào trong danh sách này.'
+const EMPTY_LIST = 'Chưa có mục nào trong danh sách này.'
 
 type SearchParams = Record<string, string | string[] | undefined>
 
@@ -77,7 +77,8 @@ export default async function DataQualityIssuesPage({ searchParams }: { searchPa
       items: page.items.map(toIssueRow),
       nextHref: page.next_cursor ? hrefFor(status, page.next_cursor) : null,
     }]
-    if (status === 'RESOLVED' || status === 'DISMISSED') emptyText = EMPTY_CLOSED
+    // A single status never says "no work": the other group may still hold items, or a cursor may simply match nothing.
+    emptyText = EMPTY_LIST
   }
 
   const tabs: { href: string; label: string; active: boolean }[] = [

@@ -19,36 +19,40 @@ export const REF_MAX = 200
 
 interface Props {
   item: IssueRow
+  /** The id of the item's rule heading: each control is described by it, so a screen reader says which item it is. */
+  headingId: string
+  locked: boolean
   pending: PendingAction | null
   onAcknowledge: () => void
   onClose: (outcome: CloseOutcome, note: string, ref: string) => void
 }
 
 /** The actions of one open item: "Đã nhận", and the two closing actions that need a note. The queue owns the requests. */
-export function IssueActions({ item, pending, onAcknowledge, onClose }: Props) {
+export function IssueActions({ item, headingId, locked, pending, onAcknowledge, onClose }: Props) {
   const [note, setNote] = useState('')
   const [ref, setRef] = useState('')
   const noteId = useId()
   const refId = useId()
+  const counterId = useId()
   const noteLength = note.trim().length
   const noteReady = noteLength >= NOTE_MIN && noteLength <= NOTE_MAX
-  const busy = pending !== null
+  const busy = locked || pending !== null
   const spins = (action: IssueActionKind) => pending?.id === item.id && pending.action === action
 
   return (
     <div className={styles.actions}>
       {item.status === 'OPEN' && (
-        <Button variant="secondary" size="md" isLoading={spins('ack')} disabled={busy} onClick={onAcknowledge}>Đã nhận</Button>
+        <Button variant="secondary" size="md" aria-label="Đã nhận" aria-describedby={headingId} isLoading={spins('ack')} disabled={busy} onClick={onAcknowledge}>Đã nhận</Button>
       )}
       <div className={styles.closeForm}>
         <label htmlFor={noteId} className={styles.label}>Ghi chú (ít nhất {NOTE_MIN} ký tự)</label>
-        <textarea id={noteId} className={styles.textarea} rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
-        <p className={styles.count}>{noteLength}/{NOTE_MAX}</p>
+        <textarea id={noteId} className={styles.textarea} rows={2} value={note} aria-describedby={`${counterId} ${headingId}`} onChange={(event) => setNote(event.target.value)} />
+        <p id={counterId} className={styles.count}>{noteLength}/{NOTE_MAX}</p>
         <label htmlFor={refId} className={styles.label}>Tham chiếu (không bắt buộc)</label>
-        <input id={refId} type="text" className={styles.input} maxLength={REF_MAX} value={ref} onChange={(event) => setRef(event.target.value)} />
+        <input id={refId} type="text" className={styles.input} maxLength={REF_MAX} value={ref} aria-describedby={headingId} onChange={(event) => setRef(event.target.value)} />
         <div className={styles.closeButtons}>
-          <Button variant="primary" size="md" isLoading={spins('RESOLVED')} disabled={busy || !noteReady} onClick={() => onClose('RESOLVED', note.trim(), ref.trim())}>Đã xử lý</Button>
-          <Button variant="secondary" size="md" isLoading={spins('DISMISSED')} disabled={busy || !noteReady} onClick={() => onClose('DISMISSED', note.trim(), ref.trim())}>Bỏ qua</Button>
+          <Button variant="primary" size="md" aria-label="Đã xử lý" aria-describedby={headingId} isLoading={spins('RESOLVED')} disabled={busy || !noteReady} onClick={() => onClose('RESOLVED', note.trim(), ref.trim())}>Đã xử lý</Button>
+          <Button variant="secondary" size="md" aria-label="Bỏ qua" aria-describedby={headingId} isLoading={spins('DISMISSED')} disabled={busy || !noteReady} onClick={() => onClose('DISMISSED', note.trim(), ref.trim())}>Bỏ qua</Button>
         </div>
       </div>
     </div>
