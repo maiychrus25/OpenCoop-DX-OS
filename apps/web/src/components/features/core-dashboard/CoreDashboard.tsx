@@ -9,6 +9,8 @@ import { NoticesAndWeather } from '@/components/features/dashboard/NoticesAndWea
 import type { AppCard } from '@/lib/apps/app-dashboards'
 import type { HpdiMiniStateView } from '@/application/hpdi/hpdi-mini-views'
 import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { AppCards } from './AppCards'
 import styles from './core-dashboard.module.css'
 
@@ -19,8 +21,8 @@ function greeting(now: Date): string {
   return hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'
 }
 
-/** The dashboard of a cooperative without an industry pack: greeting, cooperative, notices and weather, and the cards of its apps. One component for the four roles. `hpdiMini` is undefined while the HPDI-Mini switch is off (nothing renders), null when its data failed to load. */
-export function CoreDashboard({ role, userName, htxName, cards, hpdiMini }: { role: Role; userName: string; htxName: string; cards: AppCard[]; hpdiMini?: HpdiMiniStateView | null }) {
+/** The dashboard of a cooperative without an industry pack: greeting, cooperative, notices and weather, and the cards of its apps. One component for the four roles. `hpdiMini` is undefined while the HPDI-Mini switch is off (nothing renders), null when its data failed to load. `actionHubOn` (DXOS_ACTION_HUB) puts the action list on top and the HPDI-Mini card beside the Vitality slot; the farmer page never passes it. */
+export function CoreDashboard({ role, userName, htxName, cards, hpdiMini, actionHubOn = false }: { role: Role; userName: string; htxName: string; cards: AppCard[]; hpdiMini?: HpdiMiniStateView | null; actionHubOn?: boolean }) {
   const now = new Date()
   const date = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)
   return (
@@ -31,7 +33,8 @@ export function CoreDashboard({ role, userName, htxName, cards, hpdiMini }: { ro
         <p className={styles.date}>{date}</p>
       </header>
 
-      {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
+      {actionHubOn && <ActionHubPanel />}
+      {hpdiMini !== undefined && (actionHubOn ? <HpdiVitalityFrame state={hpdiMini} /> : <HpdiMiniCard state={hpdiMini} />)}
       <AppCards cards={cards} />
       {cards.length === 0 && (
         <section className={styles.empty} aria-label="Ứng dụng">
