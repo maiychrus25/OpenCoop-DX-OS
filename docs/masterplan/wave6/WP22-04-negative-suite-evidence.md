@@ -5,11 +5,11 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 # WP22-04 — Bằng chứng bộ test phủ định (quyền của chủ thể dữ liệu)
 
-- **Trạng thái:** bộ test đã viết; **chưa chạy trên Postgres thật** (không có cơ sở dữ liệu ở nơi viết). Lần chạy đầu tiên là trong CI.
+- **Trạng thái:** bộ test đã viết và đã chạy một lần trên Postgres thật trong CI, kết quả đạt (lần chạy 47390145384, commit `a6be4229db8fb0cdcbddc378569cbd6b5ab98356` của `integrate/wave6-candidate`, đã gồm nhánh này).
 - **Phạm vi:** chỉ thêm test và tài liệu này; không đổi mã sản phẩm, không thêm migration, không thêm công tắc.
 - **Ba lát đã gộp:** chặn xóa khi có phong tỏa pháp lý (`DXOS_DATA_LIFECYCLE`), sổ yêu cầu của chủ thể dữ liệu (`core.data_subject_requests`), xuất dữ liệu theo phân loại.
 - **Test mới:** `apps/web/src/__tests__/db/rights-negative-postgres.integration.test.ts`, đăng ký bằng biến `RIGHTS_NEGATIVE_TEST_DATABASE_URL` trong `scripts/db-integration.sh`. Tên tệp rút gọn: `db/x` là `apps/web/src/__tests__/db/x-postgres.integration.test.ts`.
-- **Chạy CI:** chưa chạy. Mã lần chạy: ______. Kết quả: ______ (điều phối viên điền).
+- **Chạy CI:** lần chạy 47390145384 (`ci.yml`, ngày 2026-12-05), job "Database Integration Tests" (mã job 145254470583): đạt. `Test Suites: 67 passed, 67 total`; `Tests: 736 passed, 736 total`. Nhật ký cho thấy `PASS` ở mức tệp cho `rights-negative-postgres`, `data-subject-requests-postgres`, `classified-export-postgres` và `legal-holds-postgres`.
 
 ## 1. Bảng đối chiếu
 
@@ -25,7 +25,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 ## 2. Còn chưa được chứng minh (nói thẳng)
 
-- Cả bộ test mới **chưa từng chạy**: mọi thông báo và trạng thái mong đợi được đọc từ mã và migration, chưa quan sát. Kết quả CI quyết định.
+- Bộ test mới đã chạy đúng một lần, đạt, trên commit nêu trên. Đó là một lần chạy duy nhất, trên cơ sở dữ liệu CI dùng một lần, và nhật ký chỉ hiện `PASS` ở mức tệp (không liệt kê từng ca trong năm ca), nên chưa thấy riêng từng ca một.
 - Bộ test để lại hàng vĩnh viễn (HTX, phong tỏa của HTX A, yêu cầu) vì phong tỏa và yêu cầu không bao giờ bị xóa; mỗi lần chạy dùng mã HTX riêng.
 - Chưa có kiểm tra tranh chấp đồng thời giữa sổ yêu cầu và đặt phong tỏa trong bộ mới (đã có ở `db/delete-vs-hold` cho đường xóa).
 - Quy tắc "chưa phân loại thì coi là CONFIDENTIAL" và việc từ chối theo vai trò khác `manager` không có ca Postgres nào (xem hàng xuất ở bảng trên).
