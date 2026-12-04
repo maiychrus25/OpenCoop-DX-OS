@@ -232,15 +232,15 @@ Ba route dưới đây chỉ có khi `DXOS_METRIC_SHADOW` là `1` hoặc `true` 
 
 ## Tự đánh giá HPDI-Mini (WP03-03, sau cờ `DXOS_HPDI_ASSESSMENT`)
 
-Mặc định tắt. Cờ tắt thì cả năm route trả 404 cho mọi người, trước cả phiên đăng nhập và trước mọi lần đọc. HTX luôn lấy từ phiên, không bao giờ từ thân; thân dùng `.strict()` nên trường lạ bị 400 `VALIDATION_ERROR`. Câu trả lời mỗi trục là một trong `0`, `10`, `20`, `30` (số khác, chuỗi, `null` hoặc thiếu trục: 400). Nhãn kết quả luôn là "Mức HPDI-Mini (tự đánh giá)", `isOfficialScore: false`; không có chế độ FULL.
+Mặc định tắt. Cờ tắt thì cả năm route trả 404 `NOT_FOUND` **cho người đã đăng nhập** (cờ được kiểm tra trước phiên của route và trước mọi lần đọc); người chưa đăng nhập nhận 401 của middleware, như ở mục sổ chỉ số. HTX luôn lấy từ phiên, không bao giờ từ thân; thân dùng `.strict()` nên trường lạ bị 400 `VALIDATION_ERROR`. Câu trả lời mỗi trục là một trong `0`, `10`, `20`, `30` (số khác, chuỗi, `null` hoặc thiếu trục: 400). Nhãn kết quả luôn là "Mức HPDI-Mini (tự đánh giá)", `isOfficialScore: false`; không có chế độ FULL.
 
 | Route | Vai | Thân | Thành công | Lỗi |
 | --- | --- | --- | --- | --- |
 | `GET /api/assessments/hpdi-mini` | `manager`, `officer`, `accountant` | không | 200 `{ data: HpdiMiniStateView }` | 403 (nông dân) |
-| `POST /api/assessments/hpdi-mini` | `manager` | `{}` | 201 `{ data: { assessmentId, rowVersion } }` | 409 `ASSESSMENT_COLLECTING` (đã có bản đang thu thập) |
-| `PUT /api/assessments/hpdi-mini/[id]/response` | `manager`, `officer`, `accountant` | `{ P, D, I }` | 200 `{ data: { rowVersion } }` | 400; 404 (không có hoặc của HTX khác); 409 `ASSESSMENT_CLOSED` |
-| `POST /api/assessments/hpdi-mini/[id]/submit` | `manager` | `{ P, D, I, rowVersion }` | 201 `{ data: HpdiMiniResultView }` | 400; 404; 409 `ASSESSMENT_CLOSED`, `STALE_ROW_VERSION`, `ASSESSMENT_SUPERSEDED` (công bố thua cuộc đua) |
-| `GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv` | `manager` | không | 200 `text/csv` (BOM), `hpdi-mini-<yyyy-mm-dd>.csv` | 404 |
+| `POST /api/assessments/hpdi-mini` | `manager` | `{}` | 201 `{ data: { assessmentId, rowVersion } }` | 403 (không phải `manager`); 409 `ASSESSMENT_COLLECTING` (đã có bản đang thu thập) |
+| `PUT /api/assessments/hpdi-mini/[id]/response` | `manager`, `officer`, `accountant` | `{ P, D, I }` | 200 `{ data: { rowVersion } }` | 400; 403 (nông dân); 404 (không có hoặc của HTX khác); 409 `ASSESSMENT_CLOSED` |
+| `POST /api/assessments/hpdi-mini/[id]/submit` | `manager` | `{ P, D, I, rowVersion }` | 201 `{ data: HpdiMiniResultView }` | 400; 403 (không phải `manager`); 404; 409 `ASSESSMENT_NO_RESPONSE` (chưa có câu trả lời nào được lưu: không công bố gì), `ASSESSMENT_CLOSED`, `STALE_ROW_VERSION`, `ASSESSMENT_SUPERSEDED` (công bố thua cuộc đua) |
+| `GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv` | `manager` | không | 200 `text/csv` (BOM), `hpdi-mini-<yyyy-mm-dd>.csv` | 403 (không phải `manager`); 404 |
 
 Kết quả là đáp án quản lý gửi ở `submit`, không bao giờ là trung bình các vai; các câu trả lời đã lưu được đóng băng vào snapshot. Kết quả cũ hơn 90 ngày (tính lúc đọc, không lưu) có `freshness: "stale"`, `dataStatus: "insufficient_evidence"` và `scores`, `level`, `radar` bằng `null`. `GET` của `officer` và `accountant` không có `draft.responses` hay `draft.disagreement`; không view nào chứa mã người dùng. CSV xuất mỗi câu trả lời một dòng "Người trả lời n (vai)", không có mã người dùng, tên hay số điện thoại.
 
