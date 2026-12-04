@@ -78,6 +78,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Bán hàng', '/accountant/sales', 'Vận hành', 'ShoppingCart'),
     e('Báo cáo vụ/năm', '/accountant/reports', 'Vận hành', 'FileText'),
     e('Chatbot', '/accountant/chat', 'Vận hành', 'MessageCircle'),
+    e('Việc của tôi', '/accountant/tasks', 'Ứng dụng', 'ListChecks'),
     e('Thông báo', '/accountant/notifications', 'Cá nhân', 'Bell'),
     e('Tài khoản', '/accountant/profile', 'Cá nhân', 'User'),
   ],
@@ -109,7 +110,7 @@ describe('menuFor without a pack', () => {
     expect(labels('farmer', [])).toEqual(['Tổng quan', 'Bản tin', 'Thông báo', 'Tài khoản'])
   })
   test('accountant keeps the core entries only', () => {
-    expect(labels('accountant', [])).toEqual(['Tổng quan', 'Đề xuất AI', 'Chatbot', 'Thông báo', 'Tài khoản'])
+    expect(labels('accountant', [])).toEqual(['Tổng quan', 'Đề xuất AI', 'Chatbot', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
   })
   test.each(ROLES)('%s menu has no tea word in any label or path', (role) => {
     for (const entry of menuFor(role, [])) {

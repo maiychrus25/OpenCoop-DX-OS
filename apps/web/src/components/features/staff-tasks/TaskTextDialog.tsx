@@ -40,8 +40,10 @@ export function TaskTextDialog({ task, title, label, submitLabel, onClose, onSub
     if (failure) setError(failure)
   }
 
+  // While the send is in flight Escape, the backdrop and the close button do nothing: the text must survive until the answer.
+  const close = busy ? () => undefined : onClose
   return (
-    <Modal isOpen onClose={onClose} title={title} size="sm">
+    <Modal isOpen onClose={close} title={title} size="sm">
       <form className={styles.dialog} onSubmit={submit}>
         <p className={styles.hint}>{task.title_vi}</p>
         <label className={kit.fl}>
@@ -59,7 +61,7 @@ export function TaskTextDialog({ task, title, label, submitLabel, onClose, onSub
         <p className={styles.hint}>Tối đa {TASK_TEXT_MAX} ký tự.</p>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}>
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>Hủy</Button>
+          <Button variant="secondary" size="sm" onClick={close} disabled={busy}>Hủy</Button>
           <Button type="submit" size="sm" disabled={!trimmed} isLoading={busy}>{submitLabel}</Button>
         </div>
       </form>

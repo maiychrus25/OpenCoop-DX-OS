@@ -37,7 +37,7 @@ async function errorMessage(response: Response): Promise<string> {
 }
 
 /** The tasks of the signed-in officer or manager (a manager can also look at the whole cooperative and at the tasks awaiting acceptance). */
-export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'; viewerId: string }) {
+export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer' | 'accountant'; viewerId: string }) {
   const [scope, setScope] = useState<Scope>('mine')
   const [view, setView] = useState<View>('active')
   const [tasks, setTasks] = useState<StaffTaskItem[] | null>(null)
@@ -92,8 +92,9 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
       : { method: 'POST' }
     const response = await fetch(`/api/staff-tasks/${task.id}/${action}`, init)
     if (response.ok) return null
+    // 404 and 409 both mean the task may be gone or moved: the caller reloads the list.
     if (response.status === 409) return { message: STALE_MESSAGE, stale: true }
-    return { message: await errorMessage(response), stale: false }
+    return { message: await errorMessage(response), stale: response.status === 404 }
   }
 
   async function act(task: StaffTaskItem, action: RowAction) {
@@ -106,7 +107,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
       else if (failure.stale) {
         const fresh = await refresh()
         // A task that left the list takes its row, and the row's message, with it: say it for the whole panel.
-        if (fresh && !fresh.some((t) => t.id === task.id)) setNotice(STALE_MESSAGE)
+        if (fresh && !fresh.some((t) => t.id === task.id)) setNotice(failure.message)
         else if (fresh) setRowError({ id: task.id, message: STALE_MESSAGE })
       } else setRowError({ id: task.id, message: failure.message })
     } catch {
@@ -120,10 +121,14 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
   async function sendText(task: StaffTaskItem, action: TextAction, body: Record<string, string>): Promise<string | null> {
     try {
       const failure = await post(task, action, body)
-      if (failure) {
-        if (failure.stale) void refresh()
-        return failure.message
+      if (failure?.stale) {
+        // The task may be gone or moved: the dialog closes, the list reloads and the panel says why.
+        setDialog(null)
+        setNotice(failure.message)
+        await refresh()
+        return null
       }
+      if (failure) return failure.message
       setDialog(null)
       await refresh()
       return null
@@ -183,7 +188,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
         </div>
       )}
       {!loadError && tasks === null && <p role="status" className={styles.empty}>Đang tải việc...</p>}
-      {notice && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
+      {notice && <p role="status" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
       {!loadError && tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
       {!loadError && tasks && tasks.length > 0 && (
         <ul className={styles.rows}>
@@ -209,9 +214,9 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
                     {task.conversation_href && <Link href={task.conversation_href} className={styles.link}>Mở hội thoại</Link>}
                   </div>
                   {scope === 'all' && !accepting && task.no_acceptor === true && (
-                    <p role="status" className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
+                    <p className={styles.warn}>Chưa ai có thể nghiệm thu việc này lúc này.</p>
                   )}
-                  {scope === 'all' && !accepting && task.acceptance_degraded === true && (
+                  {scope === 'all' && !accepting && task.no_acceptor !== true && task.acceptance_degraded === true && (
                     <p className={styles.note}>Đang do trưởng HTX nghiệm thu tạm: chưa có người phụ trách hoặc người dự phòng đang hoạt động.</p>
                   )}
                 </div>
