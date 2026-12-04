@@ -234,13 +234,16 @@ describe('PrismaProposalRepository', () => {
   })
 
   test.each([['markExecuted'], ['markFailed']] as const)('%s of a demo self-approval says demo and synthetic; an ordinary one says nothing of the kind', async (method) => {
-    mockPrisma.__tx.$queryRaw.mockResolvedValue([{ correlation_id: 'corr-1' }])
+    // Once per call: clearAllMocks does not reset an implementation, so a plain mockResolvedValue would leak into later tests.
+    const updated = () => mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
+    updated()
     const repo = new PrismaProposalRepository()
     const call = (meta: object) => (method === 'markExecuted' ? repo.markExecuted('prop-1', { done: true }, meta) : repo.markFailed('prop-1', 'lỗi', meta))
     const detailsOf = () => JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls.at(-1) as unknown[]).at(-1) as string) // the audit call is the last statement
     await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'], demo: true })
     expect(detailsOf()).toMatchObject({ demo: true, data_status: 'synthetic', kind: 'ledger.adjust' })
     jest.clearAllMocks()
+    updated()
     await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'] })
     expect(detailsOf()).not.toHaveProperty('demo')
     expect(detailsOf()).not.toHaveProperty('data_status')
