@@ -89,11 +89,13 @@ describe('PrismaProposalRepository', () => {
     })
 
     expect(sqlOf(mockPrisma.__tx.$queryRaw.mock.calls[0])).toContain("SET status = 'expired'")
+    expect(sqlOf(mockPrisma.__tx.$queryRaw.mock.calls[0])).toContain("SET status = 'expired', execution_status = 'expired'")
     expect(sqlOf(mockPrisma.__tx.$executeRaw.mock.calls[2])).toContain("audit.record_event('web', 'agent.proposal.expired'")
   })
 
   test('list fails approvals stuck for ten minutes and leaves out overdue proposals', async () => {
-    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ id: 'stuck-1' }])
+    // failInterrupted, then settleBookkeepingPending (nothing to settle)
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ id: 'stuck-1' }]).mockResolvedValueOnce([])
     mockPrisma.$queryRaw.mockResolvedValueOnce([])
     const repo = new PrismaProposalRepository()
 
@@ -104,7 +106,7 @@ describe('PrismaProposalRepository', () => {
   })
 
   test('list can filter on a set of kinds in SQL', async () => {
-    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([])
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([])
     mockPrisma.$queryRaw.mockResolvedValueOnce([])
     await new PrismaProposalRepository().list('TC', { statuses: ['proposed'], kinds: ['app.ledger.settlement.issue'], limit: 100 })
     const fragments = (mockPrisma.$queryRaw.mock.calls[0] as unknown[]).slice(1) as { strings?: string[]; values?: unknown[] }[]
@@ -221,7 +223,7 @@ describe('PrismaProposalRepository', () => {
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
     const repo = new PrismaProposalRepository()
 
-    await repo.markExecuted('prop-1', { approved_count: 1 }, {
+    await repo.markExecuted('TC', 'prop-1', { approved_count: 1 }, {
       actorId: 'u1',
       agent: 'journal-review',
       kind: 'journal.approve',
@@ -238,7 +240,7 @@ describe('PrismaProposalRepository', () => {
     const updated = () => mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
     updated()
     const repo = new PrismaProposalRepository()
-    const call = (meta: object) => (method === 'markExecuted' ? repo.markExecuted('prop-1', { done: true }, meta) : repo.markFailed('prop-1', 'lỗi', meta))
+    const call = (meta: object) => (method === 'markExecuted' ? repo.markExecuted('TC', 'prop-1', { done: true }, meta) : repo.markFailed('TC', 'prop-1', 'lỗi', meta, 'execution_domain_error'))
     const detailsOf = () => JSON.parse((mockPrisma.__tx.$executeRaw.mock.calls.at(-1) as unknown[]).at(-1) as string) // the audit call is the last statement
     await call({ actorId: 'm1', kind: 'ledger.adjust', subjectIds: ['h1'], demo: true })
     expect(detailsOf()).toMatchObject({ demo: true, data_status: 'synthetic', kind: 'ledger.adjust' })
@@ -250,11 +252,11 @@ describe('PrismaProposalRepository', () => {
   })
 
   test('an interrupted proposal of a demo self-approval is failed with the demo marker; an ordinary one without', async () => {
-    mockPrisma.$queryRaw.mockResolvedValue([])
+    mockPrisma.$queryRaw.mockResolvedValueOnce([])
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([
       { id: 'p-demo', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h1'], demo: true },
       { id: 'p-plain', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h2'], demo: false },
-    ])
+    ]).mockResolvedValueOnce([])
     await new PrismaProposalRepository().list('TC', { statuses: ['failed'] } as never)
     const sql = (mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[])[0] as string[]
     expect(sql.join('?')).toContain("e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval'") // looked up in the same statement as the update
@@ -271,7 +273,7 @@ describe('PrismaProposalRepository', () => {
     const repo = new PrismaProposalRepository()
 
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
-    await repo.markExecuted('prop-1', { state: 'waiting_for_staff_app' }, { actorId: 'u1', kind: 'staff.task.create' })
+    await repo.markExecuted('TC', 'prop-1', { state: 'waiting_for_staff_app' }, { actorId: 'u1', kind: 'staff.task.create' })
 
     const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
     expect(sqlOf(update)).toContain('SET status = ?::text')
@@ -282,11 +284,72 @@ describe('PrismaProposalRepository', () => {
 
   test('markExecuted still marks every other result executed', async () => {
     mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
-    await new PrismaProposalRepository().markExecuted('prop-1', { approved_count: 1 })
+    await new PrismaProposalRepository().markExecuted('TC', 'prop-1', { approved_count: 1 })
 
     const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
     expect(update.slice(1)).toContain('executed')
     expect(mockPrisma.__tx.$executeRaw.mock.calls[1]).toContain('agent.proposal.executed')
+  })
+
+  test('markExecuted and markFailed of a row another cooperative owns, or one no longer approved, change nothing and write no audit event', async () => {
+    const repo = new PrismaProposalRepository()
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([])
+    expect(await repo.markExecuted('LB', 'prop-1', { ok: 1 }, { actorId: 'u1' })).toBe(false)
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([])
+    expect(await repo.markFailed('LB', 'prop-1', 'x', { actorId: 'u1' }, 'execution_domain_error')).toBe(false)
+    const updates = mockPrisma.__tx.$queryRaw.mock.calls as unknown[][]
+    for (const update of updates) {
+      expect(sqlOf(update)).toContain('htx_code = ?')
+      expect(sqlOf(update)).toContain("status = 'approved'")
+      expect(update).toContain('LB')
+    }
+    // Only the set_config statement ran: no audit.record_event.
+    expect(mockPrisma.__tx.$executeRaw.mock.calls.filter((c) => sqlOf(c as unknown[]).includes('record_event'))).toHaveLength(0)
+  })
+
+  test('markExecuted writes the execution status, markFailed the status and the category', async () => {
+    const repo = new PrismaProposalRepository()
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
+    await repo.markExecuted('TC', 'prop-1', { ok: 1 })
+    expect(sqlOf(mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[])).toContain("execution_status = 'executed_ok'")
+    jest.clearAllMocks()
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ correlation_id: 'corr-1' }])
+    await repo.markFailed('TC', 'prop-1', 'x', undefined, 'bookkeeping_or_infra_error')
+    const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
+    expect(sqlOf(update)).toContain("execution_status = 'exec_failed'")
+    expect(update.slice(1)).toContain('bookkeeping_or_infra_error')
+  })
+
+  test('markBookkeepingPending is one update scoped to the cooperative and to an approved row, with no audit event', async () => {
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([{ id: 'prop-1' }])
+    expect(await new PrismaProposalRepository().markBookkeepingPending('TC', 'prop-1', { ok: 1 })).toBe(true)
+    const update = mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[]
+    expect(sqlOf(update)).toContain("execution_status = 'bookkeeping_pending'")
+    expect(sqlOf(update)).toContain('htx_code = ?')
+    expect(sqlOf(update)).toContain("status = 'approved'")
+    expect(update).toContain('TC')
+    // In a transaction that first sets the application actor (the row audit then names it), and no audit event of its own.
+    expect(sqlOf(mockPrisma.__tx.$executeRaw.mock.calls[0] as unknown[])).toContain("set_config('dxos.actor', 'system:web', true)")
+    expect(mockPrisma.__tx.$executeRaw.mock.calls.filter((c) => sqlOf(c as unknown[]).includes('record_event'))).toHaveLength(0)
+    expect(mockPrisma.$executeRaw).not.toHaveBeenCalled()
+  })
+
+  test('list keeps bookkeeping_pending rows out of failInterrupted and settles them in a guarded update', async () => {
+    mockPrisma.$queryRaw.mockResolvedValueOnce([])
+    mockPrisma.__tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { id: 'p-1', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h1'], correlation_id: 'corr-1', status: 'executed', demo: false },
+    ])
+    await new PrismaProposalRepository().list('TC', { statuses: ['executed'] } as never)
+    const [interrupt, settle] = mockPrisma.__tx.$queryRaw.mock.calls as unknown[][]
+    expect(sqlOf(interrupt)).toContain("execution_status IS DISTINCT FROM 'bookkeeping_pending'")
+    expect(sqlOf(interrupt)).toContain("error_category = 'bookkeeping_or_infra_error'")
+    expect(sqlOf(settle)).toContain("execution_status = 'bookkeeping_pending'")
+    expect(sqlOf(settle)).toContain('htx_code = ?')
+    expect(sqlOf(settle)).toContain("jsonb_typeof(result) = 'object'")
+    const events = mockPrisma.__tx.$executeRaw.mock.calls.filter((c) => sqlOf(c as unknown[]).includes('record_event')) as unknown[][]
+    expect(events).toHaveLength(1)
+    expect(events[0]).toContain('agent.proposal.executed')
+    expect(JSON.parse(events[0].at(-1) as string)).toEqual({ actor: 'system:web', agent: 'assistant', kind: 'ledger.adjust', subject_ids: ['h1'], correlation_id: 'corr-1', bookkeeping_recovered: true })
   })
 
   test('countOpen counts only proposals still awaiting a decision', async () => {

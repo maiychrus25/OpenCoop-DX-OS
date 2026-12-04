@@ -100,8 +100,8 @@ describe('deciding an app proposal', () => {
     claim: jest.fn(async () => p),
     markRejected: jest.fn(), markStale: jest.fn(),
     markExpired: jest.fn(async () => true),
-    markExecuted: jest.fn(async () => undefined),
-    markFailed: jest.fn(async () => undefined),
+    markExecuted: jest.fn(async () => true),
+    markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(async () => true),
   })
   const decide = (repo: ReturnType<typeof makeRepo>) =>
     new DecideProposalUseCase(repo).execute({ proposalId: 'x', tenant: manager, userName: 'Quản lý', decision: 'approve', channel: 'telegram' })
@@ -117,7 +117,7 @@ describe('deciding an app proposal', () => {
     mockRun.mockRejectedValue(new DomainError('Sản phẩm đang có khuyến mãi.'))
     const repo = makeRepo(proposal())
     expect(await decide(repo)).toEqual({ outcome: 'failed', error: 'Sản phẩm đang có khuyến mãi.' })
-    expect(repo.markFailed).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001', 'Sản phẩm đang có khuyến mãi.', expect.anything())
+    expect(repo.markFailed).toHaveBeenCalledWith(expect.any(String), '00000000-0000-0000-0000-000000000001', 'Sản phẩm đang có khuyến mãi.', expect.anything(), 'execution_domain_error')
   })
 
   it('answers expired without calling the app once the app is removed (test 16)', async () => {
