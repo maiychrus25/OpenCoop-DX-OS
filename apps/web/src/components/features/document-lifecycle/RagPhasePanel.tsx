@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: 2026 OpenTea Developers
 // SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 'use client'
 
@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui'
 import styles from './DocumentLifecycle.module.css'
 import { lifecycleApi, type CatalogDocument, type RagDifference, type RagPhase, type RagStatus } from './lifecycle-api'
-import { errorMessage, LEVEL_LABEL, PHASE_LABEL, PHASE_STEPS } from './lifecycle-copy'
+import { DIFFERENCE_NOTE, errorMessage, LEVEL_LABEL, ONE_MANAGER_NOTE, PHASE_LABEL, PHASE_STEPS, SELF_APPROVAL } from './lifecycle-copy'
 import type { Notify } from './ManagedDocumentsPanel'
 
 interface RagPhasePanelProps {
@@ -37,14 +37,14 @@ export function RagPhasePanel({ userId, documents, notify }: RagPhasePanelProps)
     void load()
   }, [load])
 
-  const run = async (done: string, task: () => Promise<unknown>) => {
+  const run = async (done: string, task: () => Promise<unknown>, failureOf: (error: unknown) => string = errorMessage) => {
     setBusy(true)
     try {
       await task()
       notify('ok', done)
       await load()
     } catch (error) {
-      notify('error', errorMessage(error))
+      notify('error', failureOf(error))
     } finally {
       setBusy(false)
     }
@@ -58,6 +58,7 @@ export function RagPhasePanel({ userId, documents, notify }: RagPhasePanelProps)
         Vào phạm vi đọc: {difference.entering.length} tài liệu. Ra khỏi phạm vi: {difference.leaving.length} tài liệu.
         Tệp phẳng đã gắn nhãn vào: {difference.legacy_files_entering}; ra: {difference.legacy_files_leaving}.
       </p>
+      <p className={styles.muted}>{DIFFERENCE_NOTE}</p>
       {difference.entering.length > 0 && (
         <>
           <p className={styles.muted}>Sẽ vào:</p>
@@ -73,7 +74,16 @@ export function RagPhasePanel({ userId, documents, notify }: RagPhasePanelProps)
     </div>
   )
 
-  if (loadError) return <section className={styles.panel}><p role="alert" className={styles.error}>{loadError}</p></section>
+  if (loadError) {
+    return (
+      <section className={styles.panel}>
+        <p role="alert" className={styles.error}>{loadError}</p>
+        <div className={styles.rowActions}>
+          <Button variant="secondary" size="sm" onClick={() => void load()}>Thử lại</Button>
+        </div>
+      </section>
+    )
+  }
   if (!status) return <section className={styles.panel}><p className={styles.muted}>Đang tải phạm vi đọc của trợ lý…</p></section>
 
   const pending = status.pending
@@ -81,24 +91,24 @@ export function RagPhasePanel({ userId, documents, notify }: RagPhasePanelProps)
     <section aria-labelledby="rag-phase-heading" className={styles.panel}>
       <h3 id="rag-phase-heading">Phạm vi đọc của trợ lý</h3>
       <p><strong>Hiện tại:</strong> {PHASE_LABEL[status.phase]}</p>
-      <p className={styles.muted}>Đổi giai đoạn từng bước và cần hai quản lý khác nhau: một người yêu cầu, người kia duyệt.</p>
 
       {pending && (
         <div className={styles.pendingBox} data-testid="rag-pending">
           <p>
-            <strong>Đang chờ duyệt:</strong> chuyển sang {PHASE_LABEL[pending.to_phase]}.
+            <strong>Đang chờ duyệt:</strong> chuyển sang {PHASE_LABEL[pending.to_phase]}
             {userId !== null && pending.requested_by_id === userId && ' Anh/chị là người yêu cầu; cần một quản lý khác duyệt.'}
             {userId !== null && pending.requested_by_id !== userId && ' Người yêu cầu là quản lý khác.'}
           </p>
           {renderDifference(pending.difference)}
           {userId !== null && pending.requested_by_id !== userId && (
-            <Button isLoading={busy} disabled={busy} onClick={() => void run('Đã duyệt. Phạm vi đọc của trợ lý đã đổi.', () => lifecycleApi.approvePhase(pending.id))}>
+            <Button isLoading={busy} disabled={busy} onClick={() => void run('Đã duyệt. Phạm vi đọc của trợ lý đã đổi.', () => lifecycleApi.approvePhase(pending.id), (e) => errorMessage(e, SELF_APPROVAL.phase))}>
               Duyệt yêu cầu
             </Button>
           )}
         </div>
       )}
 
+      <p className={styles.muted}>{ONE_MANAGER_NOTE}</p>
       <div className={styles.rowActions}>
         {PHASE_STEPS[status.phase].map((to: RagPhase) => (
           <Button key={to} variant="secondary" disabled={busy} onClick={() => void run(`Đã gửi yêu cầu chuyển sang giai đoạn ${to}. Cần một quản lý khác duyệt.`, () => lifecycleApi.requestPhase(to))}>

@@ -22,18 +22,18 @@ function setup(routes: Record<string, any>, documents = [catalogRow()]) {
   return { notify, net }
 }
 
-test('the phase is shown in words; B and C say they are experimental', async () => {
+test('the phase is shown in the document\'s words (changed in review round 1: no experimental claim)', async () => {
   setup({ 'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'A' }) }) })
-  expect(await screen.findByText(/Giai đoạn A: trợ lý chỉ đọc tệp phẳng như trước/)).toBeInTheDocument()
+  expect(await screen.findByText(/Giai đoạn A: trợ lý đọc tệp phẳng như trước, nhưng chỉ tệp đã gắn nhãn/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Yêu cầu chuyển sang giai đoạn B' })).toBeEnabled()
   expect(screen.queryByRole('button', { name: 'Duyệt yêu cầu' })).toBeNull()
 })
 
-test('from B the steps are A or C, one at a time; there is no jump to A from C', async () => {
+test('from B the steps are A or C, one at a time; there is no jump to A from C (changed in review round 1: phase B wording)', async () => {
   setup({ 'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'B' }) }) })
   expect(await screen.findByRole('button', { name: 'Yêu cầu chuyển sang giai đoạn A' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Yêu cầu chuyển sang giai đoạn C' })).toBeInTheDocument()
-  expect(screen.getByText(/thử nghiệm/, { selector: 'p' })).toBeInTheDocument()
+  expect(screen.getByText(/chỉ đọc các phiên bản đang công bố/, { selector: 'p' })).toBeInTheDocument()
 })
 
 test('a request is sent with its step, then the pending difference is shown for a second manager', async () => {
@@ -93,7 +93,29 @@ test.each([
   await waitFor(() => expect(notify).toHaveBeenCalledWith('error', expect.stringContaining(fragment)))
 })
 
-test('a load failure is shown, not a silent empty panel', async () => {
-  setup({ 'GET /api/documents/rag-phase': apiError(500, 'INTERNAL_ERROR', 'x') })
-  expect(await screen.findByRole('alert')).toHaveTextContent('Không thực hiện được thao tác')
+test('a load failure is shown, with a retry that reads the status again', async () => {
+  let fail = true
+  setup({ 'GET /api/documents/rag-phase': () => (fail ? apiError(500, 'INTERNAL_ERROR', 'x') : json(200, { data: ragStatus({ phase: 'C' }) })) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hệ thống gặp lỗi. Thử lại sau.')
+  fail = false
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+  expect(await screen.findByText(/Giai đoạn C/)).toBeInTheDocument()
+})
+
+test('the one-manager rule is said next to the request, and what the counts measure', async () => {
+  setup({
+    'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'A', pending: { id: 'r1', to_phase: 'B', requested_by_id: OTHER, requested_at: '2026-12-04T01:00:00.000Z', difference: ragDifference() } }) }),
+  })
+  const button = await screen.findByRole('button', { name: 'Yêu cầu chuyển sang giai đoạn B' })
+  expect(button.parentElement!.previousElementSibling).toHaveTextContent('HTX chỉ có một quản lý thì ở lại giai đoạn A')
+  expect(await screen.findByText(/thư mục .ai-ignore không được xét/)).toBeInTheDocument()
+})
+
+test('an approval refused for the requester names the step the other manager takes', async () => {
+  const { notify } = setup({
+    'GET /api/documents/rag-phase': json(200, { data: ragStatus({ phase: 'A', pending: { id: 'r1', to_phase: 'B', requested_by_id: OTHER, requested_at: '2026-12-04T01:00:00.000Z', difference: ragDifference() } }) }),
+    'POST /api/documents/rag-phase/requests/r1/approve': apiError(403, 'SELF_APPROVAL_FORBIDDEN', 'x'),
+  })
+  fireEvent.click(await within(await screen.findByTestId('rag-pending')).findByRole('button', { name: 'Duyệt yêu cầu' }))
+  await waitFor(() => expect(notify).toHaveBeenCalledWith('error', 'Người yêu cầu không được tự duyệt yêu cầu đổi giai đoạn. Cần một quản lý khác duyệt.'))
 })
