@@ -35,26 +35,31 @@ function SelectField({ label, value, disabled, onChange, children }: { label: st
  * from the choices read; the server still judges the write and its refusal is shown next to the form.
  */
 export function QuickWinForm({ choices, submit }: { choices: JourneyChoices; submit: Submit }) {
-  const [ownerId, setOwnerId] = useState('')
-  const [backupId, setBackupId] = useState(NO_BACKUP)
-  const [goalKey, setGoalKey] = useState('')
-  const [taskId, setTaskId] = useState('')
+  // The choices can be replaced by a re-read: a choice the current choices no longer offer counts as not chosen.
+  const [ownerChoice, setOwnerChoice] = useState('')
+  const [backupChoice, setBackupChoice] = useState(NO_BACKUP)
+  const [goalChoice, setGoalChoice] = useState('')
+  const [taskChoice, setTaskChoice] = useState('')
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<Refused | null>(null)
   const inFlight = useRef(false)
 
+  const ownerId = choices.people.some((p) => p.userId === ownerChoice) ? ownerChoice : ''
+  const backupId = choices.people.some((p) => p.userId === backupChoice) && backupChoice !== ownerId ? backupChoice : NO_BACKUP
+  const goalKey = (choices.goals ?? []).some((g) => g.key === goalChoice) ? goalChoice : ''
   const tasks = choices.tasks.filter((t) => t.goalKey === goalKey)
+  const taskId = tasks.some((t) => t.id === taskChoice) ? taskChoice : ''
   const ready = ownerId !== '' && goalKey !== '' && taskId !== ''
 
   // The backup is never the owner: choosing the backup as owner clears the backup.
   const chooseOwner = (id: string) => {
-    setOwnerId(id)
-    if (backupId === id) setBackupId(NO_BACKUP)
+    setOwnerChoice(id)
+    if (backupChoice === id) setBackupChoice(NO_BACKUP)
   }
-  // A task belongs to one goal: changing the goal clears the chosen task.
+  // A task belongs to one goal: changing the goal clears the chosen task, so going back to the goal does not bring it back.
   const chooseGoal = (key: string) => {
-    setGoalKey(key)
-    setTaskId('')
+    setGoalChoice(key)
+    setTaskChoice('')
   }
 
   async function onSubmit(event: React.FormEvent) {
@@ -86,7 +91,7 @@ export function QuickWinForm({ choices, submit }: { choices: JourneyChoices; sub
         {choices.people.map((p) => <option key={p.userId} value={p.userId}>{personLabel(p.name, p.role)}</option>)}
       </SelectField>
 
-      <SelectField label="Người dự phòng" value={backupId} onChange={setBackupId}>
+      <SelectField label="Người dự phòng" value={backupId} onChange={setBackupChoice}>
         <option value={NO_BACKUP}>Không có</option>
         {choices.people.filter((p) => p.userId !== ownerId).map((p) => <option key={p.userId} value={p.userId}>{personLabel(p.name, p.role)}</option>)}
       </SelectField>
@@ -103,7 +108,7 @@ export function QuickWinForm({ choices, submit }: { choices: JourneyChoices; sub
         </p>
       )}
       {goalKey !== '' && tasks.length > 0 && (
-        <SelectField label="Việc tiếp theo" value={taskId} onChange={setTaskId}>
+        <SelectField label="Việc tiếp theo" value={taskId} onChange={setTaskChoice}>
           <option value="">Chọn việc</option>
           {tasks.map((t) => <option key={t.id} value={t.id}>{`${t.titleVi} — ${t.assigneeName}, ${STATUS_LABEL[t.status]}`}</option>)}
         </SelectField>
