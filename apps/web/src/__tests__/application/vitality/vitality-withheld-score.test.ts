@@ -46,7 +46,7 @@ const thinEvidence = (): VitalityRawSignals => {
   return s
 }
 
-const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY', 'DXOS_DEPLOYMENT'] as const
+const envKeys = ['DXOS_VITALITY_API_KEY', 'ANTHROPIC_API_KEY', 'DXOS_DEPLOYMENT', 'DXOS_EXTERNAL_LLM'] as const
 const savedEnv: Record<string, string | undefined> = {}
 beforeEach(() => {
   for (const k of envKeys) savedEnv[k] = process.env[k]
@@ -61,6 +61,7 @@ afterEach(() => {
 
 async function modelPayload(snapshot: ReturnType<typeof computeVitalitySnapshot>): Promise<Record<string, unknown>> {
   process.env.DXOS_VITALITY_API_KEY = 'test-key'
+  process.env.DXOS_EXTERNAL_LLM = 'true' // the outside model is called only with this switch on
   let sent = ''
   const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
     sent = String(init?.body ?? '')
