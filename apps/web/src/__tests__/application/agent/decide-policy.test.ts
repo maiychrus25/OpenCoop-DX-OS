@@ -69,8 +69,8 @@ function setup(p: Proposal) {
     markRejected: jest.fn(async () => ({ ...p, status: 'rejected' as const })),
     markStale: jest.fn(async () => true),
     markExpired: jest.fn(async () => true),
-    markExecuted: jest.fn(async () => undefined),
-    markFailed: jest.fn(async () => undefined),
+    markExecuted: jest.fn(async () => true),
+    markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(async () => true),
   }
   const execute = jest.fn(async () => ({ done: true }))
   const useCase = new DecideProposalUseCase(repo, undefined, execute)
@@ -143,7 +143,7 @@ describe('decide with the policy layer', () => {
     const [, , decision] = repo.claim.mock.calls[0] as unknown as [string, string, { policy: { rules: string[]; digest: string } }]
     expect(decision.policy.rules).toEqual(expect.arrayContaining(['bounds', 'plugin_checks']))
     expect(decision.policy.digest).toMatch(/^[0-9a-f]{64}$/)
-    const [, , meta] = repo.markExecuted.mock.calls[0] as unknown as [string, unknown, { policy: unknown }]
+    const [, , , meta] = repo.markExecuted.mock.calls[0] as unknown as [string, string, unknown, { policy: unknown }]
     expect(meta.policy).toEqual(decision.policy)
 
     const withNull = setup(proposal({ policy: null }))
@@ -163,7 +163,7 @@ describe('decide with the policy layer', () => {
     const p = proposal()
     const repo = {
       findById: jest.fn(async () => p), claim: jest.fn(async () => ({ ...p, status: 'approved' as const })), markRejected: jest.fn(),
-      markStale: jest.fn(async () => true), markExpired: jest.fn(), markExecuted: jest.fn(async () => undefined), markFailed: jest.fn(),
+      markStale: jest.fn(async () => true), markExpired: jest.fn(), markExecuted: jest.fn(async () => true), markBookkeepingPending: jest.fn(async () => true), markFailed: jest.fn(),
     }
     const useCase = new DecideProposalUseCase(repo as never, undefined, jest.fn(async () => ({})), campaigns as never)
     const decide = (extra: object = {}) => useCase.execute({ proposalId: p.id, tenant: manager, userName: 'T', decision: 'approve', channel: 'web', ...extra })

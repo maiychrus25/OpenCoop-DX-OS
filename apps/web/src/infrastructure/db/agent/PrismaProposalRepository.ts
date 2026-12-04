@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import type {
   CreateProposalRecord,
   ExecutionAuditMeta,
+  ExecutionErrorCategory,
   ProposalDecisionRecord,
   ProposalFilter,
   ProposalRepository,
@@ -220,10 +221,13 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:web', true)`
       const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[]; correlation_id: string | null; demo: boolean }[]>`
         UPDATE platform.agent_proposals
-        SET status = 'failed', executed_at = now(), result = ${JSON.stringify({ error: 'interrupted' })}::jsonb
+        SET status = 'failed', executed_at = now(), result = ${JSON.stringify({ error: 'interrupted' })}::jsonb,
+            execution_status = 'exec_failed', error_category = 'bookkeeping_or_infra_error'
         WHERE htx_code = ${htxCode}
           AND status = 'approved'
           AND executed_at IS NULL
+          -- the action ran and only its record is missing: settleBookkeepingPending turns it into executed
+          AND execution_status IS DISTINCT FROM 'bookkeeping_pending'
           AND decided_at < now() - interval '10 minutes'
         RETURNING id::text AS id, agent, kind, subject_ids, correlation_id::text AS correlation_id,
                   -- record_event stores no table, so table_name IS NULL lets the (table_name, row_id, id) index serve the lookup
@@ -239,8 +243,38 @@ export class PrismaProposalRepository implements ProposalRepository {
     })
   }
 
+  /**
+   * Rows whose action ran but whose "executed" record could not be written (`bookkeeping_pending`) become executed, once.
+   * One UPDATE guarded by the pending state: two reads at once settle a row once, because the second finds it no longer pending.
+   * A row whose stored result is not a JSON object is left as it is (never failed, never guessed at).
+   */
+  private async settleBookkeepingPending(htxCode: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('dxos.actor', 'system:web', true)`
+      const rows = await tx.$queryRaw<{ id: string; agent: string; kind: string; subject_ids: string[]; correlation_id: string | null; status: string; demo: boolean }[]>`
+        UPDATE platform.agent_proposals
+        SET status = CASE WHEN result->>'state' = ${WAITING_FOR_STAFF_APP} THEN 'sent_to_staff_app' ELSE 'executed' END,
+            executed_at = CASE WHEN result->>'state' = ${WAITING_FOR_STAFF_APP} THEN NULL ELSE now() END,
+            execution_status = 'executed_ok'
+        WHERE htx_code = ${htxCode}
+          AND status = 'approved'
+          AND execution_status = 'bookkeeping_pending'
+          AND jsonb_typeof(result) = 'object'
+        RETURNING id::text AS id, agent, kind, subject_ids, correlation_id::text AS correlation_id, status,
+                  EXISTS (SELECT 1 FROM audit.events e WHERE e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval') AS demo
+      `
+      for (const row of rows) {
+        const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, correlation_id: row.correlation_id, bookkeeping_recovered: true, ...demoMark(row) }
+        await tx.$executeRaw`
+          SELECT audit.record_event('web', ${`agent.proposal.${row.status}`}, ${row.id}, ${JSON.stringify(details)}::jsonb)
+        `
+      }
+    })
+  }
+
   async list(htxCode: string, filter: ProposalFilter): Promise<Proposal[]> {
     await this.failInterrupted(htxCode)
+    await this.settleBookkeepingPending(htxCode)
     const statuses = filter.statuses && filter.statuses.length > 0 ? filter.statuses : null
     const statusClause = statuses ? Prisma.sql`AND status = ANY(${statuses}::text[])` : Prisma.empty
     const kindClause = filter.kind ? Prisma.sql`AND kind = ${filter.kind}` : Prisma.empty
@@ -405,7 +439,8 @@ export class PrismaProposalRepository implements ProposalRepository {
             decided_by_name = ${decision.userName},
             decided_at = now(),
             decision_channel = ${decision.channel},
-            decision_note = ${decision.note}
+            decision_note = ${decision.note},
+            execution_status = 'rejected_by_human'
         WHERE id = ${id}::uuid
           AND htx_code = ${htxCode}
           AND status = 'proposed'
@@ -453,7 +488,9 @@ export class PrismaProposalRepository implements ProposalRepository {
         UPDATE platform.agent_proposals
         SET status = 'stale',
             result = CASE WHEN ${meta?.reasonVi ?? null}::text IS NULL THEN result
-                          ELSE jsonb_build_object('reason_vi', ${meta?.reasonVi ?? null}::text) END
+                          ELSE jsonb_build_object('reason_vi', ${meta?.reasonVi ?? null}::text) END,
+            execution_status = 'stale',
+            error_category = 'evidence_stale_or_invalid'
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'proposed'
         RETURNING correlation_id::text AS correlation_id
       `
@@ -472,7 +509,7 @@ export class PrismaProposalRepository implements ProposalRepository {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const rows = await tx.$queryRaw<{ correlation_id: string | null }[]>`
         UPDATE platform.agent_proposals
-        SET status = 'expired'
+        SET status = 'expired', execution_status = 'expired'
         WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'proposed'
         RETURNING correlation_id::text AS correlation_id
       `
@@ -485,44 +522,60 @@ export class PrismaProposalRepository implements ProposalRepository {
     })
   }
 
-  async markExecuted(id: string, result: Record<string, unknown>, meta?: ExecutionAuditMeta): Promise<void> {
+  async markExecuted(htxCode: string, id: string, result: Record<string, unknown>, meta?: ExecutionAuditMeta): Promise<boolean> {
     const actor = meta?.autopilot?.actor ?? (meta?.actorId ? `user:${meta.actorId}` : 'system:web')
     const resultJson = JSON.stringify(result)
     // A staff task is only handed over here; the staff app's acknowledgement is what executes it.
     const waiting = result.state === WAITING_FOR_STAFF_APP
     const status = waiting ? 'sent_to_staff_app' : 'executed'
     const event = `agent.proposal.${status}`
-    await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const updated = await tx.$queryRaw<{ correlation_id: string | null }[]>`
         UPDATE platform.agent_proposals
-        SET status = ${status}::text, executed_at = CASE WHEN ${waiting}::boolean THEN NULL ELSE now() END, result = ${resultJson}::jsonb
-        WHERE id = ${id}::uuid AND status = 'approved'
+        SET status = ${status}::text, executed_at = CASE WHEN ${waiting}::boolean THEN NULL ELSE now() END, result = ${resultJson}::jsonb,
+            execution_status = 'executed_ok', error_category = NULL
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'approved'
         RETURNING correlation_id::text AS correlation_id
       `
-      const details = { actor, correlation_id: updated[0]?.correlation_id ?? null, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}), ...demoMark(meta) }
+      if (updated.length === 0) return false
+      const details = { actor, correlation_id: updated[0].correlation_id, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, result: truncateText(resultJson), ...enabledBy(meta), ...(meta?.policy ? { policy: meta.policy } : {}), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', ${event}, ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      return true
     })
   }
 
-  async markFailed(id: string, error: string, meta?: ExecutionAuditMeta): Promise<void> {
+  async markFailed(htxCode: string, id: string, error: string, meta: ExecutionAuditMeta | undefined, category: ExecutionErrorCategory): Promise<boolean> {
     const actor = meta?.autopilot?.actor ?? (meta?.actorId ? `user:${meta.actorId}` : 'system:web')
     const truncated = truncateText(error)
     const resultJson = JSON.stringify({ error: truncated })
-    await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${actor}, true)`
       const updated = await tx.$queryRaw<{ correlation_id: string | null }[]>`
         UPDATE platform.agent_proposals
-        SET status = 'failed', executed_at = now(), result = ${resultJson}::jsonb
-        WHERE id = ${id}::uuid AND status = 'approved'
+        SET status = 'failed', executed_at = now(), result = ${resultJson}::jsonb,
+            execution_status = 'exec_failed', error_category = ${category}
+        WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'approved'
         RETURNING correlation_id::text AS correlation_id
       `
-      const details = { actor, correlation_id: updated[0]?.correlation_id ?? null, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, ...enabledBy(meta), ...demoMark(meta) }
+      if (updated.length === 0) return false
+      const details = { actor, correlation_id: updated[0].correlation_id, agent: meta?.agent, kind: meta?.kind, subject_ids: meta?.subjectIds, error: truncated, error_category: category, ...enabledBy(meta), ...demoMark(meta) }
       await tx.$executeRaw`
         SELECT audit.record_event('web', 'agent.proposal.failed', ${id}, ${JSON.stringify(details)}::jsonb)
       `
+      return true
     })
+  }
+
+  async markBookkeepingPending(htxCode: string, id: string, result: Record<string, unknown>): Promise<boolean> {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      UPDATE platform.agent_proposals
+      SET execution_status = 'bookkeeping_pending', result = ${JSON.stringify(result)}::jsonb
+      WHERE id = ${id}::uuid AND htx_code = ${htxCode} AND status = 'approved' AND executed_at IS NULL
+      RETURNING id::text AS id
+    `
+    return rows.length > 0
   }
 }
