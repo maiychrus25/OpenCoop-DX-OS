@@ -63,7 +63,8 @@ describe('source_ref on every task (a read addition, switch or not)', () => {
     ['officer', { proposalId: PROPOSAL, status: 'done' }, { kind: 'proposal', href: `/officer/ai?proposal=${PROPOSAL}` }],
     ['accountant', { proposalId: PROPOSAL }, null],
     ['manager', { sourceSessionId: SESSION, proposalId: PROPOSAL }, { kind: 'conversation', href: `/manager/conversations/${SESSION}` }],
-    ['manager', { sourceKind: 'agent.proposal' }, null],
+    // a task of any other kind always has its proposal (platform.staff_tasks.proposal_id is NOT NULL), so it links the proposal page
+    ['manager', { sourceKind: 'agent.proposal', proposalId: PROPOSAL }, { kind: 'proposal', href: `/manager/ai?proposal=${PROPOSAL}` }],
   ])('%s, %j -> %j', async (role, fields, expected) => {
     as(role)
     repo.list.mockResolvedValue([row(fields)])
