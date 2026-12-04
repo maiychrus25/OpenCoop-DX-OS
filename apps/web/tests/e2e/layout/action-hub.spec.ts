@@ -11,21 +11,21 @@ import { expectNoOverflow } from '../helpers/app-kit'
 // The /api/action-hub answer is mocked in this spec, so the hub's own data is fixed; the board is not.
 // Command, from apps/web:
 //   DXOS_ACTION_HUB=1 npx playwright test tests/e2e/layout/action-hub.spec.ts
-const item = (id: string, titleVi: string, action: string, href: string) => ({
-  id, kind: 'task', titleVi, dueDate: '2026-12-03', overdue: true, ownerVi: 'An', goalKey: null, href, action, dataStatus: 'real', createdAt: null,
+const item = (id: string, titleVi: string, action: string, href: string, goalLabelVi: string | null = null) => ({
+  id, kind: 'task', titleVi, dueDate: '2026-12-03', overdue: true, ownerVi: 'An', goalKey: null, goalLabelVi, href, action, dataStatus: 'real', createdAt: null,
 })
 const hub = {
   role: 'manager',
   asOf: '2026-12-04T03:00:00.000Z',
   neutral: false,
   blocks: [
-    { key: 'tasks_mine', state: 'ok', items: [item('t1', 'Gọi lại khách hỏi giá về vụ chè thu hoạch tháng này', 'start_task', '/manager/tasks')], partial: false },
+    { key: 'tasks_mine', state: 'ok', items: [item('t1', 'Gọi lại khách hỏi giá về vụ chè thu hoạch tháng này', 'start_task', '/manager/tasks', 'Mục tiêu sản lượng chè tươi vụ xuân năm 2026 của hợp tác xã')], partial: false },
     { key: 'tasks_to_accept', state: 'empty', items: [], partial: false },
     { key: 'proposals_to_decide', state: 'error', items: [], partial: false },
     { key: 'care_at_risk', state: 'not_applicable', items: [], partial: false },
     { key: 'board_alerts', state: 'not_applicable', items: [], partial: false },
   ],
-  top: [item('t1', 'Gọi lại khách hỏi giá về vụ chè thu hoạch tháng này', 'start_task', '/manager/tasks')],
+  top: [item('t1', 'Gọi lại khách hỏi giá về vụ chè thu hoạch tháng này', 'start_task', '/manager/tasks', 'Mục tiêu sản lượng chè tươi vụ xuân năm 2026 của hợp tác xã')],
   kpis: [{
     id: 'member_payable_total_vnd', labelVi: 'Tổng phải trả xã viên', kind: 'lagging', value: '1235000', unit: 'VND', decisionVi: 'Cần chuẩn bị bao nhiêu tiền để trả xã viên?',
     ownerRoleVi: 'Kế toán', drillDownHref: '/manager/settlements', asOf: '2026-12-04T03:00:00.000Z', dataStatus: 'insufficient_evidence',
