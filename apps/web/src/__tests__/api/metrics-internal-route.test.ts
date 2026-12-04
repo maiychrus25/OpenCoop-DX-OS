@@ -57,6 +57,12 @@ describe('POST /api/internal/agent/metrics/snapshots', () => {
     expect(findByCode).toHaveBeenCalledTimes(1)
   })
 
+  it('hands the packs of the cooperative to the writer', async () => {
+    findByCode.mockResolvedValue({ id: 'htx-st', enabledPacks: [] })
+    await post()
+    expect(executeDaily).toHaveBeenCalledWith({ htxProfileId: 'htx-st', role: 'manager', packs: [] }, 'synthetic', 'scheduler')
+  })
+
   it('needs the data status stated, and a body that is JSON', async () => {
     expect((await post({})).status).toBe(400)
     expect((await post({ data_status: 'official' })).status).toBe(400)

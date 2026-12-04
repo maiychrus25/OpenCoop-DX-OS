@@ -49,6 +49,13 @@ describe('with the shadow flag off, both routes answer 404 to everyone, before t
 })
 
 describe('POST /api/metrics/snapshots', () => {
+  it('hands the packs of the session to the writer, so a cooperative without tea-core gets no tea figure', async () => {
+    ;(requireTenant as jest.Mock).mockResolvedValue({ userId: 'manager-1', role: 'manager', htxCode: 'TC', htxProfileId: 'htx-tc', enabledPacks: [] })
+    record.mockResolvedValue({ inserted: 0 })
+    await post(VALID)
+    expect(record).toHaveBeenCalledWith({ htxProfileId: 'htx-tc', role: 'manager', packs: [] }, expect.anything(), 'synthetic', 'manager:manager-1')
+  })
+
   it('lets the manager record a window, for the cooperative of the session and as that manager', async () => {
     signIn('manager')
     record.mockResolvedValue({ window: { from: '2026-11-01', to: '2026-11-15' }, inserted: 10, existing: 0, not_stored: [] })

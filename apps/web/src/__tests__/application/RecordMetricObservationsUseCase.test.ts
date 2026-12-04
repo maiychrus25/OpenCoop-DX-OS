@@ -6,6 +6,7 @@ import type { MetricRole } from '@/domain/metrics/catalog'
 import { MetricFigureBusyError, type MetricObservationRepository, type NewMetricObservation } from '@/domain/metrics/ports/MetricObservationRepository'
 import type { MetricSource } from '@/domain/metrics/ports/MetricSource'
 import { MetricReader } from '@/application/metrics/MetricReader'
+import type { DataQualityIssueRepository, NewDataQualityIssue } from '@/domain/data-quality/ports/DataQualityIssueRepository'
 import { RecordMetricObservationsUseCase } from '@/application/metrics/RecordMetricObservationsUseCase'
 import { logger } from '@/lib/logger'
 
@@ -374,5 +375,102 @@ describe('RecordMetricObservationsUseCase', () => {
     const { useCase, rows } = build()
     await useCase.execute(caller('manager', 'htx-9'), WINDOW, 'synthetic', 'manager:u1')
     expect(new Set(rows.map((r) => r.htx_profile_id))).toEqual(new Set(['htx-9']))
+  })
+
+  describe('data quality (WP17-02, first part)', () => {
+    /** One open item per key, as the table's partial unique index holds it. */
+    function issueRepository(failing = false) {
+      const items: NewDataQualityIssue[] = []
+      const repository = {
+        file: async (issue: NewDataQualityIssue) => {
+          if (failing) throw new Error('db down')
+          const key = (i: NewDataQualityIssue) => [i.htx_profile_id, i.rule_id, i.source_table, i.source_record_id].join('|')
+          const open = items.findIndex((i) => key(i) === key(issue))
+          if (open >= 0) return { filed: false, id: `issue-${open + 1}` }
+          items.push(issue)
+          return { filed: true, id: `issue-${items.length}` }
+        },
+      } as unknown as DataQualityIssueRepository
+      return { items, repository }
+    }
+    const withIssues = (over: Partial<MetricSource> = {}, failing = false) => {
+      const src = source(over)
+      const store = memoryRepository()
+      const queue = issueRepository(failing)
+      return { src, ...store, ...queue, useCase: new RecordMetricObservationsUseCase(new MetricReader(src), src, store.repository, () => FRESH, queue.repository) }
+    }
+    const brokenLeaf = { leafBetween: async () => { throw new Error('db down') } }
+
+    it('files DQ-VAL-06 for a failed reading and still stores the others', async () => {
+      const { useCase, rows, items } = withIssues(brokenLeaf)
+      const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      expect(rows).toHaveLength(8)
+      expect(result!.not_stored.filter((n) => n.reason === 'error')).toHaveLength(2)
+      expect(result!.issues_filed).toEqual([
+        { rule_id: 'DQ-VAL-06', metric_id: 'leaf.net_kg', scope: 'htx' }, { rule_id: 'DQ-VAL-06', metric_id: 'leaf.amount_vnd', scope: 'htx' },
+      ])
+      expect(items.map((i) => ({ rule: i.rule_id, severity: i.severity, owner: i.owner_role, table: i.source_table, record: i.source_record_id, htx: i.htx_profile_id, status: i.data_status })).sort((a, b) => (a.record < b.record ? -1 : 1))).toEqual([
+        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: 'leaf.amount_vnd@1|htx', htx: 'htx-1', status: 'synthetic' },
+        { rule: 'DQ-VAL-06', severity: 'P0_BLOCKER', owner: 'manager', table: 'core.metric_observations', record: 'leaf.net_kg@1|htx', htx: 'htx-1', status: 'synthetic' },
+      ])
+      // Replaying the same window while the source is still down files nothing new.
+      const again = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      expect(again!.issues_filed).toEqual([])
+      expect(items).toHaveLength(2)
+    })
+
+    it('files DQ-VAL-07 for a changed key and writes no row', async () => {
+      let kg = '79.4'
+      const { useCase, rows, items } = withIssues({ leafBetween: async () => ({ net_kg: kg, amount_vnd: big(794000), tickets: 3 }) })
+      await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      const stored = JSON.stringify(rows)
+      kg = '80.0'
+      const second = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      expect(second!.changed).toHaveLength(1)
+      expect(second!.issues_filed).toEqual([{ rule_id: 'DQ-VAL-07', metric_id: 'leaf.net_kg', scope: 'htx' }])
+      expect(JSON.stringify(rows)).toBe(stored)
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({ rule_id: 'DQ-VAL-07', source_record_id: 'leaf.net_kg@1|htx', detail: { stored_hash: expect.any(String), new_hash: expect.any(String) } })
+      expect((items[0].detail as { stored_hash: string }).stored_hash).not.toBe((items[0].detail as { new_hash: string }).new_hash)
+      // The same change again: the item is already open.
+      expect((await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1'))!.issues_filed).toEqual([])
+      expect(items).toHaveLength(1)
+    })
+
+    it('a failure to file is logged and never fails the run or changes what is stored', async () => {
+      const { useCase, rows } = withIssues(brokenLeaf, true)
+      const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      expect(result!.issues_filed).toEqual([])
+      expect(result!.not_stored.filter((n) => n.reason === 'error')).toHaveLength(2)
+      expect(rows).toHaveLength(8)
+      expect(logger.error).toHaveBeenCalledWith('Data quality issue not filed', expect.objectContaining({ rule: 'DQ-VAL-06', metric: 'leaf.net_kg' }))
+    })
+
+    it('without an issue repository the run is as before and issues_filed is empty', async () => {
+      const { useCase, rows } = build(brokenLeaf, FRESH)
+      const result = await useCase.execute(caller(), WINDOW, 'synthetic', 'manager:u1')
+      expect(result!.issues_filed).toEqual([])
+      expect(rows).toHaveLength(8)
+    })
+
+    it('stores no tea figure for a cooperative without tea-core: pack_not_enabled, ai rate still stored', async () => {
+      const { useCase, rows, src } = build({}, FRESH)
+      const result = await useCase.execute({ ...caller(), packs: [] }, WINDOW, 'synthetic', 'manager:u1')
+      expect(rows.map((r) => r.metric_id)).toEqual(['ai.proposal_approval_rate'])
+      expect(result).toMatchObject({ inserted: 1 })
+      expect(result!.not_stored.every((n) => n.reason === 'pack_not_enabled')).toBe(true)
+      expect(result!.not_stored).toHaveLength(10)
+      // No tea source is read for it.
+      expect(src.reads.some((r) => /^(leafBetween|ticketCounts|closedUnpaidVnd|openPayableInputs|periodLines|periodFacts)/.test(r))).toBe(false)
+    })
+
+    it('unknown packs (null) read as tea, as before', async () => {
+      for (const packs of [null, undefined, ['tea-core']]) {
+        const { useCase, rows } = build({}, FRESH)
+        const result = await useCase.execute({ ...caller(), packs }, WINDOW, 'synthetic', 'manager:u1')
+        expect(result).toMatchObject({ inserted: 10, existing: 0 })
+        expect(rows).toHaveLength(10)
+      }
+    })
   })
 })

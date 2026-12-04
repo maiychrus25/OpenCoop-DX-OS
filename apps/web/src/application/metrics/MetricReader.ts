@@ -15,6 +15,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export interface MetricCaller {
   htxProfileId: string
   role: MetricRole
+  /** The packs the cooperative has enabled; absent or null when they are not known, which reads as a tea cooperative (as before packs existed). */
+  packs?: readonly string[] | null
 }
 
 /** Inclusive Vietnam days `YYYY-MM-DD`. */
