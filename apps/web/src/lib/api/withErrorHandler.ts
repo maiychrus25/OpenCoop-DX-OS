@@ -125,6 +125,9 @@ export function withErrorHandler<TContext = any>(handler: RouteHandler<TContext>
         )
       }
       if (err instanceof DomainError) {
+        // CreateLotUseCase refuses with a plain DomainError whose message starts with the code; the answer stays DOMAIN_ERROR.
+        const prefixed = /^([A-Z][A-Z_]+):/.exec(err.message)
+        if (prefixed) await rejected?.({ code: prefixed[1] }, 422)
         return NextResponse.json(
           { error: { code: 'DOMAIN_ERROR', message: err.message } },
           { status: 422 }

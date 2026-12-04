@@ -28,10 +28,11 @@ const SEGMENT_KEY_BY_AREA: Record<string, Record<string, string>> = {
   sales: { id: 'order_id' },
 }
 
-/** The request body keys that may be copied into the details, and only when the value is a plain id. */
+/** The request body keys that may be copied into the details, and only when the value has the shape of an id. */
 const BODY_ID_KEYS = ['parcel_id', 'ticket_id', 'lot_id', 'batch_id', 'period_id', 'order_id'] as const
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+// Every id of these records is a Prisma cuid (`@default(cuid())`): 25 characters, a leading `c`, then lower-case letters and digits.
+const ID_PATTERN = /^c[a-z0-9]{24}$/
 
 export function rejectionAreaOf(pathname: string): string {
   return AREA_BY_PATH_PREFIX.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? 'business'
