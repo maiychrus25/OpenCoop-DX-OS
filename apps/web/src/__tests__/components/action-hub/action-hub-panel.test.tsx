@@ -292,7 +292,9 @@ describe('ActionHubPanel, the goal name on a task row', () => {
     readyWith(hub({ top: [item({ goalLabelVi: '<b>Vụ xuân</b>' })] }))
     const { container } = render(<ActionHubPanel />)
     const list = await screen.findByRole('list', { name: 'Danh sách việc ưu tiên' })
-    expect(within(list).getByText('Mục tiêu: <b>Vụ xuân</b>')).toBeInTheDocument()
+    const goal = within(list).getByText('Mục tiêu: <b>Vụ xuân</b>')
+    expect(goal.closest('p')?.lastElementChild).toBe(goal)
+    expect(goal.previousElementSibling).toHaveTextContent('Người phụ trách: An')
     expect(container.querySelector('b')).toBeNull()
   })
 
