@@ -5,7 +5,7 @@
 
 import { FOLDER_MARKER_TYPE } from '@/domain/document/document-key'
 import React, { useState, useEffect, useCallback } from 'react'
-import { Folder, FileText, Download, Eye, Upload, ChevronRight, Search, Plus, Tag, Shield, FolderInput } from 'lucide-react'
+import { Folder, FileText, Download, Eye, Upload, ChevronRight, Search, Plus, Tag, Shield, FolderInput, FolderPlus } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { Modal } from '@/components/ui/Modal/Modal'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -42,7 +42,16 @@ const CATEGORIES = [
   { id: 'Archives/', name: 'Archives', description: 'Lưu trữ cũ' }
 ]
 
-export function DocumentView({ htxCode, variant, canLabel = false }: { htxCode: string; variant?: 'officer'; canLabel?: boolean }) {
+/** The grant is a POST policy: the form carries its fields (key, type, policy, signature) and the file last. Shared with the lifecycle screens. */
+export function postToStorage(grant: { uploadUrl: string; fields: Record<string, string> }, body: Blob) {
+  const form = new FormData()
+  Object.entries(grant.fields).forEach(([name, value]) => form.append(name, value))
+  form.append('file', body)
+  return fetch(grant.uploadUrl, { method: 'POST', body: form })
+}
+
+/** `onAdopt` is given only while the document lifecycle is on; without it the flat list is exactly as before. */
+export function DocumentView({ htxCode, variant, canLabel = false, onAdopt }: { htxCode: string; variant?: 'officer'; canLabel?: boolean; onAdopt?: (file: { key: string; name: string }) => void }) {
   const root = documentRoot(htxCode)
   const categories = [
     ...CATEGORIES.map(cat => ({ ...cat, id: `${root}${cat.id}` })),
@@ -178,14 +187,6 @@ export function DocumentView({ htxCode, variant, canLabel = false }: { htxCode: 
   
   const handleMoveAction = (key: string) => {
     alert(`Tính năng di chuyển tài liệu đang phát triển: ${key}`)
-  }
-
-  // The grant is a POST policy: the form carries its fields (key, type, policy, signature) and the file last.
-  const postToStorage = (grant: { uploadUrl: string; fields: Record<string, string> }, body: Blob) => {
-    const form = new FormData()
-    Object.entries(grant.fields).forEach(([name, value]) => form.append(name, value))
-    form.append('file', body)
-    return fetch(grant.uploadUrl, { method: 'POST', body: form })
   }
 
   const handleUpload = async (e: React.FormEvent) => {
@@ -428,6 +429,11 @@ export function DocumentView({ htxCode, variant, canLabel = false }: { htxCode: 
                                 <Download size={18} />
                               </Button>
                             </>
+                          )}
+                          {onAdopt && !isReadOnly && !doc.isDir && doc.key === documentLabelKey(doc.key) && (
+                            <Button variant="text" onClick={() => onAdopt({ key: doc.key, name: doc.name })} title="Nhận nuôi thành tài liệu quản lý" aria-label={`Nhận nuôi ${doc.name}`}>
+                              <FolderPlus size={18} />
+                            </Button>
                           )}
                           {!isReadOnly && (
                             <Button variant="text" onClick={() => handleMoveAction(doc.key)} title="Di chuyển">

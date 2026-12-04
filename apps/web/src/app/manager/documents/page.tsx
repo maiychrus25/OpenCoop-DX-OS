@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { Metadata } from 'next'
-import { DocumentView } from '@/components/features/document/DocumentView'
+import { DocumentsScreen } from '@/components/features/document-lifecycle/DocumentsScreen'
 import { requireTenant } from '@/lib/api/tenant'
 import { isDocumentClassificationEnabled } from '@/lib/document-classification'
 
@@ -14,7 +14,7 @@ export default async function DocumentsPage() {
   const { htxCode, role } = await requireTenant()
   return (
     <div className="h-full">
-      <DocumentView htxCode={htxCode} canLabel={role === 'manager' && isDocumentClassificationEnabled()} />
+      <DocumentsScreen htxCode={htxCode} role={role === 'manager' ? 'manager' : 'officer'} canLabel={role === 'manager' && isDocumentClassificationEnabled()} />
     </div>
   )
 }
