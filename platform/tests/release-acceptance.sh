@@ -17,6 +17,9 @@ KC="${KC:-http://localhost:8080}"
 WEB="${WEB:-http://localhost:3000}"
 COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
 FAILED=0
+# kc_guard runs every kcadm call with a time limit and a hang report (issue #254); it needs $COMPOSE from above.
+# shellcheck disable=SC1091
+source platform/tests/kc-guard.sh
 
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1${2:+ ($2)}"; FAILED=1; }
@@ -269,27 +272,27 @@ probe_w3_25() {
 
   # Configure kcadm credentials via container environment variables (no secret value in docker compose exec args).
   # shellcheck disable=SC2016  # $KEYCLOAK_ADMIN and $KEYCLOAK_ADMIN_PASSWORD expand inside the container
-  if ! $COMPOSE exec -T -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD keycloak sh -c \
+  if ! kc_guard -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD sh -c \
     'printf "%s\n" "$KEYCLOAK_ADMIN_PASSWORD" | /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KEYCLOAK_ADMIN"' >/dev/null; then
     bad "W3-25 kcadm config credentials"; return
   fi
   ok "W3-25 kcadm config credentials"
 
   # Documented first platform_admin creation steps (README.md / docs/dev-setup.md): create user, stdin set-password, add-roles.
-  if ! $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$name" -s enabled=true >/dev/null; then
+  if ! kc_guard /opt/keycloak/bin/kcadm.sh create users -r agrimarket -s "username=$name" -s enabled=true >/dev/null; then
     bad "W3-25 kcadm create platform_admin user"; return
   fi
-  if ! printf '%s\n%s\n' "$password" "$password" | $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$name" >/dev/null; then
+  if ! printf '%s\n%s\n' "$password" "$password" | kc_guard /opt/keycloak/bin/kcadm.sh set-password -r agrimarket --username "$name" >/dev/null; then
     bad "W3-25 kcadm set-password via stdin"; return
   fi
-  if ! $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername "$name" --rolename platform_admin >/dev/null; then
+  if ! kc_guard /opt/keycloak/bin/kcadm.sh add-roles -r agrimarket --uusername "$name" --rolename platform_admin >/dev/null; then
     bad "W3-25 kcadm add-roles platform_admin"; return
   fi
   ok "W3-25 first platform_admin created via documented kcadm steps"
 
   check "W3-25 new platform_admin requires TOTP setup on first login" "$(kc_login_step "$name" "$password")" otp-setup
 
-  uid="$($COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh get users -r agrimarket -q "username=$name" --fields id,username | jq -r --arg u "$name" '.[] | select(.username == $u) | .id' | head -n 1)"
+  uid="$(kc_guard /opt/keycloak/bin/kcadm.sh get users -r agrimarket -q "username=$name" --fields id,username | jq -r --arg u "$name" '.[] | select(.username == $u) | .id' | head -n 1)"
   if [ -z "$uid" ]; then bad "W3-25 kcadm get users resolves user id"; return; fi
   W325_UID="$uid"
   ok "W3-25 kcadm get users resolves user id"
@@ -299,12 +302,12 @@ probe_w3_25() {
   check "W3-25 platform_admin logs in with initial TOTP" "$(kc_login_step "$name" "$password" "$secret1")" otp-granted
 
   # Documented lost-device TOTP reset runbook: get users -> get credentials -> delete otp credential.
-  uid="$($COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh get users -r agrimarket -q "username=$name" --fields id,username | jq -r --arg u "$name" '.[] | select(.username == $u) | .id' | head -n 1)"
+  uid="$(kc_guard /opt/keycloak/bin/kcadm.sh get users -r agrimarket -q "username=$name" --fields id,username | jq -r --arg u "$name" '.[] | select(.username == $u) | .id' | head -n 1)"
   check "W3-25 reset step 1 (kcadm get users) finds user id" "$uid" "$W325_UID"
-  otp_id="$($COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh get "users/$uid/credentials" -r agrimarket --fields id,type,userLabel | jq -r '.[] | select(.type == "otp") | .id' | head -n 1)"
+  otp_id="$(kc_guard /opt/keycloak/bin/kcadm.sh get "users/$uid/credentials" -r agrimarket --fields id,type,userLabel | jq -r '.[] | select(.type == "otp") | .id' | head -n 1)"
   if [ -z "$otp_id" ]; then bad "W3-25 reset step 2 (kcadm get credentials) finds otp id"; return; fi
   ok "W3-25 reset step 2 (kcadm get credentials) finds otp id"
-  if ! $COMPOSE exec -T keycloak /opt/keycloak/bin/kcadm.sh delete "users/$uid/credentials/$otp_id" -r agrimarket >/dev/null; then
+  if ! kc_guard /opt/keycloak/bin/kcadm.sh delete "users/$uid/credentials/$otp_id" -r agrimarket >/dev/null; then
     bad "W3-25 reset step 3 (kcadm delete otp credential)"; return
   fi
   ok "W3-25 reset step 3 (kcadm delete otp credential)"
