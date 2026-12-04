@@ -10,6 +10,8 @@ const outOfBandRate = jest.fn()
 jest.mock('@/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }))
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
+const findAction = jest.fn()
+jest.mock('@/infrastructure/db/anomaly/PostgresVerifyTaskRepository', () => ({ PostgresVerifyTaskRepository: jest.fn(() => ({ find: findAction })) }))
 jest.mock('@/infrastructure/db/anomaly/PrismaAnomalySource', () => ({ PrismaAnomalySource: jest.fn(() => ({ voidRate, outOfBandRate })) }))
 
 const NOW = new Date('2026-12-04T05:00:00Z')
@@ -28,6 +30,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   process.env.DXOS_ANOMALY_DRILLDOWN = '1'
   delete process.env.DXOS_DEMO_REALM
+  findAction.mockResolvedValue(null)
   voidRate.mockResolvedValue(counts([6, 50], [4, 100]))
   outOfBandRate.mockResolvedValue(counts([2, 8], [1, 9]))
 })
@@ -73,6 +76,53 @@ describe('GET /api/anomaly/drilldown', () => {
       observed: { numerator: 6, denominator: 50, current_value: 0.12, baseline_value: 0.04 },
     })
     expect(data.evidence_refs).toEqual([{ table: 'app_tea.fresh_leaf_tickets', ids: ['t1'] }])
+  })
+
+  describe('the verification task of the hypothesis (WP18-02)', () => {
+    const ROW = { proposalId: 'prop-1', proposalStatus: 'executed', task: { id: 'task-1', status: 'open', assigneeName: 'Lan' } }
+
+    it('is null when none exists, and every other field is the answer the read always gave', async () => {
+      signIn('manager')
+      const { data } = await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()
+      const { action, ...rest } = data
+      expect(action).toBeNull()
+      findAction.mockClear()
+      // The same answer with the extra read stubbed away is the old answer: nothing but `action` is added.
+      expect(Object.keys(rest)).toEqual(['hypothesis_id', 'kpi_id', 'method_version', 'htx_profile_id', 'state', 'data_status', 'claim_level', 'observed', 'correlated_drivers', 'confounders', 'evidence_refs', 'verification_action'])
+    })
+
+    it('reads once, for this cooperative and this hypothesis, and gives the task and its page to the role asking', async () => {
+      findAction.mockResolvedValue(ROW)
+      signIn('accountant')
+      const { data } = await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()
+      expect(findAction).toHaveBeenCalledTimes(1)
+      expect(findAction).toHaveBeenCalledWith('TC', 'ticket.void_rate:2026-11-20..2026-12-03')
+      expect(data.action).toEqual({ proposal_status: 'executed', task: { id: 'task-1', status: 'open', href: '/accountant/tasks' } })
+    })
+
+    it('gives the assignee name to a manager only', async () => {
+      findAction.mockResolvedValue(ROW)
+      signIn('manager')
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action.task).toEqual({ id: 'task-1', status: 'open', href: '/manager/tasks', assignee_name: 'Lan' })
+      signIn('officer')
+      const officer = (await (await get(`?signal=batch.out_of_band_rate&${WINDOW}`)).json()).data.action.task
+      expect(officer).toEqual({ id: 'task-1', status: 'open', href: '/officer/tasks' })
+    })
+
+    it('answers a proposal still waiting with no task', async () => {
+      findAction.mockResolvedValue({ proposalId: 'prop-1', proposalStatus: 'proposed', task: null })
+      signIn('manager')
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action).toEqual({ proposal_status: 'proposed', task: null })
+    })
+
+    it('runs no extra read for a hypothesis without enough evidence, and adds nothing to not_applicable', async () => {
+      signIn('manager')
+      voidRate.mockResolvedValue(counts([3, 19], [4, 100]))
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data.action).toBeNull()
+      signIn('manager', { enabledPacks: ['other-pack'] })
+      expect((await (await get(`?signal=ticket.void_rate&${WINDOW}`)).json()).data).toEqual({ state: 'not_applicable', kpi_id: 'ticket.void_rate' })
+      expect(findAction).not.toHaveBeenCalled()
+    })
   })
 
   it('below the minimum sample says insufficient evidence, with the counts', async () => {

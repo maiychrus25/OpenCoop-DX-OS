@@ -12,6 +12,8 @@ import { ANOMALY_SIGNALS, SIGNAL_ROLES, isAnomalySignal, validateWindow } from '
 import { vnDayOf } from '@/domain/shared/local-day'
 import { AnomalyDrilldownUseCase } from '@/application/anomaly/AnomalyDrilldownUseCase'
 import { PrismaAnomalySource } from '@/infrastructure/db/anomaly/PrismaAnomalySource'
+import { PostgresVerifyTaskRepository } from '@/infrastructure/db/anomaly/PostgresVerifyTaskRepository'
+import { hypothesisIdOf } from '@/domain/anomaly/verify-task'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,7 +39,20 @@ async function drilldown(request: Request) {
   requireRole(tenant, ...SIGNAL_ROLES[signal])
   const window = validateWindow(params.get('from'), params.get('to'), vnDayOf(new Date()))
   const result = await new AnomalyDrilldownUseCase(new PrismaAnomalySource()).execute({ htxProfileId: tenant.htxProfileId, packs: tenant.enabledPacks }, signal, window, isDemoInstallation() ? 'synthetic' : 'real')
-  return NextResponse.json({ data: result })
+  // The verification task of this hypothesis, if a manager opened one (one extra query, bound to the cooperative); only a hypothesis with enough evidence can have one.
+  if (!('hypothesis_id' in result)) return NextResponse.json({ data: result })
+  const row = result.state === 'ok' ? await new PostgresVerifyTaskRepository().find(tenant.htxCode, hypothesisIdOf(signal, window)) : null
+  const action = row && {
+    proposal_status: row.proposalStatus,
+    task: row.task && {
+      id: row.task.id,
+      status: row.task.status,
+      href: `/${tenant.role}/tasks`,
+      // The person's name goes to a manager only.
+      ...(tenant.role === 'manager' && { assignee_name: row.task.assigneeName }),
+    },
+  }
+  return NextResponse.json({ data: { ...result, action: action ?? null } })
 }
 
 export const GET = withErrorHandler(drilldown)
