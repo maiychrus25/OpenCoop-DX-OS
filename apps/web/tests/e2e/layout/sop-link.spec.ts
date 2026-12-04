@@ -95,6 +95,14 @@ for (const viewport of viewports) {
       await expect(page.getByRole('heading', { level: 1, name: 'Quy trình cân búp tươi và lập phiếu thu mua' })).toBeVisible()
       await expect(page.getByText(SAMPLE_BANNER)).toBeVisible()
       await expect(page.getByRole('link', { name: 'Quay lại Việc của tôi' })).toBeVisible()
+      // The numbers show only when the first step is a list item and its list is decimal.
+      const firstStep = page.getByRole('listitem').filter({ hasText: 'Chọn đúng HTX và đúng hộ nông dân' })
+      await expect(firstStep).toBeVisible()
+      const marker = await firstStep.evaluate((element) => ({
+        display: getComputedStyle(element).display,
+        listStyleType: getComputedStyle(element).listStyleType,
+      }))
+      expect(marker).toEqual({ display: 'list-item', listStyleType: 'decimal' })
       await shootLayout(page, 'sop-link', 'sop-page')
       await expectNoOverflow(page)
     })
