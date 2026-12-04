@@ -6,6 +6,9 @@ import '@testing-library/jest-dom'
 import type { HpdiMiniResultView, HpdiMiniStateView } from '@/application/hpdi/hpdi-mini-views'
 import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 
+// The card's actions read the router; only the router is replaced here.
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }))
+
 const TITLE = 'Mức HPDI-Mini (tự đánh giá)'
 const VIEW_LABEL = 'Nhãn do view cấp'
 // The five DTI level names and the phrase the design forbids (docs/masterplan/wave2/WP03-02.md section 6).
@@ -62,8 +65,7 @@ describe('HpdiMiniCard', () => {
     const { container } = render(<HpdiMiniCard state={state({ canStart: true })} />)
     expect(screen.getByText('Chưa đánh giá')).toBeInTheDocument()
     const start = screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })
-    expect(start).toBeDisabled()
-    expect(start).toHaveAttribute('title', 'Sẽ mở ở bước sau')
+    expect(start).toBeEnabled()
     expect(container.querySelector('svg')).toBeNull()
     expect(container.textContent).not.toMatch(/Mức \d/)
     expect(screen.getByText(LOCKED)).toBeInTheDocument()
@@ -78,8 +80,8 @@ describe('HpdiMiniCard', () => {
   it('shows how many roles have answered while the assessment is collecting', () => {
     render(<HpdiMiniCard state={state({ canSubmit: true, draft: collecting })} />)
     expect(screen.getByText('Đang thu ý kiến: 2/3 vai đã trả lời')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Trả lời tự đánh giá' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Xem và chốt kết quả' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Trả lời tự đánh giá' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Xem và chốt kết quả' })).toBeEnabled()
   })
 
   it('shows the title, the level, the four scores with the radar, the source and the provenance of a fresh result', () => {
@@ -101,7 +103,7 @@ describe('HpdiMiniCard', () => {
     expect(container.querySelector('svg')).toBeNull()
     expect(container).not.toHaveTextContent('H: 60')
     expect(container.textContent).not.toMatch(/Mức \d/)
-    expect(screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Bắt đầu tự đánh giá' })).toBeEnabled()
   })
 
   it('takes the title from the view labelVi, and uses the domain constant only where there is no view', () => {
