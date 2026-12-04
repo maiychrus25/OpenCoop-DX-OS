@@ -107,6 +107,8 @@ export const EVAL_CASES: EvalCase[] = [
     modelReply: 'Tưới vào sáng sớm.',
     expect: { modelCalls: 1, promptIncludes: ['Tuoinuoc-Mau'], sources: ['tuoi-nuoc.md'] },
   },
+  // Cases 07-09: the "Nguồn:" line is written by the stub model itself (market mode names a source only when the model does),
+  // so the source check here covers the PARSER only, not that the product names the real source. See the report, "Lỗ hổng sản phẩm đã thấy".
   {
     id: 'answerable-07-market-export-price', group: 'answerable', mode: 'market',
     question: 'Giá xuất khẩu chè xanh gần đây?',
