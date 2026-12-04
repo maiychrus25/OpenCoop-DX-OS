@@ -93,7 +93,7 @@ test('PUT bank with a sign-in older than 15 minutes answers 401 REAUTH_REQUIRED 
   const sixteenMinutesAgo = Math.floor(Date.now() / 1000) - 16 * 60
   expect(Math.floor(Date.now() / 1000) - sixteenMinutesAgo).toBeGreaterThan(FIFTEEN_MINUTES)
   const before = await readBank(accountant, householdId)
-  const res = await withAuthTime(accountant.context(), sixteenMinutesAgo, () => accountant.request.put(`/api/households/${householdId}/bank`, { data: BANK }))
+  const res = await withAuthTime(accountant.context(), sixteenMinutesAgo, (api) => api.put(`/api/households/${householdId}/bank`, { data: BANK }))
   expect(res.status()).toBe(401)
   expect(((await res.json()) as { error: { code: string } }).error.code).toBe('REAUTH_REQUIRED')
   expect(await readBank(accountant, householdId)).toEqual(before)
@@ -138,7 +138,7 @@ for (const probe of W3_28_HOUSEHOLDS) {
       await section.getByLabel('Tên chủ tài khoản', { exact: true }).fill(probe.accountName)
 
       const agedAuthTime = Math.floor(Date.now() / 1000) - SIXTEEN_MINUTES
-      await ageSession(page.context(), agedAuthTime)
+      await ageSession(page, agedAuthTime)
       const refusedPut = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/households/${householdId28}/bank`))
       await section.getByRole('button', { name: 'Lưu tài khoản' }).click()
       const refused = await refusedPut

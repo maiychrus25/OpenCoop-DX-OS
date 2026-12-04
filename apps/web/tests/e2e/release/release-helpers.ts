@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { BrowserContext, Page } from '@playwright/test'
+import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
 import { decode, encode } from 'next-auth/jwt'
 import { homeFor, OTP_ROLES, type HumanRole } from '../../../src/lib/auth/roles'
 import { base32Decode, totpCode } from '../helpers/totp'
@@ -212,27 +212,44 @@ export async function dropWebSession(context: BrowserContext) {
   await context.clearCookies({ name: SESSION_COOKIE })
 }
 
-/**
- * Runs `action` while the context carries the real session re-encoded with only `authTime` changed (the stack's own AUTH_SECRET and salt),
- * then puts the real cookie back. Not a waited 15 minutes: it shows what the server does with an old auth_time, not how Keycloak ages one.
- */
-export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: () => Promise<T>): Promise<T> {
+/** The real session cookie of the context, and the same cookie re-encoded with only `authTime` changed (the stack's own AUTH_SECRET and salt). */
+async function forgedSessionCookie(context: BrowserContext, authTime: number) {
   const real = await sessionCookie(context)
-  await ageSession(context, authTime)
+  const session = await readSession(context)
+  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
+  return { real, forged: { ...real, value: forged } }
+}
+
+/**
+ * Runs `action` with an API client that carries the real session re-encoded with only `authTime` changed. The client has a cookie jar of its own,
+ * not the page's: Auth.js re-issues the session cookie on every response (`/api/auth/session`, the middleware), so a late response to a page request
+ * that left before the forgery would overwrite it in a shared jar and the money action would run with the real, recent session.
+ * Not a waited 15 minutes: it shows what the server does with an old auth_time, not how Keycloak ages one.
+ */
+export async function withAuthTime<T>(context: BrowserContext, authTime: number, action: (api: APIRequestContext) => Promise<T>): Promise<T> {
+  const { forged } = await forgedSessionCookie(context, authTime)
+  const api = await playwrightRequest.newContext({ baseURL: WEB_ORIGIN, storageState: { cookies: [forged], origins: [] } })
   try {
-    return await action()
+    return await action(api)
   } finally {
-    await context.addCookies([real])
+    await api.dispose()
   }
 }
 
 /**
- * Leaves the context with the real session re-encoded with `authTime` (the stack's own secret), so the next money action is refused until a
- * new sign-in replaces the cookie. Unlike withAuthTime, nothing puts the real cookie back: the page's own sign-in must keep its new session.
+ * Leaves the page's context with the real session re-encoded with `authTime`, so the next money action is refused until a new sign-in replaces
+ * the cookie. The cookie must stay in the page's own jar, where a response to an earlier page request can replace it (see withAuthTime): the page is
+ * brought to rest first, the cookie is written, the page is at rest again, and the jar must still decode to `authTime`; otherwise the forgery is repeated.
+ * It throws when the cookie never settles. A request sent after the write carries the forged cookie, so its response keeps `authTime`.
  */
-export async function ageSession(context: BrowserContext, authTime: number) {
-  const real = await sessionCookie(context)
-  const session = await readSession(context)
-  const forged = await encode({ token: { ...session, authTime }, secret: authSecret(), salt: real.name })
-  await context.addCookies([{ ...real, value: forged }])
+export async function ageSession(page: Page, authTime: number) {
+  const context = page.context()
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await page.waitForLoadState('networkidle')
+    const { forged } = await forgedSessionCookie(context, authTime)
+    await context.addCookies([forged])
+    await page.waitForLoadState('networkidle')
+    if ((await readSession(context)).authTime === authTime) return
+  }
+  throw new Error('the aged session cookie did not stay in the browser context')
 }
