@@ -29,3 +29,19 @@ describe('BottomNav', () => {
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Tổng quan', 'Bản tin', 'Thông báo'])
   })
 })
+
+describe('BottomNav with every menu switch on', () => {
+  const ALL_SWITCHES = ['DXOS_CARE_TICKETS', 'DXOS_QUICK_NOTES', 'DXOS_ANOMALY_DRILLDOWN', 'DXOS_DX_JOURNEY', 'DXOS_WORKFLOW_RUNS']
+  const linksFor = (role: Role, packs: string[], switchesOn: string[]) => {
+    const { unmount } = render(<BottomNav navItems={toNavItems(menuFor(role, packs, switchesOn))} />)
+    const labels = screen.getAllByRole('link').map((a) => a.textContent)
+    unmount()
+    return labels
+  }
+
+  test.each([[['tea-core']], [[]]])('shows the same first four entries as with every switch off (packs %j)', (packs) => {
+    for (const role of Object.keys(TODAY) as Role[]) {
+      expect(linksFor(role, packs, ALL_SWITCHES)).toEqual(linksFor(role, packs, []))
+    }
+  })
+})
