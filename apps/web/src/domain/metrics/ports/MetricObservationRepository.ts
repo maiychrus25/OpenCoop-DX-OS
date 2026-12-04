@@ -43,6 +43,14 @@ export interface StoredMetricObservation {
   read_at: string | null
 }
 
+/** The lock of a figure was not granted in time (another writer holds it): nothing was written, the next run repairs it. */
+export class MetricFigureBusyError extends Error {
+  constructor() {
+    super('Metric figure busy: lock wait timed out')
+    this.name = 'MetricFigureBusyError'
+  }
+}
+
 export type SupersedeResult = { kind: 'inserted' } | { kind: 'existing' } | { kind: 'superseded'; previous_id: string } | { kind: 'changed'; stored_hash: string }
 
 export type AppendResult = { added: true; id: string } | { added: false; stored_hash: string }

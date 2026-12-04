@@ -43,6 +43,20 @@ def test_asks_the_web_once_a_day_with_the_stated_data_status():
     assert gw.asked == ["synthetic", "synthetic"]
 
 
+def test_busy_figures_are_logged_apart_from_figure_mismatches(caplog):
+    busy = {"metric_id": "a", "scope_key": "htx", "stored_hash": "", "new_hash": "h", "reason": "busy"}
+    other = {"metric_id": "b", "scope_key": "htx", "stored_hash": "x", "new_hash": "y"}
+
+    with caplog.at_level(logging.INFO, logger="dxos_agent"):
+        run_metric_snapshots(FakeGateway([{**RESULT, "changed": [busy]}]), DailySchedule(AT), NOW, "real")
+        assert [r.levelno for r in caplog.records if "busy" in r.getMessage()] == [logging.INFO]
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+        caplog.clear()
+        run_metric_snapshots(FakeGateway([{**RESULT, "changed": [busy, other]}]), DailySchedule(AT), NOW, "real")
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1 and warnings[0].startswith("Metric snapshot: 1 key(s)")  # only the mismatch is counted
+
+
 def test_a_switch_that_is_off_is_a_quiet_no_op_and_the_day_is_recorded():
     gw = FakeGateway([None])
     schedule = DailySchedule(AT)

@@ -552,7 +552,14 @@ maybe('metric registry on a real Postgres', () => {
         pending = go(NOW)
         pending.then(() => { settledEarly = true }, () => { settledEarly = true })
         await new Promise((resolve) => setTimeout(resolve, 300))
-        expect(settledEarly).toBe(false) // still waiting for the lock about 300 ms later
+        expect(settledEarly).toBe(false) // not settled after 300 ms; kept, but by itself it also holds while the writer still reads its figures
+        // The proof that it waits ON the lock: from another connection, exactly one advisory lock request is not granted (polled up to about 2 s).
+        let waiting = 0
+        for (let i = 0; i < 20 && waiting !== 1; i += 1) {
+          waiting = Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>("SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"))[0].n)
+          if (waiting !== 1) await new Promise((resolve) => setTimeout(resolve, 100))
+        }
+        expect(waiting).toBe(1)
       }, { timeout: 8_000 })
       // The lock is released with the transaction: the writer completes, with the same sources and so nothing new.
       expect(await pending).toMatchObject({ inserted: 0, existing: 9, superseded: [], changed: [] })
