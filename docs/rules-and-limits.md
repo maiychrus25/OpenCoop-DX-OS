@@ -110,7 +110,18 @@ KHÔNG trust client-side role claims — luôn verify từ Keycloak token server
 
 ### 2.5.1 Phong tỏa pháp lý (Legal Hold)
 
-Phong tỏa pháp lý hiện chỉ là khung kỹ thuật nằm sau cờ `DXOS_DATA_LIFECYCLE` (mặc định tắt): bảng `core.legal_holds` và hàm `isHeld(scope)`. Khi cờ tắt, không đặt hay gỡ được phong tỏa, nhưng `isHeld` vẫn tra bảng: phong tỏa đã đặt lúc cờ bật vẫn bảo vệ sau khi cấu hình bị lùi (không mở ra khi lỗi); chưa có dòng nào thì kết quả vẫn là không bị phong tỏa. Hiện nó chưa chặn gì, vì chưa có luồng xóa hoặc ẩn danh có quản trị nào gọi nó. Không được bật cờ trên dữ liệu thật trước khi hoàn tất phân loại dữ liệu, lịch lưu giữ (retention) và nghiệm thu Legal Hold (quyết định PO, mục 17, 2026-12-04). Dòng phong tỏa không bao giờ bị xóa: gỡ phong tỏa chỉ ghi `released_by` và `released_at`.
+Phong tỏa pháp lý hiện chỉ là khung kỹ thuật nằm sau cờ `DXOS_DATA_LIFECYCLE` (mặc định tắt): bảng `core.legal_holds` và hàm `isHeld(scope)`. Khi cờ tắt, không đặt hay gỡ được phong tỏa, nhưng `isHeld` vẫn tra bảng: phong tỏa đã đặt lúc cờ bật vẫn bảo vệ sau khi cấu hình bị lùi (không mở ra khi lỗi); chưa có dòng nào thì kết quả vẫn là không bị phong tỏa. Khi cờ bật, các đường xóa liệt kê dưới đây hỏi phong tỏa trước khi xóa; khi cờ tắt chúng chạy đúng như trước và không tra phong tỏa nào (nên sau khi lùi cấu hình, phong tỏa đã đặt không còn chặn các đường xóa này). Không được bật cờ trên dữ liệu thật trước khi hoàn tất phân loại dữ liệu, lịch lưu giữ (retention) và nghiệm thu Legal Hold (quyết định PO, mục 17, 2026-12-04). Dòng phong tỏa không bao giờ bị xóa: gỡ phong tỏa chỉ ghi `released_by` và `released_at`.
+
+**Đường xóa hỏi phong tỏa (cờ `DXOS_DATA_LIFECYCLE` bật).** Mọi tra cứu lỗi (cơ sở dữ liệu hỏng) đều coi như đang bị phong tỏa: không xóa.
+
+| Đường xóa | Khi có phong tỏa | Khi không tra được phong tỏa |
+| --- | --- | --- |
+| Rút nhật ký (`DELETE /api/journal/[id]`, nút Telegram "Rút nhật ký") và xóa thửa (`DELETE /api/farm/parcels/[id]`, nút Telegram "Xoá thửa đất") | Từ chối `409 LEGAL_HOLD_ACTIVE`, không xóa. Phạm vi hỏi: hộ của dòng đó (một phong tỏa toàn HTX cũng phủ phạm vi này) | `503 POLICY_CHECK_UNAVAILABLE`, không xóa |
+| Gỡ liên kết Zalo/Telegram (xóa tin thô của người dùng, `eraseForUser`) | Gỡ liên kết vẫn thành công. Tin của HTX đang bị phong tỏa toàn HTX được giữ lại, tin của HTX khác vẫn xóa. Người dùng nhận một câu: "Một phần tin nhắn trò chuyện của bạn chưa được xóa vì dữ liệu đang bị phong tỏa pháp lý." (Telegram `/stop` nối vào lời xác nhận; `DELETE /api/telegram/link` và `DELETE /api/zalo/link` thêm khóa `notice`) | Không xóa tin nào, lỗi được ghi log, gỡ liên kết vẫn thành công (người dùng chưa được báo câu trên) |
+| Xóa tin thô quá 90 ngày và yêu cầu chăm khách đã xong quá 7 ngày (`POST /api/internal/agent/sessions/retention`) | HTX bị phong tỏa toàn HTX bị bỏ qua cả hai việc xóa; câu trả lời thêm `held_cooperatives_skipped` (số, không có tên). Cờ tắt: câu trả lời không có khóa này | Bỏ qua cả lượt, `hold_check_failed: true` |
+| Xóa ảnh chat theo khóa đối tượng (`TelegramPhotoStore.delete`) | Giữ lại, ghi log, không báo lỗi. Chủ của ảnh lấy từ khóa `para/<mã HTX>/...`; khóa không đọc ra HTX thì cũng không xóa | Giữ lại, ghi log |
+
+Giới hạn: bảng phong tỏa khóa theo `htx_profile_id`, còn tin chat, yêu cầu chăm khách và ảnh khóa theo `htx_code`; chưa có phạm vi "lịch sử chat của một người", nên các đường xóa theo mã HTX chỉ nhận **phong tỏa toàn HTX** (`htx`, `*`). Chưa có loại phạm vi mới (cần migration). Chưa chặn ở slice này: xóa đối tác (`partners`), thông báo, lô và các mục cải tiến, kho workflow, bản ghi hội thoại Zalo và Telegram, kho lưu cảm biến (`platform/dataops`), và đường ẩn danh hóa phiếu bằng chứng chăm khách (`redactProofsOfCustomer`) trong `eraseForUser`. Không có thời hạn lưu giữ nào được đặt ở đây.
 
 ### 2.5.2 Sổ chỉ số, chạy bóng (WP16-03)
 
