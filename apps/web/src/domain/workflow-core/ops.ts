@@ -114,6 +114,6 @@ export interface WorkflowCoreStore {
   /** The roles the person holds in this cooperative (`htx_memberships`); empty when unknown. */
   memberRoles(htxCode: string, userId: string): Promise<string[]>
   dayDigest(htxCode: string, since: Date): Promise<DayDigest>
-  /** The window is `[since, until)`; `until` defaults to now. */
-  demandSignals(htxCode: string, since: Date, until?: Date): Promise<DemandSignals>
+  /** The window is `[since, until)`. */
+  demandSignals(htxCode: string, since: Date, until: Date): Promise<DemandSignals>
 }

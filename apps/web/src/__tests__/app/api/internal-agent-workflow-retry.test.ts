@@ -24,6 +24,7 @@ jest.mock('@/infrastructure/db/agent/PostgresChatSessionRepository', () => ({ Po
 jest.mock('@/infrastructure/db/telegram/PrismaTelegramRepository', () => ({ PrismaTelegramRepository: jest.fn() }))
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() } }))
 
+import { UnauthorizedError } from '@/domain/errors'
 import { POST } from '@/app/api/internal/agent/workflow-runs/retry-due/route'
 
 const call = (body: unknown) => POST(new Request('http://web/api/internal/agent/workflow-runs/retry-due', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), { params: Promise.resolve({}) })
@@ -63,8 +64,8 @@ describe('POST /api/internal/agent/workflow-runs/retry-due', () => {
     expect(mockDueRuns).toHaveBeenCalledWith('TC', 20)
     expect((await call({ limit: 51 })).status).toBe(400)
     expect((await call({ limit: 0 })).status).toBe(400)
-    mockRequireAgentCaller.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'UnauthorizedError' }))
-    expect((await call({})).status).toBeGreaterThanOrEqual(401)
+    mockRequireAgentCaller.mockRejectedValueOnce(new UnauthorizedError())
+    expect((await call({})).status).toBe(401)
   })
 
   it('answers what each picked run came to', async () => {

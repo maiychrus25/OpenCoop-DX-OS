@@ -521,6 +521,16 @@ describe('the run ledger (a crash or a partial send is not a lost or repeated no
     expect(await t.service.run('care.feedback_request', ctx, { eventId: 5, subject: 'order-2' })).toMatchObject({ status: 'skipped', reason: 'already_asked' })
     expect(t.telegram.enqueue).toHaveBeenCalledTimes(1)
   })
+  it('a scheduled replay for a cooperative that turned care off ends as skipped care_off and sends nothing', async () => {
+    const t = setup()
+    t.store.demand = { products: [{ name: 'a', count: 1 }], intents: [] }
+    t.store.careOff = true
+    expect(await t.service.run('care.demand_signals', ctx, { replayDay: '2026-11-23' })).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    expect(t.sent).toHaveLength(0)
+    expect(t.store.row({ op: 'care.demand_signals', htxCode: 'TC', subject: 'demand', day: '2026-11-23' })).toMatchObject({ status: 'skipped', reason: 'care_off' })
+    // A fresh run (the route's own fan-out decides who runs) is not affected by this check.
+    expect((await t.service.run('care.demand_signals', ctx, {})).status).toBe('done')
+  })
   it('a replayed digest ends as replay_window_unavailable: the number of waiting sessions cannot be read for a past day', async () => {
     const t = setup()
     t.store.digest = { sessions: 5, waiting: 2, lines: [] }

@@ -184,8 +184,22 @@ maybe('the workflow run ledger on a real Postgres', () => {
     expect(due.every((d) => d.htxCode === k.htxCode && d.appId === 'wf-ledger-app' && d.eventId === 7 && d.day === '2000-01-01')).toBe(true)
     expect([failedLater, runningLive, dead, dismissed, done, marker.subject].some((x) => due.some((d) => d.subject === x))).toBe(false)
     expect(await store.dueRuns(k.htxCode, 2)).toHaveLength(2)
-    expect(await store.dueRuns(k.htxCode, 1000)).toHaveLength(3) // capped at 50, and only three are due
+    expect(await store.dueRuns(k.htxCode, 1000)).toHaveLength(3) // only three are due
     await prisma.$executeRawUnsafe(`DELETE FROM platform.workflow_core_runs WHERE htx_code = '${other.htxCode}'`)
+  })
+
+  it('dueRuns never returns more than 50, whatever limit is asked', async () => {
+    const htx = `WC${run.slice(-8)}`
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO platform.workflow_core_runs (op, htx_code, subject, day, status, next_attempt_at)
+       SELECT 'care.nudge_staff', '${htx}', 'event:cap-' || g, '2000-01-01', 'failed', now() - interval '1 minute' FROM generate_series(1, 51) g`,
+    )
+    try {
+      expect(await store.dueRuns(htx, 1000)).toHaveLength(50)
+      expect(await store.dueRuns(htx, 0)).toHaveLength(1) // a limit below 1 is read as 1
+    } finally {
+      await prisma.$executeRawUnsafe(`DELETE FROM platform.workflow_core_runs WHERE htx_code = '${htx}'`)
+    }
   })
 
   it('the CHECKs refuse an unknown status, attempts below 1 and an error code over 120 characters', async () => {

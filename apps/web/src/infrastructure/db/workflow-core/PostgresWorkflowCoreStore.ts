@@ -169,7 +169,7 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
     return { sessions: counts[0]?.sessions ?? 0, waiting: counts[0]?.waiting ?? 0, lines }
   }
 
-  async demandSignals(htxCode: string, since: Date, until: Date = new Date()): Promise<DemandSignals> {
+  async demandSignals(htxCode: string, since: Date, until: Date): Promise<DemandSignals> {
     return demandCounts(htxCode, since, until)
   }
 }

@@ -69,6 +69,8 @@ export class WorkflowCoreService {
     if (event !== null && sessionId === null) return this.skipBeforeClaim(input, key, meta, ctx, 'no_session')
     // The sessions stay open after the switch is turned off, but the cooperative asked for no care: nothing is sent for them.
     if (event !== null && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return this.skipBeforeClaim(input, key, meta, ctx, 'care_off')
+    // A fresh schedule fans out only over cooperatives with care on; a replay of a scheduled run (the sweeper) must make the same check, because care may have been turned off since.
+    if (event === null && input.replayDay !== undefined && !(await this.deps.store.careHtxCodes()).includes(ctx.htxCode)) return this.skipBeforeClaim(input, key, meta, ctx, 'care_off')
     const claim = await this.deps.store.claim(key, meta)
     if (claim === null) return { htxCode: ctx.htxCode, status: 'duplicate' }
     const { attempt } = claim

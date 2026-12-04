@@ -31,7 +31,18 @@ export class RetryDueWorkflowRuns {
   async execute(htxCode: string, limit: number): Promise<{ picked: number; results: RetryResult[] }> {
     const due = await this.deps.store.dueRuns(htxCode, limit)
     const results: RetryResult[] = []
-    for (const run of due) results.push({ op: run.op, day: run.day, status: await this.retry(run) })
+    for (const run of due) {
+      // One run's error (a read before the claim, or ending the run) never stops the sweep: it is that run's result, and the run stays due.
+      let status: WorkflowCoreResult['status']
+      try {
+        status = await this.retry(run)
+      } catch (error) {
+        // The code or the name only, never the message: it can carry a customer's text.
+        logger.error('workflow-core: a due run could not be retried', { op: run.op, htxCode: run.htxCode, error: (error as { code?: string; name?: string } | null)?.code ?? (error as { name?: string } | null)?.name })
+        status = 'failed'
+      }
+      results.push({ op: run.op, day: run.day, status })
+    }
     return { picked: due.length, results }
   }
 
@@ -48,8 +59,8 @@ export class RetryDueWorkflowRuns {
     } catch (error) {
       // The outbox row is gone, or no workflow declares its topic any more: it can never be verified again, so the run ends instead of being picked for ever.
       if ((error as { code?: string } | null)?.code === 'EVENT_NOT_FOUND') return this.end(run, 'event_not_found')
-      // Any other error is already recorded as the run's failure (with its backoff); one bad run does not stop the rest.
-      logger.error('workflow-core: a retried run failed', { op: run.op, htxCode: run.htxCode, error })
+      // An error inside the service after the claim is already recorded as the run's failure (with its backoff). One before the claim leaves the run as it was, still due.
+      logger.error('workflow-core: a retried run failed', { op: run.op, htxCode: run.htxCode, error: (error as { code?: string; name?: string } | null)?.code ?? (error as { name?: string } | null)?.name })
       return 'failed'
     }
   }

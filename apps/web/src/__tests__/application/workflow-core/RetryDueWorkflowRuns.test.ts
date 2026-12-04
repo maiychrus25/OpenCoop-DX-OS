@@ -4,6 +4,7 @@
 
 import { RetryDueWorkflowRuns } from '@/application/workflow-core/RetryDueWorkflowRuns'
 import { ForbiddenError } from '@/domain/errors'
+import { logger } from '@/lib/logger'
 import type { DueRun } from '@/domain/workflow-core/ops'
 
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: {} }))
@@ -72,6 +73,18 @@ describe('RetryDueWorkflowRuns', () => {
     t.service.run.mockRejectedValueOnce(new Error('db down'))
     const out = await t.useCase.execute('TC', 20)
     expect(out.results.map((r) => r.status)).toEqual(['failed', 'done'])
+  })
+
+  it('an error on one due run does not stop the sweep', async () => {
+    const t = setup([digestRun, nudgeRun])
+    t.apps.manifestOf.mockRejectedValueOnce(Object.assign(new Error('customer 0912345678'), { name: 'DbError' }))
+    const out = await t.useCase.execute('TC', 20)
+    expect(out.results.map((r) => r.status)).toEqual(['failed', 'done'])
+    expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain('0912345678')
+    // Ending a run can fail too (the claim), and the next run still goes on.
+    const u = setup([digestRun, nudgeRun], { htx: false })
+    u.store.claim.mockRejectedValueOnce(new Error('db'))
+    expect((await u.useCase.execute('TC', 20)).results.map((r) => r.status)).toEqual(['failed', 'skipped'])
   })
 
   it('nothing due picks nothing', async () => {
