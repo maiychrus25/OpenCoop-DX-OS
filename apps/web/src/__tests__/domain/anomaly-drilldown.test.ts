@@ -148,11 +148,15 @@ describe('share_of_delta guards', () => {
     expect(h.correlated_drivers.map((d) => d.share_of_delta)).toEqual([null, null, 1.125])
   })
 
-  it('a weigher whose part of all weighing rises from 20% to 80% at an unchanged personal void rate shows no share, by person or by any other value', () => {
+  it('a weigher whose part of all weighing rises from 20% to 80% at an unchanged personal void rate shows no share, as a person and as any other value', () => {
     // overall 10/100 now against 3/100 before; the weigher voids 10% of what they weigh in both windows
     const input = base({ current: { numerator: 10, denominator: 100 }, baseline: { numerator: 3, denominator: 100 } })
     const person = buildHypothesis({ ...input, drivers: [driver('u1', [8, 80], [2, 20], 'created_by_id')] }).correlated_drivers[0]
     expect(person).toMatchObject({ count: 8, of: 80, rate: 0.1, baseline_count: 2, baseline_of: 20, baseline_rate: 0.1, share_of_delta: null })
+    // The same figures under a dimension that is not a person: the overall change is 7 points, so a share is given, and it is the volume effect the docs warn about.
+    const other = buildHypothesis({ ...input, drivers: [driver('g1', [8, 80], [2, 20], 'grade_id')] }).correlated_drivers[0]
+    expect(other).toMatchObject({ rate: 0.1, baseline_rate: 0.1 })
+    expect(other.share_of_delta).toBe(0.857)
   })
 
   it('is null when the overall rate moved by less than the named number of points, so it cannot be unbounded', () => {
@@ -184,6 +188,26 @@ describe('share_of_delta guards', () => {
     expect(h.correlated_drivers[0]).toMatchObject({ count: 3, of: 19, rate: null, baseline_count: 3, baseline_of: 20, baseline_rate: 0.15 })
     const b = buildHypothesis(base({ signal: BAND, current: { numerator: 2, denominator: 8 }, baseline: { numerator: 1, denominator: 9 }, drivers: [driver('Ca 1', [2, 5], [1, 4], 'shift')] }))
     expect(b.correlated_drivers[0]).toMatchObject({ rate: 0.4, baseline_rate: null })
+  })
+})
+
+describe('a dimension that exists only on numerator rows', () => {
+  it('shows no denominator and no rate for the void reason, even with 20 or more voids in both windows', () => {
+    const h = buildHypothesis(base({ current: { numerator: 25, denominator: 50 }, baseline: { numerator: 20, denominator: 100 }, drivers: [
+      { dimension: 'void_reason', value: 'Nhập nhầm', current: { numerator: 25, denominator: 25 }, baseline: { numerator: 20, denominator: 20 } },
+      { dimension: 'void_reason', value: null, current: { numerator: 2, denominator: null }, baseline: { numerator: 1, denominator: null } },
+    ] }))
+    expect(h.correlated_drivers[0]).toMatchObject({ count: 25, of: null, rate: null, baseline_count: 20, baseline_of: null, baseline_rate: null })
+    expect(h.correlated_drivers[1]).toMatchObject({ count: 2, of: null, rate: null, baseline_of: null, baseline_rate: null })
+    // the count and the share still work
+    expect(h.correlated_drivers[0].share_of_delta).not.toBeNull()
+  })
+
+  it('does not touch the out-of-band dimensions, which all have a denominator of their own', () => {
+    const h = buildHypothesis(base({ signal: BAND, current: { numerator: 2, denominator: 8 }, baseline: { numerator: 1, denominator: 9 }, drivers: [
+      driver('Ca 1', [2, 6], [1, 5], 'shift'), driver('Thợ A', [1, 5], [1, 5], 'master_name'), driver('DINH', [2, 8], [1, 9], 'grade'),
+    ] }))
+    expect(h.correlated_drivers.map((d) => [d.of, d.baseline_of])).toEqual([[6, 5], [5, 5], [8, 9]])
   })
 })
 
