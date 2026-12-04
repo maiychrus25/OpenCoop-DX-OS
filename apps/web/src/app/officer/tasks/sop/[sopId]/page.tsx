@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { SopSampleView } from '@/components/features/sop-sample/SopSampleView'
 import { DIGITAL_PLAYBOOK_SOPS } from '@/domain/playbook/digital-playbook'
+import { isLinkedSampleSopId } from '@/domain/playbook/pilot-sop-map'
 import { requireTenant } from '@/lib/api/tenant'
 import { isSopLinkEnabled } from '@/lib/flags/sop-link'
 
@@ -18,7 +19,7 @@ export default async function OfficerSopPage({ params }: { params: { sopId: stri
   if (session.user?.role !== 'officer') redirect('/unauthorized')
   await requireTenant()
   const sop = DIGITAL_PLAYBOOK_SOPS.find((item) => item.sopId === params.sopId)
-  if (!sop) notFound()
+  if (!sop || !isLinkedSampleSopId(sop.sopId)) notFound()
 
   return <SopSampleView sop={sop} backHref="/officer/tasks" />
 }
