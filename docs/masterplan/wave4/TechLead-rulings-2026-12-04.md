@@ -309,3 +309,27 @@ Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc ph
 45. Ở giai đoạn B/C trợ lý mới đọc `.md` và `.txt` trong danh mục; PDF đã quản lý chưa được đọc (theo tài liệu của làn giai đoạn B, reviewer đã đối chiếu mã). Màn hình sẽ nói rõ điều này. Có cần đọc PDF trước khi cho HTX chuyển sang B không?
 
 Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói công tắc vòng đời được kiểm sau khi đăng nhập, mã kiểm trước; cần sửa câu trong tài liệu khi làn tài liệu vào nhánh tích hợp. Thêm một lỗi tài liệu có từ trước, ở cả repo Core và repo UI: `docs/dev-setup.md` nói `DXOS_LABS` đặt "trong `.env`, mẫu ở `.env.example`" (tệp ở gốc), trong khi compose của stack dev chỉ đọc shell hoặc `docker/.env` (cùng phép thử ở phán quyết 38). Chưa sửa; cần một PR tài liệu riêng.
+
+### 5.5. Phán quyết thêm sau các vòng của làn chỉ số và lần chạy Postgres thật (sau 09:10, PO có thể đảo)
+
+**Sổ chỉ số (WP16-03)**
+
+46. Bộ ghi quan sát chờ khoá tối đa 5 giây cho mỗi chỉ số (`SET LOCAL lock_timeout = '5s'`). Hết hạn là sự cố của riêng chỉ số đó trong lượt đó: nó nằm trong `changed` với `reason: busy`, các chỉ số khác vẫn được ghi, lượt chạy sau ghi lại. **Chưa kiểm chứng:** hình dạng lỗi mà Prisma trả cho SQLSTATE 55P03; mã đang đoán (P2010 kèm `meta.code`, hoặc khớp theo câu chữ). Bước test "busy" trên Postgres thật sẽ quyết định.
+47. Một lượt chạy đã đọc nguồn trước khi lượt khác ghi dòng mới hơn thì không ghi gì lên trên dòng đó; số của nó tính vào `existing`, không phải `changed`.
+48. Trong dual run, tỷ lệ duyệt của AI mang `comparison: different_window`: số v1 (28 ngày đến hết kỳ) đặt cạnh số HPDI (30 ngày đến lúc đọc báo cáo). Chênh lệch đo cả định nghĩa lẫn thời điểm, không phải lỗi. Số HPDI và số của A10 không đổi (đúng mục 11 của PO).
+49. Số của kỳ còn dòng chưa trả mang `quality.provisional`. Tỷ lệ qua lần đầu cũng là tạm tính khi điều kiện (c) còn mở, tức chưa có kỳ nào sau nó của HTX được chốt.
+50. `DXOS_AGENT_METRIC_DATA_STATUS` là một giá trị cho cả môi trường của agent, nên áp cho mọi HTX mà agent đó phục vụ. Để trống thì công việc hằng ngày không gửi yêu cầu nào; giá trị sai thì cảnh báo một lần mỗi ngày (giờ VN). Xem câu hỏi 53.
+
+**Kiểm thử**
+
+51. Làn probe #280 đổi workflow Release Acceptance nên test ratchet `test_workflow_writes_the_manifest_in_the_acceptance_job_only` được cập nhật trên chính làn đó, liệt kê đúng ba bước mới. Đây là cập nhật danh sách bước, không nới điều kiện.
+52. Lần chạy Postgres thật đầu tiên của các làn đợt hai (CI 47246374708 và 47248841816) đỏ ở bốn test. Cả bốn là lỗi của chính test, đã sửa ở fixture, không đổi mã sản phẩm, không bỏ hay nới assertion:
+    - việc và tiền (2 test): tên người nhận được tính trước khi hàm tạo việc tăng bộ đếm dùng chung, nên phép so đọc bộ đếm đã tăng;
+    - sổ chỉ số (1 test): truy vấn đọc lại của test không lấy cột mẫu số;
+    - sổ chỉ số (1 test): hai lệnh ghi song song cùng bật cờ; cái xong sau để cờ ở trạng thái bật cho các test phía sau. Nguyên nhân này suy ra từ mã, chưa tái hiện bằng chạy lại.
+
+    Hai bộ test này đã được duyệt khi chưa từng chạy trên Postgres (máy của người viết và reviewer không có DB). Từ nay một làn có test Postgres chỉ được coi là qua review sau một lần chạy CI có bước Database Integration xanh trên đúng commit của làn.
+
+### 5.6. Câu hỏi thêm cần PO quyết
+
+53. Nhãn dữ liệu của công việc ghi chỉ số hằng ngày là một giá trị cho mọi HTX trên cùng một máy chủ (phán quyết 50). Một máy chủ vừa có HTX thật vừa có HTX demo sẽ ghi cùng một nhãn cho cả hai. Chấp nhận trong giai đoạn chạy bóng, hay cần nhãn theo từng HTX trước khi PO xem đối chiếu?
