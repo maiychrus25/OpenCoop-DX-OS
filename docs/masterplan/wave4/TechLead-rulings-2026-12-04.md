@@ -218,3 +218,58 @@ So với bản xây (#291): giai đoạn B đang đọc danh mục **và** tệp
 6. Các mục ở "Chưa bắt đầu" (mục 3) giữ nguyên trạng thái mở.
 
 Các câu hỏi 3–11 và 13–17 ở mục 2 chưa được trả lời trong quyết định này.
+
+## 5. Đợt hai của Wave 4 (từ 08:00 ngày 2026-12-04)
+
+Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc phát sinh ở 4.5. Mỗi làn một nhánh từ `integrate/wave4-candidate` `a4a2388b` (làn UI Workspace từ `integrate/wave4-ui`), mỗi làn qua một reviewer độc lập. **Chưa làn nào được gộp; chưa làn nào có kết quả Postgres thật hay kiểm tra bằng mắt.** Không mục nào dưới đây được coi là hoàn tất.
+
+### 5.1. Phán quyết của Tech Lead trong đợt này (PO có thể đảo)
+
+**Tiền hai người, ngoại lệ demo (4.1)**
+
+1. Dấu hiệu "bản demo" là hai biến cùng lúc trên máy chủ web: `DXOS_DEMO_REALM=1` (chỉ lớp phủ `docker-compose.demo.yml` đặt) và `DXOS_DEMO_SELF_APPROVAL=1`, cộng `DXOS_TWO_PERSON_MONEY` đang bật. Dấu hiệu này là **lời khẳng định của người vận hành**, không chứng minh dữ liệu là tổng hợp; tài liệu ghi rõ như vậy.
+2. Ngoại lệ demo và ngoại lệ khẩn cấp **loại trừ nhau**: khi `DXOS_EMERGENCY_SELF_APPROVAL` bật thì không có đường demo, nên hạn mức khẩn cấp không bị vòng qua.
+3. Tự duyệt demo: chỉ quản lý, chỉ yêu cầu của chính mình, bắt buộc lý do từ 10 ký tự, sự kiện kiểm toán riêng `money.demo_self_approval`; các sự kiện thực thi mang `demo: true, data_status: 'synthetic'`.
+
+**Việc mồ côi và giao lại hàng loạt (WP05-02)**
+
+4. Hai route mới nằm sau công tắc riêng `DXOS_STAFF_TASK_HANDOVER` (mặc định tắt).
+5. Giao lại hàng loạt: tối đa 200 việc mỗi lần gọi, câu trả lời có `remaining`, thời hạn giao dịch cố định 35 giây (thay cho mức trần 300 giây vượt mọi giới hạn HTTP).
+
+**UI nghiệm thu việc và UI tiền chờ người thứ hai (WP05-02)**
+
+6. Các màn hình này nằm trong `apps/web` của Core; mục 3 của PO (tìm thực thể, trạng thái rỗng) nằm ở repo UI.
+7. Kế toán có trang `/accountant/tasks` và mục menu "Việc của tôi" (chỉ kế toán giữ các việc bước S7 cần nghiệm thu).
+8. Trạng thái "đang chờ người thứ hai" sau khi tải lại trang được đọc từ máy chủ bằng `GET /api/agent/proposals/mine` rồi `GET /api/agent/proposals/[id]` (tối đa 20 yêu cầu), không đổi backend.
+
+**Tài liệu (4.3, mục 13)**
+
+9. Giai đoạn B và C chỉ đọc phiên bản đã công bố trong danh mục; phiên bản không còn sạch theo máy quét sau khi công bố thì trợ lý không đọc (thu hẹp, theo chữ "đã quét" của PO).
+10. `para seed` công bố mẫu qua chính các route của người dùng với **hai phiên quản lý** (`DXOS_WEB_COOKIE`, `DXOS_WEB_COOKIE_2`); không có tác nhân hệ thống, không có đường tắt, không có migration. HTX một quản lý: mẫu dừng ở trạng thái đã gửi duyệt, lệnh vẫn thoát 0. "Tổng hợp" nhận ra bằng luật sẵn có (đường dẫn mẫu + sha256, `SEED_TEMPLATE_LEVEL`), không thêm cột.
+
+**Metric (mục 8, 9, 11)**
+
+11. `as_of` theo đúng thiết kế WP16-02: 00:00 giờ Việt Nam của ngày kế tiếp; mọi cửa sổ nửa mở `[from, to)`.
+12. Chỉ số theo kỳ (`close_to_paid_hours`, `line_first_pass_rate`): lần chạy sau thấy nguồn đã đổi thì ghi dòng mới có `supersedes_id`; cùng khoá mà khác số không giải thích được thì **không ghi**, báo trong `changed` (sự cố công thức, không tự sửa).
+13. `period_closed_on_time_rate` (K = 3): chỉ ghi khi đã qua hạn của kỳ cuối trong cửa sổ, đọc tại đúng mốc hạn; đúng hạn nghĩa là chốt **trước** 00:00 của ngày thứ tư. Chỉ số tức thời đọc trễ quá 24 giờ thì không ghi (`too_late`).
+14. Job snapshot hằng ngày chạy từ scheduler của agent Python qua `POST /api/internal/agent/metrics/snapshots`, như thiết kế. **Khác thiết kế, có chủ ý:** không gắn bộ ghi vào `CloseSettlementPeriodUseCase` và `payLine`; job hằng ngày lo phần đó, để không đường tiền nào thay đổi.
+15. Báo cáo đối soát có thêm dòng `ai.proposal_approval_rate` so với số gộp của HPDI, kèm `as_of`, thời điểm đọc và cờ chất lượng của từng dòng.
+
+**Repo UI (mục 3 của PO)**
+
+16. Tìm thành viên/lô trong Spotlight nằm sau công tắc `DXOS_WORKSPACE_ENTITY_SEARCH` (mặc định tắt) và chỉ bật cho HTX có gói tea-core (route tìm kiếm trả rỗng khi thiếu gói, nếu không sẽ thành "Không tìm thấy" sai). Câu "Chưa có việc cần xử lý" không cần công tắc: không thêm request, không thêm dữ liệu, và chỉ hiện khi mọi nguồn đều đã trả lời và đều bằng 0.
+17. Dòng kết quả thành viên hiện SĐT đúng như route tìm kiếm trả về (cùng vai trò đã thấy SĐT trong danh sách thành viên).
+
+### 5.2. Câu hỏi mới cần PO quyết
+
+18. Giai đoạn A khi công tắc vòng đời bật vẫn đọc trực tiếp tệp phẳng đã gắn nhãn (đề bài của Tech Lead: "giai đoạn A giữ hành vi hôm nay"). Giữ, hay A cũng phải đi qua danh mục?
+19. Sau khi sửa, giai đoạn B và C đọc giống nhau. Giữ C, hay bỏ?
+20. Chuyển B về A không bao giờ bị từ chối và không cần người thứ hai. Có cần hai người không?
+21. Công cụ `documents` của route MCP (labs, mã cũ) trả tiêu đề trong danh mục, gồm cả tiêu đề tài liệu Mật/Tuyệt mật của quản lý, cho một AI client bên ngoài. Chặn tiêu đề theo mức, hay tắt công cụ?
+22. Có cần cột `data_status` trên tài liệu để phân biệt mẫu tổng hợp, thay cho luật đường dẫn + sha256?
+23. `para seed` ở HTX một quản lý dừng ở "đã gửi duyệt". Có cần người duyệt thay thế cho riêng việc gieo mẫu?
+24. Nâng một tài liệu đang công bố lên Tuyệt mật: máy chủ nhận và tài liệu vẫn ở trạng thái công bố (các route đọc vẫn chặn theo mức). Có buộc thu hồi trước không?
+25. Kết quả tìm kiếm của quản lý mở danh sách thành viên chứ không mở đúng thành viên (chưa có trang chi tiết hộ cho quản lý; tương tự trang chi tiết lô cho cán bộ). Có xây hai trang này không? Thành viên là dữ liệu lõi nhưng route tìm kiếm chỉ chạy khi có tea-core: có mở tìm thành viên cho HTX ngành khác không?
+26. Đúng hạn chốt kỳ: "trong 3 ngày" hiểu là chốt trước 00:00 ngày thứ tư (phán quyết 13). Đúng ý PO chưa?
+27. Việc theo sau của UI nghiệm thu, cần đổi backend, chưa xây: tên người nghiệm thu trên việc đang chờ, lý do trả lại gần nhất, `subject_ids` trên danh sách yêu cầu của tôi.
+28. `backup_user_id`, liên kết tài khoản bằng OTP và đồng ý, ghi người bật cờ khẩn cấp (4.5 mục 1–2): đã quyết nhưng chưa nằm trong danh sách việc được giao. Xếp vào đợt nào?
