@@ -273,3 +273,39 @@ Bảy làn việc cho phần "Chưa bắt đầu" ở mục 3 và các việc ph
 26. Đúng hạn chốt kỳ: "trong 3 ngày" hiểu là chốt trước 00:00 ngày thứ tư (phán quyết 13). Đúng ý PO chưa?
 27. Việc theo sau của UI nghiệm thu, cần đổi backend, chưa xây: tên người nghiệm thu trên việc đang chờ, lý do trả lại gần nhất, `subject_ids` trên danh sách yêu cầu của tôi.
 28. `backup_user_id`, liên kết tài khoản bằng OTP và đồng ý, ghi người bật cờ khẩn cấp (4.5 mục 1–2): đã quyết nhưng chưa nằm trong danh sách việc được giao. Xếp vào đợt nào?
+
+### 5.3. Phán quyết thêm sau các vòng review (sau 08:35, PO có thể đảo)
+
+**Tài liệu và `para seed`**
+
+29. `para seed` bỏ qua hẳn các mẫu thuộc vùng Archives. Lý do: máy chủ tạo tài liệu vùng Archives ở trạng thái đã lưu trữ và từ chối công bố (`409 DOCUMENT_ARCHIVED`), nên không có đường nào đưa chúng về "đã công bố / Nội bộ" mà không nới rào. **Khác mục 13 của PO** ở đúng điểm này: các mẫu Archives vẫn là tệp phẳng (xem câu hỏi 40).
+30. Mẫu đã có trong danh mục mà mức không phải Nội bộ: seed từ chối trước mọi lệnh ghi. Mẫu đã công bố mà sau đó có người đổi mức: seed không làm gì và in một dòng nêu mức hiện tại.
+31. UI vòng đời tài liệu chỉ được gộp **sau hoặc cùng** làn giai đoạn B. Câu mô tả giai đoạn B trên màn hình ("chỉ đọc danh mục, không đọc tệp phẳng") chỉ đúng khi làn đó đã vào.
+32. Hộp thoại "Đóng dự án" phải nói đúng điều máy chủ làm: mọi tài liệu của dự án đều bị lưu trữ, kể cả tài liệu chọn "Yêu cầu hủy" (lựa chọn này chỉ ghi thêm một sự kiện kiểm toán). Sau khi lưu trữ, cán bộ không còn thấy, trợ lý và trang chứng nhận không còn đọc. Tech Lead đã đọc `closeSpace` để xác nhận (xem câu hỏi 42).
+33. Kiểm tra dung lượng và loại tệp phía trình duyệt ở UI vòng đời: **dừng, chưa làm**. Hai hằng số nằm trong module máy chủ có dùng `crypto` của Node; việc chuyển chúng sang module dùng chung đã bị lớp kiểm soát quyền của phiên làm việc từ chối, Tech Lead không làm thay và không tìm đường vòng. Trong lúc chờ PO (câu hỏi 41), màn hình nói thật khi kho từ chối tệp và không nêu con số nào nó không đọc được từ máy chủ.
+
+**Việc và tiền**
+
+34. Giao lại hàng loạt: `remaining` là số việc còn giao được nhưng chưa được thử trong lượt này, đếm tại lúc liệt kê.
+35. UI tiền hai người: màn hình nhận trạng thái công tắc từ máy chủ (`twoPersonMoney`). Công tắc tắt thì không có request nào tới `/api/agent/proposals/*`, đúng như trước khi có tính năng. Sau mỗi câu trả lời 202, màn hình đọc lại danh sách yêu cầu của tôi.
+
+**Repo UI**
+
+36. Câu "Không thấy ứng dụng hoặc thao tác phù hợp." chuyển vào vùng trạng thái cho mọi vai trò (sửa trợ năng). Đây là khác biệt có chủ ý so với trước.
+37. Layout của nông dân không tra hộ khi thiếu mã người dùng. Việc này đóng một lỗ rò có từ trước: tra với khoá rỗng có thể khớp một hộ bất kỳ. Trạng thái nhật ký và chẩn đoán chỉ hiện khi HTX có gói tea-core.
+38. `DXOS_WORKSPACE_ENTITY_SEARCH` trong compose được nội suy như `DXOS_LABS`. Stack dev lấy giá trị ở cùng nơi với `DXOS_LABS`; stack release và demo lấy từ `docker/.env.local` vì Makefile truyền tệp này bằng `--env-file`.
+
+**Release Acceptance**
+
+39. Probe step-up đỏ ở lần chạy đầu là do hũ cookie của chính probe (một request gửi trước khi giả phiên cũ trả lời muộn và ghi lại cookie thật), không phải do máy chủ. Sửa ở probe, không đổi mã sản phẩm, không nới assertion. Reviewer độc lập đọc `requireRecentAuth` và mã next-auth, không tìm thấy đường nào để phiên cũ hơn 15 phút nhận 200. **Chưa chứng minh được** rằng lần 200 trên CI đúng là do race này (lần chạy đó không có trace); một lần chạy xanh sau khi sửa không chứng minh race đã hết.
+40. Probe #280 (cờ nhãn tài liệu) chạy sau probe step-up; mỗi bước chỉ bật cờ của mình. Phép đếm kiểm toán lấy mốc trước khi chạy spec để chạy lại trên cùng stack vẫn đúng.
+
+### 5.4. Câu hỏi thêm cần PO quyết
+
+41. Kiểm tra dung lượng/loại tệp trước khi tải lên ở UI vòng đời (phán quyết 33). Hai cách: (a) cho phép tách hai hằng số ra một module dùng chung không phụ thuộc Node; (b) máy chủ nhận dung lượng tệp ngay lúc tạo bản nháp và từ chối sớm. Tech Lead nghiêng về (b): rào nằm ở máy chủ, trình duyệt không cần biết con số. Hiện nay tệp quá 50 MB để lại một bản nháp rỗng trong lịch sử.
+42. Các mẫu Archives của `para seed` vẫn là tệp phẳng (phán quyết 29). Chấp nhận, hay bỏ các mẫu này khỏi bộ gieo, hay cho phép công bố trong vùng Archives?
+43. Đóng dự án lưu trữ cả tài liệu đang công bố, kể cả khi chọn "Yêu cầu hủy". Một SOP đang dùng sẽ biến mất với mọi cán bộ. Đúng ý PO, hay tài liệu đang công bố phải được hỏi riêng (giữ / chuyển sang Areas) trước khi đóng?
+44. Chưa có route xoá hay lưu trữ **một** tài liệu. Hệ quả: tài liệu rỗng do tạo lỗi nằm lại; bản nháp mà `para seed` từ chối vì sai mã băm nằm lại cho tới khi một quản lý khác trả lại. Có cần route này trong Wave 4 không?
+45. Ở giai đoạn B/C trợ lý mới đọc `.md` và `.txt` trong danh mục; PDF đã quản lý chưa được đọc (theo tài liệu của làn giai đoạn B, reviewer đã đối chiếu mã). Màn hình sẽ nói rõ điều này. Có cần đọc PDF trước khi cho HTX chuyển sang B không?
+
+Việc nhỏ đã thấy, chưa làm: `docs/api-contract.md` dòng 119 nói công tắc vòng đời được kiểm sau khi đăng nhập, mã kiểm trước; cần sửa câu trong tài liệu khi làn tài liệu vào nhánh tích hợp.
