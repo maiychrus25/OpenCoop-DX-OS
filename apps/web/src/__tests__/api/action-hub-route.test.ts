@@ -19,7 +19,7 @@ const before = process.env.DXOS_ACTION_HUB
 beforeEach(() => {
   jest.clearAllMocks()
   process.env.DXOS_ACTION_HUB = '1'
-  execute.mockResolvedValue({ role: 'manager', asOf: 'now', neutral: false, blocks: [], top: [], kpis: [] })
+  execute.mockResolvedValue({ role: 'manager', asOf: 'now', neutral: false, blocks: [], top: [{ id: 't', goalKey: 'g_a', goalLabelVi: 'Tăng sản lượng' }], kpis: [] })
 })
 afterAll(() => { if (before === undefined) delete process.env.DXOS_ACTION_HUB; else process.env.DXOS_ACTION_HUB = before })
 
@@ -37,7 +37,9 @@ describe('GET /api/action-hub', () => {
     signIn(role, { enabledPacks: ['tea-core'] })
     const res = await get()
     expect(res.status).toBe(200)
-    expect(Object.keys((await res.json()).data).sort()).toEqual(['asOf', 'blocks', 'kpis', 'neutral', 'role', 'top'])
+    const data = (await res.json()).data
+    expect(Object.keys(data).sort()).toEqual(['asOf', 'blocks', 'kpis', 'neutral', 'role', 'top'])
+    expect(data.top[0]).toHaveProperty('goalLabelVi', 'Tăng sản lượng')
     expect(execute).toHaveBeenCalledTimes(1)
     expect(execute.mock.calls[0][0]).toEqual({ userId: `${role}-1`, role, htxCode: 'TC', htxProfileId: 'htx-tc', enabledPacks: ['tea-core'] })
     expect(execute.mock.calls[0][1]).toBeInstanceOf(Date)
