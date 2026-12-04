@@ -15,7 +15,7 @@
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--radius-button); border: 1px solid var(--color-border-input); background: var(--color-primary); color: var(--color-primary-foreground); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .action:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
-.action:disabled { background: var(--color-muted); color: var(--color-ink-secondary); border-color: var(--color-border); cursor: not-allowed; }
+.action:disabled { background: var(--color-surface-sunken); color: var(--color-ink-secondary); border-color: var(--color-border); cursor: not-allowed; }
 
 @media (max-width: 390px) {
   .legend { grid-template-columns: minmax(0, 1fr); }
