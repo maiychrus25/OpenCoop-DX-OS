@@ -29,8 +29,9 @@ const OUTSIDE_HTX = 'certificate_keys must belong to your HTX'
 const NOT_VALID_CERTIFICATE = 'certificate_keys must be files of valid certificates of your HTX'
 const LOT_IDS = { ready: 'rel_lot_ready' }
 
-// app/loading.tsx is a text-free skeleton that wraps every page in Suspense; the page streams in after it, so `goto` can resolve while body text is
-// still empty. Every outcome of /q/<code> and /htx/<code> renders an h1 and the skeleton has none: read only after it is visible.
+// Observed once in CI: body text was empty right after `goto`, and the page was fully rendered a moment later. app/loading.tsx shows a text-free
+// skeleton (no h1) before the content, which likely explains it; why the reveal can come after `load` is not established (not proven in a browser).
+// Whatever the mechanism, a visible h1 (every outcome of /q and /htx renders one, the skeleton has none) means the real page is there: read after it.
 async function expectRendered(page: Page, title?: string) {
   const heading = page.getByRole('heading', { level: 1 }).first()
   await expect(heading).toBeVisible()
