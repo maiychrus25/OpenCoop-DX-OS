@@ -3,7 +3,14 @@
 
 import React from 'react'
 import { HarvestCalendar } from '@/components/features/schedule/HarvestCalendar'
+import { MyTaskAgenda } from '@/components/features/schedule/MyTaskAgenda'
+import { isQuickNotesEnabled } from '@/lib/flags/quick-notes'
 
 export default function ManagerSchedulePage() {
-  return <HarvestCalendar userRole="MANAGER" />
+  return (
+    <>
+      <HarvestCalendar userRole="MANAGER" />
+      {isQuickNotesEnabled() && <MyTaskAgenda role="manager" />}
+    </>
+  )
 }
