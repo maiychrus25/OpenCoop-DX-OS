@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { decode, encode } from 'next-auth/jwt'
 import { homeFor, OTP_ROLES, type HumanRole } from '../../../src/lib/auth/roles'
 import { base32Decode, totpCode } from '../helpers/totp'
@@ -237,18 +237,43 @@ export async function withAuthTime<T>(context: BrowserContext, authTime: number,
 }
 
 /**
- * Leaves the page's context with the real session re-encoded with `authTime`, so the next money action is refused until a new sign-in replaces
- * the cookie. The cookie must stay in the page's own jar, where a response to an earlier page request can replace it (see withAuthTime): the page is
- * brought to rest first, the cookie is written, the page is at rest again, and the jar must still decode to `authTime`; otherwise the forgery is repeated.
- * It throws when the cookie never settles. A request sent after the write carries the forged cookie, so its response keeps `authTime`.
+ * Follows the requests of a page that can still answer with a `Set-Cookie`. Long-lived streams (the notification bell's EventSource) are left out:
+ * they never finish, so `networkidle` would never arrive on a page that shows the bell. Attach it before the page loads; `stop()` detaches it.
  */
-export async function ageSession(page: Page, authTime: number) {
+export function watchInFlight(page: Page) {
+  const pending = new Set<Request>()
+  const track = (request: Request) => { if (!['eventsource', 'websocket'].includes(request.resourceType())) pending.add(request) }
+  const done = (request: Request) => { pending.delete(request) }
+  page.on('request', track)
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+  return {
+    /** Resolves when every request in flight now has its response headers (a failed request counts as done); bounded at 10 s. */
+    async settle() {
+      const seen = Array.from(pending).map((request) => request.response().catch(() => null))
+      await Promise.race([Promise.all(seen), new Promise((resolve) => setTimeout(resolve, 10_000))])
+    },
+    stop() {
+      page.off('request', track)
+      page.off('requestfinished', done)
+      page.off('requestfailed', done)
+    },
+  }
+}
+
+/**
+ * Leaves the page's context with the real session re-encoded with `authTime`, so the next money action is refused until a new sign-in replaces
+ * the cookie. The cookie must stay in the page's own jar, where a response to an earlier page request can replace it (see withAuthTime): the requests
+ * in flight are awaited, the cookie is written, the requests in flight at that moment are awaited again, and the jar must still decode to `authTime`;
+ * otherwise the forgery is repeated. It throws when the cookie never settles. A request sent after the write carries the forged cookie.
+ */
+export async function ageSession(page: Page, authTime: number, watch: ReturnType<typeof watchInFlight>) {
   const context = page.context()
   for (let attempt = 0; attempt < 5; attempt++) {
-    await page.waitForLoadState('networkidle')
+    await watch.settle()
     const { forged } = await forgedSessionCookie(context, authTime)
     await context.addCookies([forged])
-    await page.waitForLoadState('networkidle')
+    await watch.settle()
     if ((await readSession(context)).authTime === authTime) return
   }
   throw new Error('the aged session cookie did not stay in the browser context')
