@@ -24,7 +24,8 @@ import path from 'path'
  * a written reason, never the removal of a word.
  *
  * KNOWN GAP the scanner cannot see (SERVICE_WORKER_GAP below, printed with the other warnings): the generated service worker
- * caches signed-in HTML pages. The facts it rests on are pinned by a test that reads next.config.js.
+ * caches HTML pages. A test pins the worker configuration text of next.config.js (comments and spacing ignored); it does not
+ * prove what a real build caches.
  */
 
 const SRC = path.resolve(__dirname, '../..')
@@ -338,19 +339,43 @@ const ALLOWED: AllowedFile[] = [
   },
 ]
 
-/**
- * Known gap: the service worker. next.config.js wraps the app with @ducanh2912/next-pwa (worker generated into public/ at
- * build, not in src). Read from next.config.js and the library's defaults (10.2.9, dist/index.js): with extendDefaultRuntimeCaching
- * the four user rules (all NetworkOnly: the notification stream, /apps/, /api/, RSC requests) come first and every default rule
- * stays, because the user rules reuse no default cache name. So the HTML document of every same-origin page outside /api/ and
- * /apps/, signed-in pages with household and money data included, goes to the "pages" cache (NetworkFirst, 32 entries, 24 hours).
- * Same-origin .json/.xml/.csv outside /api/ go to "static-data-assets" (24 hours), /_next/image responses (object-storage images
- * included) to "next-image" (24 hours), cross-origin GETs (presigned object-storage links) to "cross-origin" (1 hour). Nothing in
- * src deletes caches, unregisters the worker or sends Clear-Site-Data: sign-out clears nothing, and offline a cached page is served
- * to whoever uses that browser profile next. NOT confirmed without a production build: the generated route order in sw.js, whether
- * redirect responses overwrite cached pages, when expiry really purges, and that the app-router HTML embeds the RSC data.
- */
-const SERVICE_WORKER_GAP = 'The generated service worker (next-pwa) keeps HTML pages of every same-origin route outside /api/ and /apps/ in the "pages" cache (NetworkFirst, 32 entries, 24 hours), including signed-in pages with household and money data; also .json/.xml/.csv (24 h), /_next/image responses (24 h) and cross-origin GETs (1 h). /api/ and RSC are NetworkOnly. Sign-out clears no cache, so offline a cached page is served to whoever uses the browser profile next. Not confirmed without a production build: route order in sw.js, redirect handling, real expiry.'
+/** Known gap: the service worker (see the header). The text below is printed with the other warnings and must be updated when the pinned configuration changes. */
+const SERVICE_WORKER_GAP = 'The worker that next-pwa generates at build is configured in next.config.js: extendDefaultRuntimeCaching is on and the project adds four NetworkOnly rules (notification stream, /apps/, /api/, RSC requests); the library puts a start-url rule ahead of them and keeps every default rule. Read from the config and the library defaults (10.2.9), not run: the HTML document of every same-origin route outside /api/ and /apps/ goes to the "pages" cache (NetworkFirst, 32 entries, 24 hours); for server-rendered pages that load data on the server (for example manager/households/page.tsx) that HTML can carry household or money data, while client shells that fetch /api/ do not (NetworkOnly). Also .json/.xml/.csv outside /api/ (24 h) and cross-origin GETs such as presigned object-storage links (1 h). /_next/image responses are cached 24 h too, but no object-storage image goes through it today (ReportPhoto.tsx is unoptimized). Nothing in src deletes caches, unregisters the worker or sends Clear-Site-Data, so sign-out clears nothing and offline a cached page is served to whoever uses the browser profile next. Not confirmed without a production build: route order in sw.js, RSC data embedded in the HTML, redirect handling, real expiry. The test pins the configuration text only; it does not prove what a build caches.'
+
+/** The worker configuration of next.config.js without comments, spacing and quote style: any change to the worker's options or rules changes it. */
+const EXPECTED_WORKER_CONFIG = `
+const withPWA = require("@ducanh2912/next-pwa").default({
+  dest: "public",
+  disable: process.env.NODE_ENV === "development",
+  register: true,
+  skipWaiting: true,
+  extendDefaultRuntimeCaching: true,
+  workboxOptions: {
+    runtimeCaching: [{
+      urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname === "/api/notifications/stream",
+      handler: "NetworkOnly",
+    }, {
+      urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/apps/"),
+      handler: "NetworkOnly",
+    }, {
+      urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/api/"),
+      handler: "NetworkOnly",
+    }, {
+      urlPattern: ({ url, request, sameOrigin }) =>
+        sameOrigin && (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc")),
+      handler: "NetworkOnly",
+    }],
+  },
+});
+
+module.exports = withPWA(nextConfig)
+`
+
+const foldConfig = (text: string) => stripComments(text).replace(/"/g, "'").replace(/\s+/g, '')
+const workerConfigMatches = (config: string) => {
+  const from = config.indexOf('const withPWA')
+  return from >= 0 && foldConfig(config.slice(from)) === foldConfig(EXPECTED_WORKER_CONFIG)
+}
 
 /** The forms that may build a draft key (first argument of draftKey) and the callers allowed to hand fields to signInAgain. */
 const DRAFT_FORMS = ['bank', 'close', 'payout']
@@ -447,19 +472,11 @@ describe('browser storage: the real product tree', () => {
     expect(read(REAUTH_DRAFT)).toContain('{ at: Date.now(), user: userId, fields }')
   })
 
-  it('the service worker facts the known gap rests on still hold in next.config.js', () => {
+  it('the worker configuration of next.config.js is the one the service worker known gap describes', () => {
     const config = fs.readFileSync(path.resolve(SRC, '../next.config.js'), 'utf8')
-    const facts = {
-      wrapperPresent: /require\(["']@ducanh2912\/next-pwa["']\)/.test(config),
-      extendsDefaults: /extendDefaultRuntimeCaching:\s*true/.test(config),
-      noRuleNamesACache: !/cacheName/.test(config) && !/["']pages["']/.test(config),
-      fourNetworkOnlyRules: (config.match(/handler:\s*["']NetworkOnly["']/g) ?? []).length === 4,
-    }
-    // When one of these changes, re-read next.config.js and update SERVICE_WORKER_GAP, the header comment and docs/rules-and-limits.md.
-    expect({ facts, update: 'update SERVICE_WORKER_GAP, the header and docs/rules-and-limits.md' }).toEqual({
-      facts: { wrapperPresent: true, extendsDefaults: true, noRuleNamesACache: true, fourNetworkOnlyRules: true },
-      update: 'update SERVICE_WORKER_GAP, the header and docs/rules-and-limits.md',
-    })
+    // When this fails: re-read next.config.js, then update SERVICE_WORKER_GAP, EXPECTED_WORKER_CONFIG, the header and docs/rules-and-limits.md.
+    expect({ workerConfigUnchanged: workerConfigMatches(config), update: 'update SERVICE_WORKER_GAP, EXPECTED_WORKER_CONFIG, the header and docs/rules-and-limits.md' })
+      .toEqual({ workerConfigUnchanged: true, update: 'update SERVICE_WORKER_GAP, EXPECTED_WORKER_CONFIG, the header and docs/rules-and-limits.md' })
   })
 
   it('every known gap is printed', () => {
@@ -594,6 +611,23 @@ describe('browser storage scanner', () => {
 
   it.each(['payable_vnd', 'nationalId', 'idNumber', 'email', 'homeAddress', 'description', 'comment', 'memo', 'observation', 'performer', 'pin', 'otp', 'amountVnd'])('flags %s as sensitive', field => {
     expect(sensitiveWordsIn(`{ ${field} }`)).not.toEqual([])
+  })
+
+  describe('the worker configuration pin, over in-memory copies of next.config.js', () => {
+    const real = fs.readFileSync(path.resolve(SRC, '../next.config.js'), 'utf8')
+    it.each([
+      ['C2 the worker is dropped, the require stays', 'module.exports = withPWA(nextConfig)', 'module.exports = nextConfig', false],
+      ['C7 a CacheFirst rule for /manager/ with no cache name', 'runtimeCaching: [{', 'runtimeCaching: [{ urlPattern: ({ url }) => url.pathname.startsWith("/manager/"), handler: "CacheFirst" }, {', false],
+      ['C8 front-end navigation caching on', 'register: true,', 'register: true, cacheOnFrontEndNav: true,', false],
+      ['C9 the RSC rule condition replaced by false', 'sameOrigin && (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc"))', 'false', false],
+      ['C4 a comment mentioning "pages"', 'skipWaiting: true,', 'skipWaiting: true, // "pages" are cached', true],
+      ['C5 spacing before a colon', 'extendDefaultRuntimeCaching: true', 'extendDefaultRuntimeCaching : true', true],
+      ['single quotes instead of double', 'handler: "NetworkOnly"', "handler: 'NetworkOnly'", true],
+    ])('%s', (_name, from, to, stillMatches) => {
+      expect(real).toContain(from)
+      expect(workerConfigMatches(real.split(from).join(to))).toBe(stillMatches)
+    })
+    it('the unchanged file matches', () => { expect(workerConfigMatches(real)).toBe(true) })
   })
 
   it('an exception holds only in the file it was written for', () => {
