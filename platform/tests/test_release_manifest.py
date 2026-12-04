@@ -18,7 +18,7 @@ SCRIPT = ROOT / "scripts" / "release-manifest.sh"
 SERVICES = ["web", "disease-api", "postgres", "dxos-scanner", "migrate", "dxos-ingest", "dxos-agent", "dxos-telegram", "dxos-zalo", "dxos-outbox"]
 FLAG_NAMES = {
     "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_EXTERNAL_LLM", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
-    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION", "DXOS_DOC_LIFECYCLE", "DXOS_HPDI_ASSESSMENT", "DXOS_MONEY_STEP_UP",
+    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION", "DXOS_DOC_LIFECYCLE", "DXOS_HPDI_ASSESSMENT", "DXOS_MONEY_STEP_UP", "DXOS_REJECTION_AUDIT",
     "DXOS_TWO_PERSON_MONEY", "DXOS_EMERGENCY_SELF_APPROVAL", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND",
     "DXOS_DEMO_SELF_APPROVAL", "DXOS_STAFF_TASK_HANDOVER", "DXOS_WORKFLOW_RETRY", "DXOS_WORKFLOW_RUNS", "DXOS_CARE_TICKETS",
 }
@@ -51,7 +51,7 @@ esac
 
 def compose_config():
     services = {s: {"image": f"local/opentea-{s}:1.46.0", "environment": {"DXOS_INTERNAL_GATEWAY_SECRET": CANARY, "AUTH_SECRET": CANARY}} for s in SERVICES}
-    services["web"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "DXOS_APP_PUBLIC_LIMIT": "10", "DXOS_DOC_CLASSIFICATION": "", "DXOS_DOC_LIFECYCLE": "", "DXOS_HPDI_ASSESSMENT": "", "DXOS_MONEY_STEP_UP": ""})
+    services["web"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "DXOS_APP_PUBLIC_LIMIT": "10", "DXOS_DOC_CLASSIFICATION": "", "DXOS_DOC_LIFECYCLE": "", "DXOS_HPDI_ASSESSMENT": "", "DXOS_MONEY_STEP_UP": "", "DXOS_REJECTION_AUDIT": ""})
     services["dxos-agent"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "ANTHROPIC_API_KEY": CANARY})
     services["keycloak"] = {"environment": {"KEYCLOAK_ADMIN_PASSWORD": CANARY}}
     services["dxos-cli"] = {"environment": {"DXOS_ALLOW_DEMO_DATA": "0"}}
@@ -178,7 +178,7 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
     assert {(f["service"], f["name"]) for f in m["flags"]} == {
         ("web", "DXOS_LABS"), ("dxos-agent", "DXOS_LABS"), ("web", "DXOS_AGENT_PROVIDER"), ("dxos-agent", "DXOS_AGENT_PROVIDER"),
         ("web", "DXOS_EXTERNAL_LLM"), ("dxos-agent", "DXOS_EXTERNAL_LLM"),
-        ("web", "DXOS_DOC_CLASSIFICATION"), ("web", "DXOS_DOC_LIFECYCLE"), ("web", "DXOS_HPDI_ASSESSMENT"), ("web", "DXOS_MONEY_STEP_UP"),
+        ("web", "DXOS_DOC_CLASSIFICATION"), ("web", "DXOS_DOC_LIFECYCLE"), ("web", "DXOS_HPDI_ASSESSMENT"), ("web", "DXOS_MONEY_STEP_UP"), ("web", "DXOS_REJECTION_AUDIT"),
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
         ("web", "DXOS_TWO_PERSON_MONEY"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND"),
         ("web", "DXOS_DEMO_REALM"), ("web", "DXOS_DEMO_SELF_APPROVAL"), ("web", "DXOS_STAFF_TASK_HANDOVER"), ("web", "DXOS_WORKFLOW_RETRY"), ("web", "DXOS_WORKFLOW_RUNS"),
