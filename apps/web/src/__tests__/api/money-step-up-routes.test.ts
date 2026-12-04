@@ -7,6 +7,7 @@
 
 import { requireTenant } from '@/lib/api/tenant'
 import { auth } from '@/auth'
+import { NotFoundError, ForbiddenError } from '@/domain/errors'
 import * as adjustments from '@/app/api/ledger/adjustments/route'
 import * as ticketVoid from '@/app/api/leaf-tickets/[id]/void/route'
 import * as advanceVoid from '@/app/api/input-advances/[id]/void/route'
@@ -46,6 +47,7 @@ const ROUTES = {
 // The reference: the payout route's own answer to a stale sign-in.
 const payoutCall = () => payout.POST(post({ method: 'CASH', ref: 'TM-1' }), ctx)
 
+const asRole = (role: string) => (requireTenant as jest.Mock).mockResolvedValue({ userId: `${role}-1`, role, htxCode: 'TC', htxProfileId: 'htx-tc', userName: role })
 const signInAgeSeconds = (age: number | undefined) =>
   (auth as jest.Mock).mockResolvedValue({ authTime: age === undefined ? undefined : Math.floor(Date.now() / 1000) - age })
 
@@ -97,13 +99,48 @@ describe.each(Object.entries(ROUTES))('%s', (_name, route) => {
   })
 })
 
-describe('a wrong role is still refused first', () => {
-  it('sales payments: a farmer with a stale sign-in gets 403, not a sign-in prompt', async () => {
+describe('a wrong role with the switch on is refused before any sign-in prompt', () => {
+  it('sales payments: a farmer with a stale sign-in gets 403', async () => {
     process.env.DXOS_MONEY_STEP_UP = '1'
     signInAgeSeconds(3600)
-    ;(requireTenant as jest.Mock).mockResolvedValue({ userId: 'f-1', role: 'farmer', htxCode: 'TC', htxProfileId: 'htx-tc', userName: 'f' })
+    asRole('farmer')
     const res = await ROUTES['sales/orders/[id]/payments'].call()
     expect(res.status).toBe(403)
     expect(writes.pay).not.toHaveBeenCalled()
+  })
+})
+
+describe('the switch off: a non-staff caller gets the answers the base gave', () => {
+  it('sales payments: a bad body is 400', async () => {
+    asRole('farmer')
+    const res = await salesPayments.POST(post({ amount_vnd: 'abc', method: 'CASH' }), ctx)
+    expect(res.status).toBe(400)
+  })
+
+  it('sales payments: a foreign or missing order is 404, before the use case is reached', async () => {
+    asRole('officer')
+    guard.salesOrder.mockRejectedValue(new NotFoundError('Resource not found'))
+    const res = await ROUTES['sales/orders/[id]/payments'].call()
+    expect(res.status).toBe(404)
+    expect(writes.pay).not.toHaveBeenCalled()
+  })
+
+  it('sales payments: a valid body on an own order reaches the use case, which refuses the role itself', async () => {
+    asRole('farmer')
+    writes.pay.mockRejectedValue(new ForbiddenError('Forbidden'))
+    const res = await ROUTES['sales/orders/[id]/payments'].call()
+    expect(res.status).toBe(403)
+    expect(writes.pay).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['ledger/adjustments', 403, 'ledger'],
+    ['leaf-tickets/[id]/void', 403, 'ticket'],
+    ['input-advances/[id]/void', 403, 'advance'],
+  ] as const)('%s: a farmer gets 403 from its own role check, not a sign-in prompt, and nothing is written', async (name, status) => {
+    asRole('farmer')
+    const res = await ROUTES[name].call()
+    expect(res.status).toBe(status)
+    expect(auth).not.toHaveBeenCalled()
   })
 })
