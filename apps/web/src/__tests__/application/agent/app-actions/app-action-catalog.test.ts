@@ -4,7 +4,15 @@
 
 import { AppActionCatalog, type AgentAppRecord } from '@/application/agent/app-actions/AppActionCatalog'
 import { windowFor, autoEligibility, shadowEligibility } from '@/application/agent/autopilot/eligibility'
-import { evaluateProposalPolicy, isBatchEligible } from '@/application/agent/policy'
+import { evaluateProposalPolicy, isBatchEligible, POLICY_VERSION } from '@/application/agent/policy'
+
+// The decision use case reads the process-wide catalogue; this test points it at the records below.
+let mockApps: AgentAppRecord[] = []
+jest.mock('@/application/agent/app-actions/default-app-actions', () => ({
+  appActionCatalog: new (jest.requireActual('@/application/agent/app-actions/AppActionCatalog').AppActionCatalog)({ listAgentApps: async () => mockApps, expireOrphaned: async () => 0 }, jest.fn(), 0),
+  appActorCheck: jest.fn(),
+}))
+import { DecideProposalUseCase } from '@/application/agent/DecideProposalUseCase'
 
 const teaShop: AgentAppRecord = {
   appId: 'tea-shop',
@@ -354,7 +362,7 @@ describe('AppActionCatalog', () => {
     expect(twin.catalog.find('app.tea-shop.note.add', 'TC')).toBeDefined()
   })
 
-  describe('money or food_safety true gives autonomy never, require_human, not batch eligible, shadow_auto false', () => {
+  describe('money or food_safety true gives autonomy never, require_human, not batch eligible, shadow_auto false, autopilot decide policy_blocked', () => {
     const note = teaShop.agent.actions[1]
     const flags = { money: { ...note, name: 'pay', money: true }, food_safety: { ...note, name: 'spray', food_safety: true }, plain: { ...note, name: 'plain' } }
     const verdicts = async (def: NonNullable<ReturnType<AppActionCatalog['find']>>) =>
@@ -362,6 +370,24 @@ describe('AppActionCatalog', () => {
         { stage: 'create', definition: def, payload: {}, origin: 'agent', risk: 'low', requesterRole: null, requestedBy: null, deciderId: null, actor: { userId: 'u', role: 'manager', htxCode: 'TC' } },
         { check: async () => ({ ok: true, reasonVi: '' }) }
       )).verdicts
+    /** The real decision use case on the autopilot channel, against a stored current-version proposal of the app action. */
+    const autopilotDecision = async (record: AgentAppRecord, kind: string) => {
+      mockApps = [{ ...record, htxCodes: ['TC'] }]
+      const stored = {
+        id: '00000000-0000-4000-8000-000000000001', htxCode: 'TC', runId: null, agent: `app:${record.appId}`, kind, payload: { text: 'x' },
+        reasonVi: 'x', evidence: { rows: [], sha256: '' }, confidence: null, risk: 'low', status: 'proposed', origin: 'agent', requestedBy: null,
+        dedupeKey: 'k', createdAt: new Date('2026-12-01T00:00:00Z'), expiresAt: new Date('2099-12-31T00:00:00Z'), decidedBy: null, decidedByName: null,
+        decidedAt: null, decisionChannel: null, decisionNote: null, editedPayload: null, executedAt: null, result: null,
+        policy: { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION },
+      }
+      const claim = jest.fn(async () => ({ ...stored, status: 'approved' }))
+      const repo = { findById: jest.fn(async () => stored), claim, markRejected: jest.fn(), markStale: jest.fn(), markExpired: jest.fn(), markExecuted: jest.fn(async () => true), markBookkeepingPending: jest.fn(), markFailed: jest.fn() }
+      const execute = jest.fn(async () => ({ done: true }))
+      const outcome = await new DecideProposalUseCase(repo as never, undefined, execute).execute({
+        proposalId: stored.id, tenant: { userId: 'm1', role: 'manager', htxCode: 'TC', htxProfileId: 'h' }, userName: 'Trưởng', decision: 'approve', channel: 'autopilot',
+      })
+      return { ...outcome, repo: { claim: claim.mock.calls.length }, executed: execute.mock.calls.length }
+    }
     const proposal = (policy: Awaited<ReturnType<typeof verdicts>>) => ({
       origin: 'agent' as const,
       payload: {},
@@ -378,9 +404,9 @@ describe('AppActionCatalog', () => {
       expect(v.filter((x) => x.outcome === 'require_human').map((x) => x.rule)).toEqual([rule])
       expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(false)
       expect(shadowEligibility(proposal(v), def)).toBe(false)
+      expect(await autopilotDecision({ ...teaShop, appId: 'x', agent: { actions: [flags[key]] } }, `app.x.${flags[key].name}`)).toMatchObject({ outcome: 'policy_blocked', repo: { claim: 0 }, executed: 0 })
     })
 
-    // The autopilot refusal itself (policy_blocked for money and food_safety) is asserted in decide-policy.test.ts, "the autopilot channel".
     it('twin: the same action without the flags is automatic, needs no person and is batch eligible', async () => {
       const { catalog } = setup([{ ...teaShop, appId: 'x', agent: { actions: [flags.plain] } }])
       await catalog.ensure()
@@ -390,6 +416,7 @@ describe('AppActionCatalog', () => {
       expect(v.filter((x) => x.outcome === 'require_human')).toEqual([])
       expect(isBatchEligible(def, { risk: 'low', policy: proposal(v).policy })).toBe(true)
       expect(shadowEligibility(proposal(v), def)).toBe(true)
+      expect(await autopilotDecision({ ...teaShop, appId: 'x', agent: { actions: [flags.plain] } }, 'app.x.plain')).toMatchObject({ outcome: 'executed', repo: { claim: 1 }, executed: 1 })
     })
   })
 })
