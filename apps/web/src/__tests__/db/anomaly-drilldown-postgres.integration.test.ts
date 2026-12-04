@@ -80,7 +80,7 @@ maybe('anomaly drill-down on a real Postgres', () => {
   })
   afterAll(async () => { await prisma.$disconnect() })
 
-  type Driver = { dimension: string; value: string | null; current: { numerator: number; denominator: number }; baseline: { numerator: number; denominator: number } }
+  type Driver = { dimension: string; value: string | null; current: { numerator: number; denominator: number | null }; baseline: { numerator: number; denominator: number | null } }
   const dim = (drivers: Driver[], name: string) => drivers.filter((d) => d.dimension === name)
   // [value, numerator now, denominator now, numerator before, denominator before]
   const flat = (rows: Driver[]) => rows.map((d) => [d.value, d.current.numerator, d.current.denominator, d.baseline.numerator, d.baseline.denominator])
@@ -96,7 +96,8 @@ maybe('anomaly drill-down on a real Postgres', () => {
     expect(counts.baseline).toEqual({ numerator: 1, denominator: 1 })
     // A value counts its own denominator too: ua weighed 5 tickets now (2 voided) and 1 before; u1 voided none and is not listed.
     expect(flat(dim(counts.drivers, 'created_by_id'))).toEqual([['ua', 2, 5, 1, 1]])
-    expect(flat(dim(counts.drivers, 'void_reason'))).toEqual([['Nhập nhầm', 1, 1, 1, 1], ['Lỗi mạng', 1, 1, 0, 0]])
+    // A void reason exists only on voided tickets: it has no denominator of its own.
+    expect(flat(dim(counts.drivers, 'void_reason'))).toEqual([['Nhập nhầm', 1, null, 1, null], ['Lỗi mạng', 1, null, 0, null]])
     expect(flat(dim(counts.drivers, 'grade_id'))).toEqual([[a.gradeId, 2, 10, 1, 1]])
     expect(counts.evidenceIds).toHaveLength(2)
     expect(counts.evidenceIds.every((id) => aIds.includes(id))).toBe(true)
@@ -116,6 +117,14 @@ maybe('anomaly drill-down on a real Postgres', () => {
     const weighers = dim(counts.drivers, 'created_by_id')
     expect(weighers).toHaveLength(21)
     expect(weighers[20]).toEqual({ dimension: 'created_by_id', value: null, current: { numerator: 40, denominator: 40 }, baseline: { numerator: 0, denominator: 0 } })
+  })
+
+  it('a valid ticket never counts under a void reason; a blank reason on a voided ticket is "not stated"', async () => {
+    const h = await newCoop()
+    await tickets(h, [...valid(22), { at: '2026-11-22T03:00:00Z', voided: true, reason: '   ' }])
+    const counts = await source.voidRate(h.id, CURRENT, BASELINE)
+    expect(counts.current).toEqual({ numerator: 1, denominator: 23 })
+    expect(flat(dim(counts.drivers, 'void_reason'))).toEqual([['(không ghi)', 1, null, 0, null]])
   })
 
   it('19 tickets in the window give insufficient evidence, 20 give a rate', async () => {

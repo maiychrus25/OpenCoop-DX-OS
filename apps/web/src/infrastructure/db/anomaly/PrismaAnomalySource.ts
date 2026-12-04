@@ -27,8 +27,8 @@ type Spec = {
   /** Both windows together. */
   span: Prisma.Sql
   newestFirst: Prisma.Sql
-  /** Dimension name to its SQL expression and, when it needs one, a FROM clause that adds a join. */
-  dimensions: Record<string, { expr: Prisma.Sql; from?: Prisma.Sql }>
+  /** Dimension name to its SQL expression and, when it needs one, a FROM clause that adds a join; `numeratorOnly` when the value exists only on numerator rows (a void reason), so only those rows are read and no denominator is returned. */
+  dimensions: Record<string, { expr: Prisma.Sql; from?: Prisma.Sql; numeratorOnly?: boolean }>
 }
 
 type Counted = { cur_n: number; cur_k: number; base_n: number; base_k: number }
@@ -46,7 +46,8 @@ async function read(spec: Spec): Promise<SignalCounts> {
     FROM ${spec.from} WHERE t.htx_profile_id = ${id} AND ${spec.denominator} AND ${spec.span}`)
 
   const drivers: DriverInput[] = []
-  for (const [dimension, { expr, from }] of Object.entries(spec.dimensions)) {
+  for (const [dimension, { expr, from, numeratorOnly }] of Object.entries(spec.dimensions)) {
+    const den = (n: number) => (numeratorOnly ? null : n)
     // Each value counts its numerator rows and its denominator rows in both windows; values with no numerator row in either window are left out.
     const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
       SELECT ${expr} AS value,
@@ -54,21 +55,22 @@ async function read(spec: Spec): Promise<SignalCounts> {
              count(DISTINCT t.id) FILTER (WHERE ${spec.current})::int AS cur_n,
              count(DISTINCT t.id) FILTER (WHERE ${spec.baseline} AND ${spec.numerator})::int AS base_k,
              count(DISTINCT t.id) FILTER (WHERE ${spec.baseline})::int AS base_n
-      FROM ${from ?? spec.from} WHERE t.htx_profile_id = ${id} AND ${spec.denominator} AND ${spec.span}
+      FROM ${from ?? spec.from} WHERE t.htx_profile_id = ${id} AND ${spec.denominator} AND ${spec.span}${numeratorOnly ? Prisma.sql` AND ${spec.numerator}` : Prisma.empty}
       GROUP BY 1 HAVING count(*) FILTER (WHERE ${spec.numerator}) > 0
       ORDER BY cur_k DESC, base_k DESC, value ASC LIMIT ${LIMIT}`)
     const listed = rows.slice(0, MAX_DRIVER_VALUES)
     drivers.push(...listed.map((r) => ({
       dimension, value: r.value,
-      current: { numerator: r.cur_k, denominator: r.cur_n }, baseline: { numerator: r.base_k, denominator: r.base_n },
+      current: { numerator: r.cur_k, denominator: den(r.cur_n) }, baseline: { numerator: r.base_k, denominator: den(r.base_n) },
     })))
     // The rest is summed only when values were cut off, so an overlapping dimension (a batch with two grades) never goes negative.
     if (rows.length > MAX_DRIVER_VALUES) {
       const rest = (total: number, pick: (r: Row) => number) => Math.max(0, total - listed.reduce((n, r) => n + pick(r), 0))
       drivers.push({
         dimension, value: null,
-        current: { numerator: rest(totals.cur_k, (r) => r.cur_k), denominator: rest(totals.cur_n, (r) => r.cur_n) },
-        baseline: { numerator: rest(totals.base_k, (r) => r.base_k), denominator: rest(totals.base_n, (r) => r.base_n) },
+        // `other` covers every row of the window that is not in a listed value, including values left out for having no numerator row.
+        current: { numerator: rest(totals.cur_k, (r) => r.cur_k), denominator: den(rest(totals.cur_n, (r) => r.cur_n)) },
+        baseline: { numerator: rest(totals.base_k, (r) => r.base_k), denominator: den(rest(totals.base_n, (r) => r.base_n)) },
       })
     }
   }
@@ -99,7 +101,8 @@ export class PrismaAnomalySource implements AnomalySource {
       newestFirst: Prisma.sql`t.weighed_at DESC, t.id ASC`,
       dimensions: {
         created_by_id: { expr: Prisma.sql`t.created_by_id` },
-        void_reason: { expr: typed('t.void_reason') },
+        // Only a voided ticket has a reason: a valid ticket never counts here, a blank or missing reason on a voided one is "not stated".
+        void_reason: { expr: typed('t.void_reason'), numeratorOnly: true },
         grade_id: { expr: Prisma.sql`t.grade_id` },
         // weighed_at is stored in UTC; the hour is the Vietnam clock's, '00' to '23'.
         hour_of_day: { expr: Prisma.sql`to_char((t.weighed_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh', 'HH24')` },

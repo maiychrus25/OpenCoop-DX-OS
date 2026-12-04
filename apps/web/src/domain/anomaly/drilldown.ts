@@ -21,10 +21,12 @@ export const MAX_WINDOW_DAYS = 92
 export const MIN_RATE_CHANGE_POINTS = 1
 /** Dimensions that name a person: their share of the change is never given, whatever the numbers. */
 export const PERSON_DIMENSIONS: readonly string[] = ['created_by_id', 'master_name']
+/** Dimensions that exist only on numerator rows (only a voided ticket has a reason): they have no denominator of their own, so `of`, `baseline_of` and both rates are null. Every out-of-band dimension (shift, master, grade) exists on all finished batches and is not in this list. */
+export const NUMERATOR_ONLY_DIMENSIONS: readonly string[] = ['void_reason']
 export const MAX_DRIVER_VALUES = 20
 export const MAX_EVIDENCE_IDS = 50
 
-/** Who may read each signal; the free-text labels (void reason, master name) go to exactly these roles, who already see them on the ticket and batch screens. */
+/** Who may read each signal; the free-text labels (void reason, master name) go to these roles only. Each already sees that text elsewhere (officers also see void reasons in the ticket list), so no role gains a view; the drill-down gives void reasons to fewer roles than the list does. */
 export const SIGNAL_ROLES: Record<AnomalySignal, readonly ('manager' | 'accountant' | 'officer')[]> = {
   'ticket.void_rate': ['manager', 'accountant'],
   'batch.out_of_band_rate': ['manager', 'officer'],
@@ -47,15 +49,17 @@ const SIGNAL_TEXT: Record<AnomalySignal, { confounders: string[]; owner_role: 'a
 
 export type DayWindow = { from: string; to: string }
 export type Counts = { numerator: number; denominator: number }
+/** A value's rows; the denominator is null for a dimension that has none of its own. */
+export type DriverCounts = { numerator: number; denominator: number | null }
 /** One value of one dimension: its own numerator and denominator rows in the window and in the preceding window. `value: null` is the rest, summed as `other`. */
-export type DriverInput = { dimension: string; value: string | null; current: Counts; baseline: Counts }
+export type DriverInput = { dimension: string; value: string | null; current: DriverCounts; baseline: DriverCounts }
 export type DrilldownEvidence = { table: string; ids: string[] }
 
 export type HypothesisInput = {
   signal: AnomalySignal
   htxProfileId: string
   window: DayWindow
-  /** What the caller states about the data; it is replaced by `insufficient_evidence` below the minimum sample. */
+  /** What the server decides about the data (demo installation: synthetic, otherwise real); it is replaced by `insufficient_evidence` below the minimum sample. */
   dataStatus: Exclude<DataProvenance, 'insufficient_evidence'>
   current: Counts
   baseline: Counts
@@ -84,8 +88,8 @@ export type Hypothesis = {
   /** `count` of `of` rows in the window and `baseline_count` of `baseline_of` before it; a value's own rate is given only when its own `of` meets the minimum sample. */
   correlated_drivers: {
     dimension: string; value: string | null
-    count: number; of: number; rate: number | null
-    baseline_count: number; baseline_of: number; baseline_rate: number | null
+    count: number; of: number | null; rate: number | null
+    baseline_count: number; baseline_of: number | null; baseline_rate: number | null
     share_of_delta: number | null
   }[]
   confounders: string[]
@@ -128,7 +132,9 @@ export function buildHypothesis(input: HypothesisInput): Hypothesis {
   const moved = baselineEnough && Math.abs(shareDivisor) * 100 >= MIN_RATE_CHANGE_POINTS * current.denominator * baseline.denominator
   // The change in the rate is split by integers: (c_v * Np - p_v * Nc) / (C * Np - P * Nc). A value's share reflects its volume as well as its rate, so it is never given for a person.
   const share = (d: DriverInput) => (moved && !PERSON_DIMENSIONS.includes(d.dimension) ? ratio(d.current.numerator * baseline.denominator - d.baseline.numerator * current.denominator, shareDivisor) : null)
-  const own = (c: Counts) => (c.denominator >= min ? ratio(c.numerator, c.denominator) : null)
+  const own = (c: DriverCounts) => (c.denominator !== null && c.denominator >= min ? ratio(c.numerator, c.denominator) : null)
+  const of = (d: DriverInput, c: DriverCounts) => (NUMERATOR_ONLY_DIMENSIONS.includes(d.dimension) ? null : c.denominator)
+  const rate = (d: DriverInput, c: DriverCounts) => (NUMERATOR_ONLY_DIMENSIONS.includes(d.dimension) ? null : own(c))
   const window = { ...input.window, time_zone: TIME_ZONE }
   return {
     hypothesis_id: `${signal}:${input.window.from}..${input.window.to}`,
@@ -150,8 +156,8 @@ export function buildHypothesis(input: HypothesisInput): Hypothesis {
     },
     correlated_drivers: input.drivers.map((d) => ({
       dimension: d.dimension, value: d.value,
-      count: d.current.numerator, of: d.current.denominator, rate: own(d.current),
-      baseline_count: d.baseline.numerator, baseline_of: d.baseline.denominator, baseline_rate: own(d.baseline),
+      count: d.current.numerator, of: of(d, d.current), rate: rate(d, d.current),
+      baseline_count: d.baseline.numerator, baseline_of: of(d, d.baseline), baseline_rate: rate(d, d.baseline),
       share_of_delta: share(d),
     })),
     confounders: text.confounders,
