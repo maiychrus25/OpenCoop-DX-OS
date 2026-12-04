@@ -1313,3 +1313,7 @@ export async function POST(req: Request) {
   - I = 30 × (đề xuất trong `platform.agent_proposals` do người quyết định trong cửa sổ (`decided_at`) mà không bị từ chối ÷ mọi đề xuất do người quyết định). Quyết định kênh `autopilot` và các đề xuất hết hạn hoặc cũ không tính. Chưa có quyết định nào thì I = 0.
   - H = 100 − (P + D + I), nên không bao giờ dưới 10. Mỗi phần làm tròn một chữ số thập phân; H lấy phần còn lại để tổng đúng 100.
   - Bảng hoặc dữ liệu nguồn chưa có thì phần đó tính 0 và thẻ vẫn hiện. Dưới 5 bản ghi thì áp dụng trạng thái "Chưa đủ dữ liệu để tính", không vẽ radar.
+
+### 3.41 Lịch việc của tôi theo ngày (WP06-02, cờ `DXOS_QUICK_NOTES`)
+
+Khi cờ `DXOS_QUICK_NOTES` bật, trang Lịch của trưởng HTX và cán bộ hiện thêm mục "Việc của tôi theo ngày" dưới lịch thu hoạch. Mục này chỉ hiện việc của chính người đang đăng nhập và chưa xong (`GET /api/staff-tasks?scope=mine`), nhóm theo ngày đến hạn theo múi giờ Asia/Ho_Chi_Minh (Quá hạn, Hôm nay, Ngày mai, rồi từng ngày sau). Mục này không có giờ, thời lượng hay kéo thả; không kiểm tra xung đột lịch hay ngày cách ly; không xuất hay đồng bộ ra lịch bên ngoài (.ics, Google, Outlook); không lưu gì trong trình duyệt; kế toán không có trang lịch; trang lịch của nông hộ không đổi. Danh sách tối đa 200 việc, nên có thể thiếu khi nhiều hơn. Trang việc vẫn tính "quá hạn" theo ngày của trình duyệt, nên hai nơi có thể khác nhau quanh nửa đêm.
