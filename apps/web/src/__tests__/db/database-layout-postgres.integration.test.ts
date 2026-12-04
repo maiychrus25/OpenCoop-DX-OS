@@ -153,7 +153,7 @@ maybe('database layout on a real Postgres', () => {
   // WP07-02: Prisma does not see partial indexes at all (its index query filters them), so the diff prints nothing for the
   // one-pending-request index of core.document_rag_phase_requests; this entry is a guard in case a later Prisma does, and
   // `prisma migrate dev` output must never be accepted for it.
-  const PARTIAL_INDEX_DROPS = ['DROP INDEX "core"."document_rag_phase_requests_one_pending_key";']
+  const PARTIAL_INDEX_DROPS = ['DROP INDEX "core"."document_rag_phase_requests_one_pending_key";', 'DROP INDEX "core"."assessments_one_collecting_idx";']
   it('has no drift between the database and schema.prisma', () => {
     const out = execFileSync('npx', ['prisma', 'migrate', 'diff', '--from-schema-datasource', schemaFile, '--to-schema-datamodel', schemaFile, '--script'],
       { cwd: webRoot, encoding: 'utf8', env: { ...process.env, DATABASE_URL: url } })

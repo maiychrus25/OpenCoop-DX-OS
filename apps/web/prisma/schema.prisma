@@ -278,7 +278,7 @@ model MetricObservation {
 // WP03-03: one HPDI-Mini self-assessment being collected, then published. The checks, the composite keys, the one-collecting-per-
 // cooperative index and the triggers (a published assessment never changes, no delete) are in the migration; Prisma does not model them.
 model Assessment {
-  id             String                @id @default(uuid())
+  id             String                @id @default(dbgenerated("(gen_random_uuid())::text"))
   htx_profile_id String
   htx_profile    HtxProfile            @relation(fields: [htx_profile_id], references: [id])
   mode           String // mini (CHECK)
@@ -300,11 +300,11 @@ model Assessment {
 
 // The published, immutable result of an assessment. A correction is a new snapshot whose supersedes_id names the old one.
 model AssessmentSnapshot {
-  id              String               @id @default(uuid())
+  id              String               @id @default(dbgenerated("(gen_random_uuid())::text"))
   htx_profile_id  String
   htx_profile     HtxProfile           @relation(fields: [htx_profile_id], references: [id])
   assessment_id   String               @unique
-  assessment      Assessment           @relation(fields: [assessment_id, htx_profile_id], references: [id, htx_profile_id])
+  assessment      Assessment           @relation(fields: [assessment_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Cascade, map: "assessment_snapshots_assessment_fkey")
   mode            String
   mini_method_id  String
   formula_method_id String
@@ -323,7 +323,9 @@ model AssessmentSnapshot {
   is_official     Boolean              @default(false)
   assessed_at     DateTime             @db.Timestamptz(3)
   published_by    String
-  supersedes_id   String?              @unique // composite FK (supersedes_id, htx_profile_id) is in the migration
+  supersedes_id   String?              @unique
+  supersedes      AssessmentSnapshot?  @relation("SnapshotSupersedes", fields: [supersedes_id, htx_profile_id], references: [id, htx_profile_id], onDelete: Restrict, onUpdate: Cascade, map: "assessment_snapshots_supersedes_fkey")
+  superseded_by   AssessmentSnapshot[] @relation("SnapshotSupersedes")
   created_at      DateTime             @default(now()) @db.Timestamptz(3)
 
   @@unique([id, htx_profile_id])
