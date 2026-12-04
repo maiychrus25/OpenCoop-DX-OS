@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { FEEDBACK_ASKED_OP, MAX_RUN_ATTEMPTS, RUN_LEASE_SECONDS } from '@/domain/workflow-core/ops'
-import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, RunClaim, RunMeta, RunOutcome, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
+import type { CareSessionFacts, DayDigest, DemandSignals, OutboxEventFacts, DueRun, RunClaim, RunMeta, RunOutcome, WorkflowCoreStore, WorkflowRunKey } from '@/domain/workflow-core/ops'
 import { CUSTOMER_CARE_AGENT } from '@/domain/agent/settings'
 import { demandCounts } from '@/infrastructure/db/workflow-core/demand-signals'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
+/** The most runs one sweep may take, whatever the caller asks. */
+export const DUE_RUNS_MAX = 50
 const DIGEST_LINES = 5
 const DIGEST_LINE_MAX = 110
 
@@ -74,6 +76,19 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
       RETURNING op
     `
     return rows.length === 1
+  }
+
+  async dueRuns(htxCode: string, limit: number): Promise<DueRun[]> {
+    const capped = Math.min(Math.max(Math.trunc(limit), 1), DUE_RUNS_MAX)
+    const rows = await prisma.$queryRaw<{ op: string; htx_code: string; subject: string; day: string; event_id: bigint | null; app_id: string | null }[]>`
+      SELECT op, htx_code, subject, day::text AS day, event_id, app_id
+      FROM platform.workflow_core_runs
+      WHERE htx_code = ${htxCode} AND op <> ${FEEDBACK_ASKED_OP}
+        AND ((status IN ('failed', 'limited') AND next_attempt_at <= now()) OR (status = 'running' AND lease_until < now()))
+      ORDER BY next_attempt_at NULLS FIRST, created_at
+      LIMIT ${capped}
+    `
+    return rows.map((r) => ({ op: r.op, htxCode: r.htx_code, subject: r.subject, day: r.day, eventId: r.event_id === null ? null : Number(r.event_id), appId: r.app_id }))
   }
 
   async release(key: WorkflowRunKey): Promise<void> {
@@ -154,8 +169,8 @@ export class PostgresWorkflowCoreStore implements WorkflowCoreStore {
     return { sessions: counts[0]?.sessions ?? 0, waiting: counts[0]?.waiting ?? 0, lines }
   }
 
-  async demandSignals(htxCode: string, since: Date): Promise<DemandSignals> {
-    return demandCounts(htxCode, since, new Date())
+  async demandSignals(htxCode: string, since: Date, until: Date = new Date()): Promise<DemandSignals> {
+    return demandCounts(htxCode, since, until)
   }
 }
 

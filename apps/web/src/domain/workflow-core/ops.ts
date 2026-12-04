@@ -48,6 +48,11 @@ export interface RunMeta {
   eventId: number | null
   appId: string
 }
+/** A run the sweeper may take again: its key, and what the claim needs to record. */
+export interface DueRun extends WorkflowRunKey {
+  eventId: number | null
+  appId: string | null
+}
 export type RunOutcome = { status: 'done' } | { status: 'skipped' | 'limited'; reason: string }
 
 export interface CareSessionFacts {
@@ -87,6 +92,11 @@ export interface WorkflowCoreStore {
   fail(key: WorkflowRunKey, attempt: number, errorCode: string): Promise<'failed' | 'dead_letter' | 'fenced'>
   /** The old run-once marker (`care.feedback_asked`): true when this call made it. It has no lease and no attempts. */
   claimMarker(key: WorkflowRunKey): Promise<boolean>
+  /**
+   * Runs of one cooperative the sweeper may take: `failed` or `limited` past `next_attempt_at`, and `running` past the lease. Never a dead
+   * letter, a dismissed run, a run that is done, or a `care.feedback_asked` marker. At most 50, oldest due first.
+   */
+  dueRuns(htxCode: string, limit: number): Promise<DueRun[]>
   /** Frees a marker taken by `claimMarker`. */
   release(key: WorkflowRunKey): Promise<void>
   /** Cooperatives whose `customer_care` switch is on. */
@@ -104,5 +114,6 @@ export interface WorkflowCoreStore {
   /** The roles the person holds in this cooperative (`htx_memberships`); empty when unknown. */
   memberRoles(htxCode: string, userId: string): Promise<string[]>
   dayDigest(htxCode: string, since: Date): Promise<DayDigest>
-  demandSignals(htxCode: string, since: Date): Promise<DemandSignals>
+  /** The window is `[since, until)`; `until` defaults to now. */
+  demandSignals(htxCode: string, since: Date, until?: Date): Promise<DemandSignals>
 }
