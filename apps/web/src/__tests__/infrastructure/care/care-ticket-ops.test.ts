@@ -250,3 +250,11 @@ describe('the satisfaction ask and the customer-message resume', () => {
     expect(emitEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ topic: 'care.ticket.resumed', payload: { ticket_id: 't1', by: 'customer_message' } }))
   })
 })
+
+describe('the reopen race mapping looks at the constraint name only', () => {
+  it('an unrelated error whose text holds 23505 digits (for instance in a uuid) stays a plain error', async () => {
+    queryRaw.mockResolvedValueOnce([row({ status: 'closed', close_kind: 'resolved', closed_at: ago(1) })]).mockResolvedValueOnce([{ ok: false }])
+    executeRaw.mockResolvedValueOnce(1).mockRejectedValueOnce(new Error('timeout on ticket 4b7e23505-aaaa'))
+    await expect(new PostgresCareTicketOps().reopen('TC', 't1', actor, 'other')).rejects.toThrow('timeout')
+  })
+})

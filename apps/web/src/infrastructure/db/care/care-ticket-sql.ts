@@ -89,7 +89,7 @@ const PROOF_MAX = 500
  */
 export async function resolveLiveTicket(
   tx: Tx,
-  input: { htxCode: string; sessionId: string; sessionAssignee: string | null; actor: { id: string; role: 'manager' | 'officer' }; proof: string | undefined; /** The caller already found the session is another person's: refused once a live ticket exists, before any write. */ notMine?: boolean }
+  input: { htxCode: string; sessionId: string; sessionAssignee: string | null; actor: { id: string; role: 'manager' | 'officer' }; proof: string | undefined; /** The session is already closed (a reopened ticket): only a manager or the ticket's own owner may resolve it, judged here from the ticket. */ sessionClosed?: boolean }
 ): Promise<ResolveOutcome> {
   if (!isCareTicketsEnabled()) return 'none'
   const live = await tx.$queryRaw<{ id: string; owner_user_id: string | null }[]>`
@@ -97,7 +97,7 @@ export async function resolveLiveTicket(
     WHERE session_id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode} AND status = 'open' FOR UPDATE
   `
   if (!live[0]) return 'none'
-  if (input.notMine) return 'not_yours'
+  if (input.sessionClosed && input.actor.role !== 'manager' && live[0].owner_user_id !== input.actor.id) return 'not_yours'
   const proof = input.proof?.trim() ?? ''
   const length = Array.from(proof).length
   if (length < PROOF_MIN || length > PROOF_MAX) return 'evidence_required'

@@ -92,7 +92,7 @@ export class PostgresCareTicketOps {
         `
       } catch (error) {
         // Two reopens racing on one session: the one-live-ticket index refuses the second.
-        if (String(error).includes('care_tickets_one_live_per_session') || String(error).includes('23505')) throw new ConflictError('TICKET_ALREADY_OPEN', 'Phiên này đang có một phiếu khác còn mở.')
+        if (String(error).includes('care_tickets_one_live_per_session')) throw new ConflictError('TICKET_ALREADY_OPEN', 'Phiên này đang có một phiếu khác còn mở.')
         throw error
       }
       return { reason_code: code, reopen_count: row.reopen_count + 1 }

@@ -347,17 +347,20 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
       const sessionBefore = await sessionJson(id)
       const outboxBefore = await outboxCount(htx)
       const closedEventsBefore = (await events('care.ticket.closed', ticketId)).length
+      const sessionAudit = async () => (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit.events WHERE op = 'care.session.close' AND row_id = ${id}`)[0].n
+      const auditBefore = await sessionAudit()
       await conversations.close(htx, id, officer, { resolutionProofVi: 'Đã xử lý xong lần hai cho khách' })
       expect(await rowOf(id)).toMatchObject({ status: 'closed', close_kind: 'resolved', closed_by: 'off-1', owner_user_id: 'off-1', reopen_count: 1, resolution_proof_vi: 'Đã xử lý xong lần hai cho khách' })
       expect(await sessionJson(id)).toEqual(sessionBefore)
+      expect(await sessionAudit()).toBe(auditBefore)
       expect((await events('care.ticket.closed', ticketId)).length).toBe(closedEventsBefore + 1)
       expect(await outboxCount(htx)).toBe(outboxBefore)
       expect(await asks(htx)).toHaveLength(1)
       // The same close needs the proof, and release and take-over stay refused on the closed session.
       await ops.reopen(htx, ticketId, officer, 'other')
       await expect(conversations.close(htx, id, officer)).rejects.toMatchObject({ code: 'EVIDENCE_REQUIRED' })
-      await expect(conversations.release(htx, id, officer)).rejects.toBeTruthy()
-      await expect(conversations.takeOver(htx, id, officer)).rejects.toBeTruthy()
+      await expect(conversations.release(htx, id, officer)).rejects.toMatchObject({ code: 'care_session_transition' })
+      await expect(conversations.takeOver(htx, id, officer)).rejects.toMatchObject({ code: 'care_session_transition' })
     })
 
     it('owner, other officer, manager: pause, resume and reopen', async () => {
@@ -394,6 +397,29 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
         await rejectsWith(tryUpdate(id, set), 'DX409', 'reopen may change only')
         expect(await rowOf(id)).toEqual(before)
       }
+    })
+    it('closing a reopened ticket: another officer refused (session assignee NULL, owner the manager), the owner and a manager close it', async () => {
+      const htx = newHtx()
+      const id = await newSession(htx)
+      const boss = { id: 'mgr-1', role: 'manager' as const }
+      await writer.takeOver(htx, id, boss)
+      await conversations.close(htx, id, boss, { resolutionProofVi: PROOF })
+      await prisma.$executeRaw`UPDATE platform.chat_sessions SET assigned_to = NULL WHERE id = ${id}::uuid`
+      const ticketId = (await rowOf(id)).id as string
+      for (const [actor, ok] of [[{ id: 'off-7', role: 'officer' as const }, false], [boss, true]] as const) {
+        await ops.reopen(htx, ticketId, boss, 'other')
+        const before = await rowOf(id)
+        if (!ok) {
+          await expect(conversations.close(htx, id, actor, { resolutionProofVi: PROOF })).rejects.toMatchObject({ code: 'care_session_not_yours' })
+          expect(await rowOf(id)).toEqual(before)
+        } else {
+          await conversations.close(htx, id, actor, { resolutionProofVi: PROOF })
+          expect((await rowOf(id)).status).toBe('closed')
+        }
+      }
+      await ops.reopen(htx, ticketId, boss, 'other')
+      await conversations.close(htx, id, boss, { resolutionProofVi: PROOF }) // the owner (here a manager) again
+      expect((await rowOf(id)).status).toBe('closed')
     })
   })
 })

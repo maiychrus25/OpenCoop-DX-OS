@@ -129,3 +129,29 @@ describe('closing a reopened ticket whose chat stays closed', () => {
     expect(await writer.takeOver('TC', 's-1', officer)).toBe('conflict')
   })
 })
+
+describe('closing a reopened ticket judges the ticket owner, not the session assignee', () => {
+  const noAssignee = () => lockRow({ status: 'closed', assigned_to: null })
+  const owned = (owner: string | null) => queryRaw.mockResolvedValueOnce([noAssignee()]).mockResolvedValueOnce([{ id: 't-1', owner_user_id: owner }]).mockResolvedValueOnce([{ ok: false }]).mockResolvedValue([])
+
+  it('an officer who is not the owner (session assignee NULL, owner the manager) is refused and nothing is written', async () => {
+    owned('m1')
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('not_yours')
+    expect(executed().filter((s) => !s.includes('set_config'))).toEqual([])
+    expect(emitEvent).not.toHaveBeenCalled()
+  })
+
+  it('a NULL owner refuses an officer; the owner and a manager close it, with no session audit row', async () => {
+    owned(null)
+    expect(await writer.close('TC', 's-1', officer, { resolutionProofVi: PROOF })).toBe('not_yours')
+    for (const [owner, actor] of [['u1', officer], ['u1', manager], [null, manager]] as const) {
+      jest.clearAllMocks()
+      queryRaw.mockReset()
+      executeRaw.mockResolvedValue(1)
+      owned(owner)
+      expect(await writer.close('TC', 's-1', actor, { resolutionProofVi: PROOF })).toBe('ok')
+      expect(executed().some((q) => q.includes('audit.record_event'))).toBe(false)
+      expect(emitEvent).toHaveBeenCalledTimes(1)
+    }
+  })
+})
