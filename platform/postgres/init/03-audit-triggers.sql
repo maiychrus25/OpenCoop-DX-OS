@@ -71,7 +71,7 @@ BEGIN
                            'input_items','input_advances','settlement_periods','member_settlements','member_ledger_entries',
                            'processing_batches','processing_batch_outputs','lot_batch_sources',
                            'sales_orders','sales_order_lines','sales_payments',
-                           'htx_certificates','lot_certificates','disease_labels','legal_holds','step_owners','assessments',
+                           'htx_certificates','lot_certificates','disease_labels','legal_holds','data_subject_requests','step_owners','assessments',
                            'metric_definitions','dq_quarantine_items',
                            'document_spaces','documents','document_versions','document_publications',
                            'document_rag_phase_requests','document_rag_phase_changes'] LOOP

@@ -276,6 +276,19 @@ Mặc định tắt. Cờ tắt thì cả năm route trả 404 `NOT_FOUND` **cho
 
 Kết quả là đáp án quản lý gửi ở `submit`, không bao giờ là trung bình các vai; các câu trả lời đã lưu được đóng băng vào snapshot. Kết quả cũ hơn 90 ngày (tính lúc đọc, không lưu) có `freshness: "stale"`, `dataStatus: "insufficient_evidence"` và `scores`, `level`, `radar` bằng `null`. `GET` của `officer` và `accountant` không có `draft.responses` hay `draft.disagreement`; không view nào chứa mã người dùng. CSV xuất mỗi câu trả lời một dòng "Người trả lời n (vai)", không có mã người dùng, tên hay số điện thoại.
 
+## Sổ yêu cầu của chủ thể dữ liệu (WP22-04, sau cờ `DXOS_DATA_LIFECYCLE`)
+
+Mặc định tắt (cờ có sẵn của Legal Hold, không có cờ mới). Cờ tắt thì cả bốn route trả 404 `NOT_FOUND` trước phiên và trước mọi lần đọc; không route nào khác đổi. HTX luôn lấy từ phiên. Thân dùng `.strict()`: trường lạ là 400 `VALIDATION_ERROR`. **Không có văn bản tự do** trong thân hay trong bảng: chỉ id và mã trong danh sách cố định (nhật ký kiểm toán chỉ ghi thêm, nên chữ gõ vào sẽ ở lại mãi). Chỉ `manager`; `officer`, `accountant`, `farmer` nhận 403 ở cả bốn route, trước khi đọc thân.
+
+| Route | Thân | Thành công | Lỗi |
+| --- | --- | --- | --- |
+| `POST /api/data-subject-requests` | `{ kind: access\|export\|rectify\|delete, subject_type: household\|member_user\|chat_customer, subject_id, received_via: in_person\|phone\|written\|online }` | 201 `{ data: Request }` (trạng thái `received`) | 400; 403; 404 (người đó không thuộc HTX này, không gợi ý id có ở nơi khác không); 409 `DSR_DUPLICATE_OPEN` (đã có yêu cầu cùng loại, cùng người, còn mở) |
+| `GET /api/data-subject-requests?status=&kind=&limit=&cursor=` | không | 200 `{ data: { items, next_cursor } }`, mới nhất trước, tối đa 50 | 400; 403 |
+| `POST /api/data-subject-requests/[id]/verify` | `{ identity_check: id_document_seen\|known_in_person\|account_login }` | 200 `{ data: Request }` (`verified`) | 400; 403; 404; 409 `DSR_STATE_CONFLICT` (không còn ở `received`, hoặc người khác vừa quyết định) |
+| `POST /api/data-subject-requests/[id]/decision` | `{ outcome: fulfilled\|refused, refusal_reason? }` | 200 `{ data: Request }` | 400 (thiếu hoặc sai lý do từ chối; từ `received` chỉ `identity_not_verified`); 403; 404; 409 `DSR_STATE_CONFLICT`; 409 `DSR_ON_HOLD` (yêu cầu xóa mà dữ liệu đang bị Legal Hold: yêu cầu ở `on_hold`, thân không có id); 503 `POLICY_CHECK_UNAVAILABLE` (không đọc được Legal Hold, không đổi gì) |
+
+`Request` gồm `id`, `kind`, `subject_type`, `subject_id`, `received_via`, `status` (`received`, `verified`, `on_hold`, `fulfilled`, `refused`), `identity_check`, `refusal_reason`, `requested_by`, `verified_by`, `decided_by`, `created_at`, `verified_at`, `decided_at`; không có id của Legal Hold. `refusal_reason` thuộc `identity_not_verified`, `not_the_data_subject`, `legal_obligation_to_keep`, `duplicate_request`, `handled_outside_system`. `fulfilled` chỉ nghĩa là quản lý khẳng định đã làm xong: hệ thống **không xóa, không xuất, không sửa** dữ liệu của ai.
+
 ## Route đóng băng (ADR 0005)
 
 Các route sau trả 404 `NOT_FOUND` ("Tính năng này chưa mở.") khi `DXOS_LABS` không phải `1` hoặc `true` (mặc định), kiểm tra lúc gọi, không cần dựng lại web:

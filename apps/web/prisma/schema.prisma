@@ -147,6 +147,7 @@ model HtxProfile {
   // v2.0 phase 1: industry packs of the cooperative (catalogue in domain/packs). New cooperatives start with none.
   enabled_packs               String[]  @default([])
   legal_holds                 LegalHold[]
+  data_subject_requests       DataSubjectRequest[]
   // WP16-03: the published metric values of the cooperative.
   metric_observations         MetricObservation[]
   dq_quarantine_items         DqQuarantineItem[]
@@ -196,8 +197,36 @@ model LegalHold {
   released_by    String?
   released_at    DateTime?
   metadata       Json        @default("{}") @db.JsonB
+  data_subject_requests DataSubjectRequest[]
 
   @@map("legal_holds")
+  @@schema("core")
+}
+
+// WP22-04: the register of data-subject requests; ids and codes only, never free text. The CHECKs that tie the nullable columns to the status,
+// the one-open-request partial unique index dsr_one_open_per_subject_idx, the status-move trigger and the delete guard live in the migration.
+model DataSubjectRequest {
+  id             String      @id @default(uuid())
+  htx_profile_id String
+  htx_profile    HtxProfile  @relation(fields: [htx_profile_id], references: [id], onDelete: Restrict)
+  kind           String
+  subject_type   String
+  subject_id     String
+  received_via   String
+  status         String      @default("received")
+  identity_check String?
+  refusal_reason String?
+  legal_hold_id  String?
+  legal_hold     LegalHold?  @relation(fields: [legal_hold_id], references: [id], onDelete: Restrict)
+  requested_by   String
+  verified_by    String?
+  decided_by     String?
+  created_at     DateTime    @default(now())
+  verified_at    DateTime?
+  decided_at     DateTime?
+
+  @@index([htx_profile_id, created_at(sort: Desc), id(sort: Desc)], map: "dsr_list_idx")
+  @@map("data_subject_requests")
   @@schema("core")
 }
 
