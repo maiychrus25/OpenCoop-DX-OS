@@ -14,7 +14,7 @@ const loadMock = jest.fn()
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/lib/api/internal-agent-auth', () => ({ requireAgentCaller: jest.fn() }))
 jest.mock('@/application/agent/agent-budget', () => ({
-  readMonthlyBudget: jest.fn(async () => ({ month: '2026-11', limit: null, spent: 0, level: 'none' })),
+  readMonthlyBudget: jest.fn(async () => ({ month: '2026-11', limit: null, spent: 0, reserved: 0, level: 'unconfigured' })),
 }))
 jest.mock('@/infrastructure/db/agent/PrismaAgentSettingsRepository', () => ({
   PrismaAgentSettingsRepository: jest.fn().mockImplementation(() => ({

@@ -14,6 +14,15 @@ from ..evidence import canonical_json, sha256_hex
 log = logging.getLogger("dxos_agent")
 
 
+def error_category_for(exc: BaseException) -> str:
+    """The `error_category` code a failed run is recorded with (the web checks it against its seven codes)."""
+    if isinstance(exc, ExternalLlmDisabled):
+        return "external_llm_disabled"
+    if isinstance(exc, ProviderError):
+        return "provider_unavailable_or_timeout"
+    return "bookkeeping_or_infra_error"
+
+
 def external_llm_enabled() -> bool:
     """The one switch for sending data to an external LLM provider. On only for the exact value `true`: `TRUE`, `True`,
     `1`, `yes`, an empty or an unset value are all off. Web and the n8n workflow read it by the same rule."""
@@ -22,6 +31,10 @@ def external_llm_enabled() -> bool:
 
 class ProviderError(Exception):
     """Base error raised when an LLM provider fails."""
+
+
+class ExternalLlmDisabled(ProviderError):
+    """Raised when an external provider is asked to run while DXOS_EXTERNAL_LLM is off."""
 
 
 class SchemaValidationError(ProviderError):
@@ -183,7 +196,7 @@ class LLMProvider(ABC):
         """Request JSON conforming to *schema*, retrying once if validation fails."""
         if self.external and not external_llm_enabled():
             log.warning("Refused a call to external provider %s: DXOS_EXTERNAL_LLM is off", self.name)
-            raise ProviderError(f"External provider {self.name} refused: DXOS_EXTERNAL_LLM is off")
+            raise ExternalLlmDisabled(f"External provider {self.name} refused: DXOS_EXTERNAL_LLM is off")
         prompt_messages = list(messages)
         input_hash = compute_input_hash(prompt_messages, schema)
         total_in = 0

@@ -5,8 +5,10 @@ import functools
 import pytest
 
 from agent_registry_guard import refused_pairs
+from run_finish_guard import FinishCounts
 
 SUBMITTED: list[tuple[str, str]] = []
+FINISHES = FinishCounts()
 
 
 def _recording(original):
@@ -28,6 +30,9 @@ def pytest_collection_finish(session):
             if isinstance(value, type) and value not in seen and "submit_proposal" in vars(value):
                 seen.add(value)
                 value.submit_proposal = _recording(vars(value)["submit_proposal"])
+            if isinstance(value, type) and "finish_run" in vars(value) and "start_run" in vars(value) and getattr(value.finish_run, "__wrapped__", None) is None:
+                value.start_run = FINISHES.wrap_start(vars(value)["start_run"])
+                value.finish_run = FINISHES.wrap_finish(vars(value)["finish_run"])
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +42,15 @@ def _agent_proposals_stay_inside_the_registry():
     yield
     refused = refused_pairs(SUBMITTED)
     assert not refused, f"the agent registry would refuse {refused}: fix the agent or the registry seed"
+
+
+@pytest.fixture(autouse=True)
+def _each_run_is_finished_at_most_once():
+    """Fails a test in which an agent finished a run more often than it started it (fake gateways defined at module level)."""
+    FINISHES.clear()
+    yield
+    repeated = FINISHES.repeated()
+    assert not repeated, f"each run is finished at most once; finished again: {repeated}"
 
 
 @pytest.fixture(autouse=True)

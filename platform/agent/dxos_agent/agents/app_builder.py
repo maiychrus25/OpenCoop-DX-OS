@@ -14,8 +14,8 @@ import re
 from typing import Any, Mapping, Sequence
 
 from ..client import CoreGatewayClient, GatewayHTTPError
-from ..providers.base import LLMMessage, LLMProvider, compute_input_hash, external_llm_enabled
-from ..providers.pricing import estimate_cost_usd
+from ..providers.base import LLMMessage, LLMProvider, compute_input_hash, error_category_for, external_llm_enabled
+from ..providers.pricing import add_cost, estimate_cost_usd
 from .common import RULES_MODEL, RULES_PROVIDER
 
 log = logging.getLogger("dxos_agent")
@@ -274,20 +274,22 @@ def _decide(
     external_before = _external_requests(providers)
     used = {"provider": RULES_PROVIDER, "model": RULES_MODEL}
     tokens_in = tokens_out = 0
-    cost = 0.0
+    cost: float | None = 0.0
     decision: tuple[str, Any] | None = None
     error = "no provider gave a usable answer"
+    error_category = "provider_unavailable_or_timeout"
     for provider in providers:
         try:
             result = provider.complete_json(messages, ANSWER_SCHEMA)
             tokens_in += result.tokens_in
             tokens_out += result.tokens_out
             if provider.external:
-                cost += estimate_cost_usd(result.model, result.tokens_in, result.tokens_out)
+                cost = add_cost(cost, estimate_cost_usd(result.model, result.tokens_in, result.tokens_out))
             decision = _check(req, result.data, can_code)
         except Exception as exc:  # a provider failure or an unusable answer: the next provider, then nothing is posted
             log.warning("A12 provider %s gave no usable answer: %s", provider.name, exc)
             error = str(exc)[:1000]
+            error_category = error_category_for(exc)
             continue
         used = {"provider": provider.name, "model": result.model}
         break
@@ -299,6 +301,7 @@ def _decide(
         cost_estimate_usd=cost,
         external_calls=_external_requests(providers) - external_before,
         error=None if decision is not None else error,
+        error_category=None if decision is not None else error_category,
         **used,
     )
     return decision
