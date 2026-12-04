@@ -1377,16 +1377,16 @@ export async function POST(req: Request) {
   - H = 100 − (P + D + I), nên không bao giờ dưới 10. Mỗi phần làm tròn một chữ số thập phân; H lấy phần còn lại để tổng đúng 100.
   - Bảng hoặc dữ liệu nguồn chưa có thì phần đó tính 0 và thẻ vẫn hiện. Dưới 5 bản ghi thì áp dụng trạng thái "Chưa đủ dữ liệu để tính", không vẽ radar.
 
+### 3.41 Lịch việc của tôi theo ngày (WP06-02, cờ `DXOS_QUICK_NOTES`)
+
+Khi cờ `DXOS_QUICK_NOTES` bật, trang Lịch của trưởng HTX và cán bộ hiện thêm mục "Việc của tôi theo ngày" dưới lịch thu hoạch. Mục này chỉ hiện việc của chính người đang đăng nhập và chưa xong (`GET /api/staff-tasks?scope=mine`), nhóm theo ngày đến hạn theo múi giờ Asia/Ho_Chi_Minh (Quá hạn, Hôm nay, Ngày mai, rồi từng ngày sau). Mục này không có giờ, thời lượng hay kéo thả; việc không có thửa riêng, nhưng việc lấy từ phiếu lá tươi (`subject_kind` là `fresh_leaf_ticket`) trỏ tới phiếu có thửa và chu kỳ, và mục này không hiện hay kiểm tra điều đó; không kiểm tra xung đột lịch hay ngày cách ly; mức ưu tiên hiện đúng bốn chữ của form ghi chú khi việc có ghi; không xuất hay đồng bộ ra lịch bên ngoài (.ics, Google, Outlook); không lưu gì trong trình duyệt; kế toán không có trang lịch; trang lịch của nông hộ không đổi. Danh sách tối đa 200 việc, nên có thể thiếu khi nhiều hơn. Trang việc vẫn tính "quá hạn" theo ngày của trình duyệt, nên hai nơi có thể khác nhau quanh nửa đêm.
+
 ### 3.42 Quy trình mẫu trên Việc của tôi (WP06-03, công tắc `DXOS_SOP_LINK`)
 
 - **Công tắc:** mặc định tắt. Chỉ khi `DXOS_SOP_LINK` là `1` hoặc `true` thì mới có link và trang. Khi tắt, trang `/{manager|officer|accountant}/tasks/sop/[sopId]` trả 404 trước khi đọc phiên, và "Việc của tôi" không có link nào, giống hệt trước đây. Công tắc này không dùng chung với `DXOS_STAFF_TASK_HANDOVER`.
 - **Ánh xạ bước → SOP mẫu** (`apps/web/src/domain/playbook/pilot-sop-map.ts`, chỉ là mã SOP): S3, S4, S5 → `SOP-WEIGHING-RECEIPT`; S6, S7, S8 → `SOP-SETTLEMENT-CLOSE-K3`; S9, S10 → `SOP-BANK-MONEY-STEPUP`. S1 và S2 không có SOP mẫu nên không có link. Link đi theo bước của việc, không theo danh sách `roles` của SOP. Nội dung SOP không đổi.
-- **Ai xem được:** trang chỉ đọc, dành cho đúng vai của trang (quản lý, cán bộ, kế toán). Nông dân và quản trị nền tảng được chuyển tới `/unauthorized`; chưa đăng nhập thì tới `/login`; mã SOP không có thì 404.
+- **Ai xem được:** trang chỉ đọc, dành cho đúng vai của trang (quản lý, cán bộ, kế toán). Nông dân và quản trị nền tảng được chuyển tới `/unauthorized`; chưa đăng nhập thì tới `/login`; trang chỉ phục vụ ba SOP đã ánh xạ ở trên, một SOP khác trong kho (dù có thật) hoặc mã không có đều trả 404.
 - **Luôn ghi là mẫu:** khi `dataStatus` không phải `real`, trang có banner chữ "Quy trình mẫu (dữ liệu minh hoạ). Chưa phải quy trình chính thức của hợp tác xã." Link trên việc ghi "Xem quy trình mẫu".
 - **Không thu thập gì:** trang không hiện khung phản hồi "Bạn mất bao lâu..." và không có ô nhập, nút gửi hay ghi nhận nào.
 - **Quyết định của Chủ sản phẩm, 2026-12-05 (câu hỏi 21):** cho phép link và cho nhân viên đọc SOP mẫu, với điều kiện trình bày rõ là mẫu.
 - Không có API mới, không có bảng mới; `GET /api/staff-tasks` không đổi (link dựa trên `source_kind` đã có sẵn).
-
-### 3.41 Lịch việc của tôi theo ngày (WP06-02, cờ `DXOS_QUICK_NOTES`)
-
-Khi cờ `DXOS_QUICK_NOTES` bật, trang Lịch của trưởng HTX và cán bộ hiện thêm mục "Việc của tôi theo ngày" dưới lịch thu hoạch. Mục này chỉ hiện việc của chính người đang đăng nhập và chưa xong (`GET /api/staff-tasks?scope=mine`), nhóm theo ngày đến hạn theo múi giờ Asia/Ho_Chi_Minh (Quá hạn, Hôm nay, Ngày mai, rồi từng ngày sau). Mục này không có giờ, thời lượng hay kéo thả; việc không có thửa riêng, nhưng việc lấy từ phiếu lá tươi (`subject_kind` là `fresh_leaf_ticket`) trỏ tới phiếu có thửa và chu kỳ, và mục này không hiện hay kiểm tra điều đó; không kiểm tra xung đột lịch hay ngày cách ly; mức ưu tiên hiện đúng bốn chữ của form ghi chú khi việc có ghi; không xuất hay đồng bộ ra lịch bên ngoài (.ics, Google, Outlook); không lưu gì trong trình duyệt; kế toán không có trang lịch; trang lịch của nông hộ không đổi. Danh sách tối đa 200 việc, nên có thể thiếu khi nhiều hơn. Trang việc vẫn tính "quá hạn" theo ngày của trình duyệt, nên hai nơi có thể khác nhau quanh nửa đêm.
