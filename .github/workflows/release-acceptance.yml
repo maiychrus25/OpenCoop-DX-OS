@@ -416,13 +416,20 @@ jobs:
           [ -z "$(docker exec opentea-web printenv DXOS_MONEY_STEP_UP || true)" ] || { echo "::error::DXOS_MONEY_STEP_UP leaked into the document classification step"; exit 1; }
           echo "PASS DXOS_DOC_CLASSIFICATION is 1 and DXOS_MONEY_STEP_UP is empty in the web container"
           set -a; source ../../docker/.env.local; set +a
+          # Only events written by this probe count, so a stack that already holds such events (a re-run) still passes: take the highest id first.
+          PSQL=(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c)
+          BEFORE="$("${PSQL[@]}" "SELECT coalesce(max(id), 0) FROM audit.events")"
+          case "$BEFORE" in ''|*[!0-9]*) echo "::error::audit baseline is not a number"; exit 1;; esac
+          ACTOR_FILE=test-results/doc-classification-actor.txt
+          rm -f "$ACTOR_FILE"
           npx playwright test --project=release --reporter=list release-doc-classification 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
-          # The spec has no database access. Its five label writes (certificate SECRET, PUBLIC, INTERNAL, INTERNAL again; Areas file SECRET)
-          # must leave exactly four events (the repeated INTERNAL adds none), all by a signed-in user as `user:<id>`, two of them for files
-          # that had no label before. The stack is fresh per run, so no earlier event of this kind exists.
-          EVENTS="$(docker compose --env-file ../../docker/.env.local -f ../../docker/docker-compose.yml -f ../../docker/docker-compose.release.yml \
-            exec -T postgres psql -U agrimarket -d agrimarket -v ON_ERROR_STOP=1 -At -c \
-            "SELECT count(*) || '|' || count(*) FILTER (WHERE actor ~ '^user:.+') || '|' || count(*) FILTER (WHERE new_data ->> 'previous_classification' IS NULL) FROM audit.events WHERE op = 'document.classification.changed'")"
+          # The spec has no database access and writes the Keycloak id of the TC manager (the actor it signs in as) to a file; the id is not a secret.
+          ACTOR="$(cat "$ACTOR_FILE")"
+          case "$ACTOR" in *[!0-9a-fA-F-]*|'') echo "::error::the manager id file is missing or not an id"; exit 1;; esac
+          # Its five label writes (certificate SECRET, PUBLIC, INTERNAL, INTERNAL again; Areas file SECRET) must leave exactly four events (the repeated
+          # INTERNAL adds none), all with the actor user:<manager id>, two of them for files that had no label before.
+          EVENTS="$("${PSQL[@]}" \
+            "SELECT count(*) || '|' || count(*) FILTER (WHERE actor = 'user:$ACTOR') || '|' || count(*) FILTER (WHERE new_data ->> 'previous_classification' IS NULL) FROM audit.events WHERE id > $BEFORE AND op = 'document.classification.changed'")"
           if [ "$EVENTS" = "4|4|2" ]; then echo "PASS the label writes left exactly 4 document.classification.changed events, all with a user actor, 2 first labels"; else echo "FAIL document.classification.changed events (total|user actor|first label) were '$EVENTS', expected 4|4|2"; exit 1; fi
 
       - name: Collect compose logs
