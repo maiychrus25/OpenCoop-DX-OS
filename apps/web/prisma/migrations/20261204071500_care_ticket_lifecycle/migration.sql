@@ -14,8 +14,9 @@
 --   4. DROP FUNCTION IF EXISTS platform.care_tickets_guard();
 --   5. DELETE FROM public._prisma_migrations WHERE migration_name = '20261204071500_care_ticket_lifecycle'; without that row removed,
 --      a later `prisma migrate deploy` believes the migration already ran and will not apply it again.
---   Do the same in 08-agent.sql, or the init scripts create the table again. With DXOS_CARE_TICKETS off the application names neither the
---   table nor the column in any statement (the task insert is byte-identical to the one before this migration), so turn it off first, then drop.
+--   Do the same in 08-agent.sql, or the init scripts create the table again. With DXOS_CARE_TICKETS off the task insert names neither the
+--   table nor the column (it is byte-identical to the one before this migration); the one statement that still reads the table, the erasure of a
+--   customer's proof text, asks to_regclass first, so it is safe after the drop. Turn the switch off first, then drop.
 --   Live tickets stay as they are while it is off, and turning it on again reuses such a ticket for the session's next hand-off.
 
 DO $$
@@ -40,7 +41,7 @@ BEGIN
       resolution_proof_vi     text        NULL CHECK (resolution_proof_vi IS NULL OR char_length(resolution_proof_vi) BETWEEN 10 AND 500),
       previous_ticket_id      uuid        NULL REFERENCES platform.care_tickets(id),
       reopen_count            int         NOT NULL DEFAULT 0,
-      reopen_reason_vi        text        NULL CHECK (reopen_reason_vi IS NULL OR char_length(reopen_reason_vi) BETWEEN 5 AND 300),
+      reopen_reason_code      text        NULL CHECK (reopen_reason_code IS NULL OR reopen_reason_code IN ('not_resolved', 'customer_returned', 'closed_by_mistake', 'other')),
       feedback_asked_at       timestamptz NULL,
       csat_score              smallint    NULL CHECK (csat_score BETWEEN 1 AND 5),
       csat_recorded_at        timestamptz NULL,
@@ -57,8 +58,9 @@ BEGIN
     CREATE INDEX IF NOT EXISTS care_tickets_csat_pending ON platform.care_tickets (htx_code, feedback_asked_at)
       WHERE feedback_asked_at IS NOT NULL AND csat_score IS NULL;
 
-    -- A set score never changes. A closed ticket keeps its close (its proof changes only to the erasure placeholder, when the customer is erased); it goes back to open only from `resolved`, counted once, with a reason.
-    -- The cooperative and the session of a ticket never change.
+    -- A set score never changes. A closed ticket keeps its whole history: only feedback_asked_at, the score (once), csat_recorded_at and updated_at
+    -- may change on it, and the proof only to the erasure placeholder (when the customer is erased). It goes back to open only from `resolved`,
+    -- counted once, with a reason code. The cooperative and the session of a ticket never change.
     CREATE OR REPLACE FUNCTION platform.care_tickets_guard() RETURNS trigger
     LANGUAGE plpgsql AS $fn$
     BEGIN
@@ -70,12 +72,19 @@ BEGIN
       END IF;
       IF OLD.status = 'closed' THEN
         IF NEW.status = 'open' THEN
-          IF OLD.close_kind IS DISTINCT FROM 'resolved' OR NEW.reopen_count <> OLD.reopen_count + 1 OR NEW.reopen_reason_vi IS NULL THEN
+          IF OLD.close_kind IS DISTINCT FROM 'resolved' OR NEW.reopen_count <> OLD.reopen_count + 1 OR NEW.reopen_reason_code IS NULL THEN
             RAISE EXCEPTION 'care ticket % can only be reopened from resolved, once, with a reason', OLD.id USING ERRCODE = 'DX409';
           END IF;
         ELSIF NEW.close_kind IS DISTINCT FROM OLD.close_kind OR NEW.closed_at IS DISTINCT FROM OLD.closed_at
            OR NEW.closed_by IS DISTINCT FROM OLD.closed_by
-       OR (NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi AND NEW.resolution_proof_vi IS DISTINCT FROM '[Đã xoá theo yêu cầu của khách]') THEN
+           OR (NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi AND NEW.resolution_proof_vi IS DISTINCT FROM '[Đã xoá theo yêu cầu của khách]')
+           OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id OR NEW.opened_at IS DISTINCT FROM OLD.opened_at
+           OR NEW.first_response_at IS DISTINCT FROM OLD.first_response_at
+           OR NEW.source_channel IS DISTINCT FROM OLD.source_channel OR NEW.source_id IS DISTINCT FROM OLD.source_id
+           OR NEW.previous_ticket_id IS DISTINCT FROM OLD.previous_ticket_id
+           OR NEW.reopen_count IS DISTINCT FROM OLD.reopen_count OR NEW.reopen_reason_code IS DISTINCT FROM OLD.reopen_reason_code
+           OR NEW.paused_at IS DISTINCT FROM OLD.paused_at OR NEW.paused_business_minutes IS DISTINCT FROM OLD.paused_business_minutes
+           OR NEW.data_status IS DISTINCT FROM OLD.data_status THEN
           RAISE EXCEPTION 'care ticket % is closed', OLD.id USING ERRCODE = 'DX409';
         END IF;
       END IF;

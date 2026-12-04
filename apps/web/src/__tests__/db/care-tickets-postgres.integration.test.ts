@@ -176,6 +176,57 @@ maybe('care tickets on a real Postgres', () => {
     await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 5 WHERE session_id = ${id}::uuid`, 'DX409', 'already has a score')
   })
 
+  const closedTicket = async () => {
+    const htx = newHtx()
+    const id = await newSession(htx)
+    await writer.takeOver(htx, id, officer)
+    await writer.sendStaff({ htxCode: htx, sessionId: id, staffId: 'off-1', text: 'Em đang xử lý' })
+    await conversations.close(htx, id, officer, { resolutionProofVi: PROOF })
+    return { htx, id }
+  }
+
+  it.each([
+    ['owner, opened_at and first_response_at', "owner_user_id = 'someone', opened_at = now() - interval '1 day'"],
+    ['first_response_at alone', "first_response_at = now() - interval '2 days'"],
+    ['source_channel and source_id', "source_channel = 'zalo', source_id = 'changed-1'"],
+    ['previous_ticket_id', 'previous_ticket_id = id'],
+    ['reopen_count and reopen_reason_code', "reopen_count = 1, reopen_reason_code = 'other'"],
+    ['paused_at and paused_business_minutes', "paused_at = now(), paused_business_minutes = 5"],
+    ['data_status', "data_status = 'real'"],
+  ])('a closed ticket refuses a change of %s (DX409)', async (_group, set) => {
+    const { id } = await closedTicket()
+    const before = (await ticketsOf(id))[0]
+    await rejectsWith(prisma.$executeRawUnsafe(`UPDATE platform.care_tickets SET ${set} WHERE session_id = '${id}'::uuid`), 'DX409', 'is closed')
+    expect((await ticketsOf(id))[0]).toEqual(before)
+  })
+
+  it('a closed ticket still takes the feedback marker and one score, and reopens from resolved only with a counted reason code', async () => {
+    const { id } = await closedTicket()
+    await prisma.$executeRaw`UPDATE platform.care_tickets SET feedback_asked_at = now(), updated_at = now() WHERE session_id = ${id}::uuid`
+    await prisma.$executeRaw`UPDATE platform.care_tickets SET csat_score = 3, csat_recorded_at = now() WHERE session_id = ${id}::uuid`
+    // The CHECK on the code is seen on an open ticket (on a closed one the guard answers first).
+    const live = await newSession(newHtx())
+    await writer.takeOver((await prisma.$queryRaw<{ htx_code: string }[]>`SELECT htx_code FROM platform.chat_sessions WHERE id = ${live}::uuid`)[0].htx_code, live, officer)
+    await rejectsWith(prisma.$executeRaw`UPDATE platform.care_tickets SET reopen_reason_code = 'bogus' WHERE session_id = ${live}::uuid`, '23514', 'reopen_reason_code_check')
+    const reopen = (count: number, code: string | null) =>
+      prisma.$executeRaw`UPDATE platform.care_tickets SET status = 'open', closed_at = NULL, close_kind = NULL, reopen_count = ${count}, reopen_reason_code = ${code} WHERE session_id = ${id}::uuid`
+    await rejectsWith(reopen(0, 'not_resolved'), 'DX409', 'reopened')
+    await rejectsWith(reopen(1, null), 'DX409', 'reopened')
+    await reopen(1, 'not_resolved')
+    expect((await ticketsOf(id))[0].status).toBe('open')
+  })
+
+  it('erasing a customer with the switch off still replaces the proof', async () => {
+    const { id } = await closedTicket()
+    const [customer] = await prisma.$queryRaw<{ external_user_id: string }[]>`SELECT external_user_id FROM platform.chat_sessions WHERE id = ${id}::uuid`
+    expect((await ticketsOf(id))[0].resolution_proof_vi).toBe(PROOF)
+    delete process.env.DXOS_CARE_TICKETS
+    await sessions.eraseForUser('telegram', { externalUserId: customer.external_user_id })
+    expect((await ticketsOf(id))[0].resolution_proof_vi).toBe(ticketSql.ERASED_PROOF_VI)
+    // The table is not dropped here (the database is shared with the other suites); that the erasure survives its absence is proven at the
+    // statement level in care-ticket-sql.test.ts: the statement that names the table is not sent when to_regclass says it is missing.
+  })
+
   it('the row audit of a resolved ticket never holds the proof text, and the ticket row still does', async () => {
     const htx = newHtx()
     const id = await newSession(htx)

@@ -8,7 +8,7 @@ import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 type Tx = Prisma.TransactionClient
 
 /**
- * Every function here is a no-op (no statement at all) while DXOS_CARE_TICKETS is off, so the callers stay as they were.
+ * Every function here but `redactProofsOfCustomer` is a no-op (no statement at all) while DXOS_CARE_TICKETS is off, so the callers stay as they were.
  * They run inside the transaction that changes the session, so a ticket exists exactly when its hand-off does.
  */
 
@@ -59,9 +59,14 @@ export async function markFirstResponse(tx: Tx, htxCode: string, sessionId: stri
 /** What replaces the staff-typed proof of a customer who was erased. At least 10 characters (the CHECK); the guard trigger allows exactly this change on a closed ticket. */
 export const ERASED_PROOF_VI = '[Đã xoá theo yêu cầu của khách]'
 
-/** Erasing a customer: the proof text of every ticket of their sessions (any cooperative, open or closed) becomes the placeholder, in the erasure's transaction. */
+/**
+ * Erasing a customer: the proof text of every ticket of their sessions (any cooperative, open or closed) becomes the placeholder, in the erasure's
+ * transaction. A privacy path, so it runs whatever DXOS_CARE_TICKETS says, and it asks `to_regclass` first so a database without the table (dropped
+ * after a rollback) never fails the erasure: a statement that names a missing table would abort the transaction and lose the message deletion.
+ */
 export async function redactProofsOfCustomer(tx: Tx, channel: string, externalUserId: string | null, userId: string | null): Promise<void> {
-  if (!isCareTicketsEnabled()) return
+  const present = await tx.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass('platform.care_tickets') IS NOT NULL AS ok`
+  if (!present[0]?.ok) return
   await tx.$executeRaw`
     UPDATE platform.care_tickets SET resolution_proof_vi = ${ERASED_PROOF_VI}, updated_at = now()
     WHERE resolution_proof_vi IS NOT NULL AND resolution_proof_vi <> ${ERASED_PROOF_VI}

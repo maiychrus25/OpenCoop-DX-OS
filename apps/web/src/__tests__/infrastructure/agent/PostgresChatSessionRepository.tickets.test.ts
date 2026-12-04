@@ -69,10 +69,16 @@ describe('switch off: not one ticket statement', () => {
     ['closeCareSession', () => repo.closeCareSession('TC', 's-1')],
     ['closeStaleHandedOff', () => repo.closeStaleHandedOff('TC', new Date())],
     ['optOutCustomer', () => repo.optOutCustomer('TC', 'telegram', '42')],
-    ['eraseForUser', () => repo.eraseForUser('telegram', { externalUserId: '42' })],
   ])('%s', async (_n, run) => {
     await run()
     expect(ticketStatements()).toEqual([])
+  })
+
+  it('eraseForUser still replaces the proof text, and writes no other ticket statement', async () => {
+    queryRaw.mockImplementation(async (...c: unknown[]) => (sqlOf(c).includes('to_regclass') ? [{ ok: true }] : [{ id: 's-1' }]))
+    await repo.eraseForUser('telegram', { externalUserId: '42' })
+    expect(ticketStatements().filter((s) => !s.includes('to_regclass') && !s.includes('SET resolution_proof_vi'))).toEqual([])
+    expect(executeRaw.mock.calls.filter((c) => sqlOf(c).includes('SET resolution_proof_vi'))).toHaveLength(1)
   })
 
   it('the task insert is byte-identical to the one before care tickets: no column, no table, same bindings', async () => {
@@ -126,7 +132,7 @@ describe('switch on', () => {
   })
 
   it('eraseForUser replaces the proof text of the customer tickets in the same transaction', async () => {
-    queryRaw.mockResolvedValue([{ id: 's-1' }])
+    queryRaw.mockImplementation(async (...c: unknown[]) => (sqlOf(c).includes('to_regclass') ? [{ ok: true }] : [{ id: 's-1' }]))
     await repo.eraseForUser('telegram', { externalUserId: '42' })
     const calls = executeRaw.mock.calls.filter((c) => sqlOf(c).includes('SET resolution_proof_vi'))
     expect(calls).toHaveLength(1)

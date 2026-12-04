@@ -27,7 +27,6 @@ describe('with the switch off no statement is sent', () => {
     ['openLiveTicket', () => openLiveTicket(tx, 'TC', 's-1', 'u1')],
     ['closeTicketsForSessions', () => closeTicketsForSessions(tx, 'TC', ['s-1'], 'released')],
     ['markFirstResponse', () => markFirstResponse(tx, 'TC', 's-1')],
-    ['redactProofsOfCustomer', () => redactProofsOfCustomer(tx, 'telegram', '42', null)],
   ])('%s', async (_n, run) => {
     await run()
     expect(executeRaw).not.toHaveBeenCalled()
@@ -88,16 +87,6 @@ describe('with the switch on', () => {
     expect(executeRaw.mock.calls[0].slice(1)).toEqual(['s-1', 'TC'])
   })
 
-  it('redactProofsOfCustomer sets the fixed placeholder on every ticket of the customer sessions, open or closed', async () => {
-    expect(ERASED_PROOF_VI.length).toBeGreaterThanOrEqual(10)
-    await redactProofsOfCustomer(tx, 'telegram', '42', 'u-7')
-    expect(executeRaw).toHaveBeenCalledTimes(1)
-    const sql = text(executeRaw.mock.calls[0])
-    expect(sql).toContain('SET resolution_proof_vi = ?')
-    expect(sql).toContain('channel = ? AND (external_user_id = ? OR linked_user_id = ?)')
-    expect(sql).not.toContain("status = 'open'")
-    expect(executeRaw.mock.calls[0].slice(1)).toEqual([ERASED_PROOF_VI, ERASED_PROOF_VI, 'telegram', '42', 'u-7'])
-  })
 })
 
 describe('resolveLiveTicket with the switch on', () => {
@@ -148,5 +137,32 @@ describe('resolveLiveTicket with the switch on', () => {
     const event = emitEvent.mock.calls[0][1]
     expect(event).toEqual({ topic: 'care.ticket.closed', htxCode: 'TC', subject: 't-1', payload: { ticket_id: 't-1', session_id: 's-1', close_kind: 'resolved' } })
     expect(JSON.stringify(event)).not.toContain('xử lý xong')
+  })
+})
+
+describe('redactProofsOfCustomer runs whatever the switch says', () => {
+  beforeEach(() => {
+    queryRaw.mockReset()
+  })
+
+  it.each([[undefined], ['1']])('sets the fixed placeholder on every ticket of the customer sessions, open or closed (switch %j)', async (flag) => {
+    if (flag) process.env.DXOS_CARE_TICKETS = flag
+    queryRaw.mockResolvedValue([{ ok: true }])
+    expect(ERASED_PROOF_VI.length).toBeGreaterThanOrEqual(10)
+    await redactProofsOfCustomer(tx, 'telegram', '42', 'u-7')
+    expect(text(queryRaw.mock.calls[0])).toContain("to_regclass('platform.care_tickets') IS NOT NULL")
+    expect(executeRaw).toHaveBeenCalledTimes(1)
+    const sql = text(executeRaw.mock.calls[0])
+    expect(sql).toContain('SET resolution_proof_vi = ?')
+    expect(sql).toContain('channel = ? AND (external_user_id = ? OR linked_user_id = ?)')
+    expect(sql).not.toContain("status = 'open'")
+    expect(executeRaw.mock.calls[0].slice(1)).toEqual([ERASED_PROOF_VI, ERASED_PROOF_VI, 'telegram', '42', 'u-7'])
+  })
+
+  it('sends no statement that names the table when it does not exist, so the erasure transaction cannot fail on it', async () => {
+    queryRaw.mockResolvedValue([{ ok: false }])
+    await expect(redactProofsOfCustomer(tx, 'telegram', '42', null)).resolves.toBeUndefined()
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    expect(executeRaw).not.toHaveBeenCalled()
   })
 })
