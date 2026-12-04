@@ -51,7 +51,7 @@ const dirs = (path: string) => readdirSync(path).filter((name) => statSync(join(
 
 // A page or API directory that is neither a tea path nor listed here fails the coverage test: decide it when adding it.
 const CORE_PAGES = [
-  'apps', 'dashboard', 'profile', 'notifications', 'bulletin', 'bulletin-notifications', 'chat', 'ai', 'documents', 'members', 'app-store', 'data-quality',
+  'apps', 'dashboard', 'profile', 'notifications', 'bulletin', 'bulletin-notifications', 'chat', 'ai', 'documents', 'members', 'app-store', 'data-quality', 'notes',
 ]
 const CORE_API = [
   'agent', 'app-store', 'assessments', 'auth', 'banks', 'bulletin', 'care', 'chatbot', 'data-quality', 'debug', 'dev-login', 'documents', 'geocode', 'health', 'htx', 'internal',
