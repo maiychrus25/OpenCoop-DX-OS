@@ -183,18 +183,21 @@ describe('the autopilot channel (defence in depth)', () => {
     ...shrimp,
     agent: { ...shrimp.agent, actions: [{ ...shrimp.agent.actions[0], risk: 'low', ...action }] },
   })
-  const requireHuman = { evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', verdicts: [{ rule: 'food_safety' as const, outcome: 'require_human' as const, reason_vi: 'x' }] }
+  const requireHuman = { evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION, verdicts: [{ rule: 'food_safety' as const, outcome: 'require_human' as const, reason_vi: 'x' }] }
+
+  // The current version, so the defence block (not the version block) is what refuses these.
+  const currentPolicy = { verdicts: [], evaluated_at: '2026-12-01T00:00:00Z', digest: 'd', policy_version: POLICY_VERSION }
 
   it.each([
-    ['medium risk', shrimp, {}],
-    ['money', lowShrimp({ money: true }), {}],
-    ['food_safety', lowShrimp({ food_safety: true, risk: 'medium' }), {}],
+    ['medium risk', shrimp, { policy: currentPolicy }],
+    ['money', lowShrimp({ money: true }), { policy: currentPolicy }],
+    ['food_safety', lowShrimp({ food_safety: true, risk: 'medium' }), { policy: currentPolicy }],
     ['a stored require_human verdict', lowShrimp({}), { policy: requireHuman }],
   ])('refuses %s: policy_blocked, nothing claimed or executed', async (_name, app, over) => {
     mockApps = [app]
     const { repo, execute, approve } = setup(proposal({ risk: 'low', ...over }))
     const outcome = await approve({ channel: 'autopilot' })
-    expect(outcome.outcome).toBe('policy_blocked')
+    expect(outcome).toMatchObject({ outcome: 'policy_blocked', reasons: [{ reason_vi: 'Việc này cần người duyệt, không tự chạy.' }] })
     expect(repo.claim).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
   })
