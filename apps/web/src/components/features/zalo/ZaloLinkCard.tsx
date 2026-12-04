@@ -72,7 +72,7 @@ export function ZaloLinkCard() {
 
   const heading = <h2 className={styles.title}>Kết nối Zalo</h2>
   if (loadFailed) {
-    return <section aria-label="Kết nối Zalo" className={styles.card}>{heading}<p className={styles.description}>{LOAD_FAILED_MESSAGE}</p></section>
+    return <section aria-label="Kết nối Zalo" className={styles.card}>{heading}<p className={styles.description}>{LOAD_FAILED_MESSAGE}</p><p role="status" className={`${styles.hint} ${styles.notice}`}>{notice ?? ''}</p></section>
   }
   // Nothing to offer while the platform cannot receive Zalo messages: hide the card instead of showing a dead button.
   if (!status || !status.available) return null

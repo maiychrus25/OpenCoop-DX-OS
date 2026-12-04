@@ -147,6 +147,32 @@ describe('ZaloLinkCard unlink notice', () => {
     expect(screen.getByRole('status').textContent).toBe('')
   })
 
+  it('keeps the sentence when the re-read after unlinking fails', async () => {
+    let statusReads = 0
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/zalo/link/status') {
+        statusReads += 1
+        return statusReads === 1 ? ok({ linked: true, linked_at: null, available: true }) : ok({}, 500)
+      }
+      if (url === '/api/zalo/link' && init?.method === 'DELETE') return ok({ unlinked: true, notice: NOTICE })
+      return ok({}, 404)
+    }) as unknown as typeof fetch
+    render(<ZaloLinkCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ liên kết' }))
+    expect(await screen.findByText('Không thể tải dữ liệu. Vui lòng thử lại sau.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(NOTICE))
+  })
+
+  it('clears the notice when a second unlink fails, and shows the error', async () => {
+    mockApi([{ ok: true, body: { unlinked: true, notice: NOTICE } }, { ok: false }], true)
+    render(<ZaloLinkCard />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Gỡ liên kết' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(NOTICE))
+    fireEvent.click(screen.getByRole('button', { name: 'Gỡ liên kết' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILED)
+    expect(screen.getByRole('status').textContent).toBe('')
+  })
+
   it('uses no dangerouslySetInnerHTML, browser storage or console', () => {
     const source = readFileSync(path.resolve(__dirname, '../../../components/features/zalo/ZaloLinkCard.tsx'), 'utf8')
     expect(source).not.toMatch(/dangerouslySetInnerHTML|localStorage|sessionStorage|document\.cookie|console\./)

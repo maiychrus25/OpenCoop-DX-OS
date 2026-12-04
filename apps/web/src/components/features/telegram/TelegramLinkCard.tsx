@@ -92,6 +92,9 @@ export function TelegramLinkCard({ role }: TelegramLinkCardProps) {
       <section aria-label="Kết nối Telegram" className={cardClass}>
         {heading}
         <p className={styles.description}>{LOAD_FAILED_MESSAGE}</p>
+        <p role="status" className={`${styles.hint} ${styles.notice}`}>
+          {notice ?? ''}
+        </p>
       </section>
     )
   }
