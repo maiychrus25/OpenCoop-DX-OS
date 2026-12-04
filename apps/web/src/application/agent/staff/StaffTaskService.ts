@@ -4,7 +4,7 @@
 import type { HandoverReasonCode, StaffTask, StaffTaskRepository, StaffTaskStatus } from '@/domain/agent/ports/StaffTaskRepository'
 import { assignableRolesFor, PILOT_STEPS, pilotSourceKind, type PilotRole } from '@/domain/agent/pilot-raci'
 import { formatAssigneeRef, parseAssigneeRef } from '@/domain/agent/staff-assignee'
-import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
+import { ConflictError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError, UnprocessableError, ValidationError } from '@/domain/errors'
 import { conversationPath } from '@/application/care/conversation-link'
 import type { StaffAssigneeDirectory } from './StaffAssigneeDirectory'
 import type { Acceptors, AcceptorResolver } from './AcceptorResolver'
@@ -58,7 +58,7 @@ export interface StaffTaskView {
   acceptance_degraded: boolean | null
 }
 
-export type SourceRefKind = 'conversation' | 'settlement' | 'leaf_ticket'
+export type SourceRefKind = 'conversation' | 'settlement' | 'leaf_ticket' | 'proposal'
 
 /** Why a task is on the orphan list: its assignee is no longer an active member, or it waits for acceptance and nobody can accept it. */
 export type OrphanReason = 'assignee_inactive' | 'no_acceptor'
@@ -130,8 +130,11 @@ export class StaffTaskService {
     return out
   }
 
-  /** `outcomeVi` (already validated by the route while DXOS_STAFF_TASK_HANDOVER is on) is stored when the task is done. */
-  async act(viewer: TaskViewer, id: string, action: 'start' | 'done', outcomeVi?: string): Promise<StaffTaskView> {
+  /**
+   * `outcome` is passed only while DXOS_STAFF_TASK_HANDOVER is on: then the task must be done with a non-empty `text` (trimmed, at most 300
+   * characters, what the column holds), checked after the lookup, the ownership and the acceptance rule so those answers do not change.
+   */
+  async act(viewer: TaskViewer, id: string, action: 'start' | 'done', outcome?: { text: string | undefined }): Promise<StaffTaskView> {
     const task = await this.tasks.find(viewer.htxCode, id)
     if (!task) throw new NotFoundError('Không tìm thấy việc này.')
     const own = task.assigneeKind === 'user' && task.assigneeRef === viewer.userId
@@ -140,6 +143,11 @@ export class StaffTaskService {
     if (ownerOnly && !own) throw new ForbiddenError(action === 'start' ? 'Chỉ người được giao mới bắt đầu được việc này.' : 'Đây không phải việc của bạn.')
     // A task that needs acceptance is closed by `accept` alone, whoever asks (WP05-01 section C).
     if (action === 'done' && task.needsAcceptance && task.status !== 'done') throw new ForbiddenError(ACCEPTANCE_REQUIRED_MESSAGE, 'ACCEPTANCE_REQUIRED')
+    let outcomeVi: string | undefined
+    if (action === 'done' && outcome) {
+      outcomeVi = outcome.text?.trim()
+      if (!outcomeVi || outcomeVi.length > 300) throw new ValidationError('Cần ghi kết quả (1 đến 300 ký tự) khi xong việc.')
+    }
     const to = action === 'start' ? 'in_progress' : 'done'
     const owner = ownerOnly ? viewer.userId : undefined
     // Without an outcome the call is exactly what it was before WP05-04.
@@ -355,9 +363,11 @@ function subjectHref(role: TaskViewer['role'], t: StaffTask): string | null {
 }
 
 /**
- * What the task came from and the page for it that this role may open. A settlement row or a leaf ticket comes first (the business row),
- * then the conversation; a proposal or a care ticket has no page of its own (a care ticket is reached through its conversation).
- * A member settlement has only the list of settlements, a leaf ticket only the list of tickets (no page per row exists).
+ * What the task came from and the page for it that this role may open, first match wins: a settlement or a leaf ticket (the business row),
+ * the conversation (the task's own session, or the one of its care ticket), then the proposal that made the task. A member settlement has
+ * only the list of settlements, a leaf ticket only the list of tickets (no page per row exists). The accountant has no conversation screen,
+ * and the proposal page `/<role>/ai?proposal=<id>` loads a proposal of any status by id (executed included) but its API hides
+ * `staff.task.create` from the accountant (404), so the accountant gets neither.
  */
 function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['source_ref'] {
   const encoded = t.subjectId ? encodeURIComponent(t.subjectId) : null
@@ -366,7 +376,10 @@ function sourceRef(role: TaskViewer['role'], t: StaffTask): StaffTaskView['sourc
     if (t.subjectKind === 'member_settlement') return { kind: 'settlement', href: `/${role}/settlements` }
     if (t.subjectKind === 'fresh_leaf_ticket') return { kind: 'leaf_ticket', href: `/${role}/leaf-tickets` }
   }
-  if (t.sourceSessionId && role !== 'accountant') return { kind: 'conversation', href: conversationPath(role, t.sourceSessionId) }
+  if (role === 'accountant') return null
+  const sessionId = t.sourceSessionId ?? t.ticketSessionId
+  if (sessionId) return { kind: 'conversation', href: conversationPath(role, sessionId) }
+  if (t.proposalId) return { kind: 'proposal', href: `/${role}/ai?proposal=${encodeURIComponent(t.proposalId)}` }
   return null
 }
 
