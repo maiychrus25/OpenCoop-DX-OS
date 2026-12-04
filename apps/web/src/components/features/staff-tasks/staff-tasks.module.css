@@ -6,6 +6,8 @@
 .stateBox { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; }
 .error { margin: 0; color: var(--color-danger); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .empty { margin: 0; padding: 14px 18px; color: var(--color-ink-secondary); font-size: 14px; }
+.liveRegion { margin: 0; padding: 14px 18px; color: var(--color-ink-secondary); font-size: 14px; }
+.liveRegion:empty { padding: 0; }
 
 .rows { margin: 0; padding: 0; list-style: none; }
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; padding: 12px 18px; border-bottom: 1px solid var(--color-border-row); min-width: 0; }

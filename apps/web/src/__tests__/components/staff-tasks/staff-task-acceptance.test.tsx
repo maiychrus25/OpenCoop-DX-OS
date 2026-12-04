@@ -94,7 +94,7 @@ describe('assignee hands a task over for acceptance', () => {
     fetchJsonMock.mockResolvedValue({ tasks: [] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Nộp kết quả' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('status')).toHaveTextContent('Việc vừa được cập nhật')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Việc vừa được cập nhật')
   })
 })
 
@@ -215,7 +215,7 @@ describe('ReassignDialog uses the task id and says a submission is cleared', () 
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(await within(dialog).findByRole('combobox'), { target: { value: 'user:u2' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Giao lại' }))
-    expect(await screen.findByText(/Việc đã nộp kết quả được xoá/)).toBeInTheDocument()
+    expect(await screen.findByRole('status')).toHaveTextContent(/Việc đã nộp kết quả được xoá/)
   })
 })
 
@@ -253,7 +253,7 @@ describe('round 1: accountant, acceptance flags, dialogs and refusals', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cả HTX' }))
     const line = await screen.findByText('Chưa ai có thể nghiệm thu việc này lúc này.')
     expect(line).not.toHaveAttribute('role')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
   })
 
   test('a 404 on accept shows the server message and reloads, so the dead row goes', async () => {
@@ -354,7 +354,7 @@ describe('round 1: accountant, acceptance flags, dialogs and refusals', () => {
     fetchJsonMock.mockResolvedValue({ tasks: [] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Nộp kết quả' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('status')).toHaveTextContent('Việc vừa được cập nhật')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Việc vừa được cập nhật')
     expect(await screen.findByText('Chưa có việc nào')).toBeInTheDocument()
   })
 })
@@ -370,7 +370,7 @@ describe('round 1: a 404 in a dialog closes it and reloads', () => {
     fetchJsonMock.mockResolvedValue({ tasks: [] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Nộp kết quả' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('status')).toHaveTextContent('Không tìm thấy việc này.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy việc này.')
     expect(await screen.findByText('Chưa có việc nào')).toBeInTheDocument()
   })
 
@@ -386,7 +386,7 @@ describe('round 1: a 404 in a dialog closes it and reloads', () => {
     fetchJsonMock.mockResolvedValue({ tasks: [] })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Trả lại việc' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('status')).toHaveTextContent('Không tìm thấy việc này.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy việc này.')
     expect(await screen.findByText('Chưa có việc nào chờ anh/chị nghiệm thu')).toBeInTheDocument()
   })
 })

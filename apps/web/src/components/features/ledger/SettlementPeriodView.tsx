@@ -4,7 +4,7 @@
 'use client'
 
 import Link from 'next/link'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -36,10 +36,12 @@ interface Props {
   canClose: boolean
   /** Where the slip links go, e.g. "/manager". */
   basePath: string
+  /** Read on the server (DXOS_TWO_PERSON_MONEY). Off: the page reads no request and shows no waiting line from the server. */
+  twoPersonMoney?: boolean
 }
 
 /** A settlement period: the draft preview with its close, or the closed lines with their payouts. */
-export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
+export function SettlementPeriodView({ periodId, canClose, basePath, twoPersonMoney = false }: Props) {
   const { data: session } = useSession()
   const userId = session?.user?.id ?? ''
   const closeKey = draftKey('close', userId, periodId)
@@ -68,6 +70,8 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   const [payMessage, setPayMessage] = useState('')
   const [restoreFailed, setRestoreFailed] = useState(false)
   const [omitted, setOmitted] = useState(0)
+  /** Each read takes a number; a read whose number is no longer the newest, or that was overtaken by a local answer, is dropped. */
+  const restoreSeq = useRef(0)
 
   const load = useCallback(() => fetchJson<{ data: SettlementDetail }>(`/api/settlements/${periodId}`)
     .then(body => { setDetail(body.data); setLoadError('') })
@@ -76,15 +80,20 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   useEffect(() => { void load() }, [load])
 
   /** The waiting lines of this period come from the server: on load, after a withdraw and after a 409. A failed read keeps the lines as they are. */
-  const restore = useCallback(() => loadOpenRequests(['settlement.payout'])
-    .then(({ requests, omitted: rest }) => {
-      const byLine: Record<string, string> = {}
-      for (const r of requests) if (r.payload.period_id === periodId && typeof r.payload.line_id === 'string') byLine[r.payload.line_id] = r.id
-      setPendingLines(byLine)
-      setOmitted(rest)
-      setRestoreFailed(false)
-    })
-    .catch(() => setRestoreFailed(true)), [periodId])
+  const restore = useCallback(() => {
+    if (!twoPersonMoney) return Promise.resolve()
+    const mine = ++restoreSeq.current
+    return loadOpenRequests(['settlement.payout'])
+      .then(({ requests, omitted: rest }) => {
+        if (mine !== restoreSeq.current) return
+        const byLine: Record<string, string> = {}
+        for (const r of requests) if (r.payload.period_id === periodId && typeof r.payload.line_id === 'string') byLine[r.payload.line_id] = r.id
+        setPendingLines(byLine)
+        setOmitted(rest)
+        setRestoreFailed(false)
+      })
+      .catch(() => { if (mine === restoreSeq.current) setRestoreFailed(true) })
+  }, [periodId, twoPersonMoney])
 
   useEffect(() => { void restore() }, [restore])
 
@@ -198,6 +207,7 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   async function withdrawPayout(lineId: string) {
     const proposalId = pendingLines[lineId]
     if (!proposalId) return
+    restoreSeq.current++
     setWithdrawingLine(lineId)
     setPayMessage('')
     const result = await withdrawRequest(proposalId)
@@ -225,6 +235,7 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
       if (proposalId) {
         // Two-person mode: nothing is paid yet, the row waits for the second person.
         discardDraft(payoutKey)
+        restoreSeq.current++
         setPendingLines(p => ({ ...p, [lineId]: proposalId }))
         setPayMessage('')
         setPaying(null)

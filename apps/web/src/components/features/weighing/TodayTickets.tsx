@@ -3,7 +3,7 @@
 
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
@@ -21,9 +21,11 @@ const kg = (value: number | string) => Number(value).toLocaleString('vi-VN', { m
 interface Props {
   /** Bumped after each saved or voided ticket, so the list reloads. */
   revision: number
+  /** Read on the server (DXOS_TWO_PERSON_MONEY). Off: the screen reads no request and shows no waiting row from the server. */
+  twoPersonMoney?: boolean
 }
 
-export function TodayTickets({ revision }: Props) {
+export function TodayTickets({ revision, twoPersonMoney = false }: Props) {
   const [page, setPage] = useState<LeafTicketPage | null>(null)
   const [loadError, setLoadError] = useState('')
   const [voiding, setVoiding] = useState<LeafTicket | null>(null)
@@ -37,21 +39,28 @@ export function TodayTickets({ revision }: Props) {
   const [omitted, setOmitted] = useState(0)
   const [withdrawing, setWithdrawing] = useState<string | null>(null)
   const [rowError, setRowError] = useState('')
+  /** Each read takes a number; a read whose number is no longer the newest, or that was overtaken by a local answer, is dropped. */
+  const restoreSeq = useRef(0)
 
   const load = () => fetchJson<LeafTicketPage>(`/api/leaf-tickets?date=${localDay(new Date())}`)
     .then(body => { setPage(body); setLoadError('') })
     .catch(() => setLoadError(LOAD_FAILED_MESSAGE))
 
   /** The waiting rows come from the server on load, after a withdraw and after a 409. A failed read keeps the rows as they are. */
-  const restore = useCallback(() => loadOpenRequests(['ticket.void'])
-    .then(({ requests, omitted: rest }) => {
-      const byTicket: Record<string, string> = {}
-      for (const r of requests) if (typeof r.payload.ticket_id === 'string') byTicket[r.payload.ticket_id] = r.id
-      setPending(byTicket)
-      setOmitted(rest)
-      setRestoreFailed(false)
-    })
-    .catch(() => setRestoreFailed(true)), [])
+  const restore = useCallback(() => {
+    if (!twoPersonMoney) return Promise.resolve()
+    const mine = ++restoreSeq.current
+    return loadOpenRequests(['ticket.void'])
+      .then(({ requests, omitted: rest }) => {
+        if (mine !== restoreSeq.current) return
+        const byTicket: Record<string, string> = {}
+        for (const r of requests) if (typeof r.payload.ticket_id === 'string') byTicket[r.payload.ticket_id] = r.id
+        setPending(byTicket)
+        setOmitted(rest)
+        setRestoreFailed(false)
+      })
+      .catch(() => { if (mine === restoreSeq.current) setRestoreFailed(true) })
+  }, [twoPersonMoney])
 
   useEffect(() => { void load() }, [revision])
   useEffect(() => { void restore() }, [restore])
@@ -82,6 +91,7 @@ export function TodayTickets({ revision }: Props) {
       const body = await res.json().catch(() => ({}))
       const proposalId = pendingProposalId(res.status, body)
       if (proposalId) {
+        restoreSeq.current++
         setPending(p => ({ ...p, [voiding.id]: proposalId }))
         setVoiding(null)
         return
@@ -118,6 +128,7 @@ export function TodayTickets({ revision }: Props) {
   }
 
   async function withdraw(ticketId: string, proposalId: string) {
+    restoreSeq.current++
     setWithdrawing(ticketId)
     setRowError('')
     const result = await withdrawRequest(proposalId)

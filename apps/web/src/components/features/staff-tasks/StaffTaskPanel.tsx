@@ -46,6 +46,8 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
   const [busyId, setBusyId] = useState<string | null>(null)
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
   const [notice, setNotice] = useState('')
+  // Success text only; it shares the always-mounted status line with the loading text.
+  const [success, setSuccess] = useState('')
   const latest = useRef(0)
   const [reassigning, setReassigning] = useState<StaffTaskItem | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -64,6 +66,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
     setTasks(null)
     setLoadError(false)
     setNotice('')
+    setSuccess('')
     setRowError(null)
     load()
       .then((body) => latest.current === mine && setTasks(body.tasks))
@@ -101,6 +104,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
     setBusyId(task.id)
     setRowError(null)
     setNotice('')
+    setSuccess('')
     try {
       const failure = await post(task, action)
       if (!failure) await refresh()
@@ -147,7 +151,7 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
       })
       if (!response.ok) return await errorMessage(response)
       setReassigning(null)
-      if (task.submitted_at) setNotice('Đã giao lại. Việc đã nộp kết quả được xoá, người nhận cần nộp lại.')
+      if (task.submitted_at) setSuccess('Đã giao lại. Việc đã nộp kết quả được xoá, người nhận cần nộp lại.')
       await refresh()
       return null
     } catch {
@@ -187,8 +191,8 @@ export function StaffTaskPanel({ role, viewerId }: { role: 'manager' | 'officer'
           <Button variant="secondary" size="sm" onClick={() => setRetryKey((key) => key + 1)}>Thử lại</Button>
         </div>
       )}
-      {!loadError && tasks === null && <p role="status" className={styles.empty}>Đang tải việc...</p>}
-      {notice && <p role="status" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
+      {notice && <p role="alert" className={`${styles.error} ${styles.stateBox}`}>{notice}</p>}
+      <p role="status" className={styles.liveRegion}>{!loadError && tasks === null ? 'Đang tải việc...' : success}</p>
       {!loadError && tasks?.length === 0 && <p className={styles.empty}>{emptyText}</p>}
       {!loadError && tasks && tasks.length > 0 && (
         <ul className={styles.rows}>
