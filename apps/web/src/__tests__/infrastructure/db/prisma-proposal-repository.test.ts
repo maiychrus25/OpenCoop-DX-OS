@@ -252,7 +252,7 @@ describe('PrismaProposalRepository', () => {
     ])
     await new PrismaProposalRepository().list('TC', { statuses: ['failed'] } as never)
     const sql = (mockPrisma.__tx.$queryRaw.mock.calls[0] as unknown[])[0] as string[]
-    expect(sql.join('?')).toContain("op = 'money.demo_self_approval'") // looked up in the same statement as the update
+    expect(sql.join('?')).toContain("e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval'") // looked up in the same statement as the update
     const events = mockPrisma.__tx.$executeRaw.mock.calls
       .filter((c) => sqlOf(c as unknown[]).includes('agent.proposal.failed'))
       .map((c) => ({ id: (c as unknown[])[1], details: JSON.parse((c as unknown[])[2] as string) }))

@@ -211,8 +211,9 @@ export class PrismaProposalRepository implements ProposalRepository {
           AND executed_at IS NULL
           AND decided_at < now() - interval '10 minutes'
         RETURNING id::text AS id, agent, kind, subject_ids,
+                  -- record_event stores no table, so table_name IS NULL lets the (table_name, row_id, id) index serve the lookup
                   -- a demo self-approval marks the failure of its own execution too (the money row may have been written before the crash)
-                  EXISTS (SELECT 1 FROM audit.events e WHERE e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval') AS demo
+                  EXISTS (SELECT 1 FROM audit.events e WHERE e.table_name IS NULL AND e.row_id = agent_proposals.id::text AND e.op = 'money.demo_self_approval') AS demo
       `
       for (const row of rows) {
         const details = { actor: 'system:web', agent: row.agent, kind: row.kind, subject_ids: row.subject_ids, error: 'interrupted', ...demoMark(row) }
