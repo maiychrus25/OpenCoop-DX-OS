@@ -15,7 +15,7 @@
 
 | Schema | Nằm trong | Có gì |
 | --- | --- | --- |
-| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
+| `core` | `schema.prisma` (`@@schema("core")`) và `15-core-outbox.sql` | Bảng lõi dùng cho mọi ngành: `htx_profiles`, `htx_memberships`, `households`, `notifications`, `bulletins`, `chat_history`, `fx_rates`, `market_data`, `document_labels`, `legal_holds`, `step_owners` (kèm kiểu enum `core.document_classification`, enum duy nhất nằm ngoài `public`), `metric_definitions` và `metric_observations` (sổ chỉ số, WP16-03), `dq_quarantine_items` (hàng đợi cách ly chất lượng dữ liệu, WP17-01). Bốn bảng hộp sự kiện `core.outbox`, `core.outbox_subscriptions`, `core.outbox_cursors`, `core.outbox_failures` và hàm `core.emit_event` được tạo bằng SQL và không có model. |
 | `app_tea` | `schema.prisma` (`@@schema("app_tea")`) | Hai mươi tám bảng của gói chè (thửa, nhật ký, lô, phiếu cân, sổ cái, chế biến, chứng chỉ, bán hàng, đối tác, ...; danh sách đầy đủ ở `scripts/schema-move-rollback-tea.sql`). Chỉ gói chè bật cho HTX mới dùng tới; tên `app_tea` do lõi giữ, không app nào được lấy làm id |
 | `public` | `schema.prisma` | Chỉ còn các kiểu enum (`@@schema("public")`), hai hàm trigger chỉ-ghi-thêm `*_refuse_change`, `_prisma_migrations`, và những gì PostGIS tạo ở đó (`spatial_ref_sys`, kiểu và hàm của nó; đây là chỗ lệch với "chỉ `_prisma_migrations`" trong đặc tả) |
 | `audit`, `platform`, `telemetry` | `platform/postgres/init/*.sql` | Không đổi tên, không đổi chỗ (chuỗi băm kiểm toán, quản trị nền tảng và mini-app, số đo cảm biến) |
@@ -206,6 +206,34 @@ Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất l�
 Khóa duy nhất `metric_observations_key` trên `(htx_profile_id, metric_id, version, scope_key, period_from, period_to, as_of)`. Trigger `metric_observations_append_only` từ chối `UPDATE` và `DELETE`, `metric_observations_no_truncate` từ chối `TRUNCATE`. Không có trigger kiểm toán (bảng không đổi được; kiểm toán sẽ chép mọi con số đã lưu vào nhật ký).
 
 **Hoàn tác:** `DROP TABLE core.metric_observations; DROP TABLE core.metric_definitions;`, bỏ hai hàm `core.metric_observations_refuse_change()` và `core.metric_definitions_guard()`, rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204062500_metric_registry_shadow'` (câu lệnh đầy đủ ở đầu file migration). Không bảng cũ nào bị sửa nên không có gì khác phải lùi. Hàm `audit.capture_row()` chỉ cho `metric_definitions` (khoá `metric_id` + `version`, không có cột `id`) ghi mã dòng `metric_id@version`; bảng nào khác không có `id` bị từ chối với lỗi `audit.capture_row: <bảng> has no id`, không bao giờ ghi mã dòng rỗng. Khi lùi về bản phát hành trước, script init của bản đó đặt lại `audit.capture_row()` cũ, và sửa chủ chỉ số hoặc ghi chú đổi trên `core.metric_definitions` sẽ lỗi "no field id" cho tới khi chạy lại script init mới; không có gì khác ghi vào bảng đó.
+
+### `dq_quarantine_items`
+**Schema:** `core` (migration `20261204072000_dq_quarantine_and_immutable_snapshots`; model `DqQuarantineItem`)
+
+Hàng đợi cách ly chất lượng dữ liệu (WP17-01): mỗi dòng là một vấn đề dữ liệu đang mở của một HTX. Chưa có đường ghi trong ứng dụng ở bước này (bộ ghi và hàng đợi đến ở các lát sau); kho dữ liệu là `PrismaDataQualityIssueRepository` (SQL thô, mọi câu lệnh nêu `htx_profile_id`).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text | Khóa chính UUID do ứng dụng cấp (`gen_random_uuid()::text`) |
+| `htx_profile_id` | text | FK `core.htx_profiles(id)`, `ON DELETE RESTRICT`; khóa tenant |
+| `rule_id` | text | `DQ-(COMP\|FRESH\|VAL)-NN` (CHECK). Tuần này dùng `DQ-VAL-06` (lỗi nguồn), `DQ-VAL-07` (snapshot lệch), `DQ-FRESH-06` (số theo ngày quá cũ) |
+| `severity` | text | `P0_BLOCKER`, `P1_WARN`, `P2_INFO` |
+| `source_table`, `source_record_id` | text | Bản ghi nguồn gây lỗi; không rỗng |
+| `data_status` | text | `real`, `synthetic`, `insufficient_evidence` |
+| `status` | text | `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `DISMISSED`; chỉ đi tới |
+| `owner_role` | text | `manager`, `accountant`, `officer` (`data_steward` của đặc tả được xếp vào `manager`) |
+| `exclude_from_kpi` | boolean | Đúng khi và chỉ khi `P0_BLOCKER` đang `OPEN` hoặc `ACKNOWLEDGED` (CHECK) |
+| `detail` | jsonb | Nullable: băm và id quan sát làm bằng chứng |
+| `detected_at` | timestamptz(3) | |
+| `acknowledged_at`, `acknowledged_by_id` | timestamptz(3), text | Bắt buộc khi `ACKNOWLEDGED`, phải trống khi `OPEN`; ghi một lần |
+| `resolved_at`, `resolved_by_id`, `resolution_note`, `resolution_ref` | timestamptz(3), text | Có đủ (ghi chú từ 10 ký tự sau khi bỏ khoảng trắng, tab, xuống dòng; `resolution_ref` tuỳ chọn) khi `RESOLVED` hoặc `DISMISSED`, và không có gì khi chưa đóng (CHECK) |
+| `created_at` | timestamptz(3) | |
+
+Chỉ mục duy nhất riêng phần `dq_quarantine_items_open_key` trên `(htx_profile_id, rule_id, source_table, source_record_id) WHERE status IN ('OPEN', 'ACKNOWLEDGED')`: một vấn đề mở một dòng. Chỉ mục này chỉ có trong SQL (Prisma không nhìn thấy chỉ mục riêng phần; phép kiểm drift nêu tên nó). Chỉ mục thường `(htx_profile_id, status, detected_at DESC)`.
+
+Trigger `dq_quarantine_items_guard` từ chối `DELETE`, `TRUNCATE`, mọi `UPDATE` đổi cột ngoài `status` và các cột đi kèm, mọi bước lùi trạng thái (chỉ `OPEN` tới `ACKNOWLEDGED`, `RESOLVED`, `DISMISSED`; `ACKNOWLEDGED` tới `RESOLVED`, `DISMISSED`), và việc ghi đè xác nhận. Có trigger kiểm toán `dxos_audit_row` (người xử lý đặt `dxos.actor` = `user:<id>`; thêm trong `03-audit-triggers.sql` và migration). Không có đường sửa tay một con số đã lưu: snapshot kỳ không cần DDL mới vì `core.metric_observations` đã chỉ thêm (sửa là dòng mới có `supersedes_id`).
+
+**Hoàn tác:** `DROP TABLE core.dq_quarantine_items; DROP FUNCTION core.dq_quarantine_items_guard();` rồi `DELETE FROM public._prisma_migrations WHERE migration_name = '20261204072000_dq_quarantine_and_immutable_snapshots'` (đầy đủ ở đầu file migration; một test chạy đúng các câu này trong giao dịch rồi hoàn lại). Sự kiện kiểm toán đã ghi vẫn nằm trong `audit.events`. Không bảng cũ nào bị sửa.
 
 ### `document_spaces`
 **Schema:** `core`

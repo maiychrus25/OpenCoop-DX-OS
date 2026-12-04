@@ -69,7 +69,7 @@ BEGIN
                            'processing_batches','processing_batch_outputs','lot_batch_sources',
                            'sales_orders','sales_order_lines','sales_payments',
                            'htx_certificates','lot_certificates','disease_labels','legal_holds','step_owners',
-                           'metric_definitions',
+                           'metric_definitions','dq_quarantine_items',
                            'document_spaces','documents','document_versions','document_publications',
                            'document_rag_phase_requests','document_rag_phase_changes'] LOOP
     -- The table is found in the first schema that has it (core, app_tea, public), so this file is right before the
