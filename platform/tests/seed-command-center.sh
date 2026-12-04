@@ -79,11 +79,15 @@ const crypto = require("node:crypto");
 async function main() {
   const [atTc, suffix] = process.argv.slice(1);
   const headers = { Authorization: "Bearer " + atTc, "Content-Type": "application/json" };
+  // A proposal needs a run of the same agent.
+  const run = await fetch("http://apisix:9081/api/internal/agent/runs", { method: "POST", headers, body: JSON.stringify({ agent: "cross-check", trigger: "manual", provider: "replay" }) });
+  if (run.status !== 201) throw new Error("run start answered " + run.status);
+  const runId = (await run.json()).data.id;
   // Evidence with no rows: the server checks sha256 of the canonical rows list, which is "[]".
   const digest = crypto.createHash("sha256").update("[]", "utf8").digest("hex");
   for (const n of [1, 2, 3, 4]) {
     const res = await fetch("http://apisix:9081/api/internal/agent/proposals", { method: "POST", headers, body: JSON.stringify({
-      agent: "cross-check", kind: "notification.internal", reason_vi: "Kiểm thử Trung tâm duyệt " + n,
+      run_id: runId, agent: "cross-check", kind: "notification.internal", reason_vi: "Kiểm thử Trung tâm duyệt " + n,
       payload: { template: "sensor_silent", slots: { parcel_code: "TC-CC-" + n, sensor: "soil_moisture", hours: 12 }, subjects: ["cc-" + suffix + "-" + n] },
       evidence: { rows: [], sha256: digest } }) });
     if (res.status !== 201) throw new Error("proposal " + n + " answered " + res.status);

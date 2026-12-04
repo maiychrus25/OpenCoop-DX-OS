@@ -53,11 +53,13 @@ m7_post() {  # <agent> <kind> <payload json> <evidence json>
     '{agent: $agent, kind: $kind, payload: $payload, reason_vi: "Kiểm thử chiến dịch M7", evidence: $evidence}')"
   $COMPOSE exec -T web node -e '
 const [token, body] = process.argv.slice(1);
-fetch("http://apisix:9081/api/internal/agent/proposals", {
-  method: "POST",
-  headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-  body,
-}).then(async (res) => {
+const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+// A proposal needs a run of the same agent (RUN_AGENT_MISMATCH otherwise): start one for the agent named in the body.
+fetch("http://apisix:9081/api/internal/agent/runs", { method: "POST", headers, body: JSON.stringify({ agent: JSON.parse(body).agent, trigger: "manual", provider: "replay" }) })
+  .then(async (run) => {
+    if (run.status !== 201) { console.error("run start answered", run.status); process.exit(1); }
+    return fetch("http://apisix:9081/api/internal/agent/proposals", { method: "POST", headers, body: JSON.stringify({ ...JSON.parse(body), run_id: (await run.json()).data.id }) });
+  }).then(async (res) => {
   const json = await res.json().catch(() => ({}));
   if (res.status !== 201 || !json?.data?.id) { console.error(res.status, JSON.stringify(json)); process.exit(1); }
   console.log(json.data.id);
