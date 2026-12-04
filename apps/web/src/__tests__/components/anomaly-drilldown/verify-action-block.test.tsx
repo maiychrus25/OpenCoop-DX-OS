@@ -190,7 +190,7 @@ describe('submitting', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  test('200 with a task is state A; 200 with task null is state B', async () => {
+  test('200 with task null is state B', async () => {
     await openForm()
     fetchMock.mockResolvedValueOnce(json(200, { data: { task: null } }))
     await chooseAndSend()
@@ -249,6 +249,126 @@ describe('submitting', () => {
     await chooseAndSend()
     await screen.findByText('Đã có việc kiểm chứng cho kỳ này.')
     expect(local).not.toHaveBeenCalled()
+  })
+})
+
+describe('fix round 1', () => {
+  test('focus moves into the form when it opens, while loading and after the list arrived', async () => {
+    let release: (value: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { release = resolve }))
+    render(<VerifyActionBlock data={hypothesis()} role="manager" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mở việc kiểm chứng' })) })
+    const form = document.querySelector('form') as HTMLFormElement
+    expect(document.activeElement).toBe(form)
+    expect(form).toHaveAttribute('aria-label')
+    await act(async () => { release(json(200, { data: PEOPLE })) })
+    await screen.findByLabelText('Người phụ trách')
+    expect(document.activeElement).toBe(form)
+  })
+
+  test('the form keeps one status region in the tree, empty once the list is ready', async () => {
+    await openForm()
+    await screen.findByLabelText('Người phụ trách')
+    const region = document.querySelector('form [role="status"]') as HTMLElement
+    expect(region).not.toBeNull()
+    expect(region.textContent).toBe('')
+  })
+
+  test('Thử lại keeps focus inside the form', async () => {
+    await openForm({}, json(503, {}))
+    await screen.findByText('Chưa hỏi được danh sách thành viên. Vui lòng thử lại sau.')
+    fetchMock.mockResolvedValueOnce(json(200, { data: PEOPLE }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Thử lại' })) })
+    expect(document.querySelector('form')).toContainElement(document.activeElement as HTMLElement)
+  })
+
+  test('the submit button keeps focus and is not disabled while a request runs', async () => {
+    await openForm()
+    fireEvent.change(await screen.findByLabelText('Người phụ trách'), { target: { value: 'u-1' } })
+    const submit = screen.getByRole('button', { name: 'Giao việc' })
+    submit.focus()
+    fetchMock.mockReturnValueOnce(new Promise(() => undefined))
+    await act(async () => { fireEvent.click(submit) })
+    expect(submit).toHaveFocus()
+    expect(submit).not.toBeDisabled()
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  test('list answers that arrive out of order end in the state of the second request', async () => {
+    let first: (value: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { first = resolve })).mockResolvedValueOnce(json(200, { data: PEOPLE }))
+    render(<VerifyActionBlock data={hypothesis()} role="manager" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mở việc kiểm chứng' })) })
+    // The first request is still open; Hủy and open again asks a second time.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Hủy' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mở việc kiểm chứng' })) })
+    await screen.findByLabelText('Người phụ trách')
+    await act(async () => { first(json(200, { data: { owner_role: 'officer', assignees: [] } })) })
+    expect(screen.getByLabelText('Người phụ trách')).toBeInTheDocument()
+    expect(screen.queryByText(/nào đang hoạt động/)).not.toBeInTheDocument()
+  })
+
+  test('Hủy pressed during a POST does not close the form, and the error still shows', async () => {
+    await openForm()
+    let release: (value: unknown) => void = () => undefined
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { release = resolve }))
+    fireEvent.change(await screen.findByLabelText('Người phụ trách'), { target: { value: 'u-1' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Giao việc' })) })
+    const cancel = screen.getByRole('button', { name: 'Hủy' })
+    expect(cancel).toHaveAttribute('aria-disabled', 'true')
+    await act(async () => { fireEvent.click(cancel) })
+    expect(screen.getByLabelText('Người phụ trách')).toBeInTheDocument()
+    await act(async () => { release(json(409, {})) })
+    expect(submitAlert()).toHaveTextContent('Một yêu cầu khác cho kỳ này đang được xử lý.')
+  })
+
+  test.each([
+    ['assignees is not an array', { owner_role: 'accountant', assignees: 'x' }],
+    ['an assignee has no name', { owner_role: 'accountant', assignees: [{ ref: 'u-1' }] }],
+    ['the role is unknown', { owner_role: 'manager', assignees: [] }],
+    ['there is no data', null],
+  ])('a malformed list answer (%s) is the member-directory failure with Thử lại', async (_name, data) => {
+    await openForm({}, json(200, { data }))
+    expect(await screen.findByText('Chưa hỏi được danh sách thành viên. Vui lòng thử lại sau.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeInTheDocument()
+  })
+
+  test.each([
+    ['an unreadable body', { ok: true, status: 201, json: async () => { throw new Error('bad') } }],
+    ['a body without task', json(200, { data: {} })],
+  ])('a 2xx with %s shows the generic failure and keeps the form', async (_name, answer) => {
+    await openForm()
+    fetchMock.mockResolvedValueOnce(answer)
+    await chooseAndSend('Mai')
+    expect(submitAlert()).toHaveTextContent('Chưa mở được việc kiểm chứng. Vui lòng thử lại sau.')
+    expect(screen.queryByText('Yêu cầu mở việc kiểm chứng đang chờ xử lý.')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Người phụ trách')).toHaveValue('u-2')
+  })
+
+  test('200 with a task leads to state A with the chosen name', async () => {
+    await openForm()
+    fetchMock.mockResolvedValueOnce(json(200, { data: { task: { id: 't-3', status: 'in_progress' } } }))
+    await chooseAndSend('Lan')
+    expect(await screen.findByText('Người phụ trách: Lan')).toBeInTheDocument()
+    expect(screen.getByText('Trạng thái: Đang làm.')).toBeInTheDocument()
+  })
+
+  test.each(['accountant', 'officer'] as const)('%s never sees a name even when the answer carries one', (role) => {
+    render(<VerifyActionBlock data={hypothesis({ action: { proposal_status: 'executed', task: { ...TASK, assignee_name: 'Lan' } } })} role={role} />)
+    expect(screen.queryByText(/Lan/)).not.toBeInTheDocument()
+  })
+
+  test.each([[403, 'Vai của bạn không mở được việc kiểm chứng.'], [404, 'Tính năng này chưa mở.']])('the list answering %s shows its sentence without Thử lại', async (status, sentence) => {
+    await openForm({}, json(status, {}))
+    expect(await screen.findByText(sentence)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).not.toBeInTheDocument()
+  })
+
+  test('a submit with no person chosen sends nothing even when the handler is reached', async () => {
+    await openForm()
+    await screen.findByLabelText('Người phụ trách')
+    await act(async () => { fireEvent.submit(document.querySelector('form') as HTMLFormElement) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
 
