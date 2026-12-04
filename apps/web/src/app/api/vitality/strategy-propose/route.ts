@@ -15,12 +15,11 @@ async function postVitalityStrategyPropose() {
   }
   const tenant = await requireTenant()
   if (tenant.role !== 'manager') {
-    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Chỉ Giám đốc mới được tạo đề xuất chiến lược' } }, { status: 403 })
+    return NextResponse.json({ error: { code: 'FORBIDDEN', message: 'Chỉ Giám đốc mới được lập bản nháp chiến lược' } }, { status: 403 })
   }
   const gatewayToken = await getCoreToken().catch(() => null)
   const overview = await generateOrganizationVitalityStrategy({
     htxCode: tenant.htxCode,
-    forceRefresh: true,
     gatewayToken,
   })
   return NextResponse.json({ data: overview })
