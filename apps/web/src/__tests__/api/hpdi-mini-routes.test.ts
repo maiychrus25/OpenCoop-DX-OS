@@ -110,6 +110,15 @@ it('submit with stale rowVersion -> 409 STALE_ROW_VERSION; closed -> 409 ASSESSM
   expect((await call.submit(body)).status).toBe(404)
 })
 
+it('submit while no response is stored -> 409 ASSESSMENT_NO_RESPONSE and nothing is published', async () => {
+  signIn('manager')
+  repo.findCollecting.mockResolvedValue({ id: 'a1', htxProfileId: 'htx-tc', status: 'collecting', rowVersion: 1, createdBy: 'm', createdAt: new Date(), updatedAt: new Date(), publishedAt: null, responses: {} })
+  const res = await call.submit({ P: 10, D: 10, I: 10, rowVersion: 1 })
+  expect(res.status).toBe(409)
+  expect((await res.json()).error.code).toBe('ASSESSMENT_NO_RESPONSE')
+  expect(repo.publish).not.toHaveBeenCalled()
+})
+
 it('a second start answers 409 ASSESSMENT_COLLECTING', async () => {
   signIn('manager')
   const { ConflictError } = jest.requireActual('@/domain/errors')

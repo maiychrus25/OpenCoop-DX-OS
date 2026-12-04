@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { HpdiMiniAssessmentUseCase } from '@/application/hpdi/HpdiMiniAssessmentUseCase'
+import { logger } from '@/lib/logger'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import type { AssessmentRow, HpdiMiniAssessmentRepository, SnapshotRow } from '@/domain/hpdi/ports/HpdiMiniAssessmentRepository'
 import { computeHpdiFormula } from '@/domain/hpdi/hpdi-mini'
@@ -56,6 +57,7 @@ describe('HPDI-Mini use case', () => {
   it('repository error -> loader null, not "Chưa đánh giá"', async () => {
     mockRepo.value = repo({ findCollecting: jest.fn().mockRejectedValue(new Error('db down')) })
     await expect(loadHpdiMiniCard('htx', 'u1', 'manager', NOW)).resolves.toBeNull()
+    expect(logger.error).toHaveBeenCalledWith('HPDI-Mini card failed to load', { error: expect.any(Error) })
     mockRepo.value = repo()
     await expect(loadHpdiMiniCard('htx', 'u1', 'manager', NOW)).resolves.toMatchObject({ latest: null, canStart: true })
   })
@@ -82,6 +84,14 @@ describe('HPDI-Mini use case', () => {
     expect(stored).toMatchObject({ pTenths: 200, dTenths: 100, iTenths: 100, hTenths: 600, level: 2, dataStatus: 'synthetic', publishedBy: 'u1', assessedAt: NOW })
     expect(stored.inputHash).toMatch(/^[0-9a-f]{64}$/)
     expect(stored).not.toHaveProperty('responses')
+  })
+
+  it('submit while no response is stored -> 409 ASSESSMENT_NO_RESPONSE and publishes nothing', async () => {
+    const empty: AssessmentRow = { id: 'a1', htxProfileId: 'htx', status: 'collecting', rowVersion: 1, createdBy: 'u1', createdAt: daysAgo(1), updatedAt: daysAgo(1), publishedAt: null, responses: {} }
+    const publish = jest.fn()
+    const useCase = new HpdiMiniAssessmentUseCase(repo({ findCollecting: jest.fn().mockResolvedValue(empty), publish }), () => NOW)
+    await expect(useCase.submit(manager, 'a1', { P: 20, D: 10, I: 10 }, 1)).rejects.toMatchObject({ code: 'ASSESSMENT_NO_RESPONSE' })
+    expect(publish).not.toHaveBeenCalled()
   })
 
   it('maps repository outcomes to errors', async () => {
