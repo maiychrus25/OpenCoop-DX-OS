@@ -128,20 +128,29 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
   async recentSpend(htxCode: string, now: Date): Promise<RecentSpend> {
     const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000)
     const weekBefore = new Date(now.getTime() - (1 + SPIKE_BASELINE_DAYS) * 24 * 60 * 60 * 1000)
-    // Measured cost only: an unknown-cost run has no cost_estimate and is left out of both sums, never counted as 0.
-    const rows = await prisma.$queryRaw<{ last24h: number; baseline: number }[]>`
+    // The sums are the stored costs, like `spent`. A run of unknown cost has no stored cost: it adds nothing to a sum (no invented figure)
+    // and is counted apart, so the alert can say its figure is a minimum.
+    const rows = await prisma.$queryRaw<{ last24h: number; baseline: number; baseline_days: number; unknown_last24h: number; unknown_baseline: number }[]>`
       SELECT
         COALESCE(SUM(cost_estimate) FILTER (WHERE finished_at > ${dayAgo}), 0)::float8 AS last24h,
-        COALESCE(SUM(cost_estimate) FILTER (WHERE finished_at <= ${dayAgo}), 0)::float8 AS baseline
+        COALESCE(SUM(cost_estimate) FILTER (WHERE finished_at <= ${dayAgo}), 0)::float8 AS baseline,
+        COUNT(DISTINCT (finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) FILTER (WHERE finished_at <= ${dayAgo} AND cost_estimate > 0)::int AS baseline_days,
+        COUNT(*) FILTER (WHERE finished_at > ${dayAgo} AND cost_status = 'unknown' AND cost_estimate IS NULL)::int AS unknown_last24h,
+        COUNT(*) FILTER (WHERE finished_at <= ${dayAgo} AND cost_status = 'unknown' AND cost_estimate IS NULL)::int AS unknown_baseline
       FROM platform.agent_runs
       WHERE htx_code = ${htxCode}
         AND status <> 'running'
-        AND cost_estimate IS NOT NULL
-        AND cost_status IS DISTINCT FROM 'unknown'
         AND finished_at > ${weekBefore}
         AND finished_at <= ${now}
     `
-    return { last24h: rows[0]?.last24h ?? 0, baseline: rows[0]?.baseline ?? 0 }
+    const row = rows[0]
+    return {
+      last24h: row?.last24h ?? 0,
+      baseline: row?.baseline ?? 0,
+      baselineDays: row?.baseline_days ?? 0,
+      unknownLast24h: row?.unknown_last24h ?? 0,
+      unknownBaseline: row?.unknown_baseline ?? 0,
+    }
   }
 
   async existsForHtx(htxCode: string, id: string, agent?: string): Promise<boolean> {

@@ -554,14 +554,35 @@ export class TelegramNotifier {
   }
 
   /** The spending-spike warning: once per cooperative and Vietnam day. `last24h` and `dailyMean` are measured USD only. */
-  async queueSpikeAlert(htxCode: string, day: string, last24h: number, dailyMean: number, dayStart: Date): Promise<void> {
+  async queueSpikeAlert(
+    htxCode: string,
+    day: string,
+    last24h: number,
+    dailyMean: number,
+    dayStart: Date,
+    unknownRuns: { last24h: number; baseline: number } = { last24h: 0, baseline: 0 }
+  ): Promise<void> {
     const healthKey = `budget:${htxCode}:${day}:spike`
     if (await this.repo.healthRecentlyQueued(healthKey, dayStart)) return
-    const detail = `Trong 24 giờ qua đã dùng ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó.`
+    const unknown = unknownRuns.last24h + unknownRuns.baseline
+    // A figure is never shown as complete when runs of unknown cost are missing from it.
+    const detail =
+      unknown > 0
+        ? `Trong 24 giờ qua đã dùng ít nhất ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ít nhất ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó. ` +
+          `Có ${unknown} lượt chạy trả phí chưa biết chi phí (${unknownRuns.last24h} trong 24 giờ qua, ${unknownRuns.baseline} trong 7 ngày trước đó) nên số thật có thể cao hơn.`
+        : `Trong 24 giờ qua đã dùng ${last24h.toFixed(2)} USD, hơn 3 lần mức trung bình ${dailyMean.toFixed(2)} USD/ngày của 7 ngày trước đó.`
     const audit = {
       op: 'agent.budget.alert',
       subject: htxCode,
-      details: { htx_code: htxCode, threshold: 'spike', day, last_24h_usd: last24h, baseline_daily_mean_usd: dailyMean },
+      details: {
+        htx_code: htxCode,
+        threshold: 'spike',
+        day,
+        last_24h_usd: last24h,
+        baseline_daily_mean_usd: dailyMean,
+        unknown_cost_runs_last_24h: unknownRuns.last24h,
+        unknown_cost_runs_baseline: unknownRuns.baseline,
+      },
       since: dayStart,
     }
     await this.queueHealth(healthKey, htxCode, 'Chi tiêu AI tăng đột biến', detail, this.now(), false, audit)
