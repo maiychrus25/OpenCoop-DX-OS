@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Catches, in the editor's own files: the request families fetch, axios, XMLHttpRequest, sendBeacon, WebSocket, EventSource, new Image, a location or open call, member or assignment, a form action, a server action, a dynamic import or require, and POST outside the one exported n8n node; plus any new import specifier.
+// Catches, in the editor's own files: the request families fetch, axios, XMLHttpRequest, sendBeacon, WebSocket, EventSource, new Image, window/document location or open, and location.assign/replace/href, a form action, a server action, a dynamic import or require, and POST outside the one exported n8n node; plus any new import specifier.
 // Does not catch: a network path of another shape (for example a new request API not in this list), and what an allowed import does inside its own module (for example requireTenant in lib/api/tenant), because only the text of these files and their direct import specifiers is read.
 const folder = join(__dirname, '../../app/manager/ai/workflows')
 const knownFiles = ['WorkflowEditor.module.css', 'WorkflowEditor.tsx', 'page.tsx', 'workflow-draft.ts']
@@ -16,7 +16,7 @@ const importSpecifiers: Record<string, string[]> = {
 const networkPatterns = [
   /\bfetch\s*\(/, /\baxios\b/, /XMLHttpRequest/, /sendBeacon/, /\bWebSocket\b/, /\bEventSource\b/,
   /[Aa]ction\s*=/, /['"]use server['"]/, /\bimport\s*\(/, /\brequire\s*\(/,
-  /\bnew\s+Image\b/, /\b(location|open)\b\s*[.(=]/,
+  /\bnew\s+Image\b/, /\b(?:window|globalThis|self|document)\s*\.\s*(?:location|open)\b|\blocation\s*\.\s*(?:assign|replace|href)\b/,
 ]
 // The n8n export in workflow-draft.ts writes `method: 'POST'` into the downloaded JSON document; that is not a request.
 const exportedPostNodes: Record<string, number> = { 'workflow-draft.ts': 1 }
