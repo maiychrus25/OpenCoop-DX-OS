@@ -165,14 +165,14 @@ Mỗi cặp `(htx_profile_id, step_code)` có tối đa một hàng (chỉ mục
 ### `metric_definitions`
 **Schema:** `core` (migration `20261204062500_metric_registry_shadow`; model `MetricDefinition`)
 
-Định nghĩa chỉ số có phiên bản (WP16-02/03). Có 12 dòng gieo sẵn: mười chỉ số phiên bản 1 và hai công thức cũ `deprecated` (`payable.board_sum_legacy`, `ai.proposal_reject_rate_legacy`). Danh mục trong mã: `domain/metrics/catalog.ts`.
+Định nghĩa chỉ số có phiên bản (WP16-02/03). Có 13 dòng gieo sẵn: mười một chỉ số phiên bản 1 và hai công thức cũ `deprecated` (`payable.board_sum_legacy`, `ai.proposal_reject_rate_legacy`). Mười hai dòng đầu đến từ migration `20261204062500_metric_registry_shadow`; dòng thứ mười ba, `period_closed_on_time_rate` phiên bản 1 (K = 3 ngày, quyết định PO 2026-12-04 mục 8), đến từ migration `20261204070000_metric_period_closed_on_time_rate` bằng một `INSERT` (định nghĩa bất biến, không bao giờ `UPDATE`). Hoàn tác dòng đó: câu lệnh ở đầu file migration (tắt trigger `metric_definitions_guard` trong giao dịch, xoá dòng, bật lại, xoá dòng `_prisma_migrations`); chỉ làm được khi chưa dòng quan sát nào trỏ vào nó. Danh mục trong mã: `domain/metrics/catalog.ts`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `metric_id`, `version` | text, integer | Khóa chính ghép; `version >= 1` |
 | `status` | text | `active`, `deprecated`, `retired`; chỉ tiến theo thứ tự đó |
 | `unit`, `window_kind`, `aggregation` | text | Đơn vị (`kg`, `VND`, `ratio`, `hours`), kiểu cửa sổ (`window`, `instant`, `period`, `rolling_28d`), cách gộp |
-| `formula_ref` | text | Tên công thức trong mã (`MetricReader:<mã chỉ số>` hoặc hàm thuần); ba chỉ số chưa có bộ đọc đã mang sẵn tên bộ đọc sẽ có |
+| `formula_ref` | text | Tên công thức trong mã (`MetricReader:<mã chỉ số>` hoặc hàm thuần); cả ba chỉ số `settlement.*`/`ai.*` từng chưa có bộ đọc nay đã có |
 | `source` | jsonb | Bảng, cột, bộ lọc nguồn |
 | `owner_role`, `applicability`, `change_note` | text | Vai trò chủ chỉ số (đề xuất, chờ duyệt), điều kiện áp dụng, ghi chú |
 | `min_coverage` | numeric(5,4) | Nullable, trong 0..1 |
@@ -183,7 +183,7 @@ Trigger `metric_definitions_guard` từ chối `DELETE`, `TRUNCATE` và mọi `U
 ### `metric_observations`
 **Schema:** `core` (cùng migration; model `MetricObservation`)
 
-Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi nào trong ứng dụng**: `MetricReader` chỉ tính trực tiếp và không ghi (bản ghi theo sự kiện thuộc phần sau của WP16-03).
+Giá trị chỉ số đã công bố, bất biến. Đường ghi duy nhất là bộ ghi quan sát của WP16-03 (`POST /api/metrics/snapshots`, chỉ `manager`, sau cờ `DXOS_METRIC_SHADOW`, mặc định tắt; xem `docs/rules-and-limits.md` mục 2.5.2): mỗi dòng ghi bằng `INSERT ... ON CONFLICT DO NOTHING` trên khóa duy nhất, nên chạy lại không thêm dòng. `MetricReader` vẫn chỉ tính trực tiếp và không ghi. Không màn hình nào và không agent nào đọc bảng này.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -197,7 +197,7 @@ Giá trị chỉ số đã công bố, bất biến. **Chưa có đường ghi n
 | `state` | text | `ok`, `missing`, `error`, `na` |
 | `data_status` | text | Nguyên tắc 9 của PO: `real`, `synthetic`, `insufficient_evidence` (kiểu `DataProvenance`); có CHECK |
 | `detail`, `quality`, `source_ref` | jsonb | Nullable: các phần cấu thành, chất lượng, tham chiếu nguồn |
-| `source_hash` | text | Băm các id và giá trị nguồn đã đọc; không rỗng |
+| `source_hash` | text | SHA-256 của các con số đã đọc (chỉ số, phiên bản, phạm vi, giá trị, tử số, mẫu số, `detail`, `quality`); chưa băm id các dòng nguồn. Không rỗng |
 | `supersedes_id` | text | Nullable, FK về chính bảng; sửa nguồn sinh dòng mới trỏ về dòng cũ |
 | `created_at` | timestamptz(3) |  |
 
