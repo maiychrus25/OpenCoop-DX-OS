@@ -25,25 +25,30 @@ maybe('the classified export of a data-subject request on a real Postgres', () =
 
   const run = String(Date.now())
   let seq = 0
-  type Seed = { htxId: string; code: string; householdId: string; marks: string[] }
+  type Seed = { htxId: string; code: string; householdId: string; marks: string[]; gradeId: string; itemId: string }
   const seeds: Record<string, Seed> = {}
 
+  // One household with its tickets and advance in an existing cooperative. The open-request index allows one open request of a kind
+  // per subject, so every case that records a request takes its own household.
   // Distinctive strings that appear nowhere else: a name, a phone, a bank account, an address, a ticket note and an advance note.
+  const seedHousehold = async (coop: Pick<Seed, 'htxId' | 'code' | 'gradeId' | 'itemId'>, tag: string): Promise<Seed> => {
+    const n = ++seq
+    const marks = [`zqname${tag}${n}${run}`, `09${run.slice(-7)}${n}`, `77${run.slice(-9)}${n}`, `zqaddr${tag}${n}${run}`, `zqticketnote${tag}${n}${run}`, `zqadvancenote${tag}${n}${run}`]
+    const [name, phone, account, address, ticketNote, advanceNote] = marks
+    const household = await prisma.household.create({ data: { name, phone, address, bank_bin: '970415', bank_account: account, bank_account_name: name, htx_profile_id: coop.htxId } })
+    const parcel = await prisma.parcel.create({ data: { parcel_code: `P-${coop.code}-${n}`, household_id: household.id, crop_type: 'Che', area_ha: 1, status: 'TENDING' } })
+    for (const i of [1, 2]) {
+      await prisma.freshLeafTicket.create({ data: { htx_profile_id: coop.htxId, ticket_no: `T${i}-${coop.code}-${n}`, household_id: household.id, parcel_id: parcel.id, grade_id: coop.gradeId, weighed_at: new Date('2026-11-20T02:00:00Z'), gross_kg: '10.0', deduction_pct: '0', net_kg: '10.0', price_vnd_per_kg: 9000, amount_vnd: BigInt(90000), status: 'VOIDED', void_reason: ticketNote, created_by_id: 'u1' } })
+    }
+    await prisma.inputAdvance.create({ data: { htx_profile_id: coop.htxId, advance_no: `VT-${coop.code}-${n}`, household_id: household.id, item_id: coop.itemId, quantity: 1, unit_price_vnd: 100000, amount_vnd: BigInt(100000), advanced_on: new Date('2026-11-20T00:00:00Z'), status: 'VOIDED', void_reason: advanceNote, created_by_id: 'u1' } })
+    return { ...coop, householdId: household.id, marks }
+  }
   const seedCoop = async (tag: string): Promise<Seed> => {
     const code = `CE${tag}${run.slice(-5)}${++seq}`
     const htx = await prisma.htxProfile.create({ data: { name: `HTX ${code}`, address: 'x', crop_types: [], htx_code: code } })
-    const n = ++seq
-    const marks = [`zqname${tag}${run}`, `09${run.slice(-7)}${n}`, `77${run.slice(-9)}${n}`, `zqaddr${tag}${run}`, `zqticketnote${tag}${run}`, `zqadvancenote${tag}${run}`]
-    const [name, phone, account, address, ticketNote, advanceNote] = marks
-    const household = await prisma.household.create({ data: { name, phone, address, bank_bin: '970415', bank_account: account, bank_account_name: name, htx_profile_id: htx.id } })
-    const parcel = await prisma.parcel.create({ data: { parcel_code: `P-${code}`, household_id: household.id, crop_type: 'Che', area_ha: 1, status: 'TENDING' } })
     const grade = await prisma.leafGrade.create({ data: { htx_profile_id: htx.id, name: 'Bup 1', sort_order: 1 } })
     const item = await prisma.inputItem.create({ data: { htx_profile_id: htx.id, name: 'Phan', unit: 'bao', unit_price_vnd: 100000, kind: 'FERTILIZER' } })
-    for (const i of [1, 2]) {
-      await prisma.freshLeafTicket.create({ data: { htx_profile_id: htx.id, ticket_no: `T${i}-${code}`, household_id: household.id, parcel_id: parcel.id, grade_id: grade.id, weighed_at: new Date('2026-11-20T02:00:00Z'), gross_kg: '10.0', deduction_pct: '0', net_kg: '10.0', price_vnd_per_kg: 9000, amount_vnd: BigInt(90000), status: 'VOIDED', void_reason: ticketNote, created_by_id: 'u1' } })
-    }
-    await prisma.inputAdvance.create({ data: { htx_profile_id: htx.id, advance_no: `VT-${code}`, household_id: household.id, item_id: item.id, quantity: 1, unit_price_vnd: 100000, amount_vnd: BigInt(100000), advanced_on: new Date('2026-11-20T00:00:00Z'), status: 'VOIDED', void_reason: advanceNote, created_by_id: 'u1' } })
-    return { htxId: htx.id, code, householdId: household.id, marks }
+    return seedHousehold({ htxId: htx.id, code, gradeId: grade.id, itemId: item.id }, tag)
   }
 
   const verifiedRequest = async (seed: Seed, subjectId = seed.householdId, kind: 'access' | 'export' = 'export') => {
@@ -84,7 +89,7 @@ maybe('the classified export of a data-subject request on a real Postgres', () =
   afterAll(async () => { await prisma.$disconnect() })
 
   it('withholds everything of the household: no distinctive string of A or B is in the answer, the counts are A only', async () => {
-    const a = seeds.a
+    const a = await seedHousehold(seeds.a, 'A')
     const id = await verifiedRequest(a)
     const answer = await exportOf(a, id)
     const body = JSON.stringify({ data: answer })
@@ -109,14 +114,14 @@ maybe('the classified export of a data-subject request on a real Postgres', () =
   })
 
   it('a manager of B gets the same not-found for the request of A as for an unknown id', async () => {
-    const id = await verifiedRequest(seeds.a)
+    const id = await verifiedRequest(await seedHousehold(seeds.a, 'A'))
     await expect(exportOf(seeds.b, id)).rejects.toMatchObject({ name: 'NotFoundError' })
     await expect(exportOf(seeds.b, 'no-such-request')).rejects.toMatchObject({ name: 'NotFoundError' })
     expect(await eventsOf(id)).toEqual([])
   })
 
   it('writes one audit event with the actor and the counts, no value, and changes nothing else; the request stays verified', async () => {
-    const a = seeds.a
+    const a = await seedHousehold(seeds.a, 'A')
     const id = await verifiedRequest(a)
     const before = await counts(a, id)
     await exportOf(a, id, 'mgr-audit')
@@ -136,7 +141,7 @@ maybe('the classified export of a data-subject request on a real Postgres', () =
   })
 
   it('a refusal for the state of the request is audited too, and loads nothing', async () => {
-    const a = seeds.a
+    const a = await seedHousehold(seeds.a, 'A')
     const row = await prisma.dataSubjectRequest.create({ data: { htx_profile_id: a.htxId, kind: 'rectify', subject_type: 'household', subject_id: a.householdId, received_via: 'in_person', requested_by: 'mgr-1' } })
     await expect(exportOf(a, row.id, 'mgr-refused')).rejects.toMatchObject({ code: 'DSR_STATE_CONFLICT' })
     const events = await eventsOf(row.id)
@@ -146,7 +151,7 @@ maybe('the classified export of a data-subject request on a real Postgres', () =
   })
 
   it('the export module is really in the path: an internal record leaves with its phone masked, the confidential rows next to it do not', async () => {
-    const a = seeds.a
+    const a = await seedHousehold(seeds.a, 'A')
     const id = await verifiedRequest(a)
     const real = await source.loadHousehold({ htxId: a.htxId, subjectId: a.householdId })
     const phone = a.marks[1]
