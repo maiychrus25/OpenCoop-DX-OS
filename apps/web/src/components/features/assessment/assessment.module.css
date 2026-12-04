@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 OpenTea Developers */
+
+/* Only design tokens from DESIGN.md / globals.css: the same values in light and dark mode. */
+
+.radarWrap { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.radar { width: 100%; max-width: 260px; height: auto; }
+.radarRing { fill: none; stroke: var(--color-border); stroke-width: 1; }
+.radarShape { fill: var(--color-primary); fill-opacity: 0.25; stroke: var(--color-primary); stroke-width: 2; }
+.radarDot { fill: var(--color-primary); }
+.radarLabel { fill: var(--color-ink-secondary); font-size: 12px; font-weight: 600; }
+.legend { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; width: 100%; font-size: 13px; color: var(--color-ink-primary); font-variant-numeric: tabular-nums; }
+.legend li { min-width: 0; overflow-wrap: anywhere; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--radius-button); border: 1px solid var(--color-border-input); background: var(--color-primary); color: var(--color-primary-foreground); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.action:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.action:disabled { background: var(--color-muted); color: var(--color-ink-secondary); border-color: var(--color-border); cursor: not-allowed; }
+
+@media (max-width: 390px) {
+  .legend { grid-template-columns: minmax(0, 1fr); }
+}
