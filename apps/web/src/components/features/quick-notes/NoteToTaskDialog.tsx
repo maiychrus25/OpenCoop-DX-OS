@@ -3,14 +3,14 @@
 
 'use client'
 
-import React, { useId, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import type { TaskPriority } from '@/domain/notes/note-to-task'
 import { vnDayOf } from '@/domain/shared/local-day'
 import styles from './quick-notes.module.css'
 import type { QuickNoteItem } from './NoteCard'
-import { NOTE_TO_TASK_PRIORITIES, PRIORITY_LABEL, refusalMessage } from './quick-notes-format'
+import { NOTE_TO_TASK_PRIORITIES, PRIORITY_LABEL, TO_TASK_VALIDATION, refusalMessage } from './quick-notes-format'
 
 const TITLE_MAX = 120
 const DONE_WHEN_MAX = 300
@@ -25,33 +25,46 @@ interface Props {
 
 /** "Chuyển thành việc": four fields, nothing copied from the note. The form lives only while the dialog is open, so it starts empty each time. */
 export function NoteToTaskDialog({ note, onClose, onDone }: Props) {
+  // A request in flight keeps the dialog open: Escape, the close button and the backdrop do nothing until its answer comes.
+  const [busy, setBusy] = useState(false)
   return (
-    <Modal isOpen={note !== null} onClose={onClose} title="Chuyển thành việc" size="md">
-      {note && <ToTaskForm key={note.id} note={note} onClose={onClose} onDone={onDone} />}
+    <Modal isOpen={note !== null} onClose={() => !busy && onClose()} title="Chuyển thành việc" size="md">
+      {note && <ToTaskForm key={note.id} note={note} busy={busy} setBusy={setBusy} onClose={onClose} onDone={onDone} />}
     </Modal>
   )
 }
 
-function ToTaskForm({ note, onClose, onDone }: { note: QuickNoteItem; onClose: () => void; onDone: () => void }) {
+interface FormProps {
+  note: QuickNoteItem
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  onClose: () => void
+  onDone: () => void
+}
+
+function ToTaskForm({ note, busy, setBusy, onClose, onDone }: FormProps) {
   const ids = useId()
-  // "Today" is the Vietnam day, read once when the dialog opens.
-  const [today] = useState(() => vnDayOf(new Date()))
+  // "Today" is the Vietnam day. Read when the dialog opens, and again after a 400 (the day may have passed while it stayed open).
+  const [today, setToday] = useState(() => vnDayOf(new Date()))
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority | ''>('')
   const [dueDate, setDueDate] = useState('')
   const [doneWhen, setDoneWhen] = useState('')
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // A ref, not the state: two submits in the same tick must not both send.
+  const sending = useRef(false)
 
   const titleText = title.trim()
   const doneWhenText = doneWhen.trim()
+  const titleTooLong = Array.from(titleText).length > TITLE_MAX
+  const doneWhenTooLong = Array.from(doneWhenText).length > DONE_WHEN_MAX
   const dueTooEarly = dueDate !== '' && dueDate < today
-  const valid =
-    titleText.length >= 1 && Array.from(titleText).length <= TITLE_MAX && priority !== '' && dueDate !== '' && !dueTooEarly && doneWhenText.length >= 1 && Array.from(doneWhenText).length <= DONE_WHEN_MAX
+  const valid = titleText.length >= 1 && !titleTooLong && priority !== '' && dueDate !== '' && !dueTooEarly && doneWhenText.length >= 1 && !doneWhenTooLong
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (!valid || busy) return
+    if (!valid || sending.current) return
+    sending.current = true
     setBusy(true)
     setError('')
     try {
@@ -62,10 +75,16 @@ function ToTaskForm({ note, onClose, onDone }: { note: QuickNoteItem; onClose: (
       })
       // 201 made the task and 200 found it already made: both close the dialog.
       if (response.ok) return onDone()
-      setError(await refusalMessage(response))
+      if (response.status === 400) {
+        setToday(vnDayOf(new Date()))
+        setError(TO_TASK_VALIDATION)
+      } else {
+        setError(await refusalMessage(response))
+      }
     } catch {
       setError('Không thực hiện được. Vui lòng thử lại sau.')
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
@@ -79,8 +98,10 @@ function ToTaskForm({ note, onClose, onDone }: { note: QuickNoteItem; onClose: (
 
       <div className={styles.field}>
         <label className={styles.label} htmlFor={`${ids}-title`}>Tên việc</label>
-        <input id={`${ids}-title`} className={styles.input} value={title} aria-invalid={titleText.length > TITLE_MAX} onChange={(e) => setTitle(e.target.value)} />
-        <p className={styles.hint}>Từ 1 đến {TITLE_MAX} ký tự.</p>
+        <input id={`${ids}-title`} className={styles.input} value={title} aria-invalid={titleTooLong} aria-describedby={`${ids}-title-hint`} onChange={(e) => setTitle(e.target.value)} />
+        <p id={`${ids}-title-hint`} className={titleTooLong ? styles.error : styles.hint}>
+          {titleTooLong ? `Tên việc tối đa ${TITLE_MAX} ký tự.` : `Từ 1 đến ${TITLE_MAX} ký tự.`}
+        </p>
       </div>
 
       <fieldset className={styles.fieldset}>
@@ -114,11 +135,22 @@ function ToTaskForm({ note, onClose, onDone }: { note: QuickNoteItem; onClose: (
 
       <div className={styles.field}>
         <label className={styles.label} htmlFor={`${ids}-done`}>Xong khi</label>
-        <textarea id={`${ids}-done`} className={styles.textarea} rows={3} value={doneWhen} aria-invalid={Array.from(doneWhenText).length > DONE_WHEN_MAX} onChange={(e) => setDoneWhen(e.target.value)} />
-        <p className={styles.hint}>Từ 1 đến {DONE_WHEN_MAX} ký tự.</p>
+        <textarea
+          id={`${ids}-done`}
+          className={styles.textarea}
+          rows={3}
+          value={doneWhen}
+          aria-invalid={doneWhenTooLong}
+          aria-describedby={`${ids}-done-hint`}
+          onChange={(e) => setDoneWhen(e.target.value)}
+        />
+        <p id={`${ids}-done-hint`} className={doneWhenTooLong ? styles.error : styles.hint}>
+          {doneWhenTooLong ? `"Xong khi" tối đa ${DONE_WHEN_MAX} ký tự.` : `Từ 1 đến ${DONE_WHEN_MAX} ký tự.`}
+        </p>
       </div>
 
       {error && <p role="alert" className={styles.error}>{error}</p>}
+      <p className={styles.hint}>Việc tạo ra nằm trong danh sách việc của HTX; trưởng HTX xem được.</p>
 
       <div className={styles.dialogActions}>
         <Button variant="secondary" size="md" className={styles.touch} disabled={busy} onClick={onClose}>Hủy</Button>

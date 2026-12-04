@@ -52,6 +52,9 @@ const REFUSAL: Record<string, string> = {
   NOTE_TO_TASK_REFUSED: 'Chưa chuyển được ghi chú thành việc. Vui lòng thử lại.',
 }
 
+/** A 400 from "Chuyển thành việc": the task's own fields, and the day may have passed while the dialog stayed open. */
+export const TO_TASK_VALIDATION = 'Tên việc, hạn làm hoặc "Xong khi" chưa hợp lệ. Hạn làm không được trước hôm nay theo giờ Việt Nam; vui lòng kiểm tra lại.'
+
 export async function refusalMessage(response: Response): Promise<string> {
   const json = await response.json().catch(() => null)
   const code = json?.error?.code
