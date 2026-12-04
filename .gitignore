@@ -54,6 +54,9 @@ ai-models/*
 !ai-models/tea_class_names.txt
 !ai-models/tea_class_names_vi.json
 !ai-models/tea/
+!ai-models/general/
+ai-models/general/*
+!ai-models/general/registry.json
 # Tea training downloads, prepared images and checkpoints (never commit)
 ai-models/tea/.work/
 

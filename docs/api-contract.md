@@ -686,11 +686,11 @@ Health check.
   "status": "ok",
   "model_loaded": true,
   "models": { "general": true, "tea": true },
-  "versions": { "tea": "tea-2026.11.0" },
-  "reasons": { "tea": null }
+  "versions": { "general": "general-2026.11.0", "tea": "tea-2026.11.0" },
+  "reasons": { "general": null, "tea": null }
 }
 ```
-`model_loaded` is the general model, as before; `models` lists each model. Tea is `false` (and `model=tea` answers 503) when its files are missing, `tea_class_names_vi.json` lacks a class id, or `ai-models/tea/registry.json` is missing or its sha256 differs from the model file. `versions.tea` is the registry `version` when tea is loaded, else `null`; `reasons.tea` is an English reason (for example `"sha256 mismatch"`) when it is not, else `null`. `general` keeps serving either way.
+`model_loaded` is the general model, as before; `models` lists each model. A model is `false` (and `/predict` for it answers 503) when its `ai-models/<name>/registry.json` is missing or unreadable, its model file is missing, the sha256 of the file differs from the registry, or its class-names file is missing or the model cannot be loaded (reason `"model files missing or unreadable"`): an unverified model is never loaded, for `general` as for `tea`. Tea is also `false` when `tea_class_names_vi.json` lacks a class id. `versions.<name>` is the registry `version` when that model is loaded, else `null`; `reasons.<name>` is an English reason (for example `"sha256 mismatch"`) when it is not, else `null`. One model being refused does not stop the other.
 
 ### `POST /predict`
 Classify crop disease from image.
@@ -713,11 +713,11 @@ file: UploadFile (JPEG/PNG)
   ],
   "model": "general",
   "uncertain": false,
-  "model_version": null
+  "model_version": "general-2026.11.0"
 }
 ```
 
-`model_version` is the registry `version` for `model=tea` and `null` for `general`.
+`model_version` is the registry `version` of the model that answered (`general-2026.11.0`, `tea-2026.11.0`).
 
 `model=tea` uses the tea leaf model (`ai-models/tea_leaf_model.keras`, 8 classes): `disease_name_en` is the readable class id (`brown_blight` → `Brown blight`), `disease_name_vi` comes from `tea_class_names_vi.json`, and `top3` labels are class ids. When the top confidence is below `TEA_CONFIDENCE_THRESHOLD` (default `0.60`, see `ai-models/tea/MODEL_CARD.md`; a value outside (0, 1] stops startup), `uncertain` is `true`, both names are `null` and `top3` is kept. The general model is never `uncertain`. Every tea result, `healthy` included, still needs an officer's review.
 

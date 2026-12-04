@@ -914,8 +914,10 @@ Một Zalo OA chung của nền tảng; web giữ hàng đợi, người nhận,
   - Đơn vị chỉ được giữ riêng khi mọi lớp có ảnh trong đó vẫn còn ít nhất hai nhóm cho train và val. Một lớp có ít hơn **3 nhóm** (với lớp chỉ có ảnh thực địa, là 3 hộ) không tách được train/val/test: `prepare`, `train` và `evaluate` kết thúc bằng `BLOCKED` nêu rõ lớp và lý do, thoát mã khác 0 và không ghi sổ, không còn `AssertionError`.
 - **Sổ mô hình** `ai-models/tea/registry.json`:
   - ghi `version`, tệp, `sha256`, các lớp, ngưỡng, số liệu, ngày huấn luyện và nguồn dữ liệu;
-  - `disease-api` không nạp tệp `.keras` có băm khác sổ: `/health` báo `models.tea: false` kèm `reasons.tea`, còn mô hình `general` vẫn chạy;
-  - mỗi kết quả chè trả `model_version`, và web lưu nó vào báo cáo;
+  - `disease-api` không nạp tệp `.keras` có băm khác sổ: `/health` báo `models.tea: false` kèm `reasons.tea`, còn mô hình kia vẫn chạy;
+  - mô hình `general` cũng có sổ `ai-models/general/registry.json` (`version`, tệp, `sha256` bằng dòng của tệp trong `models.sha256`) và được kiểm y hệt lúc khởi động: băm khác, sổ thiếu hay hỏng, hoặc thiếu tệp thì không nạp, `/predict` trả 503 kèm `reasons.general`. Mô hình chưa được kiểm thì không phục vụ, không có chế độ "nạp nhưng gắn nhãn chưa kiểm";
+  - triển khai nhận bản này nhưng giữ thư mục `ai-models/` cũ không có `general/registry.json` thì chẩn đoán bằng mô hình `general` trả 503 cho tới khi cập nhật thư mục (tệp có trong kho và trong gói phát hành);
+  - mỗi kết quả (`general` hay chè) trả `model_version` của mô hình đã trả lời, và web lưu nó vào báo cáo;
   - CI kiểm băm khớp sổ.
 
 ### 3.37 Truy vết, thu hồi thử và gói bằng chứng (v1.25)
