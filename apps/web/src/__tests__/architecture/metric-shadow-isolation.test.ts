@@ -44,7 +44,9 @@ const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE]
 // WP17-03 read doors (any of the three human roles for people, the agent token for the agent): the flag first, then the session or the token.
 const READ_ROUTE = 'app/api/metrics/figures/route.ts'
 const AGENT_READ_ROUTE = 'app/api/internal/agent/metrics/figures/route.ts'
-const READ_ENTRY_POINTS = [READ_ROUTE, AGENT_READ_ROUTE]
+// Wave 5 F1: the manager-only data-quality page reads the registry through the same use case; no menu or board links to it.
+const DATA_QUALITY_PAGE = 'app/manager/data-quality/page.tsx'
+const READ_ENTRY_POINTS = [READ_ROUTE, AGENT_READ_ROUTE, DATA_QUALITY_PAGE]
 
 /** Where an agent's or a goal's code lives, under `srcRoot` (and the Python agent under `platformAgent`): the files that must not name the on-time rate. */
 function agentFiles(srcRoot: string, platformAgent: string | null): string[] {
