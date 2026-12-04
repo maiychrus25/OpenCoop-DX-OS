@@ -18,6 +18,8 @@ def error_category_for(exc: BaseException) -> str:
     """The `error_category` code a failed run is recorded with (the web checks it against its seven codes)."""
     if isinstance(exc, ExternalLlmDisabled):
         return "external_llm_disabled"
+    if isinstance(exc, BudgetPreflightDenied):
+        return "budget_exhausted_or_unpriced"
     if isinstance(exc, ProviderError):
         return "provider_unavailable_or_timeout"
     return "bookkeeping_or_infra_error"
@@ -31,6 +33,10 @@ def external_llm_enabled() -> bool:
 
 class ProviderError(Exception):
     """Base error raised when an LLM provider fails."""
+
+
+class BudgetPreflightDenied(ProviderError):
+    """Raised when the budget check says no (or cannot answer) before a paid call; the run falls back to the internal model."""
 
 
 class ExternalLlmDisabled(ProviderError):
@@ -195,6 +201,12 @@ class LLMProvider(ABC):
     # budget check wired", which denies. Internal providers never call it.
     preflight: Callable[[], bool] | None = None
 
+    def require_budget(self) -> None:
+        """Called before every outbound request of an external provider (the transport retry included); raises when denied."""
+        if self.external and not self._budget_allows_call():
+            log.warning("Refused a call to external provider %s: budget preflight denied", self.name)
+            raise BudgetPreflightDenied("budget preflight denied")
+
     def _budget_allows_call(self) -> bool:
         """Fail closed: no check, a False, or any exception denies the call."""
         if self.preflight is None:
@@ -217,9 +229,7 @@ class LLMProvider(ABC):
         last_error: SchemaValidationError | None = None
 
         for attempt in range(2):
-            if self.external and not self._budget_allows_call():
-                log.warning("Refused a call to external provider %s: budget preflight denied", self.name)
-                raise ProviderError("budget preflight denied")
+            self.require_budget()
             response = self._generate(prompt_messages, schema)
             total_in += response.tokens_in
             total_out += response.tokens_out

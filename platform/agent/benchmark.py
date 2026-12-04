@@ -462,6 +462,14 @@ def append_section(path: Path, section: str) -> None:
 
 def make_provider(name: str, model: str) -> LLMProvider:
     """A real provider from the environment, as dxos-agent builds it; a missing key is named, never printed."""
+    provider = _make_provider(name, model)
+    if provider.external:
+        # An operator's explicit run behind DXOS_EXTERNAL_LLM=true against a fake gateway: there is no cooperative budget to ask.
+        provider.preflight = lambda: True
+    return provider
+
+
+def _make_provider(name: str, model: str) -> LLMProvider:
     cfg = Config.from_env()
     if name in ("anthropic", "openai") and not external_llm_enabled():
         raise ValueError("set DXOS_EXTERNAL_LLM=true to benchmark an external provider; nothing was run or written")

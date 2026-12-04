@@ -54,9 +54,12 @@ export async function alertBudgetThresholds(htxCode: string, now: Date = new Dat
 /** The spike rule, apart from the thresholds: it needs no monthly limit and a failure in one never stops the other. */
 async function alertSpendSpike(htxCode: string, now: Date): Promise<void> {
   try {
-    const { last24h, baseline } = await new PrismaAgentRunRepository().recentSpend(htxCode, now)
-    if (!isSpendSpike(last24h, baseline)) return
-    await telegramNotifier().queueSpikeAlert(htxCode, vnDay(now), last24h, baseline / SPIKE_BASELINE_DAYS, vnDayStart(now))
+    const { last24h, baseline, baselineDays, unknownLast24h, unknownBaseline } = await new PrismaAgentRunRepository().recentSpend(htxCode, now)
+    if (!isSpendSpike(last24h, baseline, baselineDays)) return
+    await telegramNotifier().queueSpikeAlert(htxCode, vnDay(now), last24h, baseline / SPIKE_BASELINE_DAYS, vnDayStart(now), {
+      last24h: unknownLast24h,
+      baseline: unknownBaseline,
+    })
   } catch (err) {
     logger.error('Agent: could not check the spending spike', { htxCode, err })
   }

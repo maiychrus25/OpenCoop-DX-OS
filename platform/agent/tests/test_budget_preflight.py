@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 """The budget check before every paid call: it fails closed, is asked again for each call, and internal providers never ask it."""
+import json
 import logging
 from types import SimpleNamespace
 
 import pytest
 
+import benchmark
 from dxos_agent import __main__ as agent_main
 from dxos_agent.agents.journal_review import run_journal_review
 from dxos_agent.providers import AnthropicProvider, LLMMessage, ProviderError
-from dxos_agent.providers.base import LLMProvider, LLMResponse
+from dxos_agent.providers.base import BudgetPreflightDenied, LLMProvider, LLMResponse, error_category_for
 from dxos_agent.settings import budget_preflight
 from test_external_providers import NOW, _Gateway, _ollama_stand_in, _pending_entry
 
@@ -193,3 +195,94 @@ def test_every_external_provider_of_a_runtime_is_wired_and_the_internal_one_is_n
     agent_main._wire_preflight(runtime)
     assert external.preflight() is True
     assert internal.preflight is None
+
+
+def test_a_refusal_is_recorded_as_budget_and_a_failed_run_carries_it():
+    # Red when: the refusal is categorised as provider_unavailable_or_timeout (or anything but budget_exhausted_or_unpriced) again.
+    assert error_category_for(BudgetPreflightDenied("budget preflight denied")) == "budget_exhausted_or_unpriced"
+    assert error_category_for(ProviderError("x")) == "provider_unavailable_or_timeout"
+    provider = _Scripted([])
+    provider.preflight = lambda: False
+    gateway = _Gateway([_pending_entry("e1", product_name="")])
+    with pytest.raises(ProviderError):
+        run_journal_review(gateway, provider, now=NOW)
+    run = gateway.runs_finished[-1]
+    assert (run["status"], run["error_category"]) == ("failed", "budget_exhausted_or_unpriced")
+
+
+def test_the_transport_retry_is_checked_again_and_a_denial_there_sends_nothing():
+    # Red when: the second HTTP request of one generation goes out on the first "yes" (checks fewer than requests).
+    wire = _Wire()
+    checks: list[int] = []
+    answers = iter([True, False])
+
+    def preflight() -> bool:
+        checks.append(1)
+        return next(answers)
+
+    provider = AnthropicProvider(api_key="k", default_model="m", urlopen_fn=wire, sleep_fn=lambda _: None)
+    provider.preflight = preflight
+    with pytest.raises(BudgetPreflightDenied):
+        provider.complete_json(USER, SCHEMA)
+    assert (len(checks), wire.calls) == (2, 1)  # the retry was refused: one request sent, two checks
+
+    allowed = _Wire()
+    open_provider = AnthropicProvider(api_key="k", default_model="m", urlopen_fn=allowed, sleep_fn=lambda _: None)
+    seen: list[int] = []
+    open_provider.preflight = lambda: seen.append(1) or True
+    with pytest.raises(ProviderError):
+        open_provider.complete_json(USER, SCHEMA)
+    assert len(seen) == allowed.calls == 2  # every outbound request had its own check
+
+
+class _Reply:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self) -> bytes:
+        return json.dumps({"model": "m", "content": [{"type": "text", "text": '{"ok": true}'}], "usage": {}}).encode()
+
+
+def test_the_benchmark_external_provider_is_callable_and_an_unwired_one_is_refused(monkeypatch):
+    # Red when: benchmark.make_provider stops wiring its open check (every external benchmark case is then refused).
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    assert LLMProvider.preflight is None  # the production default, not the conftest fixture
+    provider = benchmark.make_provider("anthropic", "claude-haiku-5-5")
+    provider._urlopen = lambda req, timeout: _Reply()
+    assert provider.complete_json(USER, SCHEMA).data == {"ok": True}
+    unwired = AnthropicProvider(api_key="k", default_model="m", urlopen_fn=lambda req, timeout: _Reply())
+    with pytest.raises(BudgetPreflightDenied):
+        unwired.complete_json(USER, SCHEMA)
+
+
+def test_both_runtime_builders_wire_each_external_provider_to_their_own_cooperative(monkeypatch):
+    # Red when: _wire_preflight is removed from _runtime_for or _assistant_runtime_for (every paid call of that thread is then refused).
+    from dxos_agent.client import AgentCredentials
+    from dxos_agent.config import Config
+
+    class FakeGateway:
+        def __init__(self, gateway_url, token_provider) -> None:
+            del gateway_url, token_provider
+            self.reads = 0
+
+        def get_settings(self):
+            self.reads += 1
+            return {"budget": {"exhausted": False}}
+
+    monkeypatch.setattr(agent_main, "CoreGatewayClient", FakeGateway)
+    cfg = Config(interval_seconds=5, heartbeat_path="/tmp/x", anthropic_api_key="k")
+    assert LLMProvider.preflight is None
+    for builder in (agent_main._runtime_for, agent_main._assistant_runtime_for):
+        runtimes = {}
+        first = builder(cfg, runtimes, AgentCredentials(htx_code="TC01", client_id="a1", client_secret="s"))
+        second = builder(cfg, runtimes, AgentCredentials(htx_code="TC02", client_id="a2", client_secret="s"))
+        for runtime in (first, second):
+            external = [p for p in runtime.providers.values() if p.external]
+            assert external
+            for provider in external:
+                assert provider.preflight() is True
+            assert runtime.gateway.reads == len(external)  # each check read this cooperative's own gateway
+        assert first.gateway is not second.gateway

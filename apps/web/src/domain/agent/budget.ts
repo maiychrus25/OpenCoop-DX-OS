@@ -48,13 +48,19 @@ export const SPIKE_FACTOR = 3
 /** Days before the last 24 hours that make the daily mean. */
 export const SPIKE_BASELINE_DAYS = 7
 
+/** Provisional (product owner to confirm): the baseline needs measured spending on at least this many distinct Vietnam days of its seven. */
+export const SPIKE_MIN_BASELINE_DAYS = 3
+/** Provisional (product owner to confirm): the last 24 hours must cost at least this many USD to be called a spike. */
+export const SPIKE_MIN_USD = 0.5
+
 /**
- * A spike: more than three times the daily mean of the seven days before the last 24 hours. Both figures are measured costs only
- * (a run of unknown cost is in neither). A mean of 0 is never a spike: a first day of spending has nothing to be compared with.
+ * A spike needs all three: (a) measured spending on at least SPIKE_MIN_BASELINE_DAYS days of the baseline, (b) the last 24 hours cost at
+ * least SPIKE_MIN_USD, (c) they cost more than SPIKE_FACTOR times the baseline's daily mean (total / 7). The decision uses measured cost
+ * only; runs of unknown cost are counted apart and named in the alert. A mean of 0 is never a spike.
  */
-export function isSpendSpike(last24h: number, baselineTotal: number): boolean {
+export function isSpendSpike(last24h: number, baselineTotal: number, baselineDays: number): boolean {
   const dailyMean = baselineTotal / SPIKE_BASELINE_DAYS
-  return dailyMean > 0 && last24h > SPIKE_FACTOR * dailyMean
+  return baselineDays >= SPIKE_MIN_BASELINE_DAYS && last24h >= SPIKE_MIN_USD && dailyMean > 0 && last24h > SPIKE_FACTOR * dailyMean
 }
 
 /** `unconfigured` when the cooperative has no budget; `warn` from 80%; `exhausted` from 100%. */
