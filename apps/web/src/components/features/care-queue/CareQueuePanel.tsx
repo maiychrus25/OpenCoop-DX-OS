@@ -19,6 +19,9 @@ interface Props {
   viewerId: string
 }
 
+/** A refresh re-reads at most this many pages to get back the tickets on screen; past it the "Xem thêm" button stays. */
+export const MAX_REREAD_PAGES = 10
+
 /** The care queue of the signed-in manager or officer: the summary, the filtered list and the pause, resume and reopen dialogs. Nothing is kept in the browser. */
 export function CareQueuePanel({ role, viewerId }: Props) {
   const [filter, setFilter] = useState<QueueFilter>(EMPTY_FILTER)
@@ -34,29 +37,49 @@ export function CareQueuePanel({ role, viewerId }: Props) {
   const [loadedKey, setLoadedKey] = useState(0)
   const [dialog, setDialog] = useState<{ kind: ActionKind; ticket: CareTicket } | null>(null)
   const [notice, setNotice] = useState('')
-  // Only the newest first-page request may change the list; an answer for an earlier filter or a later refresh is dropped.
+  // Only the newest list request may change the list; an answer for an earlier filter, refresh or page is dropped.
   const latest = useRef(0)
-  const focusTicket = useRef<string | null>(null)
+  // How many tickets a refresh must get back: the ones on screen. Zero after a filter change, so the first page only.
+  const wanted = useRef(0)
+  const shown = useRef<CareTicket[] | null>(null)
+  shown.current = items
+  const focusAfterRead = useRef<string | null>(null)
+  const focusAfterClose = useRef<string | null>(null)
   const sectionRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     const mine = ++latest.current
-    setItems(null)
-    setNextCursor(null)
+    const want = wanted.current
+    wanted.current = 0
     setListError(false)
     setMoreError(false)
-    fetchJson<{ data: TicketPage }>(buildTicketsUrl(filter))
-      .then((body) => {
-        if (latest.current !== mine) return
-        setItems(body.data.items)
-        setNextCursor(body.data.nextCursor)
+    readPages(filter, want, mine)
+      .then((page) => {
+        if (!page) return
+        setItems(page.items)
+        setNextCursor(page.nextCursor)
         setLoadedKey((key) => key + 1)
       })
       .catch(() => {
         if (latest.current === mine) setListError(true)
       })
   }, [filter, listKey])
+
+  /** Reads the first page, then follows the cursor until `want` tickets are back or the cursor ends (at most MAX_REREAD_PAGES pages). */
+  async function readPages(current: QueueFilter, want: number, mine: number): Promise<{ items: CareTicket[]; nextCursor: string | null } | null> {
+    let body = await fetchJson<{ data: TicketPage }>(buildTicketsUrl(current))
+    if (latest.current !== mine) return null
+    let all = body.data.items
+    let cursor = body.data.nextCursor
+    for (let pages = 1; cursor && all.length < want && pages < MAX_REREAD_PAGES; pages++) {
+      body = await fetchJson<{ data: TicketPage }>(buildTicketsUrl(current, cursor))
+      if (latest.current !== mine) return null
+      all = [...all, ...body.data.items]
+      cursor = body.data.nextCursor
+    }
+    return { items: all, nextCursor: cursor }
+  }
 
   useEffect(() => {
     let active = true
@@ -74,24 +97,44 @@ export function CareQueuePanel({ role, viewerId }: Props) {
     }
   }, [summaryKey])
 
-  // After a 200 focus returns to the ticket's row when it is still in the list, else to the list heading.
+  // After a 200 focus goes to the ticket's row when it is still listed, else to the list heading.
   useEffect(() => {
-    if (loadedKey === 0 || focusTicket.current === null) return
-    const row = sectionRef.current?.querySelector<HTMLElement>(`[data-ticket-id="${focusTicket.current}"]`)
-    focusTicket.current = null
-    ;(row ?? headingRef.current)?.focus()
+    if (loadedKey === 0 || focusAfterRead.current === null) return
+    focusRowOrHeading(focusAfterRead.current)
+    focusAfterRead.current = null
   }, [loadedKey])
 
+  // After a dialog closes without a request (Hủy, Escape) focus goes to the ticket's row, else the heading; never to the body.
+  useEffect(() => {
+    if (dialog !== null || focusAfterClose.current === null) return
+    const id = focusAfterClose.current
+    focusAfterClose.current = null
+    // Waits for the dialog's focus trap to hand focus back before this one takes it.
+    const timer = setTimeout(() => focusRowOrHeading(id), 0)
+    return () => clearTimeout(timer)
+  }, [dialog])
+
+  function focusRowOrHeading(id: string) {
+    const row = sectionRef.current?.querySelector<HTMLElement>(`[data-ticket-id="${id}"]`)
+    ;(row ?? headingRef.current)?.focus()
+  }
+
+  // A new filter clears the list and the status line: the old answer is no longer the answer to what is shown.
   function changeFilter(patch: Partial<QueueFilter>) {
+    setItems(null)
+    setNotice('')
+    wanted.current = 0
     setFilter((current) => ({ ...current, ...patch }))
   }
 
   // A clock filter forces the open status: the status control shows it and stays disabled, so no closed-plus-clock request is sent.
   function changeClock(sla: QueueFilter['sla']) {
-    setFilter((current) => ({ ...current, sla, status: sla ? 'open' : current.status }))
+    changeFilter({ sla, status: sla ? 'open' : filter.status })
   }
 
+  // A refresh keeps the list on screen until the answer arrives, and re-reads as many tickets as were shown.
   function refreshAll() {
+    wanted.current = shown.current?.length ?? 0
     setListKey((key) => key + 1)
     setSummaryKey((key) => key + 1)
   }
@@ -113,7 +156,12 @@ export function CareQueuePanel({ role, viewerId }: Props) {
     }
   }
 
-  const openDialog = (kind: ActionKind, ticket: CareTicket) => setDialog({ kind, ticket })
+  const openDialog = (kind: ActionKind, ticket: CareTicket) => {
+    setNotice('')
+    setDialog({ kind, ticket })
+  }
+
+  const isEmpty = items !== null && items.length === 0
 
   return (
     <div className={styles.stack}>
@@ -163,20 +211,16 @@ export function CareQueuePanel({ role, viewerId }: Props) {
           </div>
         )}
         {!listError && items === null && <p role="status" className={styles.status}>Đang tải phiếu...</p>}
-        {!listError && items !== null && items.length === 0 && !nextCursor && (
-          <p className={styles.empty}>Chưa có phiếu nào với bộ lọc này.</p>
-        )}
-        {!listError && items !== null && items.length === 0 && nextCursor && (
-          <p className={styles.empty}>Chưa thấy phiếu phù hợp trong phần đã quét.</p>
-        )}
-        {!listError && items !== null && items.length > 0 && (
+        {!listError && isEmpty && !nextCursor && <p className={styles.empty}>Chưa có phiếu nào với bộ lọc này.</p>}
+        {!listError && isEmpty && nextCursor && <p className={styles.empty}>Chưa thấy phiếu phù hợp trong phần đã quét.</p>}
+        {items !== null && items.length > 0 && (
           <ul className={styles.list}>
             {items.map((ticket) => (
               <TicketCard key={ticket.id} ticket={ticket} role={role} viewerId={viewerId} onAction={openDialog} />
             ))}
           </ul>
         )}
-        {!listError && items !== null && nextCursor && (
+        {items !== null && nextCursor && (
           <div className={styles.stateBox}>
             <Button variant="secondary" size="sm" isLoading={loadingMore} onClick={loadMore}>Xem thêm</Button>
             {moreError && <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>}
@@ -188,10 +232,13 @@ export function CareQueuePanel({ role, viewerId }: Props) {
         <TicketActionDialog
           kind={dialog.kind}
           ticket={dialog.ticket}
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            focusAfterClose.current = dialog.ticket.id
+            setDialog(null)
+          }}
           onRefused={refreshAll}
           onDone={(message) => {
-            focusTicket.current = dialog.ticket.id
+            focusAfterRead.current = dialog.ticket.id
             setDialog(null)
             setNotice(message)
             refreshAll()

@@ -38,7 +38,7 @@ function Clock({ name, clock }: { name: keyof typeof CLOCK_NAME; clock: ClockVie
     <div className={styles.clock}>
       <span className={styles.clockName}>{CLOCK_NAME[name]}</span>
       <span className={styles.clockState} data-state={clock.state}>{CLOCK_LABEL[clock.state]}</span>
-      <span className={styles.clockMinutes}>{clockText(clock)}</span>
+      {clock.state !== 'not_applicable' && <span className={styles.clockMinutes}>{clockText(clock)}</span>}
     </div>
   )
 }
