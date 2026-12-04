@@ -6,6 +6,7 @@ import type { StaffActor, StaffCloseOptions, StaffOutcome, StaffReplyWriter, Sta
 import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { closeTasksForSessions } from '@/infrastructure/db/agent/PostgresStaffTaskRepository'
 import { closeTicketsForSessions, markFirstResponse, openLiveTicket, resolveLiveTicket } from '@/infrastructure/db/care/care-ticket-sql'
+import { isCareTicketsEnabled } from '@/lib/flags/care-tickets'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 /**
@@ -99,8 +100,14 @@ export class PostgresCareReplyWriter implements CareReplyWriter, StaffReplyWrite
   /** With a live care ticket (DXOS_CARE_TICKETS on) the close needs evidence and resolves the ticket in the same transaction; without one it is as it always was. */
   async close(htxCode: string, sessionId: string, actor: StaffActor, options?: StaffCloseOptions): Promise<StaffOutcome> {
     return this.transition(htxCode, sessionId, actor, 'care.session.close', async (tx, s) => {
-      if (s.status === 'closed') return 'conflict'
-      if (s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager') return 'not_yours'
+      const notMine = s.assigned_to !== null && s.assigned_to !== actor.id && actor.role !== 'manager'
+      if (s.status === 'closed') {
+        // A reopened ticket outlives its closed chat (reopening does not revive the session): the same close resolves just the ticket, nothing else.
+        if (!isCareTicketsEnabled()) return 'conflict'
+        const reopened = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi, notMine })
+        return reopened === 'none' ? 'conflict' : reopened
+      }
+      if (notMine) return 'not_yours'
       const ticket = await resolveLiveTicket(tx, { htxCode, sessionId, sessionAssignee: s.assigned_to, actor, proof: options?.resolutionProofVi })
       if (ticket !== 'none' && ticket !== 'ok') return ticket
       await tx.$executeRaw`

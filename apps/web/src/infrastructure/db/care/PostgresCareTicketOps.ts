@@ -20,7 +20,7 @@ export const STATS_MAX_DAYS = 92
 const STATS_ROW_LIMIT = 20000
 
 type Actor = { id: string; role: 'manager' | 'officer' }
-type Row = TicketRow & { session_id: string; paused_business_minutes: number }
+type Row = TicketRow & { session_id: string; paused_business_minutes: number; db_now: Date }
 export type TicketListItem = TicketView & { sessionId: string; sla: { response: SlaClock; resolution: SlaClock } }
 
 const COLUMNS = Prisma.raw(`id::text AS id, session_id::text AS session_id, status, owner_user_id, opened_at, first_response_at, close_kind, closed_at, resolution_proof_vi,
@@ -41,8 +41,10 @@ export class PostgresCareTicketOps {
   private async act(htxCode: string, ticketId: string, actor: Actor, action: string, run: (tx: Tx, row: Row) => Promise<Record<string, unknown>>): Promise<void> {
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actor.id}`}, true)`
-      const rows = await tx.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM platform.care_tickets WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode} FOR UPDATE`
+      const rows = await tx.$queryRaw<Row[]>`SELECT ${COLUMNS}, now() AS db_now FROM platform.care_tickets WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode} FOR UPDATE`
       if (!rows[0]) throw new NotFoundError('Không tìm thấy phiếu.')
+      // As the close route: an officer acts only on their own ticket (answered the same way), a manager on any ticket of the cooperative.
+      if (actor.role !== 'manager' && rows[0].owner_user_id !== actor.id) throw new ConflictError('care_session_not_yours', 'Phiên đang do cán bộ khác phụ trách.')
       const details = await run(tx, rows[0])
       await emitEvent(tx, { topic: action, htxCode, subject: ticketId, payload: { ticket_id: ticketId, ...details } })
       await tx.$executeRaw`
@@ -63,7 +65,7 @@ export class PostgresCareTicketOps {
   async resume(htxCode: string, ticketId: string, actor: Actor): Promise<void> {
     await this.act(htxCode, ticketId, actor, 'care.ticket.resumed', async (tx, row) => {
       if (row.status !== 'open' || row.paused_at === null) throw new ConflictError('TICKET_TRANSITION', 'Phiếu không đang tạm dừng.')
-      const minutes = businessMinutesBetween(row.paused_at, new Date())
+      const minutes = businessMinutesBetween(row.paused_at, row.db_now)
       await tx.$executeRaw`
         UPDATE platform.care_tickets SET paused_at = NULL, paused_business_minutes = paused_business_minutes + ${minutes}, updated_at = now()
         WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode}
@@ -81,12 +83,18 @@ export class PostgresCareTicketOps {
         SELECT EXISTS (SELECT 1 FROM platform.care_tickets WHERE session_id = ${row.session_id}::uuid AND htx_code = ${htxCode} AND status = 'open') AS ok
       `
       if (other[0]?.ok) throw new ConflictError('TICKET_ALREADY_OPEN', 'Phiên này đang có một phiếu khác còn mở.')
-      await tx.$executeRaw`
-        UPDATE platform.care_tickets
-        SET status = 'open', reopen_count = reopen_count + 1, reopen_reason_code = ${code}, opened_at = now(), first_response_at = NULL,
-            paused_at = NULL, paused_business_minutes = 0, closed_at = NULL, closed_by = NULL, close_kind = NULL, resolution_proof_vi = NULL, updated_at = now()
-        WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode}
-      `
+      try {
+        await tx.$executeRaw`
+          UPDATE platform.care_tickets
+          SET status = 'open', reopen_count = reopen_count + 1, reopen_reason_code = ${code}, opened_at = now(), first_response_at = NULL,
+              paused_at = NULL, paused_business_minutes = 0, closed_at = NULL, closed_by = NULL, close_kind = NULL, resolution_proof_vi = NULL, updated_at = now()
+          WHERE id = ${ticketId}::uuid AND htx_code = ${htxCode}
+        `
+      } catch (error) {
+        // Two reopens racing on one session: the one-live-ticket index refuses the second.
+        if (String(error).includes('care_tickets_one_live_per_session') || String(error).includes('23505')) throw new ConflictError('TICKET_ALREADY_OPEN', 'Phiên này đang có một phiếu khác còn mở.')
+        throw error
+      }
       return { reason_code: code, reopen_count: row.reopen_count + 1 }
     })
   }

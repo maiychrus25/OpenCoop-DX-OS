@@ -345,6 +345,11 @@ export class PostgresChatSessionRepository implements ChatSessionRepository {
           WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
         )
       `
+      // An erased customer is opted out of care messages for good (so no satisfaction question follows), switch on or off.
+      await tx.$executeRaw`
+        UPDATE platform.chat_sessions SET care_opt_out = true, updated_at = now()
+        WHERE channel = ${channel} AND (external_user_id = ${externalUserId} OR linked_user_id = ${userId})
+      `
       const closed = await tx.$queryRaw<{ id: string }[]>`
         UPDATE platform.chat_sessions
         SET status = 'closed', active_flow = NULL, active_step = NULL, collected_slots = '{}'::jsonb, updated_at = now()

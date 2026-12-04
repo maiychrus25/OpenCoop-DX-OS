@@ -150,3 +150,16 @@ describe('switch on', () => {
     expect(values.slice(0, BASE_BINDINGS.length)).toEqual(BASE_BINDINGS)
   })
 })
+
+describe('erasing a customer opts them out of care messages, switch on or off', () => {
+  it.each([['off', undefined], ['on', '1']])('switch %s: one statement marks every session of the customer, before the sessions close', async (_n, flag) => {
+    if (flag) process.env.DXOS_CARE_TICKETS = flag
+    else delete process.env.DXOS_CARE_TICKETS
+    queryRaw.mockImplementation(async (...c: unknown[]) => (sqlOf(c).includes('to_regclass') ? [{ ok: true }] : [{ id: 's-1' }]))
+    await repo.eraseForUser('telegram', { externalUserId: '42' })
+    const marks = executeRaw.mock.calls.filter((c) => sqlOf(c).includes('SET care_opt_out = true'))
+    expect(marks).toHaveLength(1)
+    expect(sqlOf(marks[0])).toContain('WHERE channel = ? AND (external_user_id = ? OR linked_user_id = ?)')
+    expect(marks[0].slice(1)).toEqual(['telegram', '42', null])
+  })
+})

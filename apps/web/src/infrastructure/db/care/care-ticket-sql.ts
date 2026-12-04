@@ -76,7 +76,7 @@ export async function redactProofsOfCustomer(tx: Tx, channel: string, externalUs
   `
 }
 
-export type ResolveOutcome = 'none' | 'ok' | 'evidence_required' | 'ticket_no_owner' | 'open_acceptance_task'
+export type ResolveOutcome = 'none' | 'ok' | 'evidence_required' | 'ticket_no_owner' | 'open_acceptance_task' | 'not_yours'
 
 const PROOF_MIN = 10
 const PROOF_MAX = 500
@@ -89,7 +89,7 @@ const PROOF_MAX = 500
  */
 export async function resolveLiveTicket(
   tx: Tx,
-  input: { htxCode: string; sessionId: string; sessionAssignee: string | null; actor: { id: string; role: 'manager' | 'officer' }; proof: string | undefined }
+  input: { htxCode: string; sessionId: string; sessionAssignee: string | null; actor: { id: string; role: 'manager' | 'officer' }; proof: string | undefined; /** The caller already found the session is another person's: refused once a live ticket exists, before any write. */ notMine?: boolean }
 ): Promise<ResolveOutcome> {
   if (!isCareTicketsEnabled()) return 'none'
   const live = await tx.$queryRaw<{ id: string; owner_user_id: string | null }[]>`
@@ -97,6 +97,7 @@ export async function resolveLiveTicket(
     WHERE session_id = ${input.sessionId}::uuid AND htx_code = ${input.htxCode} AND status = 'open' FOR UPDATE
   `
   if (!live[0]) return 'none'
+  if (input.notMine) return 'not_yours'
   const proof = input.proof?.trim() ?? ''
   const length = Array.from(proof).length
   if (length < PROOF_MIN || length > PROOF_MAX) return 'evidence_required'
@@ -152,12 +153,12 @@ async function enqueueCsatAsk(tx: Tx, htxCode: string, ticketId: string): Promis
  */
 export async function resumeOnCustomerMessage(tx: Tx, htxCode: string, sessionId: string): Promise<void> {
   if (!isCareTicketsEnabled()) return
-  const paused = await tx.$queryRaw<{ id: string; paused_at: Date }[]>`
-    SELECT id::text AS id, paused_at FROM platform.care_tickets
+  const paused = await tx.$queryRaw<{ id: string; paused_at: Date; db_now: Date }[]>`
+    SELECT id::text AS id, paused_at, now() AS db_now FROM platform.care_tickets
     WHERE session_id = ${sessionId}::uuid AND htx_code = ${htxCode} AND status = 'open' AND paused_at IS NOT NULL FOR UPDATE
   `
   if (!paused[0]) return
-  const minutes = businessMinutesBetween(paused[0].paused_at, new Date())
+  const minutes = businessMinutesBetween(paused[0].paused_at, paused[0].db_now)
   await tx.$executeRaw`
     UPDATE platform.care_tickets SET paused_at = NULL, paused_business_minutes = paused_business_minutes + ${minutes}, updated_at = now()
     WHERE id = ${paused[0].id}::uuid AND htx_code = ${htxCode}

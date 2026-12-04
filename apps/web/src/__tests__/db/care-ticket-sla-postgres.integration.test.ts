@@ -27,6 +27,7 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
   let writer: import('@/infrastructure/db/care/PostgresCareReplyWriter').PostgresCareReplyWriter
   let conversations: import('@/application/care/ConversationService').ConversationService
   let ops: import('@/infrastructure/db/care/PostgresCareTicketOps').PostgresCareTicketOps
+  let sessionRepo: import('@/infrastructure/db/agent/PostgresChatSessionRepository').PostgresChatSessionRepository
   let ticketSql: typeof import('@/infrastructure/db/care/care-ticket-sql')
 
   const PREFIX = `CS${String(Date.now()).slice(-5)}`
@@ -74,6 +75,7 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
     const { ChatSessionService } = require('@/application/agent/session/ChatSessionService')
     ticketSql = require('@/infrastructure/db/care/care-ticket-sql')
     writer = new PostgresCareReplyWriter()
+    sessionRepo = new PostgresChatSessionRepository()
     ops = new PostgresCareTicketOps()
     conversations = new ConversationService({ sessions: new ChatSessionService(new PostgresChatSessionRepository()), staffReplies: writer, actions: writer, tickets: new PostgresCareTicketReader() })
   })
@@ -333,6 +335,65 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
       await rejectsWith(tryUpdate(id, "csat_recorded_at = now() + interval '1 hour'"), 'DX409', 'already has a score')
       await rejectsWith(tryUpdate(id, 'csat_recorded_at = NULL'), 'DX409', 'already has a score')
       expect(await rowOf(id)).toEqual(before)
+    })
+  })
+  describe('fix round 1', () => {
+    const sessionJson = async (id: string) => (await prisma.$queryRaw<{ j: unknown }[]>`SELECT to_jsonb(s) AS j FROM platform.chat_sessions s WHERE id = ${id}::uuid`)[0].j
+    const outboxCount = async (htx: string) => (await prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM platform.telegram_outbox WHERE htx_code = ${htx}`)[0].n
+
+    it('a reopened ticket is closed through the real close path: only the ticket changes, one closed event, no new Telegram row', async () => {
+      const { htx, id, ticketId } = await closedTicket()
+      await ops.reopen(htx, ticketId, officer, 'not_resolved')
+      const sessionBefore = await sessionJson(id)
+      const outboxBefore = await outboxCount(htx)
+      const closedEventsBefore = (await events('care.ticket.closed', ticketId)).length
+      await conversations.close(htx, id, officer, { resolutionProofVi: 'Đã xử lý xong lần hai cho khách' })
+      expect(await rowOf(id)).toMatchObject({ status: 'closed', close_kind: 'resolved', closed_by: 'off-1', owner_user_id: 'off-1', reopen_count: 1, resolution_proof_vi: 'Đã xử lý xong lần hai cho khách' })
+      expect(await sessionJson(id)).toEqual(sessionBefore)
+      expect((await events('care.ticket.closed', ticketId)).length).toBe(closedEventsBefore + 1)
+      expect(await outboxCount(htx)).toBe(outboxBefore)
+      expect(await asks(htx)).toHaveLength(1)
+      // The same close needs the proof, and release and take-over stay refused on the closed session.
+      await ops.reopen(htx, ticketId, officer, 'other')
+      await expect(conversations.close(htx, id, officer)).rejects.toMatchObject({ code: 'EVIDENCE_REQUIRED' })
+      await expect(conversations.release(htx, id, officer)).rejects.toBeTruthy()
+      await expect(conversations.takeOver(htx, id, officer)).rejects.toBeTruthy()
+    })
+
+    it('owner, other officer, manager: pause, resume and reopen', async () => {
+      const { htx, id, ticketId } = await closedTicket()
+      const other = { id: 'off-2', role: 'officer' as const }
+      await expect(ops.reopen(htx, ticketId, other, 'other')).rejects.toMatchObject({ code: 'care_session_not_yours' })
+      expect((await rowOf(id)).status).toBe('closed')
+      await ops.reopen(htx, ticketId, officer, 'other') // the owner
+      await expect(ops.pause(htx, ticketId, other, 'other')).rejects.toMatchObject({ code: 'care_session_not_yours' })
+      await ops.pause(htx, ticketId, { id: 'mgr-9', role: 'manager' }, 'other') // a manager, any ticket of the cooperative
+      await expect(ops.resume(htx, ticketId, other)).rejects.toMatchObject({ code: 'care_session_not_yours' })
+      await ops.resume(htx, ticketId, officer)
+      expect((await rowOf(id)).paused_at).toBeNull()
+    })
+
+    it('an erased customer is opted out: resolving the open ticket sends no question and leaves feedback_asked_at NULL', async () => {
+      const htx = newHtx()
+      const id = await newSession(htx)
+      await writer.takeOver(htx, id, officer)
+      const customer = await externalIdOf(id)
+      await sessionRepo.eraseForUser('telegram', { externalUserId: customer })
+      const optedOut = await prisma.$queryRaw<{ care_opt_out: boolean; external_user_id: string }[]>`SELECT care_opt_out, external_user_id FROM platform.chat_sessions WHERE id = ${id}::uuid`
+      expect(optedOut[0]).toEqual({ care_opt_out: true, external_user_id: customer }) // the chat id is kept, so the ask can match it
+      await prisma.$transaction((tx) => ticketSql.resolveLiveTicket(tx, { htxCode: htx, sessionId: id, sessionAssignee: 'off-1', actor: officer, proof: PROOF }))
+      expect((await rowOf(id)).status).toBe('closed')
+      expect(await outboxCount(htx)).toBe(0)
+      expect((await rowOf(id)).feedback_asked_at).toBeNull()
+    })
+
+    it('a reopen refuses to keep closed_at or close_kind (DX409) and leaves the row unchanged', async () => {
+      for (const set of ["status = 'open', close_kind = NULL, reopen_count = 1, reopen_reason_code = 'other'", "status = 'open', closed_at = NULL, reopen_count = 1, reopen_reason_code = 'other'"]) {
+        const { id } = await closedTicket()
+        const before = await rowOf(id)
+        await rejectsWith(tryUpdate(id, set), 'DX409', 'reopen may change only')
+        expect(await rowOf(id)).toEqual(before)
+      }
     })
   })
 })

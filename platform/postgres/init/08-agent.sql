@@ -597,7 +597,7 @@ BEGIN
          OR (NEW.paused_at IS NOT NULL AND NEW.paused_at IS DISTINCT FROM OLD.paused_at)
          OR (NEW.paused_business_minutes <> 0 AND NEW.paused_business_minutes <> OLD.paused_business_minutes)
          OR (NEW.closed_by IS NOT NULL AND NEW.closed_by IS DISTINCT FROM OLD.closed_by)
-         OR (NEW.resolution_proof_vi IS NOT NULL AND NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi) THEN
+         OR NEW.closed_at IS NOT NULL OR NEW.close_kind IS NOT NULL OR (NEW.resolution_proof_vi IS NOT NULL AND NEW.resolution_proof_vi IS DISTINCT FROM OLD.resolution_proof_vi) THEN
         RAISE EXCEPTION 'care ticket % reopen may change only what a reopen is', OLD.id USING ERRCODE = 'DX409';
       END IF;
     ELSIF NEW.close_kind IS DISTINCT FROM OLD.close_kind OR NEW.closed_at IS DISTINCT FROM OLD.closed_at

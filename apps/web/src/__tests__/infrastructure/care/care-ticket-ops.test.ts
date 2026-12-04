@@ -18,9 +18,10 @@ const sql = (call: unknown[]) => ((call[0] as { strings?: string[] }).strings ??
 const ago = (h: number) => new Date(Date.now() - h * 3_600_000)
 const row = (over: Record<string, unknown> = {}) => ({
   id: 't1', session_id: 's1', status: 'open', owner_user_id: 'u1', opened_at: ago(1), first_response_at: null, close_kind: null, closed_at: null,
-  resolution_proof_vi: null, reopen_count: 0, previous_ticket_id: null, paused_at: null, paused_business_minutes: 0, ...over,
+  resolution_proof_vi: null, reopen_count: 0, previous_ticket_id: null, paused_at: null, paused_business_minutes: 0, db_now: new Date(), ...over,
 })
 const actor = { id: 'u1', role: 'manager' as const }
+const officerU1 = { id: 'u1', role: 'officer' as const }
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -81,6 +82,55 @@ describe('pause, resume, reopen', () => {
     expect(update).toContain('htx_code =')
     expect(update).not.toContain('owner_user_id')
     expect(emitEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ topic: 'care.ticket.reopened', payload: { ticket_id: 't1', reason_code: 'customer_returned', reopen_count: 2 } }))
+  })
+})
+
+describe('who may act', () => {
+  const closedRow = row({ status: 'closed', close_kind: 'resolved', closed_at: ago(1), owner_user_id: 'u1' })
+  it('an officer who is not the owner gets the close route answer (409 care_session_not_yours) and nothing is written', async () => {
+    const ops = new PostgresCareTicketOps()
+    for (const run of [() => ops.pause('TC', 't1', { id: 'u2', role: 'officer' }, 'other'), () => ops.resume('TC', 't1', { id: 'u2', role: 'officer' }), () => ops.reopen('TC', 't1', { id: 'u2', role: 'officer' }, 'other')]) {
+      queryRaw.mockResolvedValueOnce([closedRow])
+      await expect(run()).rejects.toMatchObject({ code: 'care_session_not_yours' })
+    }
+    expect(executeRaw.mock.calls.filter((c) => !sql(c).includes('set_config'))).toEqual([])
+    expect(emitEvent).not.toHaveBeenCalled()
+  })
+
+  it('an officer acts on their own ticket and a manager on any ticket of the cooperative', async () => {
+    const ops = new PostgresCareTicketOps()
+    queryRaw.mockResolvedValueOnce([row({ owner_user_id: 'u1' })])
+    await ops.pause('TC', 't1', officerU1, 'other')
+    queryRaw.mockResolvedValueOnce([row({ owner_user_id: 'someone-else' })])
+    await ops.pause('TC', 't1', { id: 'mgr', role: 'manager' }, 'other')
+    expect(emitEvent).toHaveBeenCalledTimes(2)
+  })
+
+  it('an unowned ticket is not an officer one; the statement is scoped by cooperative and locks the row', async () => {
+    queryRaw.mockResolvedValueOnce([row({ owner_user_id: null })])
+    await expect(new PostgresCareTicketOps().pause('TC', 't1', officerU1, 'other')).rejects.toMatchObject({ code: 'care_session_not_yours' })
+    expect(sql(queryRaw.mock.calls[0])).toMatch(/htx_code = \?.*FOR UPDATE/)
+  })
+})
+
+describe('resume and reopen details', () => {
+  it('resume counts the pause up to the database clock, not the application clock', async () => {
+    // Paused Saturday 12:00 Vietnam; the database says it is Saturday 13:00: 60 minutes whatever this machine thinks.
+    queryRaw.mockResolvedValueOnce([row({ paused_at: new Date('2026-12-05T12:00:00+07:00'), db_now: new Date('2026-12-05T13:00:00+07:00') })])
+    await new PostgresCareTicketOps().resume('TC', 't1', actor)
+    const update = executeRaw.mock.calls.find((c) => sql(c).includes('paused_business_minutes = paused_business_minutes +'))!
+    expect(update).toContain(60)
+  })
+
+  it('two reopens racing: the unique violation is 409 TICKET_ALREADY_OPEN, any other error stays', async () => {
+    const ops = new PostgresCareTicketOps()
+    const closed = row({ status: 'closed', close_kind: 'resolved', closed_at: ago(1) })
+    queryRaw.mockResolvedValueOnce([closed]).mockResolvedValueOnce([{ ok: false }])
+    executeRaw.mockResolvedValueOnce(1).mockRejectedValueOnce(new Error('Code: `23505`. unique constraint "care_tickets_one_live_per_session"'))
+    await expect(ops.reopen('TC', 't1', actor, 'other')).rejects.toMatchObject({ code: 'TICKET_ALREADY_OPEN' })
+    queryRaw.mockResolvedValueOnce([closed]).mockResolvedValueOnce([{ ok: false }])
+    executeRaw.mockResolvedValueOnce(1).mockRejectedValueOnce(new Error('connection lost'))
+    await expect(ops.reopen('TC', 't1', actor, 'other')).rejects.toThrow('connection lost')
   })
 })
 
@@ -195,7 +245,7 @@ describe('the satisfaction ask and the customer-message resume', () => {
     queryRaw.mockResolvedValueOnce([])
     await resumeOnCustomerMessage(tx as never, 'TC', 's1')
     expect(executeRaw).not.toHaveBeenCalled()
-    queryRaw.mockResolvedValueOnce([{ id: 't1', paused_at: ago(30) }])
+    queryRaw.mockResolvedValueOnce([{ id: 't1', paused_at: ago(30), db_now: new Date() }])
     await resumeOnCustomerMessage(tx as never, 'TC', 's1')
     expect(emitEvent).toHaveBeenCalledWith(tx, expect.objectContaining({ topic: 'care.ticket.resumed', payload: { ticket_id: 't1', by: 'customer_message' } }))
   })
