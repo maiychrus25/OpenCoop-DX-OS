@@ -14,7 +14,7 @@ import { formatVnd } from '@/lib/ledger/money'
 import type { SettlementDetail, SettlementLine, SettlementPeriod, SettlementTotals } from '@/lib/ledger/types'
 import { dayMonthYear } from '@/lib/weighing/format'
 import { ReauthDialog } from './ReauthDialog'
-import { PENDING_TEXT, RESUMED_NOTICE, pendingProposalId, withdrawRequest } from './money-request'
+import { PENDING_TEXT, RESTORE_FAILED, RESUMED_NOTICE, UNKNOWN_ANSWER, isDoneAnswer, loadOpenRequests, omittedText, pendingProposalId, withdrawRequest } from './money-request'
 import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from './reauth-draft'
 import styles from './ledger.module.css'
 
@@ -66,12 +66,27 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
   const [pendingLines, setPendingLines] = useState<Record<string, string>>({})
   const [withdrawingLine, setWithdrawingLine] = useState<string | null>(null)
   const [payMessage, setPayMessage] = useState('')
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [omitted, setOmitted] = useState(0)
 
   const load = useCallback(() => fetchJson<{ data: SettlementDetail }>(`/api/settlements/${periodId}`)
     .then(body => { setDetail(body.data); setLoadError('') })
     .catch(() => setLoadError(LOAD_FAILED_MESSAGE)), [periodId])
 
   useEffect(() => { void load() }, [load])
+
+  /** The waiting lines of this period come from the server: on load, after a withdraw and after a 409. A failed read keeps the lines as they are. */
+  const restore = useCallback(() => loadOpenRequests(['settlement.payout'])
+    .then(({ requests, omitted: rest }) => {
+      const byLine: Record<string, string> = {}
+      for (const r of requests) if (r.payload.period_id === periodId && typeof r.payload.line_id === 'string') byLine[r.payload.line_id] = r.id
+      setPendingLines(byLine)
+      setOmitted(rest)
+      setRestoreFailed(false)
+    })
+    .catch(() => setRestoreFailed(true)), [periodId])
+
+  useEffect(() => { void restore() }, [restore])
 
   // Back from the sign-in: reopen the dialog the person was in, with the fields it kept. Nothing is sent.
   useEffect(() => { if (userId) sweepDrafts(userId) }, [userId])
@@ -187,10 +202,10 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
     setPayMessage('')
     const result = await withdrawRequest(proposalId)
     setWithdrawingLine(null)
-    if (result.ok) { forgetLine(lineId); return }
+    if (result.ok) { forgetLine(lineId); void restore(); return }
     setPayMessage(result.message)
-    // Already decided or lapsed: the request is no longer open, so the row shows the list's state again.
-    if (result.settled) { forgetLine(lineId); void load() }
+    // Already decided or lapsed: the request is no longer open, so the rows are read again.
+    if (result.settled) { forgetLine(lineId); void load(); void restore() }
   }
 
   async function confirmPay() {
@@ -215,9 +230,24 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
         setPaying(null)
         return
       }
-      if (!res.ok) { setPayError(json?.error?.message || 'Không ghi được chi trả.'); return }
+      // A 2xx that is neither "sent" nor "done" is not shown as done: the period and the waiting lines are read again.
+      if (res.ok && !isDoneAnswer(res.status, json)) {
+        discardDraft(payoutKey)
+        setPaying(null)
+        setPayMessage(UNKNOWN_ANSWER)
+        void load()
+        void restore()
+        return
+      }
+      if (!res.ok) {
+        setPayError(json?.error?.message || 'Không ghi được chi trả.')
+        // 409: a request is already open or the line was paid: the waiting lines may have changed.
+        if (res.status === 409) void restore()
+        return
+      }
       discardDraft(payoutKey)
       setPaying(null)
+      setPayMessage('')
       setNotice('Đã ghi chi trả.')
       void load()
     } catch {
@@ -246,6 +276,8 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
           {closed && period.closed_by_name ? ` · Chốt bởi ${period.closed_by_name}` : ''}
         </p>
         {notice && <p role="status" className={`${styles.status} ${styles.pad}`}>{notice}</p>}
+        {restoreFailed && <p className={`${styles.error} ${styles.pad}`}>{RESTORE_FAILED}</p>}
+        {omitted > 0 && <p className={`${kit.muted} ${styles.pad}`}>{omittedText(omitted)}</p>}
         {payMessage && <p role="alert" className={`${styles.error} ${styles.pad}`}>{payMessage}</p>}
 
         {lines.length === 0 ? (
@@ -285,7 +317,7 @@ export function SettlementPeriodView({ periodId, canClose, basePath }: Props) {
                           {lineId && !isZero(line.payable_vnd) && !line.paid_at && (
                             pendingLines[lineId] ? (
                               <span className={styles.pendingBox}>
-                                <span role="status" className={styles.pending}>{PENDING_TEXT}</span>
+                                <span className={styles.pending}>{PENDING_TEXT}</span>
                                 <Button size="sm" variant="secondary" aria-label={`Rút yêu cầu chi trả ${line.household_name}`} isLoading={withdrawingLine === lineId} onClick={() => withdrawPayout(lineId)}>Rút yêu cầu</Button>
                               </span>
                             ) : (

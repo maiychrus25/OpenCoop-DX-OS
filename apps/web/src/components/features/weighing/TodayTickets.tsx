@@ -3,14 +3,11 @@
 
 'use client'
 
-import React, { useEffect, useState } from 'react'
-import { useSession } from 'next-auth/react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import kit from '@/components/features/farmer-web/kit.module.css'
-import { ReauthDialog } from '@/components/features/ledger/ReauthDialog'
-import { PENDING_TEXT, RESUMED_NOTICE, pendingProposalId, withdrawRequest } from '@/components/features/ledger/money-request'
-import { discardDraft, draftKey, isReauthRequired, readDraft, signInAgain, sweepDrafts } from '@/components/features/ledger/reauth-draft'
+import { PENDING_TEXT, RESTORE_FAILED, UNKNOWN_ANSWER, isDoneAnswer, loadOpenRequests, omittedText, pendingProposalId, withdrawRequest } from '@/components/features/ledger/money-request'
 import { localDay } from '@/domain/shared/local-day'
 import { fetchJson, LOAD_FAILED_MESSAGE } from '@/lib/api/fetch-json'
 import { money } from '@/lib/weighing/format'
@@ -21,17 +18,12 @@ const REASON_MIN = 3
 const REASON_MAX = 200
 const kg = (value: number | string) => Number(value).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-/** What the void's sign-in draft keeps: the reason typed in the dialog. */
-interface VoidDraft { reason: string }
-
 interface Props {
   /** Bumped after each saved or voided ticket, so the list reloads. */
   revision: number
 }
 
 export function TodayTickets({ revision }: Props) {
-  const { data: session } = useSession()
-  const userId = session?.user?.id ?? ''
   const [page, setPage] = useState<LeafTicketPage | null>(null)
   const [loadError, setLoadError] = useState('')
   const [voiding, setVoiding] = useState<LeafTicket | null>(null)
@@ -39,10 +31,10 @@ export function TodayTickets({ revision }: Props) {
   const [reasonError, setReasonError] = useState('')
   const [voidError, setVoidError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [resumed, setResumed] = useState(false)
-  const [reauth, setReauth] = useState(false)
-  /** Open requests sent in this view: ticket id to the request id the withdraw needs. */
+  /** Open void requests of the signed-in person: ticket id to the request id the withdraw needs. Read from the server. */
   const [pending, setPending] = useState<Record<string, string>>({})
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [omitted, setOmitted] = useState(0)
   const [withdrawing, setWithdrawing] = useState<string | null>(null)
   const [rowError, setRowError] = useState('')
 
@@ -50,34 +42,25 @@ export function TodayTickets({ revision }: Props) {
     .then(body => { setPage(body); setLoadError('') })
     .catch(() => setLoadError(LOAD_FAILED_MESSAGE))
 
-  useEffect(() => { void load() }, [revision])
+  /** The waiting rows come from the server on load, after a withdraw and after a 409. A failed read keeps the rows as they are. */
+  const restore = useCallback(() => loadOpenRequests(['ticket.void'])
+    .then(({ requests, omitted: rest }) => {
+      const byTicket: Record<string, string> = {}
+      for (const r of requests) if (typeof r.payload.ticket_id === 'string') byTicket[r.payload.ticket_id] = r.id
+      setPending(byTicket)
+      setOmitted(rest)
+      setRestoreFailed(false)
+    })
+    .catch(() => setRestoreFailed(true)), [])
 
-  // Back from the sign-in: reopen the void the person was in, with the reason it kept. Nothing is sent.
-  useEffect(() => { if (userId) sweepDrafts(userId) }, [userId])
-  useEffect(() => {
-    if (!page || !userId) return
-    for (const t of page.data) {
-      const key = draftKey('void', userId, t.id)
-      const draft = readDraft<VoidDraft>(key, userId)
-      if (!draft) continue
-      discardDraft(key)
-      if (t.status !== 'VOIDED' && !t.settlement_id) {
-        setVoiding(t)
-        setReason(draft.reason)
-        setReasonError('')
-        setVoidError('')
-        setResumed(true)
-      }
-      break
-    }
-  }, [page, userId])
+  useEffect(() => { void load() }, [revision])
+  useEffect(() => { void restore() }, [restore])
 
   function openVoid(ticket: LeafTicket) {
     setVoiding(ticket)
     setReason('')
     setReasonError('')
     setVoidError('')
-    setResumed(false)
   }
 
   async function confirmVoid() {
@@ -89,6 +72,7 @@ export function TodayTickets({ revision }: Props) {
     }
     setBusy(true)
     setVoidError('')
+    setRowError('')
     try {
       const res = await fetch(`/api/leaf-tickets/${voiding.id}/void`, {
         method: 'POST',
@@ -96,14 +80,26 @@ export function TodayTickets({ revision }: Props) {
         body: JSON.stringify({ reason: text }),
       })
       const body = await res.json().catch(() => ({}))
-      if (isReauthRequired(res.status, body)) { setReauth(true); return }
       const proposalId = pendingProposalId(res.status, body)
       if (proposalId) {
         setPending(p => ({ ...p, [voiding.id]: proposalId }))
         setVoiding(null)
         return
       }
-      if (!res.ok) { setVoidError(body?.error?.message || 'Không huỷ được phiếu. Vui lòng thử lại.'); return }
+      // A 2xx that is neither "sent" nor "done" is not shown as done: the list and the waiting rows are read again.
+      if (res.ok && !isDoneAnswer(res.status, body)) {
+        setVoiding(null)
+        setRowError(UNKNOWN_ANSWER)
+        void load()
+        void restore()
+        return
+      }
+      if (!res.ok) {
+        setVoidError(body?.error?.message || 'Không huỷ được phiếu. Vui lòng thử lại.')
+        // 409: a request is already open or was decided: the waiting rows may have changed.
+        if (res.status === 409) void restore()
+        return
+      }
       setVoiding(null)
       void load()
     } catch {
@@ -111,16 +107,6 @@ export function TodayTickets({ revision }: Props) {
     } finally {
       setBusy(false)
     }
-  }
-
-  function laterReauth() {
-    if (voiding && userId) discardDraft(draftKey('void', userId, voiding.id))
-    setReauth(false)
-  }
-
-  /** Keeps the reason, then signs in again; the page comes back to today's tickets. */
-  async function signInFromReauth() {
-    if (voiding) await signInAgain(draftKey('void', userId, voiding.id), userId, { reason } satisfies VoidDraft)
   }
 
   function forget(ticketId: string) {
@@ -136,16 +122,26 @@ export function TodayTickets({ revision }: Props) {
     setRowError('')
     const result = await withdrawRequest(proposalId)
     setWithdrawing(null)
-    if (result.ok) { forget(ticketId); return }
+    if (result.ok) {
+      forget(ticketId)
+      void restore()
+      return
+    }
     setRowError(result.message)
-    // Already decided or lapsed: the request is no longer open, so the row shows the list's state again.
-    if (result.settled) { forget(ticketId); void load() }
+    // Already decided or lapsed: the request is no longer open, so the rows are read again.
+    if (result.settled) {
+      forget(ticketId)
+      void restore()
+      void load()
+    }
   }
 
   return (
     <section className={kit.pn} aria-labelledby="today-tickets-title">
       <div className={kit.ph}><h2 id="today-tickets-title">Phiếu hôm nay</h2></div>
       {loadError && <p role="alert" className={`${styles.error} ${styles.pad}`}>{loadError}</p>}
+      {restoreFailed && <p className={`${styles.error} ${styles.pad}`}>{RESTORE_FAILED}</p>}
+      {omitted > 0 && <p className={`${kit.muted} ${styles.pad}`}>{omittedText(omitted)}</p>}
       {page && (
         <>
           <dl className={`${styles.totals} ${styles.pad}`}>
@@ -164,7 +160,7 @@ export function TodayTickets({ revision }: Props) {
                 {t.status === 'VOIDED' ? <span className={kit.tag}>Đã huỷ</span>
                   : pending[t.id] ? (
                     <span className={styles.pendingBox}>
-                      <span role="status" className={styles.pending}>{PENDING_TEXT}</span>
+                      <span className={styles.pending}>{PENDING_TEXT}</span>
                       <Button
                         size="sm"
                         variant="secondary"
@@ -184,9 +180,8 @@ export function TodayTickets({ revision }: Props) {
         </>
       )}
 
-      <Modal isOpen={!!voiding} onClose={() => { if (!reauth) setVoiding(null) }} title="Huỷ phiếu cân" size="sm">
+      <Modal isOpen={!!voiding} onClose={() => setVoiding(null)} title="Huỷ phiếu cân" size="sm">
         <p>Phiếu {voiding?.ticket_no}. Phiếu đã huỷ không sửa lại được; cần lập phiếu mới.</p>
-        {resumed && <p role="status" className={styles.pad}>{RESUMED_NOTICE}</p>}
         <label className={kit.fl}>
           Lý do huỷ
           <textarea className={kit.inp} rows={3} maxLength={REASON_MAX} value={reason} onChange={e => setReason(e.target.value)} aria-invalid={!!reasonError} />
@@ -198,8 +193,6 @@ export function TodayTickets({ revision }: Props) {
           <Button variant="danger" isLoading={busy} onClick={confirmVoid}>Xác nhận huỷ</Button>
         </div>
       </Modal>
-
-      <ReauthDialog open={reauth} onLater={laterReauth} onSignIn={signInFromReauth} />
     </section>
   )
 }
