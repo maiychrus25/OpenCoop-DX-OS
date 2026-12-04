@@ -3,11 +3,12 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { GET as overview } from '@/app/api/dx-journey/route'
+import { GET as choices } from '@/app/api/dx-journey/choices/route'
 import { POST as record } from '@/app/api/dx-journey/records/route'
-import { ConflictError, UnprocessableError } from '@/domain/errors'
+import { ConflictError, PolicyCheckUnavailableError, UnprocessableError } from '@/domain/errors'
 import { requireTenant } from '@/lib/api/tenant'
 
-const svc = { overview: jest.fn(), record: jest.fn() }
+const svc = { overview: jest.fn(), record: jest.fn(), choices: jest.fn() }
 jest.mock('@/lib/api/tenant', () => ({ requireTenant: jest.fn() }))
 jest.mock('@/application/dx-journey/dx-journey-services', () => ({ dxJourney: () => svc }))
 
@@ -38,6 +39,7 @@ afterAll(() => {
 
 const routes: [string, () => Promise<Response>][] = [
   ['GET /api/dx-journey', () => overview(get(), none)],
+  ['GET /api/dx-journey/choices', () => choices(new Request('http://web/api/dx-journey/choices'), none)],
   ['POST /api/dx-journey/records', () => record(post(PAIN), none)],
 ]
 
@@ -49,6 +51,7 @@ describe.each(routes)('%s', (_name, call) => {
     expect(requireTenant).not.toHaveBeenCalled()
     expect(svc.overview).not.toHaveBeenCalled()
     expect(svc.record).not.toHaveBeenCalled()
+    expect(svc.choices).not.toHaveBeenCalled()
   })
 })
 
@@ -139,5 +142,41 @@ describe('POST /api/dx-journey/records', () => {
     const res = await record(post(BODIES.assessment), none)
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({ error: { code: 'JOURNEY_CONFLICT', message: 'Có người vừa ghi một bước khác.' } })
+  })
+})
+
+describe('GET /api/dx-journey/choices', () => {
+  const ask = (query = '') => choices(new Request(`http://web/api/dx-journey/choices${query}`), none)
+  const ANSWER = { people: [{ userId: 'u1', name: null, role: 'manager' }], goals: null, tasks: [], tasksPartial: false }
+
+  it.each(['officer', 'accountant', 'farmer'])('refuses %s with 403 and loads nothing', async (role) => {
+    as(role)
+    expect((await ask()).status).toBe(403)
+    expect(svc.choices).not.toHaveBeenCalled()
+  })
+
+  it.each([['?x=1'], ['?htxCode=OTHER'], ['?goalKey=a&goalKey=b']])('answers 400 for the query %s and loads nothing', async (query) => {
+    expect((await ask(query)).status).toBe(400)
+    expect(svc.choices).not.toHaveBeenCalled()
+  })
+
+  it('answers 200 with the lists for the manager, the cooperative and person taken from the session', async () => {
+    svc.choices.mockResolvedValue(ANSWER)
+    const res = await ask()
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ data: ANSWER })
+    expect(svc.choices).toHaveBeenCalledWith({ htxCode: 'TC', htxProfileId: 'p1', userId: 'u1' })
+  })
+
+  it('passes goals null and a null name through as they come', async () => {
+    svc.choices.mockResolvedValue(ANSWER)
+    const body = await (await ask()).json()
+    expect(body.data.goals).toBeNull()
+    expect(body.data.people[0].name).toBeNull()
+  })
+
+  it('answers 503 when the directory cannot be asked, as the write does', async () => {
+    svc.choices.mockRejectedValue(new PolicyCheckUnavailableError())
+    expect((await ask()).status).toBe(503)
   })
 })
