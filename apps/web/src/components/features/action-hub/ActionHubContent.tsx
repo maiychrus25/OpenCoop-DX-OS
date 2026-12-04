@@ -9,13 +9,13 @@ import { AlertTriangle, CircleDashed, FlaskConical } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Pill } from '@/components/ui/Pill'
 import type { ActionHub } from '@/application/action-hub/GetActionHubUseCase'
-import type { HubBlock, HubItem } from '@/domain/action-hub/action-hub'
+import type { BlockKey, HubBlock, HubItem } from '@/domain/action-hub/action-hub'
 import type { KpiCard } from '@/domain/action-hub/kpi-cards'
 import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { formatVnDateTime } from '@/components/features/data-quality/format'
 import { formatDueDate } from '@/components/features/staff-tasks/task-format'
 import boardStyles from '@/components/features/board/board.module.css'
-import { ACTION_LABEL, BLOCK_TITLE, KIND_LABEL, TOP_LABEL, WAIT_ACTIONS, fullPageHref } from './action-hub-copy'
+import { ACTION_LABEL, BLOCK_LOAD_FAILED, BLOCK_RETRY_FAILED, BLOCK_TITLE, KIND_LABEL, TOP_LABEL, WAIT_ACTIONS, fullPageHref } from './action-hub-copy'
 import styles from './action-hub.module.css'
 
 /** `synthetic` and `insufficient_evidence` are named in text with an icon; `real` says nothing extra. */
@@ -54,7 +54,7 @@ function HubRow({ item }: { item: HubItem }) {
   )
 }
 
-function BlockSection({ block, role, onRetry }: { block: HubBlock; role: string; onRetry: () => void }) {
+function BlockSection({ block, role, onRetry, retryFailed }: { block: HubBlock; role: string; onRetry: (key: BlockKey) => void; retryFailed: boolean }) {
   const id = useId()
   const more = fullPageHref(block.key, role)
   return (
@@ -64,8 +64,8 @@ function BlockSection({ block, role, onRetry }: { block: HubBlock; role: string;
       {block.state === 'empty' && <p className={boardStyles.muted}>Hiện không có mục nào.</p>}
       {block.state === 'error' && (
         <div className={styles.rows}>
-          <p role="alert" className={boardStyles.failed}>Chưa tải được mục này.</p>
-          <Button variant="secondary" size="sm" className={styles.retry} onClick={onRetry}>Thử lại</Button>
+          <p role="alert" className={boardStyles.failed}>{retryFailed ? BLOCK_RETRY_FAILED : BLOCK_LOAD_FAILED}</p>
+          <Button variant="secondary" size="sm" className={styles.retry} onClick={() => onRetry(block.key)}>Thử lại</Button>
         </div>
       )}
       {block.partial && (
@@ -96,16 +96,16 @@ function KpiCardView({ card }: { card: KpiCard }) {
 }
 
 /** The three parts of the hub in order: the top three, the KPI cards (none in zero-app mode), then the blocks. */
-export function ActionHubContent({ hub, onRetry }: { hub: ActionHub; onRetry: () => void }) {
+export function ActionHubContent({ hub, onRetry, busy, retryFailedKey }: { hub: ActionHub; onRetry: (key?: BlockKey) => void; busy: boolean; retryFailedKey: BlockKey | null }) {
   const blocks = hub.blocks.filter((block) => block.state !== 'not_applicable')
   return (
-    <div className={styles.content}>
+    <div className={styles.content} aria-busy={busy}>
       {hub.top.length === 0
         ? <p className={boardStyles.muted}>Hiện chưa có việc nào cần làm trước.</p>
         : <ol className={styles.rows} aria-label={TOP_LABEL}>{hub.top.map((item) => <HubRow key={item.id} item={item} />)}</ol>}
       {!hub.neutral && hub.kpis.length > 0 && <KpiSection cards={hub.kpis} />}
       <div className={boardStyles.grid}>
-        {blocks.map((block) => <BlockSection key={block.key} block={block} role={hub.role} onRetry={onRetry} />)}
+        {blocks.map((block) => <BlockSection key={block.key} block={block} role={hub.role} onRetry={(key) => onRetry(key)} retryFailed={retryFailedKey === block.key} />)}
       </div>
     </div>
   )
