@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: MIT */
+/* SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+/* Tokens only (DESIGN.md). Cards stack on every width; the page never scrolls sideways, long text wraps. */
+
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.section { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface-card); }
+.sectionTitle { margin: 0; font-size: 15px; font-weight: 700; color: var(--color-ink-heading); }
+.hint { margin: 0; font-size: 13px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.count { font-size: 22px; font-weight: 700; color: var(--color-ink-primary); font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--color-border-input); border-radius: 999px; font-size: 13px; color: var(--color-ink-primary); }
+.chipCount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.clockRow { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: var(--color-ink-primary); }
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; }
+.filters > label { flex: 1 1 160px; min-width: 0; }
+.mine { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--color-ink-primary); cursor: pointer; }
+.mine input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary); }
+.mine input:focus-visible, .filters select:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+.error { margin: 0; color: var(--color-danger); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.status { margin: 0; font-size: 13.5px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.empty { margin: 0; padding: 14px 4px; font-size: 14px; color: var(--color-ink-secondary); }
+.stateBox { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface-card); }
+.card:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.cardTop { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
+.customer { font-size: 15px; font-weight: 700; color: var(--color-ink-heading); overflow-wrap: anywhere; }
+.badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--color-border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--color-ink-secondary); }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.pillOpen { background: var(--color-info-subtle); color: var(--color-info); }
+.pillClosed { background: var(--color-surface-sunken); color: var(--color-ink-tertiary); }
+.meta { margin: 0; font-size: 13px; color: var(--color-ink-secondary); overflow-wrap: anywhere; }
+.clocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; }
+.clock { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--color-surface-sunken); }
+.clockName { font-size: 12.5px; font-weight: 700; color: var(--color-ink-secondary); }
+.clockState { font-size: 14px; font-weight: 700; color: var(--color-ink-primary); }
+.clockMinutes { font-size: 13px; color: var(--color-ink-secondary); font-variant-numeric: tabular-nums; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; font-size: 14px; font-weight: 600; color: var(--color-primary); text-decoration: none; }
+.link:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; border-radius: 6px; }
+
+.dialog { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; min-width: 0; border: 0; }
+.legend { margin: 0 0 4px; padding: 0; font-size: 13.5px; font-weight: 600; color: var(--color-ink-primary); }
+.radio { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--color-ink-primary); cursor: pointer; overflow-wrap: anywhere; }
+.radio input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: var(--color-primary); }
+.radio input:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+.dialogActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
