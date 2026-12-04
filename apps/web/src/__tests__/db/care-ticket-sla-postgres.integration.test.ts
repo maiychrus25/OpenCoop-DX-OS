@@ -398,7 +398,9 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
         expect(await rowOf(id)).toEqual(before)
       }
     })
-    it('closing a reopened ticket: another officer refused (session assignee NULL, owner the manager), the owner and a manager close it', async () => {
+    it('closing a reopened ticket whose session has no assignee: an officer who is not the owner is refused and nothing changes; the manager who owns it closes it', async () => {
+      // The owner kept by a reopen is the manager; the session assignee is NULL (an automatic hand-off a manager took over and closed, here set directly: no trigger guards chat_sessions).
+      // An officer who owns a ticket while the assignee is NULL cannot be reached through real calls (the owner only comes from the take-over, which also sets the assignee), so that case is the round-1 test above.
       const htx = newHtx()
       const id = await newSession(htx)
       const boss = { id: 'mgr-1', role: 'manager' as const }
@@ -406,19 +408,14 @@ maybe('care ticket SLA, reopen and satisfaction on a real Postgres', () => {
       await conversations.close(htx, id, boss, { resolutionProofVi: PROOF })
       await prisma.$executeRaw`UPDATE platform.chat_sessions SET assigned_to = NULL WHERE id = ${id}::uuid`
       const ticketId = (await rowOf(id)).id as string
-      for (const [actor, ok] of [[{ id: 'off-7', role: 'officer' as const }, false], [boss, true]] as const) {
-        await ops.reopen(htx, ticketId, boss, 'other')
-        const before = await rowOf(id)
-        if (!ok) {
-          await expect(conversations.close(htx, id, actor, { resolutionProofVi: PROOF })).rejects.toMatchObject({ code: 'care_session_not_yours' })
-          expect(await rowOf(id)).toEqual(before)
-        } else {
-          await conversations.close(htx, id, actor, { resolutionProofVi: PROOF })
-          expect((await rowOf(id)).status).toBe('closed')
-        }
-      }
       await ops.reopen(htx, ticketId, boss, 'other')
-      await conversations.close(htx, id, boss, { resolutionProofVi: PROOF }) // the owner (here a manager) again
+      const before = await rowOf(id)
+      await expect(conversations.close(htx, id, { id: 'off-7', role: 'officer' }, { resolutionProofVi: PROOF })).rejects.toMatchObject({ code: 'care_session_not_yours' })
+      expect(await rowOf(id)).toEqual(before)
+      await conversations.close(htx, id, boss, { resolutionProofVi: PROOF })
+      expect(await rowOf(id)).toMatchObject({ status: 'closed', close_kind: 'resolved', owner_user_id: 'mgr-1' })
+      await ops.reopen(htx, ticketId, boss, 'other')
+      await conversations.close(htx, id, boss, { resolutionProofVi: PROOF })
       expect((await rowOf(id)).status).toBe('closed')
     })
   })
