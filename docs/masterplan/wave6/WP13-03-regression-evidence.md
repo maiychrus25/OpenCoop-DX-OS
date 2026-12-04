@@ -5,7 +5,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 # WP13-03 — Bằng chứng hồi quy luồng chè (U03 đến U06)
 
-- **Trạng thái:** bộ test tự động đã viết; chưa có lần chạy nghiệm thu với người dùng chính.
+- **Trạng thái:** bộ test tự động đã viết và đã chạy trên Postgres trong CI (mục 3); chưa có lần chạy nghiệm thu với người dùng chính.
 - **Nguồn:** `WP13-01-tea-flow-invariants-map.md`, `11-QA-Acceptance-Master-Plan.md` (hàng U03 đến U06), `PR-breakdown.md` (lane 2).
 - **Phạm vi:** chỉ thêm test và tài liệu này; không đổi mã sản phẩm.
 - **Cách đọc:** "đã có" nghĩa là test hiện hữu đã chứng minh đúng kết quả mong đợi; "một phần" nghĩa là chỉ chứng minh một nửa (ví dụ bằng đồ giả, hoặc số gõ tay); "thiếu" nghĩa là không có test nào. Tên tệp rút gọn: `db/x` là `apps/web/src/__tests__/db/x-postgres.integration.test.ts`.
@@ -77,7 +77,8 @@ Số dòng theo mức (đã có / một phần / thiếu): U03 3/1/1, U04 3/3/0,
 - Trên CI: `bash scripts/db-integration.sh` dựng Postgres tạm, chạy mọi migration và mọi bộ `*-postgres.integration.test.ts`, trong đó có bộ mới qua biến `TEA_FLOW_TEST_DATABASE_URL` (đã thêm vào dòng export của script; `CORE_TABLES` không đổi).
 - Một bộ riêng: `bash scripts/db-integration.sh tea-flow-regression`.
 - Test route (không cần cơ sở dữ liệu): `cd apps/web && npx jest --maxWorkers=2 src/__tests__/api/tea-flow-regression-routes.test.ts`.
-- Kết quả: các ca tự động nêu ở đây đạt trong lần chạy CI số `<id do điều phối viên điền>`. Tài liệu này không khẳng định kịch bản nghiệm thu đạt.
+- Kết quả: các ca tự động nêu ở đây đạt trong lần chạy CI số 47366091391 trên commit `3d74de9f`, job "Database Integration Tests" (job 145179905002): thành công, "Test Suites: 57 passed, 57 total", "Tests: 632 passed, 632 total", không bộ nào bị bỏ qua. Năm bộ sau đều báo `PASS` trong nhật ký job: `tea-flow-regression-postgres.integration.test.ts`, `rejection-audit-postgres.integration.test.ts`, `money-step-up-postgres.integration.test.ts`, `withdrawal-all-sprays-postgres.integration.test.ts`, `lot-export-qr-postgres.integration.test.ts`.
+- Lần chạy này đỏ ở tổng thể vì các lý do ngoài lát cắt này, không được đọc là xanh: quét bí mật (báo sai đã biết), hai job smoke có container FastAPI không khỏe do bản phát hành `opentelemetry-api` 1.46.0 của thượng nguồn đêm đó, và một kiểm tra smoke Zalo chưa rõ nguyên nhân. Tài liệu này không khẳng định kịch bản nghiệm thu đạt.
 
 ## 4. Còn lại cho người
 
