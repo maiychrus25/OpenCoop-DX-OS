@@ -32,11 +32,15 @@ export async function readMonthlyBudget(htxCode: string, now: Date = new Date())
 export async function alertBudgetThresholds(htxCode: string, now: Date = new Date()): Promise<void> {
   try {
     const budget = await readMonthlyBudget(htxCode, now)
-    if (budget.limit === null || budget.level === 'unconfigured' || budget.level === 'ok') return
+    if (budget.limit === null) return
+    // The warnings say "đã dùng X" with the spent figure, so they are decided on spent alone: money only held by a running run must not
+    // queue a once-a-month 100% alert that the run's real cost may never reach. Blocking paid calls still uses spent plus held.
+    const alertLevel = budgetLevel(budget.limit, budget.spent)
+    if (alertLevel === 'ok') return
     const monthStart = vnMonthBounds(budget.month).start
     const notifier = telegramNotifier()
     await notifier.queueBudgetAlert(htxCode, budget.month, 80, budget.spent, budget.limit, monthStart)
-    if (budget.level === 'exhausted') {
+    if (alertLevel === 'exhausted') {
       await notifier.queueBudgetAlert(htxCode, budget.month, 100, budget.spent, budget.limit, monthStart)
     }
   } catch (err) {

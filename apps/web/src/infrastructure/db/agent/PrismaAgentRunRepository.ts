@@ -54,6 +54,8 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
           : null
       // Unknown is never 0: a paid call without a cost is `unknown`, and the null stays null.
       const calls = input.externalCalls ?? 0
+      // The category explains a run that did not end well; with `ok` it is ignored (stored NULL), never refused.
+      const errorCategory = input.status === 'ok' ? null : (input.errorCategory ?? null)
       const costStatus = calls > 0 ? (costDecimal === null ? 'unknown' : 'measured') : 'internal'
       const rows = await tx.$queryRaw<{ id: string; agent: string }[]>`
         UPDATE platform.agent_runs
@@ -66,7 +68,7 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
             cost_estimate = COALESCE(${costDecimal}::numeric(12,4), cost_estimate),
             error = COALESCE(${input.error ?? null}::text, error),
             cost_status = ${costStatus},
-            error_category = ${input.errorCategory ?? null}::text
+            error_category = ${errorCategory}::text
         WHERE id = ${id}::uuid
           AND htx_code = ${htxCode}
           AND status = 'running'
@@ -100,12 +102,19 @@ export class PrismaAgentRunRepository implements AgentRunRepository {
     return rows[0]?.status ?? null
   }
 
-  /** A run counts once: finished by its cost, running (and younger than the TTL) by its reservation. */
+  /**
+   * A run counts once: running and fresh -> its reservation (`reserved`); finished with a cost -> that cost (`spent`);
+   * finished with an unknown cost -> its reservation for the rest of the month (`reserved`, never `spent`, so no screen shows an invented
+   * figure; a run that started on the internal model has none stored, hence the COALESCE); finished internal -> nothing.
+   */
   async spentBetween(htxCode: string, start: Date, end: Date): Promise<PeriodSpend> {
     const rows = await prisma.$queryRaw<{ spent: number; reserved: number }[]>`
       SELECT
         COALESCE(SUM(cost_estimate) FILTER (WHERE status <> 'running'), 0)::float8 AS spent,
-        COALESCE(SUM(reserved_usd) FILTER (WHERE status = 'running' AND started_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}::int)), 0)::float8 AS reserved
+        COALESCE(SUM(COALESCE(reserved_usd, ${RUN_RESERVE_USD}::numeric)) FILTER (
+          WHERE (status = 'running' AND started_at > now() - make_interval(mins => ${RESERVATION_TTL_MINUTES}::int))
+             OR (status <> 'running' AND cost_status = 'unknown')
+        ), 0)::float8 AS reserved
       FROM platform.agent_runs
       WHERE htx_code = ${htxCode}
         AND started_at >= ${start}

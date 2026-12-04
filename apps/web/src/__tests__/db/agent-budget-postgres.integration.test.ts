@@ -67,6 +67,34 @@ maybe('agent budget: reservation, repeated finish and unknown cost on real Postg
     expect(await repo.spentBetween(HTX, start, end)).toEqual({ spent: 0.2, reserved: 0.05 })
   })
 
+  // Red when: a finished run with an unknown cost stops holding its reservation (its money vanishes), or leaks into spent as an invented figure.
+  it('a finished run with unknown cost keeps its reservation in the month held amount and adds nothing to spent', async () => {
+    const paid = await startRun('openai') // stored reservation 0.05
+    await patch(paid, { status: 'ok', provider: 'openai', model: 'mystery-model', external_calls: 1, cost_estimate_usd: null })
+    const internalStart = await startRun('ollama') // no stored reservation; ends with a paid call of unknown cost
+    await patch(internalStart, { status: 'ok', provider: 'openai', model: 'mystery-model', external_calls: 1, cost_estimate_usd: null })
+    const measured = await startRun('openai')
+    await patch(measured, { status: 'ok', provider: 'openai', model: 'gpt-5-mini', external_calls: 1, cost_estimate_usd: 0.2 })
+    const internal = await startRun('ollama')
+    await patch(internal, { status: 'ok', provider: 'ollama', cost_estimate_usd: 0 })
+    expect((await row(internalStart)).reserved).toBeNull()
+    // 0.05 (stored) + 0.05 (COALESCE of the missing one); the measured run and the internal run add nothing held.
+    expect(await repo.spentBetween(HTX, start, end)).toEqual({ spent: 0.2, reserved: 0.1 })
+    // Still held when the run is old: no 60-minute expiry for a finished unknown-cost run.
+    await prisma.$executeRawUnsafe(`UPDATE platform.agent_runs SET started_at = now() - interval '3 hours' WHERE id = $1::uuid`, paid)
+    expect((await repo.spentBetween(HTX, start, end)).reserved).toBe(0.1)
+  })
+
+  // Red when: error_category is stored with an ok finish, or an ok finish that carries one is refused.
+  it('error_category is stored only with a status that is not ok', async () => {
+    const ok = await startRun('ollama')
+    expect((await patch(ok, { status: 'ok', provider: 'ollama', error_category: 'execution_domain_error' })).status).toBe(200)
+    const failed = await startRun('ollama')
+    expect((await patch(failed, { status: 'failed', provider: 'ollama', error_category: 'provider_unavailable_or_timeout' })).status).toBe(200)
+    expect((await row(ok)).error_category).toBeNull()
+    expect((await row(failed)).error_category).toBe('provider_unavailable_or_timeout')
+  })
+
   // Red when: a run that finishes between two reads counts its reservation and its cost together, or neither.
   it('a run that finishes between two reads moves from reserved to spent', async () => {
     const id = await startRun('anthropic')
@@ -134,13 +162,16 @@ maybe('agent budget: reservation, repeated finish and unknown cost on real Postg
     expect(await row(local)).toMatchObject({ cost: 0, cost_status: 'internal' })
   })
 
-  // Red when: the SQL CHECK and the TypeScript list of error codes drift apart.
-  it('the SQL CHECK of error_category equals the TypeScript list', async () => {
+  // Red when: the SQL CHECK of either table and the TypeScript list of error codes drift apart (agent_proposals carries the same seven by S2).
+  it('the SQL CHECK of error_category equals the TypeScript list on agent_runs and agent_proposals', async () => {
     const { AGENT_ERROR_CATEGORIES } = require('@/domain/agent/ports/AgentRunRepository')
-    const rows = await prisma.$queryRawUnsafe<{ def: string }[]>(
-      `SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c WHERE c.conrelid = 'platform.agent_runs'::regclass AND pg_get_constraintdef(c.oid) LIKE '%error_category%'`)
-    const codes = Array.from(rows[0].def.matchAll(/'([a-z_]+)'/g)).map((m) => m[1]).sort()
-    expect(codes).toEqual([...AGENT_ERROR_CATEGORIES].sort())
+    for (const table of ['agent_runs', 'agent_proposals']) {
+      const rows = await prisma.$queryRawUnsafe<{ def: string }[]>(
+        `SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c WHERE c.conrelid = $1::regclass AND pg_get_constraintdef(c.oid) LIKE '%error_category%'`, `platform.${table}`)
+      expect(rows).toHaveLength(1)
+      const codes = Array.from(rows[0].def.matchAll(/'([a-z_]+)'/g)).map((m) => m[1]).sort()
+      expect(codes).toEqual([...AGENT_ERROR_CATEGORIES].sort())
+    }
   })
 
   // Red when: an internal-only cooperative reaches warn or exhausted through reservations.

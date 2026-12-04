@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
+import { blocksPaidCalls } from '@/domain/agent/budget'
 import { alertBudgetThresholds, cooperativeBudgetLevel, readMonthlyBudget } from '@/application/agent/agent-budget'
 
 const loadMock = jest.fn()
@@ -81,5 +82,21 @@ describe('Monthly agent budget alerts (C7)', () => {
     expect(budget).toMatchObject({ spent: 7.96, reserved: 0.05, level: 'warn' })
     spentMock.mockResolvedValue({ spent: 7.96, reserved: 0 })
     expect((await readMonthlyBudget('TC', NOW)).level).toBe('ok')
+  })
+
+  // Red when: the alerts are decided on spent plus held, so a 100% message (deduplicated for the month) is queued before spent reaches the limit.
+  test('money held by a running run queues the 80% alert and not the 100% one, while paid calls are blocked', async () => {
+    spentMock.mockResolvedValue({ spent: 9.96, reserved: 0.05 })
+    await alertBudgetThresholds('TC', NOW)
+    expect(queueBudgetAlertMock.mock.calls.map((call) => call[2])).toEqual([80])
+    const budget = await readMonthlyBudget('TC', NOW)
+    expect(budget.level).toBe('exhausted')
+    expect(blocksPaidCalls(budget.level)).toBe(true)
+  })
+
+  // Red when: the held amount of a finished unknown-cost run is left out of the level, so its money vanishes from the budget.
+  test('spent 9.96 with an unknown-cost run held is exhausted at limit 10, and spent stays the measured figure', async () => {
+    spentMock.mockResolvedValue({ spent: 9.96, reserved: 0.05 })
+    expect(await readMonthlyBudget('TC', NOW)).toMatchObject({ spent: 9.96, reserved: 0.05, level: 'exhausted' })
   })
 })
