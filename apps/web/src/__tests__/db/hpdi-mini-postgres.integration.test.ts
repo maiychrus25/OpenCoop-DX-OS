@@ -214,6 +214,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
 
   // WP03-05. Turns red if the row lock or the status re-check is removed from the publish transaction (the loser would then not wait, or would write a second snapshot).
   // The overlap is forced: a held FOR UPDATE makes both closes wait on the lock before either can commit.
+  // Explicit 30 s timeout: the forced overlap needs two lock waits on CI, and the barrier's own 15 s deadline must fire before Jest's.
   it('two managers close the same round at once: exactly one snapshot, one winner, the other gets ASSESSMENT_CLOSED', async () => {
     const { HpdiMiniAssessmentUseCase } = require('@/application/hpdi/HpdiMiniAssessmentUseCase')
     const useCase = new HpdiMiniAssessmentUseCase(repo)
@@ -236,25 +237,42 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
       await gate
     }, { timeout: 60_000, maxWait: 10_000 })
     let settled: PromiseSettledResult<{ snapshotId: string }>[]
+    let both: Promise<PromiseSettledResult<{ snapshotId: string }>[]> = Promise.resolve([])
     try {
-      await holding
-      const both = Promise.allSettled([
+      await Promise.race([holding, holder]) // a holder that fails before it holds the lock rejects here instead of hanging the case
+      both = Promise.allSettled([
         useCase.submit(first, assessmentId, { P: 20, D: 10, I: 10 }, rowVersion),
         useCase.submit(second, assessmentId, { P: 30, D: 0, I: 0 }, rowVersion),
       ])
+      // Our two closes only: running the close statement, waiting on a lock, and blocked by the holder or by a backend that the holder blocks
+      // (the second waiter on a row waits for the first waiter's tuple lock, so its direct blocker is the first waiter, not the holder).
+      const barrierSql = `SELECT count(*)::int AS n FROM pg_stat_activity a
+        WHERE a.datname = current_database() AND a.wait_event_type = 'Lock'
+          AND a.query LIKE '%UPDATE core.assessments%' AND a.query LIKE '%status = ''published''%'
+          AND ($1::int = ANY(pg_blocking_pids(a.pid))
+            OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(a.pid)) AS b(pid) WHERE $1::int = ANY(pg_blocking_pids(b.pid))))`
+      const deadline = Date.now() + 15_000 // shorter than the Jest timeout of this case, so a red run names its own cause
       let waiting = 0
-      for (let attempt = 0; attempt < 100 && waiting < 2; attempt++) {
+      while (waiting < 2) {
+        if (Date.now() > deadline) {
+          let seen: string
+          try {
+            seen = JSON.stringify(await prisma.$queryRawUnsafe(
+              'SELECT pid, wait_event_type, wait_event, pg_blocking_pids(pid)::text AS blocked_by, left(query, 120) AS query FROM pg_stat_activity WHERE datname = current_database() ORDER BY pid'))
+          } catch (error) {
+            seen = `unavailable (${String(error)})`
+          }
+          throw new Error(`the overlap was not reached: ${waiting} of 2 closes waited behind holder pid ${holderPid} after 15 s; pg_stat_activity: ${seen}`)
+        }
         await new Promise((resolve) => setTimeout(resolve, 50))
-        // Only our two closes count: waiting on a lock held by OUR holder's backend, and running the close statement.
-        const rows = await prisma.$queryRawUnsafe<{ n: number }[]>(
-          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(pid)) AND query LIKE '%UPDATE core.assessments%' AND query LIKE '%status = ''published''%'`, holderPid)
-        waiting = rows[0].n
+        waiting = (await prisma.$queryRawUnsafe<{ n: number }[]>(barrierSql, holderPid))[0].n
       }
-      if (waiting < 2) throw new Error(`the overlap was not reached: only ${waiting} backend(s) waited on the row lock after 5 s`)
       release()
       settled = await both
     } finally {
+      // Every path ends the holder: the gate opens, the closes settle (allSettled never rejects), then the transaction commits.
       release()
+      await both
       await holder
     }
     const won = settled.filter((r) => r.status === 'fulfilled')
@@ -267,7 +285,7 @@ maybe('HPDI-Mini assessments on a real Postgres', () => {
     expect(rows[0].n).toBe(1)
     const latest = await repo.latestSnapshot(htx)
     expect(latest!.id).toBe((won[0] as PromiseFulfilledResult<{ snapshotId: string }>).value.snapshotId)
-  })
+  }, 30_000)
 
   // WP03-05. Turns red if the export route stops asking the repository with the session's cooperative, or if the CSV starts to carry a respondent's or a reviewer's user id.
   it('the export route with the real repository: foreign snapshot 404, own snapshot 200, no user id in the CSV', async () => {
