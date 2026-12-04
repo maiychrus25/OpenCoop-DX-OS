@@ -16,6 +16,9 @@ export const PILOT_STEP_SOP_IDS: Readonly<Partial<Record<PilotStepCode, string>>
   S10: 'SOP-BANK-MONEY-STEPUP',
 })
 
+/** Whether a sample SOP is one that a pilot step links to; the sample SOP page serves only these. */
+export const isLinkedSampleSopId = (sopId: string): boolean => (Object.values(PILOT_STEP_SOP_IDS) as string[]).includes(sopId)
+
 /** The sample SOP id of a task's source kind (`pilot.S3` and so on), or null when the source is not a mapped pilot step. */
 export function sopIdForPilotSource(sourceKind: string): string | null {
   const step = PILOT_STEP_CODES.find((code) => pilotSourceKind(code) === sourceKind)
