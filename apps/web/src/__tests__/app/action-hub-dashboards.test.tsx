@@ -109,6 +109,8 @@ describe('manager dashboard, tea cooperative', () => {
     setFlags({ hub: false, hpdi: true })
     render(await ManagerDashboard())
     expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Chào buổi (sáng|chiều|tối), Lan$/)
+    expect(screen.getByRole('link', { name: /Giá chè thế giới/ })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
   })
@@ -118,6 +120,7 @@ describe('manager dashboard, tea cooperative', () => {
     render(await ManagerDashboard())
     const hub = screen.getByTestId(HUB)
     const mini = screen.getByRole('region', { name: MINI_TITLE })
+    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(hub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(hub.compareDocumentPosition(mini) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('region', { name: VITALITY_TITLE })).toHaveTextContent('Chưa có ở bản này.')
   })
@@ -133,14 +136,18 @@ describe('officer dashboard, tea cooperative', () => {
     setFlags({ hub: false, hpdi: true })
     render(await OfficerDashboard({}))
     expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Bản đồ vùng chè/).length).toBeGreaterThan(0)
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
   })
 
-  test('switch on: the hub is the first thing on the page', async () => {
+  test('switch on: the hub comes after the page heading and before the HPDI-Mini frame', async () => {
     setFlags({ hub: true, hpdi: true })
-    const { container } = render(await OfficerDashboard({}))
-    expect(container.querySelector('main')?.firstElementChild).toContainElement(screen.getByTestId(HUB))
+    render(await OfficerDashboard({}))
+    const h1 = screen.getByRole('heading', { level: 1 })
+    const hub = screen.getByTestId(HUB)
+    expect(h1.compareDocumentPosition(hub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(hub.compareDocumentPosition(screen.getByRole('region', { name: MINI_TITLE })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
   })
 })
@@ -156,14 +163,17 @@ describe('accountant dashboard, tea cooperative', () => {
     setFlags({ hub: false, hpdi: true })
     render(await AccountantDashboard())
     expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/Búp thu hôm nay/).length).toBeGreaterThan(0)
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
   })
 
   test('switch on: the hub is mounted, the Vitality slot too', async () => {
     setFlags({ hub: true, hpdi: true })
     render(await AccountantDashboard())
-    expect(screen.getByTestId(HUB)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(screen.getByTestId(HUB)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
   })
 })
 
@@ -179,6 +189,7 @@ describe('manager dashboard, cooperative without a pack (zero-app)', () => {
     setFlags({ hub: false, hpdi: true })
     render(await ManagerDashboard())
     expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getByText('notices and weather for manager')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
     expect(loadDirectorBoard).not.toHaveBeenCalled()
@@ -187,7 +198,60 @@ describe('manager dashboard, cooperative without a pack (zero-app)', () => {
   test('switch on: the hub and the HPDI-Mini and Vitality frame, and still no tea query', async () => {
     setFlags({ hub: true, hpdi: true })
     render(await ManagerDashboard())
-    expect(screen.getByTestId(HUB)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(screen.getByTestId(HUB)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
+    expect(loadDirectorBoard).not.toHaveBeenCalled()
+  })
+})
+
+describe('officer dashboard, cooperative without a pack (zero-app)', () => {
+  beforeEach(() => {
+    (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'officer', name: 'Minh', htxCode: 'ST' } })
+    tenant('officer', [])
+  })
+
+  test('switch off: no hub, the HPDI-Mini card and the neutral page as before', async () => {
+    setFlags({ hub: false, hpdi: true })
+    render(await OfficerDashboard({}))
+    expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getByText('notices and weather for officer')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
+    expect(loadOverview).not.toHaveBeenCalled()
+  })
+
+  test('switch on: the hub after the page heading, the frame beside it, and no tea query', async () => {
+    setFlags({ hub: true, hpdi: true })
+    render(await OfficerDashboard({}))
+    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(screen.getByTestId(HUB)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
+    expect(loadOverview).not.toHaveBeenCalled()
+  })
+})
+
+describe('accountant dashboard, cooperative without a pack (zero-app)', () => {
+  beforeEach(() => {
+    (auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'accountant', name: 'Hoa', htxCode: 'ST' } })
+    tenant('accountant', [])
+    seedProfile([])
+  })
+
+  test('switch off: no hub, the HPDI-Mini card and the neutral page as before', async () => {
+    setFlags({ hub: false, hpdi: true })
+    render(await AccountantDashboard())
+    expect(screen.queryByTestId(HUB)).not.toBeInTheDocument()
+    expect(screen.getByText('notices and weather for accountant')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: VITALITY_TITLE })).not.toBeInTheDocument()
+    expect(loadDirectorBoard).not.toHaveBeenCalled()
+  })
+
+  test('switch on: the hub after the page heading, the frame beside it, and no tea query', async () => {
+    setFlags({ hub: true, hpdi: true })
+    render(await AccountantDashboard())
+    expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(screen.getByTestId(HUB)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('region', { name: MINI_TITLE })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: VITALITY_TITLE })).toBeInTheDocument()
     expect(loadDirectorBoard).not.toHaveBeenCalled()

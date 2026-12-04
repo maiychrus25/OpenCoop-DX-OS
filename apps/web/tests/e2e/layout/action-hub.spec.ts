@@ -5,7 +5,12 @@ import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
 import { expectNoOverflow } from '../helpers/app-kit'
 
-// The manager dashboard shows the hub only with DXOS_ACTION_HUB=1 on the dev server; the board behind it reads Postgres.
+// Run by hand against a running stack; CI does not run this file (it runs specs by explicit path, and this one is not on that list).
+// What must be running: the web app on port 3100 (or E2E_BASE_URL) started with DXOS_ACTION_HUB=1 (the hub is off by default),
+// and Postgres behind the manager dashboard, which renders the board on the server before the hub can show.
+// The /api/action-hub answer is mocked in this spec, so the hub's own data is fixed; the board is not.
+// Command, from apps/web:
+//   DXOS_ACTION_HUB=1 npx playwright test tests/e2e/layout/action-hub.spec.ts
 const item = (id: string, titleVi: string, action: string, href: string) => ({
   id, kind: 'task', titleVi, dueDate: '2026-12-03', overdue: true, ownerVi: 'An', goalKey: null, href, action, dataStatus: 'real', createdAt: null,
 })
@@ -43,7 +48,7 @@ for (const size of sizes) {
       await expect(page.getByRole('alert').filter({ hasText: 'Chưa tải được mục này.' })).toBeVisible()
       await expectNoOverflow(page)
 
-      const firstTop = page.getByRole('list', { name: 'Ba việc cần làm trước' }).getByRole('link').first()
+      const firstTop = page.getByRole('list', { name: 'Danh sách việc ưu tiên' }).getByRole('link').first()
       await expect(firstTop).toBeVisible()
       const box = await firstTop.boundingBox()
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
