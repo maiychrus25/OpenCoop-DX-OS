@@ -21,8 +21,12 @@ const LOAD_FAILED = 'Không thể tải dữ liệu. Vui lòng thử lại sau.'
 const OWNER_ID = 'u-owner'
 const clock = { state: 'on_track' as const, elapsedMinutes: 30, targetMinutes: 240 }
 
+/** Fields the API never sends. Every fixture carries them, so a screen that rendered one would fail the rendered-text search. */
+const NOT_IN_CONTRACT = { channelUserId: '84912345678', phone: '0912345678' }
+
 function ticket(overrides: Partial<CareTicket> = {}): CareTicket {
   return {
+    ...NOT_IN_CONTRACT,
     id: 'ticket-1',
     sessionId: '5f1c2a3e-0000-4000-8000-0000000000a1',
     status: 'open',
@@ -483,6 +487,7 @@ describe('the rendered text', () => {
     expect({ where, digits: /\d{8,}/.test(text) }).toEqual({ where, digits: false })
     expect({ where, session: text.includes('5f1c2a3e') }).toEqual({ where, session: false })
     expect({ where, owner: text.includes(OWNER_ID) }).toEqual({ where, owner: false })
+    expect({ where, phone: text.includes(NOT_IN_CONTRACT.phone) || text.includes(NOT_IN_CONTRACT.channelUserId) }).toEqual({ where, phone: false })
   }
 
   test('no state the panel shows carries a phone number, a channel id, a session id or an owner id', async () => {
@@ -527,6 +532,40 @@ describe('the rendered text', () => {
     await within(screen.getByRole('dialog')).findByRole('alert')
     expectNoCustomerIdentifiers('refusal shown')
     asOfficer.unmount()
+
+    // the empty page that has a cursor: its answer carries no ticket, so there is nothing to leak beyond the line itself
+    list = { items: [], nextCursor: '500' }
+    const emptyWithCursor = renderPanel('manager')
+    await screen.findByText('Chưa thấy phiếu phù hợp trong phần đã quét.')
+    expectNoCustomerIdentifiers('empty page with cursor')
+    emptyWithCursor.unmount()
+
+    // the resume dialog and the reopen dialog, each for a ticket whose fixture carries the values
+    list = { items: [ticket({ pausedAt: '2026-12-03T17:00:00.000Z' })], nextCursor: null }
+    const resume = renderPanel('manager')
+    await screen.findByText('Khách #a1')
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }))
+    expectNoCustomerIdentifiers('resume dialog open')
+    resume.unmount()
+
+    list = { items: [ticket({ status: 'closed', closeKind: 'resolved', closedAt: '2026-12-03T17:30:00.000Z' })], nextCursor: null }
+    const reopen = renderPanel('manager')
+    await screen.findByText('Khách #a1')
+    fireEvent.click(screen.getByRole('button', { name: 'Mở lại' }))
+    expectNoCustomerIdentifiers('reopen dialog open')
+    reopen.unmount()
+
+    // the success line after a 200
+    list = { items: [ticket()], nextCursor: null }
+    fetchMock.mockResolvedValueOnce(respond(200))
+    const success = renderPanel('manager')
+    await screen.findByText('Khách #a1')
+    fireEvent.click(screen.getByRole('button', { name: 'Tạm dừng' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'Lý do khác' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tạm dừng' }))
+    await screen.findByText('Đã tạm dừng phiếu.')
+    expectNoCustomerIdentifiers('success status line')
+    success.unmount()
   })
 })
 

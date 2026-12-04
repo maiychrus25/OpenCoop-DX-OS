@@ -62,7 +62,10 @@ export function CareQueuePanel({ role, viewerId }: Props) {
         setLoadedKey((key) => key + 1)
       })
       .catch(() => {
-        if (latest.current === mine) setListError(true)
+        if (latest.current !== mine) return
+        // A failed re-read after a 200 must not leave its focus target for a later read to take.
+        focusAfterRead.current = null
+        setListError(true)
       })
   }, [filter, listKey])
 
@@ -109,8 +112,12 @@ export function CareQueuePanel({ role, viewerId }: Props) {
     if (dialog !== null || focusAfterClose.current === null) return
     const id = focusAfterClose.current
     focusAfterClose.current = null
-    // Waits for the dialog's focus trap to hand focus back before this one takes it.
-    const timer = setTimeout(() => focusRowOrHeading(id), 0)
+    // Waits for the dialog's focus trap to hand focus back. If that put focus on a live element (the opener), it stays there;
+    // only when focus fell to the body (the opener was removed) does it move to the row, else the heading.
+    const timer = setTimeout(() => {
+      const focused = document.activeElement
+      if (focused === null || focused === document.body || !focused.isConnected) focusRowOrHeading(id)
+    }, 0)
     return () => clearTimeout(timer)
   }, [dialog])
 
@@ -121,6 +128,7 @@ export function CareQueuePanel({ role, viewerId }: Props) {
 
   // A new filter clears the list and the status line: the old answer is no longer the answer to what is shown.
   function changeFilter(patch: Partial<QueueFilter>) {
+    focusAfterRead.current = null
     setItems(null)
     setNotice('')
     wanted.current = 0
