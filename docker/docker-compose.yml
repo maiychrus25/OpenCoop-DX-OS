@@ -214,6 +214,8 @@ services:
       DXOS_WORKFLOW_RUNS: ${DXOS_WORKFLOW_RUNS:-}
       # Care tickets (WP09-02): a ticket per hand-off, and closing a conversation needs written evidence. Off unless "1" or "true".
       DXOS_CARE_TICKETS: ${DXOS_CARE_TICKETS:-}
+      # Personal quick notes (WP06-02): the four /api/workspace/notes routes. Off unless "1" or "true": they answer 404.
+      DXOS_QUICK_NOTES: ${DXOS_QUICK_NOTES:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
