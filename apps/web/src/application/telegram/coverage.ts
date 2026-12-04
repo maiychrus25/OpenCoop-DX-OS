@@ -226,6 +226,12 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'PUT /api/step-owners/[stepCode]',
   ],
   none: [
+    // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.
+    'GET /api/workflow-runs',
+    'GET /api/workflow-runs/trace',
+    'GET /api/workflow-runs/workflows',
+    'GET /api/workflow-runs/metrics',
+    'POST /api/workflow-runs/[id]/triage',
     // Web-only officer and manager screen: the journal's open A1 verdicts, not a chat read.
     'GET /api/journal/review-status',
     'GET /api/auth/[...nextauth]',
