@@ -9,7 +9,7 @@ import { DomainError, ForbiddenError, NotFoundError, PolicyCheckUnavailableError
 import type { Tenant } from '@/lib/api/tenant'
 import { logger } from '@/lib/logger'
 import { isMoneyStepUpEnabled } from '@/lib/api/recent-auth'
-import { canSeeKind, ensureAppActions, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
+import { canSeeKind, ensureAppActions, isHiddenFrom, getAction, type ActionDefinition, type ApproverRole, type ExecuteContext } from './action-catalog'
 import type { EvidenceLoaders } from './actions/journal-evidence'
 import { appActorCheck } from './app-actions/default-app-actions'
 import type { ProposalReplyNotifier, ReplyOutcome } from './intake/ProposalReplyNotifier'
@@ -145,6 +145,10 @@ export class DecideProposalUseCase {
   private async decide(input: DecideProposalInput, seen: { proposal?: Proposal; titleVi?: string }): Promise<DecideProposalOutcome> {
     const proposal = await this.repo.findById(input.tenant.htxCode, input.proposalId)
     if (!proposal) {
+      throw new NotFoundError('Không tìm thấy đề xuất')
+    }
+    // A private proposal (staff.task.self) of another person is an unknown id, before any read of the kind, claim or status change.
+    if (isHiddenFrom(proposal.kind, proposal.requestedBy, input.tenant.userId)) {
       throw new NotFoundError('Không tìm thấy đề xuất')
     }
     seen.proposal = proposal

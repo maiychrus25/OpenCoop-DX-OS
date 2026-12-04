@@ -30,13 +30,12 @@ describe('ListProposalsUseCase', () => {
   it('filters an accountant by kind in SQL, so newer rows of other kinds cannot hide an older money item', async () => {
     await new ListProposalsUseCase(repo).execute('TC', { view: 'open', role: 'accountant' })
     expect(repo.list).toHaveBeenCalledTimes(1)
-    expect(repo.list).toHaveBeenCalledWith('TC', { statuses: ['proposed'], kind: undefined, kinds: ['staff.task.self', 'app.ledger.settlement.draft'], limit: 100 })
-    // staff.task.self (WP06-02) lists accountant as an approver, so an accountant can turn their own note into a task; it is the only built-in kind they see.
+    expect(repo.list).toHaveBeenCalledWith('TC', { statuses: ['proposed'], kind: undefined, kinds: ['app.ledger.settlement.draft'], limit: 100 })
   })
 
-  it('gives an accountant no installed-action kind when no installed action lists accountant: only the built-in staff.task.self (WP06-02)', async () => {
+  it('returns nothing for an accountant when no installed action lists accountant', async () => {
     jest.spyOn(appActionCatalog, 'listFor').mockReturnValue([def('app.farm.note.add', ['manager'])] as never)
-    await new ListProposalsUseCase(repo).execute('TC', { view: 'open', role: 'accountant' })
-    expect(repo.list).toHaveBeenCalledWith('TC', { statuses: ['proposed'], kind: undefined, kinds: ['staff.task.self'], limit: 100 })
+    expect(await new ListProposalsUseCase(repo).execute('TC', { view: 'open', role: 'accountant' })).toEqual([])
+    expect(repo.list).not.toHaveBeenCalled()
   })
 })
