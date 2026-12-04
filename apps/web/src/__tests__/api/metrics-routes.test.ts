@@ -16,6 +16,7 @@ jest.mock('@/infrastructure/db/metrics/PrismaMetricObservationRepository', () =>
 jest.mock('@/infrastructure/db/board/PrismaBoardSource', () => ({ PrismaBoardSource: jest.fn() }))
 jest.mock('@/infrastructure/db/ledger/PrismaSettlementRepository', () => ({ PrismaSettlementRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/report/PrismaReportSource', () => ({ PrismaReportSource: jest.fn() }))
+jest.mock('@/infrastructure/db/hpdi/PrismaHpdiSource', () => ({ PrismaHpdiSource: jest.fn() }))
 jest.mock('@/application/board/DirectorBoardUseCase', () => ({ DirectorBoardUseCase: jest.fn() }))
 jest.mock('@/application/ledger/SettlementUseCases', () => ({ GetSettlementUseCase: jest.fn() }))
 jest.mock('@/application/report/SeasonReportUseCase', () => ({ SeasonReportUseCase: jest.fn() }))
@@ -73,6 +74,17 @@ describe('POST /api/metrics/snapshots', () => {
   })
 })
 
+describe('POST /api/metrics/snapshots, the window', () => {
+  it('answers 400 for a window longer than 400 days: the use case says so with its own code', async () => {
+    signIn('manager')
+    const { ValidationError } = jest.requireActual('@/domain/errors')
+    record.mockRejectedValue(new ValidationError('Khoảng ngày tối đa là 400 ngày.', 'METRIC_WINDOW_TOO_LONG'))
+    const res = await post({ ...VALID, from: '2025-01-01' })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('METRIC_WINDOW_TOO_LONG')
+  })
+})
+
 describe('GET /api/metrics/reconciliation', () => {
   it('lets the manager read the report of a period of the session cooperative', async () => {
     signIn('manager')
@@ -95,5 +107,14 @@ describe('GET /api/metrics/reconciliation', () => {
     expect((await get('?period=P1')).status).toBe(400)
     expect((await get('?period=P1&data_status=official')).status).toBe(400)
     expect(reconcile).not.toHaveBeenCalled()
+  })
+
+  it('refuses a period code longer than 64 characters with 400 VALIDATION_ERROR, before any read', async () => {
+    signIn('manager')
+    const res = await get(`?period=${'P'.repeat(65)}&data_status=real`)
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.code).toBe('VALIDATION_ERROR')
+    expect(reconcile).not.toHaveBeenCalled()
+    expect((await get(`?period=${'P'.repeat(64)}&data_status=real`)).status).not.toBe(400)
   })
 })

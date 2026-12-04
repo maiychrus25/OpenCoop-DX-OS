@@ -15,6 +15,7 @@ jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
 // their values do not move with DXOS_METRIC_SHADOW.
 
 const SRC = path.resolve(__dirname, '..', '..')
+const ON_TIME_ID = 'period_closed_on_time_rate'
 // The registry's own directories and its flag module: nothing outside them may import any of these.
 const REGISTRY = ['application/metrics', 'domain/metrics', 'infrastructure/db/metrics', 'lib/flags/metric-shadow']
 
@@ -36,8 +37,21 @@ function pythonFiles(dir: string): string[] {
 
 const inside = (rel: string) => REGISTRY.some((r) => rel === r || rel.startsWith(`${r}/`) || rel.startsWith(`${r}.`))
 
-// The only files outside the registry that may import it: the two manager-only routes behind the shadow flag. Nothing else, ever.
-const ENTRY_POINTS = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
+// The only files outside the registry that may import it: the two manager-only routes and the agent's daily route, all behind the shadow flag. Nothing else, ever.
+const MANAGER_ROUTES = ['app/api/metrics/snapshots/route.ts', 'app/api/metrics/reconciliation/route.ts']
+const AGENT_ROUTE = 'app/api/internal/agent/metrics/snapshots/route.ts'
+const ENTRY_POINTS = [...MANAGER_ROUTES, AGENT_ROUTE]
+
+/** Where an agent's or a goal's code lives, under `srcRoot` (and the Python agent under `platformAgent`): the files that must not name the on-time rate. */
+function agentFiles(srcRoot: string, platformAgent: string | null): string[] {
+  const dirs = ['application/agent', 'domain/agent', 'infrastructure/db/agent', 'app/api/internal/agent', 'components/features/agent'].map((d) => path.join(srcRoot, d))
+  return Array.from(new Set([
+    ...dirs.filter((d) => fs.existsSync(d)).flatMap((d) => sourceFiles(d)),
+    ...(platformAgent && fs.existsSync(platformAgent) ? pythonFiles(platformAgent) : []),
+    // A goal list wherever it lives, found by its name and the module that builds it.
+    ...sourceFiles(srcRoot).filter((f) => /GOAL_DEFS|goal-sources/.test(fs.readFileSync(f, 'utf8'))),
+  ]))
+}
 
 /** Whether the text of a file (at `file`, relative to src) imports the registry by alias, relative path, require or dynamic import. */
 function importsRegistry(file: string, text: string): boolean {
@@ -54,43 +68,50 @@ describe('the metric registry stays beside the Dashboard and A10', () => {
     .filter((file) => !inside(file))
     .filter((file) => importsRegistry(file, fs.readFileSync(path.join(SRC, file), 'utf8')))
 
-  it('is imported by nothing outside its own modules but the two shadow routes, by alias, relative path, require or dynamic import', () => {
+  it('is imported by nothing outside its own modules but the three shadow routes, by alias, relative path, require or dynamic import', () => {
     expect(outsideImporters().filter((file) => !ENTRY_POINTS.includes(file))).toEqual([])
   })
 
-  it('has both shadow routes in place, behind the flag, for managers only', () => {
+  it('has the shadow routes in place, behind the flag: the manager ones for managers only, the agent one for the agent token only', () => {
     expect(outsideImporters().sort()).toEqual([...ENTRY_POINTS].sort())
-    for (const route of ENTRY_POINTS) {
+    for (const route of MANAGER_ROUTES) {
       const text = fs.readFileSync(path.join(SRC, route), 'utf8')
       expect(text).toContain('isMetricShadowEnabled()')
       expect(text).toContain("requireRole(tenant, 'manager')")
       // The flag is read before the session, so the answer with the flag off does not depend on who asks.
       expect(text.indexOf('isMetricShadowEnabled()')).toBeLessThan(text.indexOf('requireTenant()'))
     }
+    const agent = fs.readFileSync(path.join(SRC, AGENT_ROUTE), 'utf8')
+    expect(agent).toContain('requireAgentCaller(request)')
+    expect(agent.indexOf('isMetricShadowEnabled()')).toBeGreaterThanOrEqual(0)
+    expect(agent.indexOf('isMetricShadowEnabled()')).toBeLessThan(agent.indexOf('requireAgentCaller(request)'))
+    // The cooperative comes from the token alone.
+    expect(agent).toContain('findByCode(caller.htxCode)')
+    expect(agent).not.toMatch(/body\.(htx|htxCode|htx_code|htx_profile_id)/)
   })
 
   // PO decision 2026-12-04, item 8: K = 3 days and a baseline first. The metric must not be a goal or an agent's input yet.
   it('names period_closed_on_time_rate in no goal list, no agent module and no agent code of the platform', () => {
-    const id = 'period_closed_on_time_rate'
     const root = path.resolve(SRC, '..', '..', '..')
-    const agentDirs = ['application/agent', 'domain/agent', 'infrastructure/db/agent', 'app/api/internal/agent'].map((d) => path.join(SRC, d))
-    const platformAgent = path.join(root, 'platform', 'agent')
-    const files = [
-      ...agentDirs.filter((d) => fs.existsSync(d)).flatMap((d) => sourceFiles(d)),
-      ...(fs.existsSync(platformAgent) ? pythonFiles(platformAgent) : []),
-      // A goal list wherever it lives, found by its name and the module that builds it.
-      ...sourceFiles(SRC).filter((f) => /GOAL_DEFS|goal-sources/.test(fs.readFileSync(f, 'utf8'))),
-    ]
+    const files = agentFiles(SRC, path.join(root, 'platform', 'agent'))
     expect(files.length).toBeGreaterThan(0)
-    const naming = Array.from(new Set(files)).filter((f) => fs.readFileSync(f, 'utf8').includes(id)).map((f) => path.relative(root, f))
-    expect(naming).toEqual([])
+    // The agent UI is among the files looked at.
+    expect(files.some((f) => f.includes(`${path.sep}components${path.sep}features${path.sep}agent${path.sep}`))).toBe(true)
+    expect(files.filter((f) => fs.readFileSync(f, 'utf8').includes(ON_TIME_ID)).map((f) => path.relative(root, f))).toEqual([])
   })
 
-  it('can fail: the id check sees the id in a temporary agent file', () => {
+  it('can fail: the real file-set builder finds the id in a planted file of an agent directory, of the agent UI, of the Python agent and of a goal list', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metric-goal-'))
     try {
-      fs.writeFileSync(path.join(dir, 'goal.ts'), "export const GOAL = { key: 'period_closed_on_time_rate' }\n")
-      expect(sourceFiles(dir).filter((f) => fs.readFileSync(f, 'utf8').includes('period_closed_on_time_rate'))).toHaveLength(1)
+      const plant = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text) }
+      const named = `export const GOAL = { key: '${ON_TIME_ID}' }\n`
+      plant('src/application/agent/goal.ts', named)
+      plant('src/components/features/agent/Panel.tsx', named)
+      plant('src/lib/other/goals.ts', `export const GOAL_DEFS = [{ key: '${ON_TIME_ID}' }]\n`)
+      plant('py/job.py', `KEY = "${ON_TIME_ID}"\n`)
+      plant('src/application/board/Clean.ts', 'export const x = 1\n')
+      const naming = agentFiles(path.join(dir, 'src'), path.join(dir, 'py')).filter((f) => fs.readFileSync(f, 'utf8').includes(ON_TIME_ID)).map((f) => path.relative(dir, f).split(path.sep).join('/')).sort()
+      expect(naming).toEqual(['py/job.py', 'src/application/agent/goal.ts', 'src/components/features/agent/Panel.tsx', 'src/lib/other/goals.ts'])
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
