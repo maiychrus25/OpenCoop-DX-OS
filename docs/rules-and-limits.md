@@ -308,6 +308,8 @@ Provider bên ngoài (Anthropic, OpenAI) tắt mặc định và chỉ bật cho
 
 Ollama không bị che dữ liệu vì dữ liệu không rời máy chủ của HTX.
 
+**Mức ngân sách AI (Wave 5, WP21-02):** `unconfigured` (chưa đặt trần, không bị chặn), `ok`, `warn` (từ 80%), `exhausted` (từ 100%), `unknown_error` (không đọc được ngân sách). `exhausted` và `unknown_error` đều chặn lời gọi trả phí: trường `budget.exhausted` mà agent đọc là `true`. Mức tính trên `spent + reserved`; số chi (`spent_usd`) người dùng thấy vẫn chỉ là chi phí các lượt đã kết thúc. Một lượt dùng provider bên ngoài (`anthropic`, `openai`) giữ chỗ 0,05 USD (`reserved_usd`) lúc bắt đầu; lượt nội bộ không giữ chỗ. Một lượt được tính một lần: đang chạy thì tính phần giữ chỗ, đã kết thúc thì tính chi phí (phần giữ chỗ còn lưu cũng không tính). Giữ chỗ quá 60 phút không còn được tính: một lượt thật sự chạy lâu hơn 60 phút không được tính tiền cho đến khi nó kết thúc (chưa có xử lý riêng). Kết thúc lặp lại không đổi gì. Model không có giá cho chi phí `null` và `cost_status = unknown`, không bao giờ là 0.
+
 ### 3.10 Ngưỡng và mẫu tin của agent M4 (A2–A5)
 
 Các ngưỡng mặc định nằm trong `thresholds` của từng agent và có thể ghi đè theo HTX. Giá trị này trùng với ngưỡng cảnh báo của Tea IoT Station (`apps/tea-iot/src/TeaIot.Core/Alerts.cs`) và ngưỡng mất tín hiệu của bảng điều khiển HTX.
