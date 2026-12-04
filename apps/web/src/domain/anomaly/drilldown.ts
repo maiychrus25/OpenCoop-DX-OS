@@ -17,6 +17,10 @@ export const TIME_ZONE = 'Asia/Ho_Chi_Minh' as const
 /** Proposals from the design the Product Owner may change: tickets in the window, finished batches in the window. */
 export const MIN_SAMPLE: Record<AnomalySignal, number> = { 'ticket.void_rate': 20, 'batch.out_of_band_rate': 5 }
 export const MAX_WINDOW_DAYS = 92
+/** Provisional like the minimum samples (the Product Owner may change it): a share of the change is given only when the overall rate moved by at least this many percentage points. */
+export const MIN_RATE_CHANGE_POINTS = 1
+/** Dimensions that name a person: their share of the change is never given, whatever the numbers. */
+export const PERSON_DIMENSIONS: readonly string[] = ['created_by_id', 'master_name']
 export const MAX_DRIVER_VALUES = 20
 export const MAX_EVIDENCE_IDS = 50
 
@@ -43,8 +47,8 @@ const SIGNAL_TEXT: Record<AnomalySignal, { confounders: string[]; owner_role: 'a
 
 export type DayWindow = { from: string; to: string }
 export type Counts = { numerator: number; denominator: number }
-/** One value of one dimension: its count in the window and in the preceding window. `value: null` is the rest, summed as `other`. */
-export type DriverInput = { dimension: string; value: string | null; current: number; baseline: number }
+/** One value of one dimension: its own numerator and denominator rows in the window and in the preceding window. `value: null` is the rest, summed as `other`. */
+export type DriverInput = { dimension: string; value: string | null; current: Counts; baseline: Counts }
 export type DrilldownEvidence = { table: string; ids: string[] }
 
 export type HypothesisInput = {
@@ -77,7 +81,13 @@ export type Hypothesis = {
     window: DayWindow & { time_zone: typeof TIME_ZONE }
     baseline_window: DayWindow & { time_zone: typeof TIME_ZONE }
   }
-  correlated_drivers: { dimension: string; value: string | null; count: number; baseline_count: number; share_of_delta: number | null }[]
+  /** `count` of `of` rows in the window and `baseline_count` of `baseline_of` before it; a value's own rate is given only when its own `of` meets the minimum sample. */
+  correlated_drivers: {
+    dimension: string; value: string | null
+    count: number; of: number; rate: number | null
+    baseline_count: number; baseline_of: number; baseline_rate: number | null
+    share_of_delta: number | null
+  }[]
   confounders: string[]
   evidence_refs: DrilldownEvidence[]
   verification_action: { title_vi: string; owner_role: 'accountant' | 'officer' } | null
@@ -98,12 +108,12 @@ export function precedingWindow(w: DayWindow): DayWindow {
   return { from: addDays(w.from, -n), to: addDays(w.from, -1) }
 }
 
-/** `from` and `to` are Vietnam calendar days, both included: `from` <= `to`, at most 92 days, `to` not after `today`. */
+/** `from` and `to` are Vietnam calendar days, both included: `from` <= `to`, at most 92 days, `to` before `today` (whole days only). */
 export function validateWindow(from: string | null, to: string | null, today: string): DayWindow {
   if (!from || !to || !isRealDay(from) || !isRealDay(to)) throw new ValidationError('Cần nêu khoảng ngày from và to dạng YYYY-MM-DD, là ngày có thật.')
   if (from > to) throw new ValidationError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
   if (daysIn({ from, to }) > MAX_WINDOW_DAYS) throw new ValidationError(`Khoảng ngày tối đa ${MAX_WINDOW_DAYS} ngày.`)
-  if (to > today) throw new ValidationError('Ngày kết thúc không được ở tương lai.')
+  if (to >= today) throw new ValidationError('Ngày kết thúc phải trước hôm nay: chỉ nhận các ngày đã trọn.')
   return { from, to }
 }
 
@@ -114,8 +124,11 @@ export function buildHypothesis(input: HypothesisInput): Hypothesis {
   const enough = current.denominator >= min
   const baselineEnough = enough && baseline.denominator >= min
   const shareDivisor = current.numerator * baseline.denominator - baseline.numerator * current.denominator
-  // The change in the rate is split by integers: (c_v * Np - p_v * Nc) / (C * Np - P * Nc). It needs both windows to meet the minimum.
-  const share = (d: DriverInput) => (baselineEnough && shareDivisor !== 0 ? ratio(d.current * baseline.denominator - d.baseline * current.denominator, shareDivisor) : null)
+  // Integers: the overall rate moved by at least MIN_RATE_CHANGE_POINTS points when |C/Nc - P/Np| * 100 >= points, that is |shareDivisor| * 100 >= points * Nc * Np.
+  const moved = baselineEnough && Math.abs(shareDivisor) * 100 >= MIN_RATE_CHANGE_POINTS * current.denominator * baseline.denominator
+  // The change in the rate is split by integers: (c_v * Np - p_v * Nc) / (C * Np - P * Nc). A value's share reflects its volume as well as its rate, so it is never given for a person.
+  const share = (d: DriverInput) => (moved && !PERSON_DIMENSIONS.includes(d.dimension) ? ratio(d.current.numerator * baseline.denominator - d.baseline.numerator * current.denominator, shareDivisor) : null)
+  const own = (c: Counts) => (c.denominator >= min ? ratio(c.numerator, c.denominator) : null)
   const window = { ...input.window, time_zone: TIME_ZONE }
   return {
     hypothesis_id: `${signal}:${input.window.from}..${input.window.to}`,
@@ -135,7 +148,12 @@ export function buildHypothesis(input: HypothesisInput): Hypothesis {
       window,
       baseline_window: { ...precedingWindow(input.window), time_zone: TIME_ZONE },
     },
-    correlated_drivers: input.drivers.map((d) => ({ dimension: d.dimension, value: d.value, count: d.current, baseline_count: d.baseline, share_of_delta: share(d) })),
+    correlated_drivers: input.drivers.map((d) => ({
+      dimension: d.dimension, value: d.value,
+      count: d.current.numerator, of: d.current.denominator, rate: own(d.current),
+      baseline_count: d.baseline.numerator, baseline_of: d.baseline.denominator, baseline_rate: own(d.baseline),
+      share_of_delta: share(d),
+    })),
     confounders: text.confounders,
     evidence_refs: [input.evidence],
     verification_action: current.numerator > 0 ? { title_vi: text.action(current.numerator), owner_role: text.owner_role } : null,
