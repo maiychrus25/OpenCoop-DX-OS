@@ -69,6 +69,10 @@ describe('source_ref on every task (a read addition, switch or not)', () => {
     ['manager', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
     ['officer', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
     ['accountant', { sourceKind: 'workspace.note', proposalId: PROPOSAL }, null],
+    // a verification task of an anomaly hypothesis: its proposal is private to the requester, so no link for anyone (WP18-02)
+    ['manager', { sourceKind: 'anomaly.verify', proposalId: PROPOSAL }, null],
+    ['officer', { sourceKind: 'anomaly.verify', proposalId: PROPOSAL }, null],
+    ['accountant', { sourceKind: 'anomaly.verify', proposalId: PROPOSAL }, null],
   ])('%s, %j -> %j', async (role, fields, expected) => {
     as(role)
     repo.list.mockResolvedValue([row(fields)])
