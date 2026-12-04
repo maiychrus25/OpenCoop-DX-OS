@@ -11,6 +11,7 @@ import { GatewayNotificationReader } from '@/infrastructure/core/gateway-notific
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { enabledMenuSwitches } from '@/lib/flags/menu-switches'
 import { toNavItems } from '@/lib/navigation/nav-items'
 import { redirectIfPackMissing } from '@/lib/navigation/pack-guard'
 import { loadAppNavItems } from '@/lib/apps/app-nav'
@@ -48,7 +49,7 @@ export default async function FarmerLayout({ children }: { children: React.React
   }
 
   const navItems = [
-    ...toNavItems(menuFor('farmer', packs), { '/farmer/journal': pendingJournals, '/farmer/diagnosis': pendingReports, '/farmer/notifications': unread }),
+    ...toNavItems(menuFor('farmer', packs, enabledMenuSwitches()), { '/farmer/journal': pendingJournals, '/farmer/diagnosis': pendingReports, '/farmer/notifications': unread }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'farmer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 

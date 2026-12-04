@@ -79,3 +79,24 @@ describe.each([
     expect(redirect).not.toHaveBeenCalled()
   })
 })
+
+describe('manager layout menu switches', () => {
+  afterEach(() => {
+    delete process.env.DXOS_QUICK_NOTES
+  })
+
+  test('hides the notes row while its switch is off', async () => {
+    getProfile.mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: [] })
+    ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'manager', name: 'A', htxCode: 'XX' } })
+    render(await ManagerLayout({ children: <p>page content</p> }))
+    expect(screen.getByTestId('labels')).not.toHaveTextContent('Ghi chú nhanh')
+  })
+
+  test('shows the notes row when its switch is on', async () => {
+    getProfile.mockResolvedValue({ name: 'HTX', address: 'A', enabledPacks: [] })
+    process.env.DXOS_QUICK_NOTES = '1'
+    ;(auth as jest.Mock).mockResolvedValue({ user: { id: 'u1', role: 'manager', name: 'A', htxCode: 'XX' } })
+    render(await ManagerLayout({ children: <p>page content</p> }))
+    expect(screen.getByTestId('labels')).toHaveTextContent('Ghi chú nhanh')
+  })
+})
