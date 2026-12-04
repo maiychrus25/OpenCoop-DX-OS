@@ -187,7 +187,7 @@ maybe('a quick note becomes the owner\'s task on a real Postgres', () => {
     await quickNotes.archive(ownerOf(t), note.id)
     const outcome = await new PostgresNoteTaskRepository().createFromNote({
       htxCode: t.htxCode, userId: t.userId, role: t.role, noteId: note.id, proposalId: '00000000-0000-4000-8000-000000000001', titleVi: 'x', doneWhenVi: 'y',
-      priority: 'must', dueDate: '2099-01-01', assigneeName: 'T', dataStatus: 'real',
+      priority: 'must', dueDate: '2099-01-01', assigneeName: 'T',
     })
     expect(outcome).toEqual({ outcome: 'note_archived' })
     expect(await taskRows(t.htxCode)).toEqual([])
@@ -221,6 +221,90 @@ maybe('a quick note becomes the owner\'s task on a real Postgres', () => {
     expect(noteEvents[1].new_data).toMatchObject({ content: '<redacted>', triage_state: 'converted', linked_task_id: answer.task.id })
     // The content appears nowhere in the audit rows of the note, the task or the proposal.
     expect(JSON.stringify([proposalEvents, taskEvents, noteEvents])).not.toContain('tuyệt mật')
+  })
+
+  it('a conversion moves no AI number: the decision counts, the HPDI proposal counts and the waits read the same before and after', async () => {
+    const t = tenantOf(newHtx())
+    const profile = await prisma.htxProfile.create({ data: { name: 'HTX note to task', address: 'x', crop_types: [], htx_code: t.htxCode } })
+    try {
+      // One agent proposal decided two days ago, so every reader has something to count and a wait to take the median of.
+      await prisma.$executeRaw`
+        INSERT INTO platform.agent_proposals (htx_code, agent, kind, payload, reason_vi, evidence, risk, status, origin, dedupe_key, expires_at, created_at,
+                                              decided_at, decision_channel, execution_status, executed_at)
+        VALUES (${t.htxCode}, 'field-watch', 'notification.households', '{}'::jsonb, 'r', '{}'::jsonb, 'low', 'executed', 'agent', ${`d-${t.htxCode}`},
+                now() + interval '1 day', now() - interval '3 days', now() - interval '2 days', 'web', 'executed_ok', now() - interval '2 days')`
+      const { PrismaMetricSource } = require('@/infrastructure/db/metrics/PrismaMetricSource')
+      const { PrismaHpdiSource } = require('@/infrastructure/db/hpdi/PrismaHpdiSource')
+      const { PrismaImprovementStatsReader } = require('@/infrastructure/db/agent/PrismaImprovementStatsReader')
+      const from = new Date(Date.now() - 10 * 24 * 3600 * 1000)
+      const to = new Date(Date.now() + 24 * 3600 * 1000)
+      const read = async () => {
+        const source = new PrismaMetricSource()
+        const stats = new PrismaImprovementStatsReader()
+        const hpdi = await new PrismaHpdiSource().load(profile.id, t.htxCode, new Date())
+        return {
+          human: await source.humanDecisions(profile.id, from, to),
+          agent: await source.agentDecisions(profile.id, from, to),
+          executions: await source.agentExecutions(profile.id, from, to),
+          hpdi: { decided: hpdi.proposalsDecided30d, approved: hpdi.proposalsApproved30d },
+          stats: await stats.proposalStats(t.htxCode, from),
+          median: await stats.overallMedianWaitHours(t.htxCode, from),
+        }
+      }
+      const before = await read()
+      expect(before.human.decided).toBe(1)
+      await run(t, (await newNote(t)).id)
+      expect((await proposalRows(t.htxCode)).filter((p) => p.kind === 'staff.task.self')).toHaveLength(1)
+      expect(await read()).toEqual(before)
+      // The digest count and the Hasura-facing counts of proposals leave the private one out too.
+      const { PrismaTelegramRepository } = require('@/infrastructure/db/telegram/PrismaTelegramRepository')
+      const counts = await new PrismaTelegramRepository().proposalCounts(t.htxCode, from, to)
+      expect(counts.decided).toBe(1)
+    } finally {
+      await prisma.htxProfile.delete({ where: { id: profile.id } })
+    }
+  })
+
+  describe('a staff.task.self proposal that is still waiting is private to its requester', () => {
+    const makeOpen = async (t: Tenant, noteId: string) => {
+      const { CreateProposalUseCase } = require('@/application/agent/CreateProposalUseCase')
+      const { PrismaProposalRepository } = require('@/infrastructure/db/agent/PrismaProposalRepository')
+      const { evidenceDigest } = require('@/domain/agent/evidence')
+      const made = await new CreateProposalUseCase(new PrismaProposalRepository()).execute({
+        htxCode: t.htxCode, agent: 'assistant', kind: 'staff.task.self', origin: 'user', requestedBy: t.userId, requestedByName: 'Lan', requesterRole: t.role,
+        reasonVi: 'x', evidence: { rows: [], sha256: evidenceDigest([]) },
+        payload: { note_id: noteId, title_vi: 'Việc', priority: 'must', due_date: '2099-01-01', done_when_vi: 'Xong', assignee_ref: `user:${t.userId}`, assignee_name: 'Lan' },
+      })
+      return made.id as string
+    }
+    const statusOf = async (id: string) => (await prisma.$queryRaw<{ status: string }[]>`SELECT status FROM platform.agent_proposals WHERE id = ${id}::uuid`)[0].status
+
+    it('is not listed, not readable and not decidable for a manager, an officer or an accountant of the same cooperative', async () => {
+      const { ListProposalsUseCase } = require('@/application/agent/ListProposalsUseCase')
+      const { PrismaProposalRepository } = require('@/infrastructure/db/agent/PrismaProposalRepository')
+      const { decisionUseCase } = require('@/application/telegram/telegram-services')
+      const { BatchDecideProposalsUseCase } = require('@/application/agent/BatchDecideProposalsUseCase')
+      const owner = tenantOf(newHtx(), 'user-a', 'manager')
+      const note = await newNote(owner)
+      const id = await makeOpen(owner, note.id)
+      const decide = decisionUseCase()
+      for (const other of [tenantOf(owner.htxCode, 'user-b', 'manager'), tenantOf(owner.htxCode, 'user-c', 'officer'), tenantOf(owner.htxCode, 'user-d', 'accountant')]) {
+        for (const view of ['open', 'history'] as const) {
+          const listed = await new ListProposalsUseCase(new PrismaProposalRepository()).execute(owner.htxCode, { view, role: other.role })
+          expect(listed.map((p: { id: string }) => p.id)).not.toContain(id)
+        }
+        for (const decision of ['approve', 'reject'] as const) {
+          await expect(decide.execute({ proposalId: id, tenant: other, userName: 'X', decision, note: 'không', channel: 'web' })).rejects.toMatchObject({ name: 'NotFoundError' })
+        }
+        const batch = await new BatchDecideProposalsUseCase((input: never) => decide.execute(input), new PrismaProposalRepository()).execute({ ids: [id], decision: 'approve', tenant: other, userName: 'X' })
+        expect(batch).toEqual([{ id, outcome: 'not_found' }])
+        expect(await statusOf(id)).toBe('proposed')
+        expect(await taskRows(owner.htxCode)).toEqual([])
+      }
+      // The requester's own conversion still works on the very same proposal.
+      expect(await decide.execute({ proposalId: id, tenant: owner, userName: 'Lan', decision: 'approve', channel: 'web' })).toMatchObject({ outcome: 'executed' })
+      expect(await taskRows(owner.htxCode)).toHaveLength(1)
+    })
   })
 
   it('leaves every older task readable with the new columns null', async () => {

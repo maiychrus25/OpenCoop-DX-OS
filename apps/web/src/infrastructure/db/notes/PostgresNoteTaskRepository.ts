@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { NOTE_TASK_SOURCE_KIND, noteSourceId, type TaskPriority } from '@/domain/notes/note-to-task'
-import type { DataProvenance } from '@/domain/shared/data-provenance'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 export interface NoteTaskInput {
@@ -17,7 +16,6 @@ export interface NoteTaskInput {
   priority: TaskPriority
   dueDate: string
   assigneeName: string
-  dataStatus: DataProvenance
 }
 
 /**
@@ -41,8 +39,8 @@ export class PostgresNoteTaskRepository {
     return prisma.$transaction(async (tx) => {
       // The person is the actor of the audit rows this transaction writes (the task and the note).
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${input.userId}`}, true)`
-      const notes = await tx.$queryRaw<{ triage_state: string; linked_task_id: string | null }[]>`
-        SELECT triage_state, linked_task_id::text AS linked_task_id FROM platform.user_quick_notes
+      const notes = await tx.$queryRaw<{ triage_state: string; linked_task_id: string | null; data_status: string }[]>`
+        SELECT triage_state, linked_task_id::text AS linked_task_id, data_status FROM platform.user_quick_notes
         WHERE id = ${input.noteId}::uuid AND htx_code = ${input.htxCode} AND owner_user_id = ${input.userId} AND owner_role = ${input.role}
         FOR UPDATE
       `
@@ -55,8 +53,9 @@ export class PostgresNoteTaskRepository {
         INSERT INTO platform.staff_tasks (htx_code, title_vi, note_vi, due_date, assignee_kind, assignee_ref, assignee_name,
                                           source_kind, source_id, proposal_id, needs_acceptance, data_status, priority)
         VALUES (${input.htxCode}, ${input.titleVi}, ${input.doneWhenVi}, ${input.dueDate}::date, 'user', ${input.userId}, left(${input.assigneeName}, 80),
-                ${NOTE_TASK_SOURCE_KIND}, ${sourceId}, ${input.proposalId}::uuid, false, ${input.dataStatus}, ${input.priority})
-        ON CONFLICT DO NOTHING
+                ${NOTE_TASK_SOURCE_KIND}, ${sourceId}, ${input.proposalId}::uuid, false, ${note.data_status}, ${input.priority})
+        -- only the task of this note may be swallowed; a clash on any other constraint (the proposal id, a check) raises
+        ON CONFLICT (htx_code, source_kind, source_id) WHERE source_id IS NOT NULL DO NOTHING
         RETURNING id::text AS id
       `
       let taskId = inserted[0]?.id

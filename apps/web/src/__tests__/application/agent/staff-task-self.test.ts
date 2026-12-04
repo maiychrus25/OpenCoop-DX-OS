@@ -12,7 +12,7 @@ import { evaluateProposalPolicy } from '@/application/agent/policy'
 import { agentProfile, AGENT_REGISTRY, mayPropose } from '@/domain/agent/agent-registry'
 import { evidenceDigest } from '@/domain/agent/evidence'
 import type { Proposal } from '@/domain/agent/proposal'
-import { DomainError, ValidationError } from '@/domain/errors'
+import { DomainError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 
 const mockCreateFromNote = jest.fn()
@@ -25,7 +25,7 @@ const PROPOSAL = '00000000-0000-4000-8000-0000000000a1'
 const me: Tenant = { userId: 'u1', role: 'manager', htxCode: 'TC', htxProfileId: 'h1' }
 const payload = {
   note_id: NOTE, title_vi: 'Gọi khách', priority: 'must' as const, due_date: '2026-12-10', done_when_vi: 'Khách đã xác nhận',
-  assignee_ref: 'user:u1', assignee_name: 'Lan', data_status: 'real' as const,
+  assignee_ref: 'user:u1', assignee_name: 'Lan',
 }
 const asRequester = (sub: string, role: 'manager' | 'officer' | 'accountant' = 'manager') => ({ sub, name: 'Lan', role, at: '2026-12-04T00:00:00.000Z' })
 
@@ -109,7 +109,7 @@ describe('staff.task.self: execute is the fence (the approver is the requester a
     expect(result).toEqual({ task_id: 'task-1', source_kind: 'workspace.note', created: true })
     expect(mockCreateFromNote).toHaveBeenCalledWith(expect.objectContaining({
       htxCode: 'TC', userId: 'u1', role: 'manager', noteId: NOTE, proposalId: PROPOSAL, titleVi: 'Gọi khách', doneWhenVi: 'Khách đã xác nhận',
-      priority: 'must', dueDate: '2026-12-10', dataStatus: 'real',
+      priority: 'must', dueDate: '2026-12-10',
     }))
   })
 
@@ -117,6 +117,7 @@ describe('staff.task.self: execute is the fence (the approver is the requester a
     ['no requester (an agent proposal, or no stored role)', ctx(null), me, payload],
     ['another person approves', ctx(asRequester('u1')), { ...me, userId: 'u2' }, payload],
     ['the requester used another role', ctx(asRequester('u1', 'officer')), me, payload],
+    ['the assignee is the approver but NOT the requester (only the requester check refuses it)', ctx(asRequester('u1')), { ...me, userId: 'u9' }, { ...payload, assignee_ref: 'user:u9' }],
     ['the assignee is someone else', ctx(asRequester('u1')), me, { ...payload, assignee_ref: 'user:u2' }],
     ['the assignee is a roster person', ctx(asRequester('u1')), me, { ...payload, assignee_ref: 'E1' }],
     ['a farmer approves', ctx(asRequester('u1')), { ...me, role: 'farmer' as never }, payload],
@@ -162,16 +163,17 @@ describe('staff.task.self through the real decide use case', () => {
     expect(mockCreateFromNote).toHaveBeenCalledTimes(1)
   })
 
-  it('another person (a manager of the cooperative) cannot make the task: the proposal fails and nothing is written', async () => {
+  it('another person gets the unknown-id answer (R2): nothing is claimed, failed or written', async () => {
     const { repo, outcome } = decide(base, { ...me, userId: 'u2' })
-    expect(await outcome).toMatchObject({ outcome: 'failed', error: SELF_ONLY_MESSAGE })
+    await expect(outcome).rejects.toThrow(NotFoundError)
+    expect(repo.claim).not.toHaveBeenCalled()
+    expect(repo.markFailed).not.toHaveBeenCalled()
     expect(mockCreateFromNote).not.toHaveBeenCalled()
-    expect(repo.markExecuted).not.toHaveBeenCalled()
   })
 
-  it('a proposal of another origin makes no task even when its own sender decides it', async () => {
+  it('a proposal of another origin (no requester) is an unknown id for everyone, so it makes no task', async () => {
     const { outcome } = decide({ ...base, origin: 'agent', requestedBy: null, requestedByName: null, requestedByRole: null, agent: 'staff-tasks' }, me)
-    expect(await outcome).toMatchObject({ outcome: 'failed', error: SELF_ONLY_MESSAGE })
+    await expect(outcome).rejects.toThrow(NotFoundError)
     expect(mockCreateFromNote).not.toHaveBeenCalled()
   })
 
