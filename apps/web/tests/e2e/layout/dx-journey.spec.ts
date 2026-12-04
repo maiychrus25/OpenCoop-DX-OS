@@ -64,8 +64,8 @@ test.describe('DX Journey screen layout', () => {
         await page.goto('/manager/dx-journey')
         await expect(page.getByRole('heading', { name: 'Hành trình chuyển đổi số' }).first()).toBeVisible()
         await expect(page.getByText('Mức HPDI-Mini (tự đánh giá)')).toBeVisible()
-        await expectNoOverflow(page)
         await shootLayout(page, 'dx-journey', 'journey')
+        await expectNoOverflow(page)
         await context.close()
       })
 
@@ -82,8 +82,8 @@ test.describe('DX Journey screen layout', () => {
         await form.getByLabel('Mục tiêu').selectOption('harvest')
         await form.getByLabel('Việc tiếp theo').selectOption('t-1')
         await expect(form.getByRole('button', { name: 'Ghi việc thắng nhanh' })).toBeEnabled()
-        await expectNoOverflow(page)
         await shootLayout(page, 'dx-journey', 'quick-win-form')
+        await expectNoOverflow(page)
         await context.close()
       })
     }

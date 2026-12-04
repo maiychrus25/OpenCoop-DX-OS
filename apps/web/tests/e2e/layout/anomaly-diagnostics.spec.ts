@@ -55,8 +55,8 @@ for (const viewport of VIEWPORTS) {
         await page.getByRole('button', { name: 'Xem' }).click()
         await expect(page.getByRole('heading', { name: 'Tỷ lệ hủy phiếu cân', level: 2 })).toBeVisible()
         await expect(page.getByText('7,5%')).toBeVisible()
-        await expectNoOverflow(page)
         await shootLayout(page, 'anomaly-diagnostics', 'result')
+        await expectNoOverflow(page)
       })
 
       test('the controls work from the keyboard alone', async ({ page }) => {

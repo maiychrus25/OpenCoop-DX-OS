@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-// RUN BY HAND. CI does NOT run this spec (no CI job lists it). Run it on a machine with the dev stack and its database, with the switch on:
+// RUN BY HAND. The CI job "Wave 6 Layout Screens" runs it with the switch on. By hand, run it on a machine with the dev stack and its database, with the switch on:
 //   DXOS_STAFF_TASK_HANDOVER=1 npx playwright test tests/e2e/layout/staff-task-handover.spec.ts --project=chromium
 // The switch is read by the tasks page on the server, so it must be set for the dev server the config starts. The staff API routes are
 // mocked here; the page itself still checks the tenant in the database (requireTenant), so the database must be up.
@@ -68,8 +68,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 
       await page.goto('/manager/tasks')
       await expect(page.getByRole('heading', { name: TITLE })).toBeVisible()
-      await expectNoOverflow(page)
       await shootLayout(page, 'staff-task-handover', 'list')
+      await expectNoOverflow(page)
       // The source link is a touch target: at least 44 px tall.
       const sourceLink = page.getByRole('link', { name: 'Mở quyết toán' })
       expect((await sourceLink.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
@@ -79,8 +79,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       await page.keyboard.press('Enter')
       const dialog = page.getByRole('dialog')
       await expect(dialog).toBeVisible()
-      await expectNoOverflow(page)
       await shootLayout(page, 'staff-task-handover', 'dialog')
+      await expectNoOverflow(page)
 
       // The reason is a radio group with no default; the confirm button waits for a person and a reason.
       const confirm = dialog.getByRole('button', { name: 'Giao lại' })

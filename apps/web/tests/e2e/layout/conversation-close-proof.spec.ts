@@ -60,8 +60,8 @@ for (const viewport of viewports) {
 
       test('the dialog fits, has no page overflow and its targets are at least 44 px', async ({ page }) => {
         await openDialog(page, [])
-        await expectNoOverflow(page)
         await shootLayout(page, 'conversation-close-proof', 'dialog')
+        await expectNoOverflow(page)
         if (viewport.name === 'mobile') {
           for (const name of ['Hủy', 'Đóng phiếu']) {
             const box = await page.getByRole('button', { name, exact: true }).boundingBox()
