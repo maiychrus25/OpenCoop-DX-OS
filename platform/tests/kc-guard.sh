@@ -40,8 +40,7 @@ kcg_proc_facts() {
   # shellcheck disable=SC2016  # the script runs under sudo: $1 is the pid, $2 the proc root (a test can point it at a fake tree)
   kcg_part "process $1: status, fds, sockets, thread states, wchan of every thread" sudo -n sh -c '
     p="$2/$1"
-    # read, not grep: the two real runs printed "State:" with no value; the line is rebuilt as "Key: value" (the real file has a tab and units)
-    while IFS= read -r l; do case "$l" in State:*|Threads:*|VmRSS:*) echo "${l%%:*}: $(echo ${l#*:})";; esac; done < "$p/status"
+    grep -E "^(State|Threads|VmRSS):" "$p/status"
     for n in 0 1 2; do echo "fd $n -> $(readlink "$p/fd/$n")"; done
     echo "open sockets: $(ls -l "$p/fd" | grep -c "socket:")"
     echo "thread states (count per state):"
