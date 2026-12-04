@@ -179,3 +179,70 @@ maybe('audit trail redacts household personal fields (F-03)', () => {
     expect(link.is_head).toBe(true)
   })
 })
+
+// Staff free text never enters the append-only audit log. The two tables are stood in for by throwaway tables of the same names in a
+// throwaway schema: the audit functions match by table name only. Households stay covered by the suite above, which is unchanged.
+maybe('audit trail redacts text typed by staff', () => {
+  let prisma: import('@prisma/client').PrismaClient
+  const schema = `audit_staff_text_${Date.now()}`
+  const marker = 'staff-typed-marker-text'
+  type Event = { op: string; old_data: Record<string, unknown> | null; new_data: Record<string, unknown> | null; bad: boolean }
+  const events = (table: string, id: string) =>
+    prisma.$queryRawUnsafe<Event[]>(
+      `SELECT op, old_data, new_data, hash IS DISTINCT FROM audit.event_hash(prev_hash, id, occurred_at, source, table_name, op, row_id, actor, old_data, new_data) AS bad
+         FROM audit.events WHERE table_name = $1 AND row_id = $2 ORDER BY id`, table, id)
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = url
+    ;({ prisma } = require('@/infrastructure/db/prisma.client'))
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA ${schema}`)
+    for (const [table, column] of [['care_tickets', 'resolution_proof_vi'], ['dq_quarantine_items', 'resolution_note']]) {
+      await prisma.$executeRawUnsafe(`CREATE TABLE ${schema}.${table} (id text PRIMARY KEY, ${column} text, title text)`)
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER dxos_audit_row AFTER INSERT OR UPDATE OR DELETE ON ${schema}.${table} FOR EACH ROW EXECUTE FUNCTION audit.capture_row()`)
+    }
+  })
+  afterAll(async () => {
+    await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`)
+    await prisma.$disconnect()
+  })
+
+  it.each([
+    ['a care_tickets row keeps its proof out of the audit event', 'care_tickets', 'resolution_proof_vi'],
+    ['a dq_quarantine_items row keeps its note out of the audit event', 'dq_quarantine_items', 'resolution_note'],
+  ])('%s', async (_name, table, column) => {
+    const id = `${schema}-${table}-1`
+    await prisma.$executeRawUnsafe(`INSERT INTO ${schema}.${table} (id, ${column}, title) VALUES ($1, $2, 'first title')`, id, `${marker} insert`)
+    await prisma.$executeRawUnsafe(`UPDATE ${schema}.${table} SET ${column} = $2, title = 'second title' WHERE id = $1`, id, `${marker} update`)
+    await prisma.$executeRawUnsafe(`DELETE FROM ${schema}.${table} WHERE id = $1`, id)
+    const rows = await events(table, id)
+    expect(rows.map((e) => e.op)).toEqual(['INSERT', 'UPDATE', 'DELETE'])
+    expect(JSON.stringify(rows)).not.toContain(marker)
+    expect(rows[0].new_data).toMatchObject({ id, [column]: '<redacted>', title: 'first title' })
+    expect(rows[1].old_data).toMatchObject({ [column]: '<redacted>', title: 'first title' })
+    expect(rows[1].new_data).toMatchObject({ [column]: '<redacted>', title: 'second title' })
+    expect(rows[2].old_data).toMatchObject({ [column]: '<redacted>', title: 'second title' })
+    // No household bookkeeping keys for these tables.
+    for (const e of rows) for (const d of [e.old_data, e.new_data]) expect(d ?? {}).not.toHaveProperty('_redacted_changed')
+    // The audit chain still verifies for these events: each stored hash matches its row's columns.
+    expect(rows.every((e) => e.bad === false)).toBe(true)
+  })
+
+  it('a NULL note stays NULL', async () => {
+    for (const [table, column] of [['care_tickets', 'resolution_proof_vi'], ['dq_quarantine_items', 'resolution_note']]) {
+      const id = `${schema}-${table}-null`
+      await prisma.$executeRawUnsafe(`INSERT INTO ${schema}.${table} (id, title) VALUES ($1, 'no text')`, id)
+      await prisma.$executeRawUnsafe(`UPDATE ${schema}.${table} SET title = 'still no text' WHERE id = $1`, id)
+      const rows = await events(table, id)
+      expect(rows).toHaveLength(2)
+      for (const e of rows) for (const d of [e.old_data, e.new_data]) if (d) expect(d[column]).toBeNull()
+    }
+  })
+
+  it('the function is idempotent and leaves an unknown table and a NULL row alone', async () => {
+    const [r] = await prisma.$queryRawUnsafe<{ same: boolean; twice: boolean; none: boolean }[]>(
+      `SELECT audit.redact_row('parcels', '{"resolution_note":"x"}'::jsonb) = '{"resolution_note":"x"}'::jsonb AS same,
+              audit.redact_row('care_tickets', audit.redact_row('care_tickets', '{"resolution_proof_vi":"x"}'::jsonb)) = '{"resolution_proof_vi":"<redacted>"}'::jsonb AS twice,
+              audit.redact_row('care_tickets', NULL) IS NULL AS none`)
+    expect(r).toEqual({ same: true, twice: true, none: true })
+  })
+})
