@@ -42,7 +42,7 @@ export function HpdiVitalityFrame({
       )}
       <div className={boardStyles.grid}>
         <div className={styles.cell}>
-          <HpdiMiniCard state={state} />
+          <HpdiMiniCard state={state} showcaseStudioOpen={Boolean(dtiStudioHref)} />
         </div>
         {vitality ? (
           <section className={styles.cell} aria-label={VITALITY_TITLE}>

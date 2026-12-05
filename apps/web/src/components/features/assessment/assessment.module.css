@@ -9,8 +9,16 @@
 .radarShape { fill: var(--color-primary); fill-opacity: 0.25; stroke: var(--color-primary); stroke-width: 2; }
 .radarDot { fill: var(--color-primary); }
 .radarLabel { fill: var(--color-ink-secondary); font-size: 12px; font-weight: 600; }
-.legend { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; width: 100%; font-size: 13px; color: var(--color-ink-primary); font-variant-numeric: tabular-nums; }
-.legend li { min-width: 0; overflow-wrap: anywhere; }
+.legend { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; font-size: 13px; color: var(--color-ink-primary); font-variant-numeric: tabular-nums; }
+.legend li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-sunken);
+  font-weight: 600;
+}
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The house secondary variant sets 42px; the card's buttons keep the 44px tap target. */

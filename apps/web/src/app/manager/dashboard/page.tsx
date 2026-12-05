@@ -96,7 +96,9 @@ export default async function ManagerDashboard() {
   const today = new Date()
   const hpdiMiniOn = isHpdiAssessmentEnabled()
   const actionHubOn = isActionHubEnabled()
-  const dtiStudioHref = isShowcaseModeEnabled() ? '/manager/dashboard/dti-hpdi' : undefined
+  const showcaseOn = isShowcaseModeEnabled()
+  const dtiStudioHref = showcaseOn ? '/manager/dashboard/dti-hpdi' : undefined
+  const showLegacyTeaHpdi = !hpdiMiniOn || !showcaseOn
 
   const profileRepo = new PrismaHtxProfileRepository(prisma)
   const useCase = new GetHtxProfileUseCase(profileRepo)
@@ -155,7 +157,7 @@ export default async function ManagerDashboard() {
         }
       }),
       loadDirectorBoard(profileId, today, 'manager'),
-      loadHpdiMaturity(profileId, htxCode, today),
+      showLegacyTeaHpdi ? loadHpdiMaturity(profileId, htxCode, today) : Promise.resolve(null),
       loadOrganizationVitality(htxCode, htxName),
       new PrismaInstalledAppRepository().isEnabledFor(ANALYSIS_APP_ID, htxCode).catch(() => false),
       loadDashboardCards('manager', htxCode),
@@ -188,19 +190,6 @@ export default async function ManagerDashboard() {
         {actionHubOn && hasProfile && <ActionHubPanel kpiRow />}
         {hasProfile && board ? (
           <>
-            <div id="dashboard-hpdi" className={styles.workspaceSection}>
-              <HpdiMaturityCard hpdi={hpdi} interactive legacyNamed={hpdiMiniOn} />
-              {hpdiMini !== undefined
-                ? (actionHubOn
-                    ? <HpdiVitalityFrame state={hpdiMini} vitality={vitality} dtiStudioHref={dtiStudioHref} />
-                    : (
-                      <>
-                        <HpdiMiniCard state={hpdiMini} />
-                        {vitality && <VitalityStrategyPanel initialData={vitality} />}
-                      </>
-                    ))
-                : (vitality && <VitalityStrategyPanel initialData={vitality} />)}
-            </div>
             <section id="dashboard-operations" className={styles.workspaceSection} aria-labelledby="dashboard-operations-title">
               <h2 id="dashboard-operations-title">Sáu chỉ số điều hành</h2>
               <DirectorBoardView board={board} role="manager" />
@@ -220,6 +209,21 @@ export default async function ManagerDashboard() {
                 <ChevronRight size={16} aria-hidden="true" />
               </Link>
             </nav>
+
+            <section id="dashboard-hpdi" className={styles.workspaceSection} aria-labelledby={showcaseOn && hpdiMiniOn ? 'dashboard-hpdi-title' : undefined}>
+              {showcaseOn && hpdiMiniOn && <h2 id="dashboard-hpdi-title">Trục H–P–D–I &amp; Sức sống số</h2>}
+              {showLegacyTeaHpdi && <HpdiMaturityCard hpdi={hpdi} interactive legacyNamed={hpdiMiniOn} />}
+              {hpdiMini !== undefined
+                ? (actionHubOn
+                    ? <HpdiVitalityFrame state={hpdiMini} vitality={vitality} dtiStudioHref={dtiStudioHref} />
+                    : (
+                      <>
+                        <HpdiMiniCard state={hpdiMini} showcaseStudioOpen={showcaseOn} />
+                        {vitality && <VitalityStrategyPanel initialData={vitality} />}
+                      </>
+                    ))
+                : (vitality && <VitalityStrategyPanel initialData={vitality} />)}
+            </section>
 
             <section id="dashboard-alerts" className={styles.workspaceSection} aria-labelledby="dashboard-alerts-title">
               <h2 id="dashboard-alerts-title">Cảnh báo và việc chờ xử lý</h2>

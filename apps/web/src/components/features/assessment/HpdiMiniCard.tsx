@@ -13,12 +13,13 @@ import { HpdiMiniActions } from './HpdiMiniWizard'
 
 const ROLE_LABEL_VI: Record<HpdiMiniRole, string> = { manager: 'quản lý', officer: 'cán bộ', accountant: 'kế toán' }
 const FULL_LOCKED_VI = 'Đánh giá đầy đủ theo bộ chỉ số DTI: chưa mở vì bộ tiêu chí chưa được duyệt'
+const SHOWCASE_STUDIO_NOTE_VI = 'Công thức chuẩn: hpdi-formula@1.0.0 · H = 100 − (P + D + I) · Đối chiếu đầy đủ 28 giải pháp QĐ 1567 ở thanh Studio 3 tầng phía trên.'
 const EXPECTED_ROLES = 3
 
 const dateVi = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(iso))
 
 /** The HPDI-Mini card: a self-assessment region of its own, separate from the tea H-P-D-I card. Its action buttons come from HpdiMiniActions. */
-export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
+export function HpdiMiniCard({ state, showcaseStudioOpen = false }: { state: HpdiMiniStateView | null; showcaseStudioOpen?: boolean }) {
   // The title comes from the view's labelVi; the constant is the fallback for the error and not-assessed states and for an empty label.
   const title = state?.latest?.labelVi || HPDI_MINI_SELF_ASSESSMENT_LABEL_VI
   if (!state) {
@@ -68,7 +69,7 @@ export function HpdiMiniCard({ state }: { state: HpdiMiniStateView | null }) {
         )}
 
         <HpdiMiniActions state={state} />
-        <p className={boardStyles.muted}>{FULL_LOCKED_VI}</p>
+        <p className={boardStyles.muted}>{showcaseStudioOpen ? SHOWCASE_STUDIO_NOTE_VI : FULL_LOCKED_VI}</p>
       </BoardBlock>
     </div>
   )
