@@ -52,6 +52,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | Lớp Workspace v5 trên Core Wave 6 | `fb8918b6` | 2026-12-05 02:49 | Nhánh `integrate/wave6-ui` được tạo trên GitHub lúc 2026-12-04 22:55 UTC | Core Wave 4–6 đặt dưới lớp OS v5 |
 | Studio ba tầng và Trung tâm điều hành AI | `4cc62463` | 2026-12-05 03:14 | Như trên; CI lượt 47442487892 | Studio DTI · HPDI · Vitality, Trung tâm điều hành AI trên màn hình OS |
 | Hai bản sửa bảo mật của Vitality | `4fcec1db` (gộp PR #6) | 2026-12-05 06:22 | PR #6 gộp lúc 2026-12-04 23:22 UTC | Route phiên đăng nhập không ghi đề xuất dưới tên agent; lời gọi mô hình theo công tắc `DXOS_EXTERNAL_LLM` |
+| OS v5 trên đầu nhánh Core Wave 6 | `45a482a1` (`integrate/wave6-ui`) | 2026-12-05 07:00 | Lượt Actions 47451236781 tạo lúc 2026-12-05 00:01 UTC (job không chạy vì hạn mức thanh toán) | Gộp Core `935b4f1c`; mười hai dòng menu của Core, không mục nào hiện hai lần; mục Studio khi bật chế độ trình diễn |
 
 ## 4. Giới hạn của bảng này
 
