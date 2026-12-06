@@ -3,24 +3,30 @@
 
 import { Metadata } from "next"
 import Link from "next/link"
-import { CircleCheck, Leaf } from "lucide-react"
+import { CircleCheck, ShieldCheck } from "lucide-react"
 import styles from "./login-page.module.css"
 import { Suspense } from "react"
 import { LoginForm } from "./_components/login-form"
 import { ThemeToggle } from "@/components/ui/ThemeToggle"
 import { BRAND_NAME } from "@/lib/brand"
+import { isWorkspaceDemoEnabled } from "@/lib/workspace-demo"
+
+// Read the demo flag per request; a prerendered page would freeze it into the build.
+export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
   title: "Đăng nhập",
-  description: "Hệ điều hành số Nông nghiệp",
+  description: "Hệ điều hành số cho Doanh nghiệp & Hợp tác xã",
 }
 
 export default function LoginPage() {
+  const demo = isWorkspaceDemoEnabled()
   return (
     <div className={styles.authShell} data-testid="auth-shell">
+      {demo && <div className={styles.demoBand} role="status">Chế độ trình diễn: dữ liệu mẫu</div>}
       <header className={styles.topbar}>
         <Link href="/" className={styles.brand}>
-          <span className={styles.brandIcon} aria-hidden="true"><Leaf size={22} /></span>
+          <span className={styles.brandMark} aria-hidden="true" />
           <strong>{BRAND_NAME}</strong>
         </Link>
         <nav className={styles.topActions} aria-label="Điều hướng">
@@ -34,12 +40,12 @@ export default function LoginPage() {
         <aside className={styles.authSide} data-testid="auth-side">
           <h2 className={styles.authSideTitle}>
             Hệ điều hành số
-            <span>cho hợp tác xã.</span>
+            <span>cho doanh nghiệp & HTX.</span>
           </h2>
           <ul className={styles.featureList}>
-            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> Ghi nhật ký canh tác minh bạch, truy xuất được nguồn gốc</li>
-            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> AI giám sát sâu bệnh và cảnh báo kịp thời</li>
-            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> Dữ liệu của bạn được lưu trữ an toàn, bảo mật</li>
+            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> Điều hành nhân sự, tài sản QR, sổ cái thu chi & CSKH theo từng vai trò</li>
+            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> AI đo sức sống tổ chức 5 trụ cột và đề xuất chiến lược quý có bằng chứng</li>
+            <li><CircleCheck size={20} className={styles.checkIcon} aria-hidden="true" /> Cô lập dữ liệu đa đơn vị an toàn, giữ quyền duyệt quyết định ở con người</li>
           </ul>
         </aside>
 
@@ -47,24 +53,20 @@ export default function LoginPage() {
         <main className={styles.authPanel} data-testid="auth-panel">
           <div className={styles.authCard}>
             <div className={styles.cardHeader}>
+              <span className={styles.cardIcon} aria-hidden="true"><ShieldCheck size={22} /></span>
               <h1 className={styles.cardTitle}>Đăng nhập</h1>
-              <p className={styles.cardDesc}>Nhập tài khoản và mật khẩu để sử dụng {BRAND_NAME}.</p>
+              <p className={styles.cardDesc}>{demo ? 'Chọn tài khoản mẫu bên dưới hoặc nhập tên đăng nhập để vào không gian làm việc.' : 'Nhập tên đăng nhập để vào không gian làm việc.'}</p>
             </div>
 
             <Suspense fallback={<div className={styles.form}>Đang tải...</div>}>
-              <LoginForm />
+              <LoginForm demo={demo} />
             </Suspense>
-
-            <div className={styles.help}>
-              <strong>Cần hỗ trợ đăng nhập?</strong>
-              <span>Gọi cán bộ: 0208 3 855 xxx (7:00 – 17:00)</span>
-            </div>
           </div>
         </main>
       </div>
 
       <footer className={styles.footer}>
-        <span>© 2026 {BRAND_NAME}</span><span>Nông nghiệp minh bạch</span><span>Điều khoản</span><span>Quyền riêng tư</span>
+        © 2026 {BRAND_NAME}
       </footer>
     </div>
   )

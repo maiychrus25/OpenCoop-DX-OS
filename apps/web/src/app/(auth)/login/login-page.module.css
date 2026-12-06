@@ -2,11 +2,13 @@
    Licensed under the MIT License. See LICENSE file in the project root for full license information. */
 
 .authShell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   padding: 0 var(--spacing-gutter-mobile) 16px;
-  background: var(--color-surface-page);
+  background:
+    linear-gradient(color-mix(in srgb, var(--color-surface-page) 89%, transparent), var(--color-surface-page)),
+    var(--color-surface-page) url('/workspace/slate.svg') center / cover no-repeat;
   color: var(--color-ink-primary);
 }
 
@@ -18,53 +20,58 @@
   margin: 0 calc(-1 * var(--spacing-gutter-mobile)) 16px;
   padding: 12px max(var(--spacing-gutter-mobile), 3.5vw);
   border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-card);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 18px;
+  min-width: 0;
+  font-size: clamp(13px, 3.7vw, 17px);
   color: var(--color-ink-heading);
   text-decoration: none;
 }
 
-.brandIcon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-button);
-  background: var(--color-primary);
-  color: var(--accent-lime);
+.brandMark {
+  width: 36px;
+  height: 36px;
+  background: url("/workspace/mark-slate.svg") center / contain no-repeat;
+  flex-shrink: 0;
 }
 
 .topActions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--spacing-2);
 }
 
 .homeLink {
-  padding-right: 18px;
-  border-right: 1px solid var(--color-border);
-  font-size: 15px;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: clamp(12px, 3vw, 14px);
   font-weight: 600;
   color: var(--color-primary);
   text-decoration: none;
+  white-space: nowrap;
+}
+
+.homeLink:hover {
+  text-decoration: underline;
 }
 
 .authBox {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
   width: 100%;
-  max-width: 1080px;
-  min-height: 600px;
+  max-width: 1016px;
+  min-height: 530px;
   margin: auto;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-hero);
   background: var(--color-surface-card);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-window);
   overflow: hidden;
 }
 
@@ -72,26 +79,24 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  gap: 14px;
-  padding: 32px 28px;
+  gap: 20px;
+  padding: 44px 36px;
   background:
-    linear-gradient(180deg, transparent 40%, var(--color-hero-bg) 66%),
-    url('/images/auth-hills.jpg') left top / auto 68% no-repeat,
-    var(--color-hero-bg);
+    linear-gradient(180deg, transparent 28%, color-mix(in srgb, var(--video-stage) 88%, transparent)),
+    var(--video-stage) url('/workspace/slate.svg') center / cover no-repeat;
   color: var(--color-hero-text);
 }
 
 .authSideTitle {
   margin: 0;
-  font-size: 42px;
-  font-weight: 800;
-  line-height: 1.15;
+  font-size: clamp(34px, 4.2vw, 48px);
+  font-weight: 700;
+  line-height: 1.13;
   color: var(--color-hero-text);
 }
 
 .authSideTitle span {
   display: block;
-  color: var(--accent-lime);
 }
 
 .featureList {
@@ -100,9 +105,9 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   color: var(--color-hero-text);
-  font-size: 15.5px;
+  font-size: 14px;
 }
 
 .featureList li {
@@ -112,7 +117,7 @@
 }
 
 .checkIcon {
-  color: var(--accent-lime);
+  color: var(--color-hero-text);
   flex-shrink: 0;
 }
 
@@ -120,7 +125,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px 24px;
+  padding: clamp(22px, 4vw, 46px);
 }
 
 .authCard {
@@ -131,14 +136,25 @@
 }
 
 .cardHeader {
-  margin-bottom: 20px;
-  text-align: center;
+  margin-bottom: 22px;
+}
+
+.cardIcon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  margin-bottom: 14px;
+  border-radius: var(--radius-button);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
 }
 
 .cardTitle {
   margin: 0 0 6px;
-  font-size: 32px;
-  font-weight: 800;
+  font-size: clamp(26px, 4vw, 36px);
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--color-ink-heading);
 }
 
@@ -174,12 +190,27 @@
   outline: 2px solid var(--color-primary-subtle);
 }
 
-.forgotRow {
+.signInNote {
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-button);
+  background: var(--color-surface-sunken);
   font-size: 13px;
   color: var(--color-ink-secondary);
+}
+
+.signInNote svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+.signInNoteText {
+  display: grid;
+  gap: 4px;
 }
 
 .register {
@@ -191,38 +222,11 @@
   color: var(--color-ink-secondary);
 }
 
-.help {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 16px;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  background: var(--color-surface-sunken);
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-ink-secondary);
-}
-
-.help strong {
-  font-size: 14px;
-  color: var(--color-ink-primary);
-}
-
 .footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 0;
+  text-align: center;
   padding-top: 16px;
   font-size: 12.5px;
   color: var(--color-ink-secondary);
-}
-
-.footer span + span {
-  margin-left: 14px;
-  padding-left: 14px;
-  border-left: 1px solid var(--color-border);
 }
 
 @media (max-width: 1023px) {
@@ -263,18 +267,6 @@
   color: var(--color-warning);
 }
 
-.recoveryLink {
-  color: var(--color-primary);
-  font-weight: 600;
-  font-size: 0.875rem;
-  text-decoration: none;
-  align-self: flex-start;
-}
-
-.recoveryLink:hover {
-  text-decoration: underline;
-}
-
 .authLink {
   font-size: 0.875rem;
   font-weight: 700;
@@ -285,4 +277,75 @@
 .authLink:hover {
   color: var(--color-primary);
   text-decoration: underline;
+}
+
+.demoBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--rounded-sm);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+}
+
+.demoTitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-ink-heading);
+}
+
+.demoGroupLabel {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.demoGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.demoChip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 9px;
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-card);
+  color: var(--color-ink-primary);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color 0.15s ease;
+}
+
+.demoChip:hover {
+  border-color: var(--color-primary);
+}
+
+.demoChip strong {
+  font-size: 12px;
+  color: var(--color-primary);
+}
+
+.demoChip span {
+  font-size: 11px;
+  color: var(--color-ink-secondary);
+}
+
+/* Workspace demo band (DXOS_WORKSPACE_DEMO): one line in the warning tone above the sign-in card. */
+.demoBand {
+  margin: 0 calc(-1 * var(--spacing-gutter-mobile)) 0;
+  padding: 8px max(var(--spacing-gutter-mobile), 3.5vw);
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-warning);
+  background: var(--color-warning-subtle);
 }

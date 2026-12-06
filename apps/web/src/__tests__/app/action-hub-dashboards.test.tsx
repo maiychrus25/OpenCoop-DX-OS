@@ -122,7 +122,7 @@ describe('manager dashboard, tea cooperative', () => {
     const mini = screen.getByRole('region', { name: MINI_TITLE })
     expect(screen.getByRole('heading', { level: 1 }).compareDocumentPosition(hub) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(hub.compareDocumentPosition(mini) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toHaveTextContent('Chưa có ở bản này.')
+    expect(screen.getByRole('region', { name: VITALITY_TITLE })).toHaveTextContent('Không đọc được dữ liệu sức sống tổ chức')
   })
 })
 

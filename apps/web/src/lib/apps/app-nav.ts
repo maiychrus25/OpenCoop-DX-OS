@@ -23,11 +23,13 @@ export function appNavItems(apps: InstalledApp[], role: AppRole, feeds: Record<s
       .filter(entry => entry.roles.includes(role))
       .map(entry => ({
         label: entry.label,
+        appName: app.name,
         href: withoutTrailingSlash(`/${role}/apps/${app.id}${entry.path}`),
         icon: createElement(appIcon(null), { size: 20 }),
       })),
     ...(feeds[app.id]?.entries ?? []).map(entry => ({
       label: entry.label,
+      appName: app.name,
       href: `/${role}/apps/${app.id}${entry.path}`,
       icon: createElement(appIcon(entry.icon), { size: 20 }),
     })),

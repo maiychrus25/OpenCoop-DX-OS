@@ -4,6 +4,7 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
 import { AgentBudgetBanner } from '@/components/features/agent/AgentBudgetBanner'
+import { AgentNavigation } from '@/components/features/agent/AgentNavigation'
 import { AutoLane } from '@/components/features/agent/AutoLane'
 import { CampaignPanel } from '@/components/features/agent/CampaignPanel'
 import { ProposalInbox } from '@/components/features/agent/ProposalInbox'
@@ -23,6 +24,7 @@ export default async function OfficerAiInboxPage({ searchParams }: { searchParam
 
   return (
     <>
+      <AgentNavigation role="officer" active="inbox" />
       <TelegramHealthBanner {...health} />
       <AgentBudgetBanner level={budgetLevel} />
       <CampaignPanel />

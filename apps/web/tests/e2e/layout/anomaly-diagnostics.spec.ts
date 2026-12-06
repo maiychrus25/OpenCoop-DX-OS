@@ -12,6 +12,7 @@
 
 import { test, expect, type Page } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 
@@ -48,6 +49,7 @@ async function openScreen(page: Page, action: unknown = null) {
   await page.route('**/api/anomaly/drilldown/assignees**', (route) => route.fulfill({ json: { data: PEOPLE } }))
   await page.route('**/api/anomaly/drilldown/actions', (route) => route.fulfill({ status: 200, json: { data: { hypothesis_id: DRILLDOWN.hypothesis_id, proposal: { id: 'p-1', status: 'executed' }, task: null } } }))
   await page.goto('/manager/diagnostics')
+  await setFullInterfaceScale(page)
   await expect(page.getByRole('heading', { name: 'Phân tích chẩn đoán', level: 1 })).toBeVisible()
 }
 

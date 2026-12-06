@@ -9,6 +9,7 @@ import { expect, test } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 
 const VIEWPORTS = [
   { width: 390, height: 844 },
@@ -62,6 +63,7 @@ test.describe('DX Journey screen layout', () => {
         await page.route('**/api/dx-journey', (route) => route.fulfill({ json: overview('assessment') }))
         await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
         await page.goto('/manager/dx-journey')
+        await setFullInterfaceScale(page)
         await expect(page.getByRole('heading', { name: 'Hành trình chuyển đổi số' }).first()).toBeVisible()
         await expect(page.getByText('Mức HPDI-Mini (tự đánh giá)')).toBeVisible()
         await shootLayout(page, 'dx-journey', 'journey')
@@ -76,6 +78,7 @@ test.describe('DX Journey screen layout', () => {
         await page.route('**/api/dx-journey', (route) => route.fulfill({ json: overview('pain') }))
         await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
         await page.goto('/manager/dx-journey')
+        await setFullInterfaceScale(page)
         const form = page.getByRole('form', { name: 'Ghi việc thắng nhanh' })
         await expect(form).toBeVisible()
         await form.getByLabel('Người phụ trách').selectOption('officer-user-id')
@@ -103,6 +106,7 @@ test.describe('DX Journey screen layout', () => {
     })
     await page.route('**/api/dx-journey/choices', (route) => route.fulfill({ json: choices }))
     await page.goto('/manager/dx-journey')
+    await setFullInterfaceScale(page)
 
     await page.getByLabel('Điểm nghẽn', { exact: true }).focus()
     await page.keyboard.type('Sai lệch phiếu cân')

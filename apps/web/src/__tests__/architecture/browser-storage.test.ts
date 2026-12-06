@@ -275,12 +275,18 @@ const REAUTH_DRAFT = 'components/features/ledger/reauth-draft.ts'
 const JOURNAL_QUEUE = 'lib/hooks/useJournalOfflineQueue.ts'
 const DIAGNOSIS_QUEUE = 'lib/hooks/useOfflineSync.ts'
 const PESTICIDE_CATALOGUE = 'lib/pesticide/catalogue.ts'
+const WORKSPACE_PREFS = 'components/layout/WorkspaceShell/workspace-prefs.ts'
+const WORKFLOW_EDITOR = 'app/manager/ai/workflows/WorkflowEditor.tsx'
 
 const ALLOWED: AllowedFile[] = [
   {
     file: 'components/ui/ThemeToggle/theme.ts',
-    mentions: { localStorage: 3 },
-    writes: [{ keyExpr: 'THEME_STORAGE_KEY', keyConst: 'THEME_STORAGE_KEY', storageKey: 'opentea-theme', valueExpr: 'choice', value: "the colour scheme choice: 'light', 'dark' or 'system'", clearedWhen: 'never (a preference, kept until the browser data is cleared)' }],
+    // Workspace difference from Core (listed in docs/workspace-layer.md): the palette key is the second preference of this file (two init scripts, two readers, two writers).
+    mentions: { localStorage: 6 },
+    writes: [
+      { keyExpr: 'PALETTE_STORAGE_KEY', keyConst: 'PALETTE_STORAGE_KEY', storageKey: 'opencoop-palette', valueExpr: 'choice', value: "the colour palette choice: 'graphite' or 'emerald'", clearedWhen: 'never (a preference, kept until the browser data is cleared)' },
+      { keyExpr: 'THEME_STORAGE_KEY', keyConst: 'THEME_STORAGE_KEY', storageKey: 'opentea-theme', valueExpr: 'choice', value: "the colour scheme choice: 'light', 'dark' or 'system'", clearedWhen: 'never (a preference, kept until the browser data is cleared)' },
+    ],
     storedSensitive: [],
   },
   {
@@ -336,6 +342,29 @@ const ALLOWED: AllowedFile[] = [
     writes: [{ keyExpr: 'CATALOGUE_CACHE_KEY', keyConst: 'CATALOGUE_CACHE_KEY', storageKey: 'pesticide_catalogue_cache', valueExpr: 'rows', value: 'the last unfiltered pesticide catalogue answer (public catalogue rows plus the cooperative floor days)', clearedWhen: 'overwritten by the next successful online load; never removed' }],
     storedTypes: ['PesticideRow'],
     storedSensitive: [],
+  },
+  // Workspace difference from Core (ruling 89, owner's decision of 2026-12-05): the two files below belong to the Workspace layer.
+  {
+    file: WORKSPACE_PREFS,
+    mentions: { localStorage: 11 },
+    writes: [
+      { keyExpr: '`${DOCK_KEY_PREFIX}${namespace}`', keyConst: 'DOCK_KEY_PREFIX', storageKey: 'opencoop-dock:', valueExpr: 'JSON.stringify(pins)', value: 'the ids of the apps pinned to the dock (a list of short app ids)', clearedWhen: 'never (a preference; the key carries the user id and the cooperative code)' },
+      { keyExpr: 'probeKey', keyConst: 'probeKey', storageKey: '__opencoop_storage_probe__', valueExpr: "'1'", value: "the constant '1', written to test that storage works", clearedWhen: 'removed on the next line, in the same call' },
+      { keyExpr: 'key', keyConst: 'PREFS_KEY_PREFIX', storageKey: 'opencoop-ws-v2:', valueExpr: 'JSON.stringify(stored)', value: 'the stored layout preferences with the demo fields removed (sign-out)', clearedWhen: 'never (rewritten without the demo fields at sign-out)' },
+      { keyExpr: 'prefsStorageKey(namespace)', keyConst: 'PREFS_KEY_PREFIX', storageKey: 'opencoop-ws-v2:', valueExpr: 'JSON.stringify(stored)', value: 'the layout preferences: workspace, wallpaper, clock, motion, scale, and the core windows (id, title, workspace, rect, minimized, maximized, z); app windows are filtered out before the write, so no window href is stored; with the demo on also the installed demo ids and the accept or reject decisions', clearedWhen: 'never (a preference); the demo fields are removed at sign-out' },
+      { keyExpr: 'slot', keyConst: 'SCRATCH_KEY_PREFIX', storageKey: 'opencoop-notes:', valueExpr: 'payload', value: 'the quick note a person typed: title and body (JSON of WorkspaceNoteData)', clearedWhen: 'never: not cleared at sign-out, not bound to a session' },
+    ],
+    storedTypes: ['WindowInstance', 'WorkspacePreferences', 'WorkspaceNoteData'],
+    storedSensitive: ['body', 'note', 'title'],
+    knownGap: 'localStorage keys opencoop-notes:v3:<namespace> (quick note), opencoop-ws-v2:<namespace> (layout) and opencoop-dock:<namespace> (dock pins). The namespace carries the signed-in user id and the cooperative code. The quick note holds the title and the body a person typed, free text of any kind (it may name a household, a price or a phone number). It is written on every edit, is NOT cleared at sign-out, and whoever uses the same browser profile next, after signing in as the same user, reads it; a different user has a different key and the old entry stays on disk. The layout keeps window titles (the fixed core app titles) and, with the demo on, the installed demo ids and decisions (removed at sign-out). A window opened from a search result can carry a record id in its href (a household id or a lot code), but app windows are filtered out before the write and sanitizeWindows never reads an href back, so no href reaches localStorage (checked in saveWorkspacePreferences and withDemoPolicy). Declared with this limit at the owner\'s decision of 2026-12-05 (question 35); behaviour kept.',
+  },
+  {
+    file: WORKFLOW_EDITOR,
+    mentions: { localStorage: 3 },
+    writes: [{ keyExpr: 'storageKey', keyConst: 'WORKFLOW_DRAFT_PREFIX', storageKey: 'dxos:workflow-draft:v1:', valueExpr: 'JSON.stringify(next)', value: 'the workflow draft on screen: the app id, a name, and per node a short label, its kind and settings, and the links between nodes', clearedWhen: 'never: not cleared at sign-out; the key carries a hash of the cooperative code and the user id' }],
+    // The draft type is inferred from a zod schema in workflow-draft.ts, so the scanner cannot read a type body here: the sensitive word below is read by hand from that schema (appId, name, label per node).
+    storedSensitive: ['name'],
+    knownGap: 'localStorage key dxos:workflow-draft:v1:<hash of cooperative code and user id> keeps the manager\'s workflow draft: the app id, a draft name (up to 31 characters) and, per node, a label (up to 48 characters) the manager typed, plus the node kinds, wait times and the core operation chosen. The labels are free text, so a manager can type a name or a number there. It is written on every edit, is NOT cleared at sign-out, and the same browser profile shows it to the same user after the next sign-in. Declared with this limit at the owner\'s decision of 2026-12-05 (question 35); behaviour kept.',
   },
 ]
 
@@ -481,7 +510,7 @@ describe('browser storage: the real product tree', () => {
 
   it('every known gap is printed', () => {
     const gaps = ALLOWED.filter(entry => entry.knownGap)
-    expect(gaps.map(entry => entry.file)).toEqual([REAUTH_DRAFT, JOURNAL_QUEUE, DIAGNOSIS_QUEUE])
+    expect(gaps.map(entry => entry.file)).toEqual([REAUTH_DRAFT, JOURNAL_QUEUE, DIAGNOSIS_QUEUE, WORKSPACE_PREFS, WORKFLOW_EDITOR])
     for (const gap of gaps) console.warn(`WARNING browser storage known gap: ${gap.file}: ${gap.knownGap}`)
     console.warn(`WARNING browser storage known gap: service worker (next.config.js): ${SERVICE_WORKER_GAP}`)
   })

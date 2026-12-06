@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import React from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import '@testing-library/jest-dom'
+import { HpdiMaturityCard } from '@/components/features/board/HpdiMaturityCard'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
 import { changeText } from '@/components/features/board/format'
 import type { DirectorBoard } from '@/domain/board/views'
@@ -185,6 +186,17 @@ describe('H-P-D-I card', () => {
     expect(screen.getByText(/9\/10 phiếu cân 30 ngày trên nương đã hết thời gian cách ly/)).toBeInTheDocument()
     expect(screen.getByText(/chưa có thửa nào gắn cảm biến/)).toBeInTheDocument()
     expect(screen.getByText('Cơ cấu H-P-D-I tính từ dữ liệu thật (P, D, I tối đa 30% mỗi trục; H là phần còn lại)')).toBeInTheDocument()
+  })
+  test('filters real axis evidence and keeps the complete radar visible', () => {
+    render(<HpdiMaturityCard hpdi={ready} interactive />)
+    const human = screen.getByRole('button', { name: 'H · Con người' })
+    expect(screen.getByText(/9\/10 phiếu cân 30 ngày/)).toBeInTheDocument()
+    fireEvent.click(human)
+    expect(human).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText(/9\/10 phiếu cân 30 ngày/)).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /H 28%, P 27%, D 0%, I 22,5%/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Toàn cảnh' }))
+    expect(screen.getByText(/9\/10 phiếu cân 30 ngày/)).toBeInTheDocument()
   })
   test('shows the empty state below the minimum and an error state when it failed', () => {
     const { unmount } = render(<DirectorBoardView board={full} role="manager" hpdi={{ ready: false, overall: null, spaces: [], shares: null, basisRecordCount: 2, nextStepVi: 'Chưa đủ dữ liệu để tính: cần ít nhất 5.' }} />)

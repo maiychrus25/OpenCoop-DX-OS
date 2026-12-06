@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # ADR 0007: Core là upstream, Workspace v4 là downstream — repo chuẩn, nhánh tích hợp, di chuyển và rollback
 
-- **Trạng thái:** Chấp nhận — Tech Lead duyệt 2026-12-03 (review độc lập đạt); chủ dự án đã quyết repo UI để công khai tạm và cho phép đẩy nhánh tích hợp; còn mở: ai khác commit vào repo UI.
+- **Trạng thái:** Thay thế một phần từ 2026-12-06: chủ dự án ra lệnh gộp lớp Workspace về kho Core, nên quyết định 1, 2a, 3 và phương án A không còn đúng với nhánh `integrate/wave6` của Core (xem "Ghi chú sau quyết định 2026-12-06" ở cuối). Trước đó: Chấp nhận — Tech Lead duyệt 2026-12-03 (review độc lập đạt); chủ dự án đã quyết repo UI để công khai tạm và cho phép đẩy nhánh tích hợp; còn mở: ai khác commit vào repo UI.
 - **Ngày:** 2026-12-03
 - **Task:** WP01-02 (Master Plan v0.9, gói WP-01, PF-04, gate G0)
 - **Kế thừa:** [ADR 0005](./0005-multi-tenant-tea-value-chain-dxos.md), [ADR 0006](./0006-opencoop-multi-coop-agentic-dxos.md)
@@ -113,3 +113,13 @@ Các điểm dưới đây mâu thuẫn một phần với quyết định; chư
 - WP01-03 (CI/staging cho nhánh tích hợp, Builder Smoke, diễn tập rollback): [WP-01.md](../masterplan/v0.9/07-Functional-Requirements/WP-01.md)
 - QA-PF-04 ([11-QA-Acceptance-Master-Plan.md](../masterplan/v0.9/11-QA-Acceptance-Master-Plan.md)): build SHA tích hợp truy được cả hai đầu; CI bắt buộc; rollback thử nghiệm thành công)
 - Kỹ thuật: [09-Technical-Implementation.md](../masterplan/v0.9/09-Technical-Implementation.md) mục 1 và 6
+
+## Ghi chú sau quyết định 2026-12-06
+
+Ngày 2026-12-06 chủ dự án ra lệnh gộp giao diện ở kho `maiychrus25/OpenCoop-UI-Workspace` về kho chính `maiychrus25/OpenCoop-DX-OS`. Thân ADR ở trên giữ nguyên làm lịch sử; các điểm dưới đây khác với nó.
+
+- **Quyết định 1 và phương án A.** Kho Core nay chứa giao diện Workspace. Nhánh `integrate/wave6` của Core nhận nguyên nhánh `integrate/wave6-ui` của kho UI tại `45a482a1`; nhánh đó đã chứa `935b4f1c` của Core nên không có xung đột. Chưa có gì vào `main` của Core.
+- **Quyết định 2a.** Mã `miniapps/org-hrm` và `miniapps/org-erp` theo lớp Workspace vào kho Core. Việc này không trả lời câu hỏi của WP14-02 (xây, tích hợp hay hoãn hai plugin khỏi pilot); câu hỏi đó vẫn mở.
+- **Quyết định 3 và 6.** Kho UI không còn là nơi duy nhất giữ lớp Workspace. Trong kho Core, `.github/workflows/ci.yml` giữ quy tắc cũ của Core: đẩy lên một nhánh `integrate/**` không tự chạy CI (bản của kho UI có dòng đó); chạy tay bằng `workflow_dispatch`.
+- **Hệ quả.** Khi kho Core công khai lại, mã giao diện Workspace công khai theo. Danh mục ở [`docs/workspace-layer.md`](../workspace-layer.md) nay mô tả một lớp nằm ngay trong kho Core.
+- **Chưa quyết.** Kho UI từ nay là bản lưu hay vẫn nhận commit, và hai kho đồng bộ theo hướng nào. Cho đến khi chủ dự án quyết, nhánh `integrate/wave6-ui` của kho UI giữ nguyên tại `45a482a1`.

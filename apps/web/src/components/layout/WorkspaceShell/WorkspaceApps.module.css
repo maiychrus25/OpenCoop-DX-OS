@@ -1,0 +1,1269 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+.appContainer {
+  container-type: inline-size;
+  padding: 28px 32px;
+  color: var(--color-ink-primary);
+  font-size: 16px;
+  line-height: 1.5;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.appHome {
+  padding: 24px 28px 8px;
+}
+
+:where(.appContainer, .appNotes) :where(button, input, textarea) {
+  font: inherit;
+}
+
+:where(.appContainer, .appNotes) button {
+  cursor: pointer;
+  color: inherit;
+  border: 0;
+  background: transparent;
+}
+
+.appEyebrow {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  margin-bottom: 10px;
+  text-transform: uppercase;
+}
+
+.appEyebrowDivider {
+  margin: 0 8px;
+  opacity: 0.45;
+}
+
+.appHeading {
+  font-size: clamp(23px, 3.8cqi, 30px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.28;
+  margin: 0 0 6px;
+  color: var(--color-ink-primary);
+}
+
+.appHeadingDot {
+  color: var(--primary);
+}
+
+.appSubtitle {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  margin: 0;
+  line-height: 1.6;
+}
+
+.appHomeHeader,
+.appPageHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.appHomeHeader {
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.appHome .appEyebrow {
+  margin-bottom: 12px;
+}
+
+.appHome .appHeading {
+  letter-spacing: -1.1px;
+  line-height: 1.3;
+  margin-bottom: 8px;
+}
+
+.appHome .appSubtitle {
+  line-height: 1.65;
+}
+
+.appSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.appRecentHead {
+  margin-top: 2px;
+  margin-bottom: 8px;
+}
+
+.appSectionTitle {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+  letter-spacing: -0.01em;
+  color: var(--color-ink-primary);
+}
+
+.appCount,
+.appDemo {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.appDemo {
+  padding: 4px 8px;
+  background: var(--ws-surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  line-height: 1.4;
+}
+
+.appTextBtn {
+  background: transparent;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  min-height: 32px;
+  border-radius: 6px;
+}
+
+.appTextBtn:hover {
+  color: var(--primary);
+  background: var(--color-primary-subtle);
+}
+
+.appCustomize {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  background: var(--color-surface-card);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+  align-self: flex-end;
+  margin-bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.appCustomize:hover {
+  border-color: var(--primary);
+  background: var(--color-primary-subtle);
+  color: var(--primary);
+}
+
+.appLaunchGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.appLaunchTile {
+  border: 1px solid var(--border) !important;
+  border-radius: 13px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  text-align: left;
+  background: var(--color-surface-card) !important;
+  position: relative;
+  min-width: 0;
+  align-items: center;
+  transition: background var(--motion-duration-fast), transform var(--motion-duration-fast),
+    box-shadow var(--motion-duration-fast), border-color var(--motion-duration-fast);
+}
+
+.appLaunchTile:hover {
+  transform: translateY(-2px);
+  background: var(--ws-surface-alt) !important;
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--primary) !important;
+}
+
+.appIcon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 var(--ws-glass-border);
+  position: relative;
+}
+
+.appLaunchTile > .appIcon {
+  grid-row: 1 / 3;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.appIconSmall {
+  width: 39px;
+  height: 39px;
+  border-radius: 11px;
+}
+
+.appLaunchName {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  align-self: end;
+  color: var(--color-ink-primary);
+}
+
+.appLaunchSub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  min-width: 0;
+  align-self: start;
+}
+
+.toneBlue {
+  color: var(--ws-tone-blue-ink);
+  background: var(--ws-tone-blue-bg);
+}
+
+.toneCoral {
+  color: var(--ws-tone-coral-ink);
+  background: var(--ws-tone-coral-bg);
+}
+
+.toneViolet {
+  color: var(--ws-tone-violet-ink);
+  background: var(--ws-tone-violet-bg);
+}
+
+.toneGreen {
+  color: var(--ws-tone-green-ink);
+  background: var(--ws-tone-green-bg);
+}
+
+.toneAmber {
+  color: var(--ws-tone-amber-ink);
+  background: var(--ws-tone-amber-bg);
+}
+
+.toneSlate {
+  color: var(--ws-tone-slate-ink);
+  background: var(--ws-tone-slate-bg);
+}
+
+.appTileCounter {
+  position: absolute;
+  right: 8px;
+  top: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--primary);
+  color: var(--color-primary-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+}
+
+.appRecentList {
+  display: flex;
+  flex-direction: column;
+}
+
+.appRecentRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border) !important;
+  text-align: left;
+  min-width: 0;
+}
+
+.appRecentRow:last-child {
+  border-bottom: 0 !important;
+}
+
+.appRecentRow:hover {
+  background: var(--ws-surface-alt) !important;
+}
+
+.appRecentSymbol {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  flex: 0 0 auto;
+}
+
+.appRowCopy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.appRowCopy strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--color-ink-primary);
+}
+
+.appRowCopy > span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.6;
+}
+
+.appRowMeta {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.appChevronMuted {
+  color: var(--muted-foreground);
+  flex: 0 0 auto;
+}
+
+.appSmallBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  border-radius: 6px;
+  background: var(--color-primary-subtle);
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* Toolbar & Files */
+.appToolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.appSearch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0 11px;
+  background: var(--ws-surface-alt);
+  min-width: 0;
+  flex: 1;
+  color: var(--muted-foreground);
+}
+
+.appSearch input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 9px 0;
+  color: var(--color-ink-primary);
+  font-size: 14px;
+}
+
+.appViewToggle {
+  display: flex;
+  padding: 3px;
+  background: var(--ws-surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  gap: 2px;
+}
+
+.appViewToggle button {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  width: 34px;
+  height: 32px;
+  color: var(--muted-foreground);
+}
+
+.appSelected {
+  background: var(--color-surface-card) !important;
+  color: var(--primary) !important;
+  box-shadow: var(--shadow-card);
+}
+
+.appFolderGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.appFolder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--ws-surface-alt) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px;
+  padding: 15px;
+  text-align: left;
+  min-width: 0;
+}
+
+.appFolder:hover {
+  border-color: var(--primary) !important;
+}
+
+.appFolderSymbol {
+  width: 35px;
+  height: 35px;
+  margin-bottom: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+}
+
+.appFolder strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  margin-bottom: 3px;
+}
+
+.appFolder > span:last-child {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.appBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  min-width: 0;
+}
+
+.appBreadcrumb button {
+  color: var(--color-ink-primary);
+  padding: 5px 0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.appBreadcrumb button:hover {
+  color: var(--primary);
+}
+
+.appFileGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.appFileList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.appFileCard {
+  position: relative;
+  background: var(--color-surface-card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  min-width: 0;
+}
+
+.appFileCard:hover {
+  border-color: var(--primary) !important;
+  box-shadow: var(--shadow-card-hover);
+}
+
+.appFileList .appFileCard {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 14px;
+}
+
+.appDocumentPreview {
+  height: 112px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.appFileList .appDocumentPreview {
+  height: 56px;
+  width: 56px;
+  flex: 0 0 auto;
+  align-items: center;
+  background: transparent;
+}
+
+.appDocumentType {
+  position: absolute;
+  top: 10px;
+  left: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.appFileList .appDocumentType {
+  position: static;
+  border-radius: 7px;
+  padding: 9px 5px;
+  text-align: center;
+  width: 40px;
+}
+
+.appPreviewPaper {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100px;
+  height: 84px;
+  padding: 12px 11px 0;
+  box-sizing: border-box;
+  transform: rotate(-5deg) translateY(8px);
+  background: var(--color-surface-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.appFileList .appPreviewPaper {
+  display: none;
+}
+
+.appPaperMark {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+  color: var(--primary);
+}
+
+.appPreviewPaper i {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  display: block;
+}
+
+.appFileInfo {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 13px;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.appFileInfo strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.appFileInfo > span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  display: flex;
+  gap: 7px;
+}
+
+.appEmpty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 12px;
+  color: var(--muted-foreground);
+  gap: 8px;
+}
+
+.appButtonPrimary,
+.appButtonSecondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.appButtonPrimary {
+  background: var(--primary) !important;
+  color: var(--color-primary-foreground) !important;
+  border: 1px solid var(--primary) !important;
+}
+
+.appButtonSecondary {
+  background: var(--color-surface-card) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--color-ink-primary) !important;
+}
+
+.appButtonSecondary:hover {
+  background: var(--ws-surface-alt) !important;
+  border-color: var(--primary) !important;
+}
+
+.appReaderMeta {
+  display: flex;
+  justify-content: space-between;
+  margin: 14px 0 16px;
+  gap: 12px;
+}
+
+.appReaderPage {
+  background: var(--color-surface-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 28px;
+  box-shadow: var(--shadow-card);
+}
+
+.appReaderPage h1 {
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0 0 14px;
+}
+
+.appReaderRule {
+  width: 42px;
+  height: 3px;
+  background: var(--primary);
+  margin-bottom: 18px;
+}
+
+.appReaderContent {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--muted-foreground);
+}
+
+/* Members */
+.appMemberOverview {
+  border: 1px solid var(--border);
+  background: var(--ws-surface-alt);
+  border-radius: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+
+.appMemberOverview > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.appMemberOverview strong {
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.appMemberOverview span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.appAvatarStack {
+  display: flex;
+  padding-left: 10px;
+}
+
+.appAvatar {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.appAvatarStack .appAvatar {
+  margin-left: -10px;
+  border: 3px solid var(--ws-surface-alt);
+}
+
+.appMemberList {
+  display: flex;
+  flex-direction: column;
+}
+
+.appPerson {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  padding: 13px 4px;
+  border-bottom: 1px solid var(--border) !important;
+  text-align: left;
+  min-width: 0;
+}
+
+.appPerson:hover {
+  background: var(--ws-surface-alt) !important;
+}
+
+.appPersonName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  flex: 1;
+}
+
+.appPersonName strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.appPersonName > span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.appPersonRole {
+  font-size: 13px;
+  padding: 4px 8px;
+  background: var(--ws-surface-alt);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.appProfile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+  gap: 8px;
+}
+
+.appBackStart {
+  align-self: flex-start;
+  margin-bottom: 10px;
+}
+
+.appProfileAvatar {
+  width: 68px;
+  height: 68px;
+  font-size: 22px;
+}
+
+.appProfile dl {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 18px;
+  background: var(--ws-surface-alt);
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.appProfile dt {
+  color: var(--muted-foreground);
+}
+
+.appProfile dd {
+  margin: 0;
+}
+
+/* AI Agent */
+.appAgentEmblem {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  flex: 0 0 auto;
+  border-radius: 18px;
+  transform: rotate(6deg);
+}
+
+.appAgentNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--ws-surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-bottom: 18px;
+}
+
+.appProposals {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.appProposal {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  background: var(--color-surface-card);
+}
+
+.appProposalTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.appProposal h2 {
+  font-size: 17px;
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+
+.appProposal > p {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+  margin: 0 0 10px;
+}
+
+.appProposal details {
+  margin-bottom: 14px;
+}
+
+.appProposal summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--primary);
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.appEvidence {
+  padding: 12px;
+  background: var(--ws-surface-alt);
+  border-radius: 8px;
+  margin-top: 6px;
+  border-left: 2px solid var(--primary);
+}
+
+.appEvidence strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.appEvidence p {
+  font-size: 13.5px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  margin: 6px 0 0;
+}
+
+.appProposalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.appProposalDecision {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--primary);
+  flex-wrap: wrap;
+}
+
+/* Store */
+.appStoreEmblem {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  background: linear-gradient(145deg, var(--ws-store-grad-start), var(--ws-store-grad-end));
+  color: var(--ws-store-emblem-fg);
+  border-radius: 22px;
+  transform: rotate(-8deg);
+  flex: 0 0 auto;
+  box-shadow: var(--shadow-card);
+  margin-top: 6px;
+}
+
+.appSegmented {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+}
+
+.appSegmented button {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.appSegmentedActive {
+  background: var(--color-primary-subtle) !important;
+  color: var(--primary) !important;
+  font-weight: 600;
+}
+
+.appStoreFeatured {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.appStoreCard {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--color-surface-card);
+}
+
+.appStoreCardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.appStoreCard h2 {
+  font-size: 19px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.appStoreCard > strong {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.appStoreCard p {
+  font-size: 13.5px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  margin: 6px 0 16px;
+  flex: 1;
+}
+
+.appStoreCore {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+}
+
+.appStoreCoreRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border) !important;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.appStoreCoreCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.appStoreCoreCopy strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.appStoreCoreCopy small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.appOpenLabel {
+  font-size: 12px;
+  color: var(--primary);
+  padding: 5px 9px;
+  background: var(--color-primary-subtle);
+  border-radius: 6px;
+}
+
+.appStoreCoreRow:hover .appOpenLabel {
+  background: var(--primary);
+  color: var(--color-primary-foreground);
+}
+
+.appFootnote {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+  margin: 18px 0 0;
+}
+
+/* Notes */
+.appNotes {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  padding: 21px 23px 15px;
+  height: 100%;
+  min-height: 320px;
+  box-sizing: border-box;
+  position: relative;
+  color: var(--color-ink-primary);
+  background: var(--color-surface-card);
+}
+
+.appNoteTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  gap: 8px;
+  color: var(--muted-foreground);
+}
+
+.appNoteDate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.065em;
+  font-weight: 500;
+}
+
+.appNoteCount {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.appNoteTitle {
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.7px;
+  color: var(--color-ink-primary);
+  width: 100%;
+  padding: 0 0 12px;
+  outline: 0;
+  min-width: 0;
+}
+
+.appNoteTitle::placeholder,
+.appNoteBody::placeholder {
+  color: var(--muted-foreground);
+}
+
+.appNoteBody {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  line-height: normal;
+  color: var(--muted-foreground);
+  padding: 0;
+  min-height: 130px;
+  flex: 1;
+  outline: 0;
+  resize: none;
+}
+
+.appNoteBottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 9px;
+  margin-top: 14px;
+}
+
+.appNoteStatus {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.5;
+}
+
+.appNoteStatus > svg {
+  flex: 0 0 auto;
+  color: var(--primary);
+}
+
+.appNoteClear {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted-foreground) !important;
+}
+
+.appNoteClear:hover {
+  background: var(--ws-surface-alt) !important;
+}
+
+.appNoteConfirm {
+  position: absolute;
+  inset: auto 12px 12px;
+  background: var(--color-surface-card);
+  border: 1px solid var(--border);
+  padding: 14px;
+  border-radius: 12px;
+  box-shadow: var(--shadow-modal);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.appNoteConfirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.appSrOnly {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 580px) {
+  .appLaunchGrid {
+    gap: 9px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .appLaunchTile {
+    padding: 12px;
+    grid-template-columns: 1fr;
+    justify-items: start;
+    row-gap: 4px;
+  }
+
+  .appLaunchTile > .appIcon {
+    grid-row: auto;
+    margin-bottom: 5px;
+  }
+
+  .appRecentRow {
+    min-height: 62px;
+  }
+
+  .appRowMeta {
+    display: none;
+  }
+
+  .appFolderGrid,
+  .appFileGrid,
+  .appStoreFeatured,
+  .appStoreCore {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .appContainer {
+    padding: 20px 18px;
+  }
+
+  .appHome {
+    padding: 24px 18px 8px;
+  }
+
+  .appHome .appHeading {
+    font-size: 25px;
+  }
+
+  .appCustomize {
+    align-self: flex-start;
+  }
+
+  .appCustomizeLabel {
+    display: none;
+  }
+
+  .appSmallBadgeHideMobile {
+    display: none;
+  }
+}

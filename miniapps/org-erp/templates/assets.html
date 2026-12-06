@@ -1,0 +1,61 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "assets"}}{{template "header" .}}
+<header class="app-header">
+  <div class="app-header-text">
+    <h1>{{if .Office}}Tài sản cố định{{else}}Tài sản được bàn giao cho tôi{{end}}</h1>
+  </div>
+</header>
+{{if .CanRegister}}
+<details class="disclosure"{{if .Error}} open{{end}}>
+  <summary>Đăng ký tài sản</summary>
+  <form action="{{.Href "/assets"}}" method="post">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Mã tài sản <input name="asset_code" value="{{.Form.Get "asset_code"}}" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,39}" required></label>
+    <label>Tên tài sản <input name="name" value="{{.Form.Get "name"}}" maxlength="120" required></label>
+    <label>Nhóm tài sản <input name="category" value="{{.Form.Get "category"}}" maxlength="80" required></label>
+    <label>Mã sê-ri <input name="serial_no" value="{{.Form.Get "serial_no"}}" maxlength="120"></label>
+    <label>Giá mua (đồng) <input type="text" name="purchase_price_vnd" value="{{if .Form}}{{.Form.Get "purchase_price_vnd"}}{{else}}0{{end}}" inputmode="numeric" pattern="[0-9]+" maxlength="19" required></label>
+    <label>Vị trí nội bộ <input name="location_text" value="{{.Form.Get "location_text"}}" maxlength="120"></label>
+    <label>Ngày bảo trì kế tiếp <input type="date" name="next_maintenance_on" value="{{.Form.Get "next_maintenance_on"}}"></label>
+    <label>Mã Keycloak của người giữ <input name="holder_sub" value="{{.Form.Get "holder_sub"}}" maxlength="128" aria-describedby="holder-note"></label>
+    <p id="holder-note">Để trống nếu tài sản chưa được bàn giao.</p>
+    <button type="submit">Lưu tài sản</button>
+  </form>
+</details>
+{{end}}
+{{if .Assets}}
+<div class="cards">
+  {{range .Assets}}
+  <article class="card">
+    <h2>{{.Name}}</h2>
+    <p>{{.Code}} · {{.Category}}</p>
+    <p><span class="pill neutral">{{status .Status}}</span></p>
+    {{if .LocationText}}<p>Vị trí nội bộ: {{.LocationText}}</p>{{end}}
+    {{if .NextMaintenanceOn}}<p>Bảo trì kế tiếp: {{day .NextMaintenanceOn}}</p>{{end}}
+    {{if $.Office}}
+      {{if .SerialNo}}<p>Mã sê-ri: {{.SerialNo}}</p>{{end}}
+      {{if $.SeePrice}}<p>Giá mua: {{.PurchasePriceVND}} đồng</p>{{end}}
+      {{if .HolderSub}}<p>Mã Keycloak người giữ: {{.HolderSub}}</p>{{end}}
+      <div class="app-header-actions">
+        {{if .Token}}
+          <a class="button secondary" href="{{$.Href (printf "/assets/%s/label" .Code)}}">Tem QR</a>
+          <a class="button secondary" href="{{$.Href (printf "/public/%s/asset/%s" $.Tenant .Token)}}">Trang công khai</a>
+        {{else if $.CanPublish}}
+          <a class="button secondary" href="{{$.Href (printf "/assets/%s/publish" .Code)}}">Xem trước và công bố QR</a>
+        {{end}}
+      </div>
+    {{end}}
+  </article>
+  {{end}}
+</div>
+{{else}}
+<p class="empty">{{if .Office}}Chưa có tài sản trong danh sách.{{else}}Bạn chưa được bàn giao tài sản nào.{{end}}</p>
+{{end}}
+{{if or .Next .After}}
+<nav class="app-header-actions" aria-label="Trang danh sách tài sản">
+  {{if .After}}<a class="button secondary" href="{{.Href "/assets"}}">Trang đầu</a>{{end}}
+  {{if .Next}}<a class="button secondary" href="{{.Href (printf "/assets?after=%s" .Next)}}">Trang tiếp theo</a>{{end}}
+</nav>
+{{end}}
+{{template "footer" .}}{{end}}

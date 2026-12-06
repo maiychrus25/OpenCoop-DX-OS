@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { loadPublicPageData } from '@/app/q/[lot_code]/public-page-data'
+import { loadBatchRoasting } from '@/infrastructure/db/processing/batch-roasting'
 import { prisma } from '@/infrastructure/db/prisma.client'
 
 let current: unknown
@@ -16,6 +17,7 @@ const trace = {
 
 jest.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }))
 jest.mock('@/infrastructure/db/prisma.client', () => ({ prisma: { lot: { findUnique: jest.fn() }, documentLabel: { findMany: jest.fn() } } }))
+jest.mock('@/infrastructure/db/processing/batch-roasting', () => ({ loadBatchRoasting: jest.fn().mockResolvedValue({}) }))
 jest.mock('@/infrastructure/db/repositories/prisma-lot-trace-repository', () => ({ PrismaLotTraceRepository: jest.fn() }))
 jest.mock('@/infrastructure/db/repositories/prisma-lot-verification-repository', () => ({ PrismaLotVerificationRepository: jest.fn() }))
 jest.mock('@/application/lot/lot-ai-verification', () => ({ LotAiVerification: jest.fn().mockImplementation(() => ({ execute: async () => [] })) }))
@@ -46,6 +48,14 @@ test('an unknown setting hides names', async () => {
   setting(null)
   const data = await loadPublicPageData(trace.lot_code)
   expect(data!.trace.parcels[0].household_name).toBe('')
+  expect(data!.htxCode).toBeUndefined()
+})
+
+test('the public portal and roasting lookup use the lot owner from the database', async () => {
+  ;(prisma.lot.findUnique as jest.Mock).mockResolvedValue({ htx_profile: { public_show_names: false, htx_code: 'LB' } })
+  const data = await loadPublicPageData(trace.lot_code)
+  expect(data!.htxCode).toBe('LB')
+  expect(loadBatchRoasting).toHaveBeenCalledWith('LB', ['TC-MS-20261128-01'])
 })
 
 describe('document classification on the public page (issue #280)', () => {

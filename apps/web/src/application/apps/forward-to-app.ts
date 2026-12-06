@@ -82,11 +82,12 @@ function isCrossSiteWrite(req: Request): boolean {
   }
 }
 
-/** Every response under `/apps/` carries the no-script CSP (spec §6.6). */
+/** App access is checked per request, including the tenant enablement of public pages. */
 export function appResponse(body: BodyInit | null, status: number, headers: HeadersInit = { 'content-type': 'text/plain; charset=utf-8' }) {
   const out = new Headers(headers)
   out.set('content-security-policy', CSP)
   out.set('x-content-type-options', 'nosniff')
+  out.set('cache-control', 'no-store')
   return new Response(body, { status, headers: out })
 }
 

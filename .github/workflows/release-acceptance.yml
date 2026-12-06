@@ -337,6 +337,20 @@ jobs:
           set -o pipefail
           bash platform/tests/release-audit-redaction.sh 2>&1 | tee -a "$RUNNER_TEMP/probe-output.txt"
 
+      # Workspace demo off (W3-18, W3-19): the release stack must show no sample screen, no demo band and no demo account.
+      # DXOS_WORKSPACE_DEMO is unset here (docker/.env.local has it empty), so this is the production default. It runs after the audit
+      # check, so a failure here cannot hide the audit evidence of this run.
+      - name: Browser probes (release project, Workspace demo off)
+        shell: bash
+        working-directory: apps/web
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -a; source ../../docker/.env.local; set +a
+          set -o pipefail
+          npx playwright test --project=release --reporter=list release-workspace-demo-off 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+
       # What exactly this run accepted (ADR 0007, decision 4): commit, images, schema, plugins and flag values, no secrets.
       # Written into the directory that is scrubbed and uploaded below. The step fails when the script fails, and then no manifest
       # file exists: a gate artifact must never look written when it is not. It runs with always(), so it hides no probe failure.
@@ -361,7 +375,37 @@ jobs:
             exit 1
           fi
 
-      # Money step-up (W3-27), the last probe: only the web is recreated with DXOS_MONEY_STEP_UP=1 (the way smoke-nolabs.sh recreates one service
+      # Override probe (W3-19): the demo flag on the release stack must still show no demo. Only the web service is recreated, and the
+      # flag is set in docker/.env.local, the env_file of web (the release file keeps DXOS_DEPLOYMENT=production). The step fails unless
+      # the container really has DXOS_WORKSPACE_DEMO=1 and DXOS_DEPLOYMENT=production; otherwise the probe would prove nothing.
+      # The spec output goes to the same scrubbed browser-output.txt.
+      - name: Workspace demo override probe (web with DXOS_WORKSPACE_DEMO=1 on the release stack)
+        shell: bash
+        env:
+          RELEASE_E2E: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          set -o pipefail
+          COMPOSE="docker compose --env-file docker/.env.local -f docker/docker-compose.yml -f docker/docker-compose.release.yml"
+          # The recreate removes this container and its logs: keep them for the artifact (scrubbed and uploaded below).
+          $COMPOSE logs --no-color --timestamps web > "$RUNNER_TEMP/compose-web-before-override.log" 2>&1 || true
+          sed -i '/^DXOS_WORKSPACE_DEMO=/d' docker/.env.local
+          echo "DXOS_WORKSPACE_DEMO=1" >> docker/.env.local
+          $COMPOSE up -d --no-deps --force-recreate --wait web
+          CID="$($COMPOSE ps -q web)"
+          [ -n "$CID" ] || { echo "::error::web container not found after the recreate" >&2; exit 1; }
+          FLAG="$(docker exec "$CID" sh -c 'printf %s "$DXOS_WORKSPACE_DEMO"')"
+          MARKER="$(docker exec "$CID" sh -c 'printf %s "$DXOS_DEPLOYMENT"')"
+          [ "$FLAG" = "1" ] || { echo "::error::DXOS_WORKSPACE_DEMO inside web is not 1; the probe would prove nothing" >&2; exit 1; }
+          [ "$MARKER" = "production" ] || { echo "::error::DXOS_DEPLOYMENT inside web is not production" >&2; exit 1; }
+          echo "PASS: web container has DXOS_WORKSPACE_DEMO=1 and DXOS_DEPLOYMENT=production"
+          # web has no healthcheck and --wait only waits for "running": wait, bounded (30 tries, 2 s apart), for the login page to answer.
+          curl --silent --show-error --fail --retry 30 --retry-delay 2 --retry-connrefused --max-time 5 -o /dev/null http://localhost:3000/login
+          set -a; source docker/.env.local; set +a
+          (cd apps/web && npx playwright test --project=release --reporter=list release-workspace-demo-off) 2>&1 | tee -a "$RUNNER_TEMP/browser-output.txt"
+          sed -i '/^DXOS_WORKSPACE_DEMO=/d' docker/.env.local
+
+      # Money step-up (W3-27): only the web is recreated with DXOS_MONEY_STEP_UP=1 (the way smoke-nolabs.sh recreates one service
       # with one value), after the manifest, so every probe above and the manifest saw the default flags. The value is read by Compose
       # interpolation from this command's environment. The web has no healthcheck: poll the health route, up to 60 s.
       - name: Browser probes (release project, money step-up)
@@ -492,7 +536,7 @@ jobs:
         shell: bash
         run: |
           [ -f "$RUNNER_TEMP/secrets.txt" ] || { echo "no secrets file: nothing was generated"; exit 1; }
-          for f in compose.log compose-ps.txt probe-output.txt browser-output.txt web-before-stepup.log web-before-docclass.log web-before-hpdi.log release-manifest.json; do
+          for f in compose.log compose-ps.txt compose-web-before-override.log probe-output.txt browser-output.txt web-before-stepup.log web-before-docclass.log web-before-hpdi.log release-manifest.json; do
             [ -f "$RUNNER_TEMP/$f" ] || continue
             while read -r v; do [ -n "$v" ] && sed -i "s/$v/***/g" "$RUNNER_TEMP/$f"; done < "$RUNNER_TEMP/secrets.txt"
             if grep -qFf "$RUNNER_TEMP/secrets.txt" "$RUNNER_TEMP/$f"; then echo "secret still present in $f" >&2; exit 1; fi
@@ -516,6 +560,7 @@ jobs:
           path: |
             ${{ runner.temp }}/compose.log
             ${{ runner.temp }}/compose-ps.txt
+            ${{ runner.temp }}/compose-web-before-override.log
             ${{ runner.temp }}/probe-output.txt
             ${{ runner.temp }}/browser-output.txt
             ${{ runner.temp }}/web-before-stepup.log

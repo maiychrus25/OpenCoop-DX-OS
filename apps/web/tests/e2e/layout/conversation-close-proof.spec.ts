@@ -10,6 +10,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 
 const ID = 'a1b2c3d4-0000-4000-8000-000000000001'
 const PROOF = 'Đã gọi khách, chốt đơn và gửi hóa đơn'
@@ -44,6 +45,7 @@ async function openDialog(page: Page, requests: string[]) {
     return route.fulfill({ json: { data: {} } })
   })
   await page.goto(`/manager/conversations/${ID}`)
+  await setFullInterfaceScale(page)
   await expect(page.getByText('Trà ô long còn không?')).toBeVisible()
   await page.getByRole('button', { name: 'Đóng phiên' }).click()
   await expect(page.getByRole('dialog', { name: 'Đóng phiếu chăm sóc' })).toBeVisible()

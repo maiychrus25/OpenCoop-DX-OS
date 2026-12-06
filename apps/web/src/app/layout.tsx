@@ -7,7 +7,7 @@ import '@/styles/globals.css'
 import { Providers } from './providers'
 import { BRAND_NAME } from '@/lib/brand'
 import { TelegramWebAppShell } from '@/components/features/telegram/TelegramWebAppShell'
-import { themeInitScript } from '@/components/ui/ThemeToggle/theme'
+import { paletteInitScript, themeInitScript } from '@/components/ui/ThemeToggle/theme'
 
 const beVietnam = localFont({
   src: [
@@ -41,6 +41,7 @@ export default function RootLayout({
     <html lang="vi" className={`${beVietnam.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: paletteInitScript }} />
       </head>
       <body>
         <Providers>{children}</Providers>

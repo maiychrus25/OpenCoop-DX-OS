@@ -169,14 +169,14 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
 
   if (loadFailed) {
     return (
-      <div className={styles.container}>
+      <div id="autopilot" className={styles.container}>
         <p role="alert" className={styles.error}>{LOAD_FAILED_MESSAGE}</p>
       </div>
     )
   }
   if (!data) {
     return (
-      <div className={styles.container}>
+      <div id="autopilot" className={styles.container}>
         <p className={styles.note} role="status">Đang tải tự vận hành…</p>
       </div>
     )
@@ -185,15 +185,20 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
   const items = data.today.items ?? []
 
   return (
-    <div className={styles.container}>
+    <div id="autopilot" className={styles.container}>
       <section className={styles.section} aria-labelledby="autopilot-heading">
         <div className={styles.titleRow}>
           <h2 id="autopilot-heading" className={styles.sectionTitle}>Tự vận hành</h2>
           <span className={data.enabled ? styles.pillOn : styles.pillOff}>{data.enabled ? 'Đang bật' : 'Đang tắt'}</span>
         </div>
 
+        <p className={styles.note}>Autopilot chỉ chạy việc rủi ro thấp đủ điều kiện thử việc. Tiền và an toàn thực phẩm luôn cần người duyệt.</p>
+
         {data.enabled ? (
           <>
+            <div className={styles.actions}>
+              <Button variant="danger" onClick={stop} isLoading={busy}>Dừng ngay</Button>
+            </div>
             <p className={styles.note}>
               Bật bởi {data.enabled_by_name ?? 'trưởng HTX'}. Đề xuất rủi ro thấp đủ điều kiện tự chạy ở lượt kế tiếp; ai cũng có thể từ chối hoặc chặn trước đó.
             </p>
@@ -220,9 +225,6 @@ export function AutopilotSection({ role, reauthNeeded = false }: AutopilotSectio
                 ))}
               </ul>
             )}
-            <div className={styles.actions}>
-              <Button variant="danger" onClick={stop} isLoading={busy}>Dừng ngay</Button>
-            </div>
           </>
         ) : (
           <>
