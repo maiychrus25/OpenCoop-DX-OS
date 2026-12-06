@@ -10,9 +10,11 @@ import { TelegramLinkCard } from '@/components/features/telegram/TelegramLinkCar
 import { ZaloLinkCard } from '@/components/features/zalo/ZaloLinkCard'
 import { FarmerZaloOptOut } from '@/components/features/zalo/FarmerZaloOptOut'
 import { SignOutButton } from '@/components/features/farmer-web/SignOutButton'
+import { BankNoticeChannels } from '@/components/features/ledger/BankNoticeChannels'
 import kit from '@/components/features/farmer-web/kit.module.css'
 import { hasPack } from '@/domain/packs/packs'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
+import { PrismaTelegramRepository } from '@/infrastructure/db/telegram/PrismaTelegramRepository'
 import { BRAND_NAME } from '@/lib/brand'
 import { version } from '../../../../package.json'
 import styles from './page.module.css'
@@ -36,10 +38,14 @@ export default async function FarmerProfilePage() {
   if (!session) redirect('/login')
 
   const { htxCode } = session.user
-  const [household, htx] = await Promise.all([
+  const [household, htx, telegramLink] = await Promise.all([
     prisma.household.findFirst({ where: { keycloak_user_id: session.user.id }, include: { parcels: true } }),
-    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { name: true, enabled_packs: true } }) : null,
+    htxCode ? prisma.htxProfile.findUnique({ where: { htx_code: htxCode }, select: { id: true, name: true, enabled_packs: true } }) : null,
+    // A failed lookup must not break the page: the farmer then sees the Telegram channel as not linked.
+    session.user.id ? new PrismaTelegramRepository().activeUserLinkByUser(session.user.id).catch(() => null) : null,
   ])
+  // The alert goes to the household's cooperative, so the link and the household must both be of this session's cooperative.
+  const telegramLinked = Boolean(htxCode && htx && household) && telegramLink?.htxCode === htxCode && household?.htx_profile_id === htx?.id
   const name = session.user.name || 'Nông dân'
   // The parcels and the tea wording belong to the tea pack; a tenant row that cannot be read is treated as before packs existed.
   const tea = isTeaOrUnknown(htx?.enabled_packs)
@@ -150,6 +156,20 @@ export default async function FarmerProfilePage() {
           ))}
         </ul>
       </section>
+
+      {household && (
+        <section className={kit.pn} aria-label="Cảnh báo đổi tài khoản nhận tiền">
+          <div className={styles.title}><h2>Cảnh báo đổi tài khoản nhận tiền</h2></div>
+          <div className={styles.alert}>
+            <p className={styles.alertLead}>Khi HTX đổi ngân hàng hoặc số tài khoản nhận tiền của hộ, anh/chị được báo qua:</p>
+            <BankNoticeChannels states={{
+              in_app: { on: true, text: 'Đã bật' },
+              telegram: telegramLinked ? { on: true, text: 'Đã liên kết' } : { on: false, text: 'Chưa liên kết' },
+            }} />
+            <p className={styles.alertNote}>Tin Telegram không chứa tên ngân hàng hay số tài khoản. Nếu không phải anh/chị yêu cầu thay đổi, hãy liên hệ HTX ngay.</p>
+          </div>
+        </section>
+      )}
 
       <TelegramLinkCard role="farmer" />
 
