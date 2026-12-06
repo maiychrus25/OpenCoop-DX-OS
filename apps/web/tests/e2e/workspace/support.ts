@@ -4,7 +4,7 @@
 // Shared steps of the Workspace navigation suite. Every locator here names the object it reads: the launcher dialog, the Dock nav, the
 // window iframe of one window id (WorkspaceShell.tsx renders `<iframe data-workspace-app={win.id}>` for each framed window).
 import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test'
-import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { DEMO_PASSWORD, keycloakLogin, submitDevOtp } from '../helpers/keycloak-login'
 import { setFullInterfaceScale } from '../helpers/workspace-menu'
 
 export const DESKTOP = { width: 1280, height: 800 }
@@ -20,13 +20,17 @@ export async function signInAs(page: Page, username: string, role: 'farmer' | 'o
   await keycloakLogin(page, username, DEMO_PASSWORD, role)
 }
 
-/** Signs in an account whose landing page is not `/<role>/dashboard` (accountant, platform_admin), then sets 100% like the shared helper. */
+/**
+ * Signs in an account whose landing page is not `/<role>/dashboard` (accountant, platform_admin), then sets 100% like the shared helper.
+ * The realm asks both roles for a one-time code after the password, as it asks a manager.
+ */
 export async function signInOther(page: Page, username: string, landingPath: string): Promise<void> {
   await page.goto('/login')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   await page.locator('#username').fill(username)
   await page.locator('#password').fill(DEMO_PASSWORD)
   await page.locator('#kc-login').click()
+  await submitDevOtp(page)
   await page.waitForURL(`**${landingPath}`)
   // platform_admin keeps the admin shell, not the Workspace shell (AppShell.tsx:92-93), so it has no control center to set the scale in.
   if (landingPath !== '/platform') await setFullInterfaceScale(page)
