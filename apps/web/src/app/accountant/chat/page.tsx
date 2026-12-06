@@ -15,5 +15,5 @@ export default async function AccountantChatPage() {
   if (!session) redirect('/login')
   if (session.user.role !== 'accountant') redirect('/unauthorized')
 
-  return <ChatInterface role="accountant" />
+  return <ChatInterface role="accountant" workspace={{ htxCode: session.user.htxCode }} />
 }

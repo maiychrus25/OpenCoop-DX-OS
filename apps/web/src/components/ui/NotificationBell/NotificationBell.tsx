@@ -12,6 +12,7 @@ import styles from './NotificationBell.module.css'
 
 export interface NotificationBellProps {
   role: string
+  className?: string
 }
 
 export interface Notification {
@@ -41,7 +42,7 @@ const fetcher = (url: string): Promise<NotificationsApiResponse> =>
     return res.json()
   })
 
-export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
+export const NotificationBell: React.FC<NotificationBellProps> = ({ role, className }) => {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -214,7 +215,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ role }) => {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <div ref={ref} className={styles.wrap}>
+    <div ref={ref} className={className ? `${styles.wrap} ${className}` : styles.wrap}>
       <button
         onClick={() => setOpen((o) => !o)}
         aria-label="Thông báo"

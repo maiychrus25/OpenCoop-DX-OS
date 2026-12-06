@@ -9,6 +9,7 @@
 import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { expectMenuEntry, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
 
@@ -17,7 +18,6 @@ const GUIDE_MENU_ITEM = 'Lịch dẫn tour'
 const GUIDE_HOUSEHOLD = 'hh_tc_1' // linked to smoke_farmer_tc by smoke-platform.sh
 
 const appFrame = (page: Page) => page.frameLocator('iframe[title="Đặt tour đồi chè"]')
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 
 /** The datetime-local value two days ahead, in Vietnam time (UTC+7), which the app reads its form in. */
 const inTwoDays = () => `${new Date(Date.now() + 7 * 3600e3 + 2 * 86400e3).toISOString().slice(0, 10)}T07:30`
@@ -42,7 +42,7 @@ test.describe('tea-tour installed', () => {
     // The manager opens the app from the menu and creates a tour with a TC household as guide.
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, MENU_ITEM).first().click()
+    await gotoMenuEntry(manager, MENU_ITEM)
     await manager.waitForURL('**/manager/apps/tea-tour')
     const managerApp = appFrame(manager)
     await managerApp.locator('summary', { hasText: 'Tạo tour mới' }).click()
@@ -82,7 +82,7 @@ test.describe('tea-tour installed', () => {
     // The guide farmer sees the tour with its 2 confirmed guests.
     const farmer = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
-    await menuLink(farmer, GUIDE_MENU_ITEM).first().click()
+    await gotoMenuEntry(farmer, GUIDE_MENU_ITEM)
     await farmer.waitForURL('**/farmer/apps/tea-tour/guide')
     const row = appFrame(farmer).locator('tbody tr', { hasText: title })
     await expect(row.locator('td[data-label="Khách đã xác nhận"]')).toHaveText('2')
@@ -96,8 +96,8 @@ test.describe('tea-tour removed', () => {
   test('the menu no longer shows the app and its public page answers 404', async ({ page }) => {
     await keycloakLogin(page, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
     await page.reload()
-    await expect(menuLink(page, 'Tổng quan').first()).toBeVisible()
-    await expect(menuLink(page, MENU_ITEM)).toHaveCount(0)
+    await expectMenuEntry(page, 'Tổng quan')
+    await expectMenuEntry(page, MENU_ITEM, { absent: true })
     expect((await page.request.get('/apps/tea-tour/public/TC')).status()).toBe(404)
   })
 })

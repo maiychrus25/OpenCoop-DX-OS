@@ -4,7 +4,7 @@
 import { ExportQrUseCase } from '@/application/lot/ExportQrUseCase'
 import { LotPort } from '@/domain/lot/ports/LotPort'
 import { LotTraceRepository, ParcelHarvests } from '@/domain/repositories/lot-trace-repository'
-import { NotFoundError, DomainError } from '@/domain/errors'
+import { NotFoundError, DomainError, ConflictError } from '@/domain/errors'
 import { LotSummary, LotFilters, CreateLotData, ExportQrResult } from '@/domain/lot/ports/LotPort'
 import { LotTraceData } from '@/domain/entities/lot-trace-data'
 import { StoragePort } from '@/domain/disease/ports/storage.port'
@@ -87,7 +87,7 @@ describe('ExportQrUseCase', () => {
     jest.spyOn(lotPort, 'findById').mockResolvedValue({
       status: 'QR_EXPORTED',
     } as LotSummary)
-    await expect(useCase.execute('lot-1')).rejects.toThrow(DomainError)
+    await expect(useCase.execute('lot-1')).rejects.toThrow(ConflictError)
     await expect(useCase.execute('lot-1')).rejects.toThrow('Lot already exported')
   })
 

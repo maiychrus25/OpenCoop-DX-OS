@@ -4,6 +4,7 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { auth } from '@/auth'
+import { AgentNavigation } from '@/components/features/agent/AgentNavigation'
 import { appRequestDetail } from '@/application/appbuilder/app-request-view'
 import { PrismaAppBuildRepository } from '@/infrastructure/db/appbuilder/PrismaAppBuildRepository'
 import { requireTenant } from '@/lib/api/tenant'
@@ -35,6 +36,7 @@ export default async function ManagerAiAppRequestPage({ params }: { params: Prom
 
   return (
     <div className={styles.page}>
+      <AgentNavigation role="manager" active="workshop" />
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>{spec?.name_vi ?? 'Yêu cầu app'}</h1>

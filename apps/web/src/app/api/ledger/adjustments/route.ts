@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { requireTenant } from '@/lib/api/tenant'
+import { requireRecentAuth } from '@/lib/api/recent-auth'
 import { answerWithMoneyRequest } from '@/lib/api/money-request'
 import { isTwoPersonMoneyEnabled } from '@/lib/flags/two-person-money'
 import { TenantGuard } from '@/lib/api/tenant-guard'
@@ -18,6 +19,7 @@ async function createAdjustment(request: Request) {
   const twoPerson = isTwoPersonMoneyEnabled()
   if (twoPerson) requireRole(tenant, 'manager', 'accountant')
   else requireRole(tenant, 'manager')
+  await requireRecentAuth()
   const body = adjustmentSchema.parse(await jsonBody(request))
   await new TenantGuard(tenant).household(body.household_id)
   if (twoPerson) return answerWithMoneyRequest(tenant, 'ledger.adjust', body)

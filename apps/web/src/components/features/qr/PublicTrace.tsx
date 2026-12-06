@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import React from 'react'
-import { Check, Flame, Info, Lock, ShieldCheck, X } from 'lucide-react'
+import { Check, Flame, Info, Lock, QrCode, ShieldCheck, X } from 'lucide-react'
 import type { LotTraceData } from '@/domain/entities/lot-trace-data'
 import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
 import { DRY_TEA_GRADE_LABELS, RECOVERY_BAND, type DryTeaGrade } from '@/domain/processing/grades'
@@ -61,23 +61,30 @@ export function PublicTrace({ trace, verification, roasting = {}, certificateSta
 
   return (
     <article className={styles.page}>
-      {trace.status === 'QR_EXPORTED' && (
-        <p className={styles.locked}><Lock size={16} aria-hidden="true" /> Thông tin đã được xác nhận và khoá từ khi xuất QR.</p>
-      )}
       <header className={styles.head}>
-        <p className={styles.brand}>{BRAND_NAME} · Truy xuất nguồn gốc</p>
-        <h1 className={styles.title}>{trace.commodity}{gradeLabel ? ` · ${gradeLabel}` : ''}</h1>
-        <p className={styles.code}>Mã lô {trace.lot_code}</p>
-        {trace.total_weight_kg !== null && <p className={styles.muted}>Khối lượng {kg(trace.total_weight_kg)} kg</p>}
+        <span className={styles.coverIcon}><QrCode size={30} aria-hidden="true" /></span>
+        <div className={styles.coverContent}>
+          <p className={styles.coverLabel}>Truy xuất nguồn gốc</p>
+          <h1 className={styles.title}>{trace.commodity}{gradeLabel ? ` · ${gradeLabel}` : ''}</h1>
+          <p className={styles.code}>Mã lô {trace.lot_code}</p>
+          {trace.total_weight_kg !== null && <p className={styles.coverLabel}>Khối lượng {kg(trace.total_weight_kg)} kg</p>}
+          {trace.status === 'QR_EXPORTED' && (
+            <p className={styles.locked}><Lock size={16} aria-hidden="true" /> Thông tin đã được xác nhận và khoá từ khi xuất QR.</p>
+          )}
+        </div>
       </header>
 
-      {verification.length > 0 && (
+      {verification.length > 0 ? (
         <section className={styles.verified} aria-label="Kiểm chứng trong sổ audit">
           <ShieldCheck size={20} aria-hidden="true" />
           <ul className={styles.plainList}>
             {verification.map((line, index) => <li key={index}>{line}</li>)}
           </ul>
         </section>
+      ) : (
+        <p className={styles.verificationPending}>
+          <Info size={18} aria-hidden="true" /> Chưa có kết quả đối chiếu trong sổ audit cho lô này.
+        </p>
       )}
 
       {showOrigin && (

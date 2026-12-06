@@ -12,6 +12,7 @@ import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, L
 import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
+import { expectCooperativeName, expectMenuEntry, expectNoTeaInMenu, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_DRAGON_FRUIT !== 'installed', 'Needs the real stack, the seed and the installed app: set E2E_CORE=1 and E2E_DRAGON_FRUIT=installed')
 
@@ -19,9 +20,8 @@ const APP_NAME = 'HTX Thanh long'
 const BASE = '/manager/apps/dragon-fruit'
 const NO_TEA = /chè/i
 
-// The app's own entries (a core entry of the same label, such as a shell page, never matches).
-const menuLink = (page: Page, label: string) => page.locator('nav a[href*="/apps/dragon-fruit/"]', { hasText: label })
-const sidebar = (page: Page) => page.getByTestId('sidebar')
+// The app's own entries in the launcher (a core entry of the same label, such as a shell page, never matches).
+const MENU = { href: '/apps/dragon-fruit/' }
 
 /**
  * Clicks a submit button inside the app iframe and waits until both the POST to `/apps/dragon-fruit<path>` and the
@@ -97,9 +97,9 @@ test.describe('dragon-fruit installed for BT', () => {
   test('the accounts of BT see the orchards and no tea, and the manager gets the app cards', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_bt', DEMO_PASSWORD, 'manager')
-    await expect(menuLink(manager, 'Vườn thanh long').first()).toBeVisible()
-    await expect(sidebar(manager)).not.toContainText(NO_TEA)
-    await expect(sidebar(manager)).toContainText('HTX Thanh Long Hàm Thuận Nam')
+    await expectMenuEntry(manager, 'Vườn thanh long', MENU)
+    await expectNoTeaInMenu(manager, NO_TEA)
+    await expectCooperativeName(manager, 'HTX Thanh Long Hàm Thuận Nam')
     const cards = manager.getByTestId('app-cards')
     await expect(async () => {
       await manager.reload()
@@ -111,14 +111,18 @@ test.describe('dragon-fruit installed for BT', () => {
 
     const farmer = await newPage(browser, { viewport: { width: 390, height: 844 } })
     await keycloakLogin(farmer, 'farmer_bt', DEMO_PASSWORD, 'farmer')
-    await expect(farmer.getByTestId('bottom-nav')).not.toContainText(NO_TEA)
+    // Decided by the owner 2026-12-03: the Workspace phone navigation is its dock. It is visible, holds app entries, and none is named for tea.
+    const dock = farmer.getByRole('navigation', { name: 'Thanh ứng dụng Dock' })
+    await expect(dock).toBeVisible()
+    await expect.poll(() => dock.getByRole('button').count()).toBeGreaterThan(2) // the launcher and control buttons are always there: count the apps too
+    await expect(dock.getByRole('button', { name: /chè|OpenTea/i })).toHaveCount(0) // the tea app's dock entry is named "OpenTea"
     await expectNoOverflow(farmer)
   })
 
   test('orchard A has two open cycles, and the PHI gate takes VN and refuses EU with the days left', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_bt', DEMO_PASSWORD, 'manager')
-    await menuLink(manager, 'Vườn thanh long').first().click()
+    await gotoMenuEntry(manager, 'Vườn thanh long', MENU)
     await manager.waitForURL(`**${BASE}/field/orchards`)
     const app = appFrame(manager, APP_NAME)
     await app.getByRole('link', { name: 'A', exact: true }).click()
@@ -127,7 +131,7 @@ test.describe('dragon-fruit installed for BT', () => {
     await expect(app.locator('td[data-label="Loại"]', { hasText: 'Chong đèn' })).toHaveCount(1)
     await expect(app.locator('span.pill', { hasText: 'Đang ra hoa' })).toHaveCount(2)
 
-    await menuLink(manager, 'Phiếu cân').first().click()
+    await gotoMenuEntry(manager, 'Phiếu cân', MENU)
     await manager.waitForURL(`**${BASE}/intake/tickets`)
     expect(await weigh(manager, app, 'A', 'VN')).toBe('')
     const refused = await weigh(manager, app, 'A', 'EU')
@@ -140,23 +144,23 @@ test.describe('dragon-fruit installed for BT', () => {
   test('a CN lot holding orchard C is blocked by name, and a CN lot of orchard B has a public page without person or price', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_bt', DEMO_PASSWORD, 'manager')
-    await menuLink(manager, 'Phiếu cân').first().click()
+    await gotoMenuEntry(manager, 'Phiếu cân', MENU)
     await manager.waitForURL(`**${BASE}/intake/tickets`)
     const app = appFrame(manager, APP_NAME)
     expect(await weigh(manager, app, 'B', 'CN')).toBe('')
     expect(await weigh(manager, app, 'C', 'CN')).toBe('') // C was never sprayed: the PHI gate lets it through; its codes stop it later
 
-    await menuLink(manager, 'Đóng gói và lô xuất').first().click()
+    await gotoMenuEntry(manager, 'Đóng gói và lô xuất', MENU)
     await manager.waitForURL(`**${BASE}/intake/lots`)
     const blocked = await packAndLot(manager, app, ['B', 'C'])
     expect(blocked).toContain('vườn C')
     expect(blocked).toContain('không có thị trường CN')
     expect(blocked).not.toContain('vườn B')
 
-    await menuLink(manager, 'Phiếu cân').first().click()
+    await gotoMenuEntry(manager, 'Phiếu cân', MENU)
     await manager.waitForURL(`**${BASE}/intake/tickets`)
     expect(await weigh(manager, app, 'B', 'CN')).toBe('')
-    await menuLink(manager, 'Đóng gói và lô xuất').first().click()
+    await gotoMenuEntry(manager, 'Đóng gói và lô xuất', MENU)
     await manager.waitForURL(`**${BASE}/intake/lots`)
     expect(await packAndLot(manager, app, ['B'])).toBe('')
     const lot = app.locator('tbody tr').filter({ has: app.locator('td[data-label="Mã lô"]', { hasText: /DF-BT-\d{8}-\d+/ }) }).first()
@@ -178,7 +182,7 @@ test.describe('dragon-fruit installed for BT', () => {
   test('the manager of TC does not see the dragon fruit app', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_tc', DEMO_PASSWORD, 'manager')
-    await expect(manager.locator('nav a').first()).toBeVisible()
-    await expect(manager.locator('nav a', { hasText: 'Vườn thanh long' })).toHaveCount(0) // dragon-fruit is enabled for BT only
+    await expectMenuEntry(manager, 'Tổng quan')
+    await expectMenuEntry(manager, 'Vườn thanh long', { absent: true }) // dragon-fruit is enabled for BT only
   })
 })

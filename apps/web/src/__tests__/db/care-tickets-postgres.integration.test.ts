@@ -426,4 +426,47 @@ maybe('care tickets on a real Postgres', () => {
     expect(linked[0].n).toBe(0)
     expect(await conversations.ticketOf(htx, a)).toBeNull() // the reader itself knows nothing about the switch: the route does
   })
+
+  // WP05-04: the staff-task view reads the conversation of the task's ticket through a subselect that is part of every SELECT and RETURNING.
+  it('a task made from a ticket reads the ticket conversation in find, list and a transition; never another cooperative\'s; null with the switch off', async () => {
+    const htx = newHtx()
+    const other = newHtx()
+    const mine = await newSession(htx)
+    const theirs = await newSession(other)
+    await writer.takeOver(htx, mine, officer)
+    await writer.takeOver(other, theirs, officer)
+    const [ticket] = await ticketsOf(mine)
+    const [otherTicket] = await ticketsOf(theirs)
+    // The way the A8 action writes it: the ticket is the source and there is no source session of its own.
+    expect(await tasks.createFromApproval(newTask(htx, mine, { sourceSessionId: null, sourceTicketId: ticket.id }))).toBe('created')
+    expect(await tasks.createFromApproval(newTask(other, theirs, { sourceSessionId: null, sourceTicketId: otherTicket.id }))).toBe('created')
+    const idOf = async (h: string) => (await prisma.$queryRaw<{ id: string }[]>`SELECT id::text AS id FROM platform.staff_tasks WHERE htx_code = ${h}`)[0].id
+    const taskId = await idOf(htx)
+    const otherTaskId = await idOf(other)
+
+    expect(await tasks.find(htx, taskId)).toMatchObject({ sourceSessionId: null, ticketSessionId: mine })
+    expect((await tasks.list(htx, { statuses: ['open'] })).map((t) => [t.id, t.ticketSessionId])).toEqual([[taskId, mine]])
+    expect(await tasks.find(other, otherTaskId)).toMatchObject({ ticketSessionId: theirs })
+    // the UPDATE ... RETURNING form
+    expect(await tasks.transition(htx, taskId, 'in_progress', 'user:off-1', 'off-1')).toMatchObject({ status: 'in_progress', ticketSessionId: mine })
+    expect(await tasks.reassign(htx, taskId, { kind: 'user', ref: 'off-2', name: 'Cán bộ hai' }, 'user:mgr-1')).toMatchObject({ assigneeRef: 'off-2', ticketSessionId: mine })
+
+    // A task wrongly pointing at another cooperative's ticket never shows that cooperative's conversation.
+    // (the other task is closed first: one open task per ticket)
+    await prisma.$executeRaw`UPDATE platform.staff_tasks SET status = 'done', closed_reason = 'done', done_at = now() WHERE id = ${otherTaskId}::uuid`
+    await prisma.$executeRaw`UPDATE platform.staff_tasks SET care_ticket_id = ${otherTicket.id}::uuid WHERE id = ${taskId}::uuid`
+    expect(await tasks.find(htx, taskId)).toMatchObject({ ticketSessionId: null })
+    expect(JSON.stringify(await tasks.list(htx, { statuses: ['open', 'in_progress', 'done'] }))).not.toContain(theirs)
+    await prisma.$executeRaw`UPDATE platform.staff_tasks SET care_ticket_id = ${ticket.id}::uuid WHERE id = ${taskId}::uuid`
+
+    // Switch off: the same rows, the queries still run, and the ticket is not read.
+    delete process.env.DXOS_CARE_TICKETS
+    try {
+      expect(await tasks.find(htx, taskId)).toMatchObject({ ticketSessionId: null })
+      expect((await tasks.list(htx, { statuses: ['in_progress'] })).map((t) => t.ticketSessionId)).toEqual([null])
+      expect(await tasks.transition(htx, taskId, 'done', 'user:off-2', 'off-2')).toMatchObject({ status: 'done', ticketSessionId: null })
+    } finally {
+      process.env.DXOS_CARE_TICKETS = '1'
+    }
+  })
 })

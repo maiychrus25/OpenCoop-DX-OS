@@ -83,6 +83,8 @@ describe('autoEligibility', () => {
       'notification.internal',
       'settlement.payout',
       'staff.task.create',
+      'staff.task.self',
+      'staff.task.verify',
       'strategy.adopt',
       'ticket.void',
     ])

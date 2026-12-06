@@ -75,6 +75,7 @@ along with their licenses, to ensure full transparency and license compliance.
 | Package | Version | License | Purpose |
 |---------|---------|---------|---------|
 | [fastapi](https://github.com/tiangolo/fastapi) | 0.162.2 | MIT | Python web framework |
+| [opentelemetry-api](https://github.com/open-telemetry/opentelemetry-python) | 1.45.3 | Apache-2.0 | Pinned below 1.46.0, which breaks fastapi 0.162.2 (get_logger signature); remove when fastapi is upgraded |
 | [uvicorn](https://github.com/encode/uvicorn) | 0.54.0 | BSD-3-Clause | ASGI server |
 | [python-multipart](https://github.com/andrew-d/python-multipart) | 0.0.33 | Apache-2.0 | File upload support |
 | [Pillow](https://github.com/python-pillow/Pillow) | 13.0.0 | MIT-CMU | Image processing |
@@ -168,6 +169,7 @@ Python standard library only (`http.server`, `unittest`); no third-party package
 | Package | Version | License | Purpose |
 |---------|---------|---------|---------|
 | [fastapi](https://github.com/fastapi/fastapi) | 0.162.2 | MIT | Web framework (same as the disease API) |
+| [opentelemetry-api](https://github.com/open-telemetry/opentelemetry-python) | 1.45.3 | Apache-2.0 | Pinned below 1.46.0, which breaks fastapi 0.162.2 (get_logger signature); remove when fastapi is upgraded |
 | [uvicorn](https://github.com/encode/uvicorn) | 0.54.0 | BSD-3-Clause | ASGI server |
 | [python-multipart](https://github.com/Kludex/python-multipart) | 0.0.33 | Apache-2.0 | HTML form parsing |
 | [Jinja2](https://github.com/pallets/jinja) | 3.1.6 | BSD-3-Clause | HTML templates (autoescaped) |
@@ -251,6 +253,7 @@ Transitive packages (all BSD-3-Clause or MIT, checked from their LICENSE files; 
 | Package | Version | License | Purpose |
 |---------|---------|---------|---------|
 | [fastapi](https://github.com/fastapi/fastapi) | 0.162.2 | MIT | Web framework (same pin as `tea-tour`) |
+| [opentelemetry-api](https://github.com/open-telemetry/opentelemetry-python) | 1.45.3 | Apache-2.0 | Pinned below 1.46.0, which breaks fastapi 0.162.2 (get_logger signature); remove when fastapi is upgraded |
 | [uvicorn](https://github.com/encode/uvicorn) | 0.54.0 | BSD-3-Clause | ASGI server |
 | [Jinja2](https://github.com/pallets/jinja) | 3.1.6 | BSD-3-Clause | HTML templates (autoescaped) |
 | pytest, httpx2 (`requirements-dev.txt`) | 9.1.1, 2.16.0 | MIT, BSD-3-Clause | Unit tests (dev only) |
@@ -259,7 +262,7 @@ No database driver and no form parser: the app has no database and no form that 
 
 ### Mini-app `tea-cupping` (`miniapps/tea-cupping`)
 
-Same pins as `leaf-purchase` (fastapi, uvicorn, python-multipart, Jinja2, psycopg[binary], and pytest, httpx2 for tests), plus:
+Same pins as `leaf-purchase` (fastapi, opentelemetry-api, uvicorn, python-multipart, Jinja2, psycopg[binary], and pytest, httpx2 for tests), plus:
 
 | Package | Version | License | Purpose |
 |---------|---------|---------|---------|

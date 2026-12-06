@@ -25,7 +25,9 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 function makePrisma() {
   const legalHold = { findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() }
-  return { legalHold, client: { legalHold } as unknown as PrismaClient }
+  const queryRaw = jest.fn().mockResolvedValue([])
+  const client = { legalHold, $queryRaw: queryRaw, $transaction: (fn: (t: unknown) => unknown) => fn(client) } as unknown as PrismaClient
+  return { legalHold, queryRaw, client }
 }
 
 describe('PrismaLegalHoldRepository', () => {
@@ -45,6 +47,17 @@ describe('PrismaLegalHoldRepository', () => {
     const { legalHold, client } = makePrisma()
     legalHold.findFirst.mockResolvedValue(null)
     await expect(new PrismaLegalHoldRepository(client).isHeld({ htxId: 'htx-a', scopeType: 'lot', scopeId: 'x' })).resolves.toBe(false)
+  })
+
+  it('placeHold locks the cooperative row FOR NO KEY UPDATE, in the same transaction, before it inserts', async () => {
+    const { legalHold, queryRaw, client } = makePrisma()
+    const order: string[] = []
+    queryRaw.mockImplementation(async () => (order.push('lock'), []))
+    legalHold.create.mockImplementation(async () => (order.push('insert'), row()))
+    await new PrismaLegalHoldRepository(client).placeHold({ htxId: 'htx-a', scopeType: 'lot', scopeId: 'lot-1', reason: 'r', placedBy: 'u1' })
+    expect(order).toEqual(['lock', 'insert'])
+    expect((queryRaw.mock.calls[0][0] as string[]).join('?').replace(/\s+/g, ' ')).toContain('FROM core.htx_profiles WHERE id = ? FOR NO KEY UPDATE')
+    expect(queryRaw.mock.calls[0][1]).toBe('htx-a')
   })
 
   it('placeHold trims the reason, stores it and maps the row', async () => {

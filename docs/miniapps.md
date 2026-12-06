@@ -47,6 +47,7 @@ trình duyệt ──▶ web  /apps/<id>/<path>?<query>
 - Gateway chỉ có route cho các tiền tố khai trong manifest. Đường dẫn ngoài mọi tiền tố trả 404 từ gateway. `/apps/<id>` không có dấu `/` cuối cũng trả 404 ở gateway, nhưng web proxy luôn gửi `/apps/<id>/...`.
 - Header request tới app chỉ gồm `content-type`, `accept`, `content-length`, và `authorization` trên route cần đăng nhập. App không nhận cookie.
 - Header phản hồi về trình duyệt chỉ giữ `content-type`, `location` và `content-disposition` (chỉ khi giá trị bắt đầu bằng `attachment`, để liên kết "Tải CSV" tải được tệp). `set-cookie` và CSP riêng của app bị bỏ, nên **app không dùng được cookie hay session**; trạng thái nằm trong URL, form và database.
+- Proxy đặt `Cache-Control: no-store` cho phản hồi mini-app. Trình duyệt tải lại trang theo phiên và cấu hình bật ứng dụng của HTX ở lần truy cập hiện tại, kể cả với các trang công khai.
 - Chuyển hướng (`location`) chỉ được trỏ tới một trang khác của chính app (cùng origin, dưới `/apps/<id>`). Nếu không, web trả 502.
 - App không trả lời trong 10 giây thì web trả 503.
 
@@ -310,6 +311,8 @@ reads:
 `subject` của các chủ đề lõi là mã của đối tượng (mã thông báo, đề xuất, phiếu cân, ...). Mọi sự kiện thông báo mang HTX của ngữ cảnh nơi thông báo được ghi (HTX của yêu cầu, của nhật ký, của thửa), không đoán từ người nhận. `htx_code` NULL chỉ khi nơi ghi thật sự không có HTX (một nông hộ chưa thuộc HTX nào); sự kiện đó không giao cho agent của HTX nào. `tea.journal_entry.created` phát khi nhật ký được ghi, và khi một bản nháp (bản nháp phun thuốc do duyệt báo cáo bệnh tạo) được nông dân gửi đi và thành nhật ký chính thức; tạo bản nháp thì không phát.
 
 #### Workflow n8n của plugin (`workflows`)
+
+Trưởng HTX có thể mở **Sơ đồ workflow** ở `/manager/ai/workflows`, nối các bước và tải tệp JSON. Bản nháp thuộc tài khoản và HTX trên trình duyệt đang dùng. Tệp tải về cần được đặt vào thư mục workflow của mini-app, khai báo trong manifest và kiểm tra bằng `./dxos validate` trước khi đưa vào quy trình cài đặt hoặc nâng cấp.
 
 n8n chạy trong mạng lõi và giữ thông tin đăng nhập của lõi, nên một workflow có node Code hay Execute Command sẽ chạy mã của plugin ngay trong lõi. Vì vậy chỉ nhận một dạng: **hẹn giờ hoặc webhook, rồi gọi về chính app**. Mọi logic nằm trong app.
 

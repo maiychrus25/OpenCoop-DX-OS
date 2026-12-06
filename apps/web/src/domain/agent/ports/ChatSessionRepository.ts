@@ -38,6 +38,13 @@ export interface AppendChatMessageInput {
   requireStatus?: ChatSessionStatus
 }
 
+export interface EraseResult {
+  deleted: number
+  keptForHold: number
+  /** The erase transaction failed and nothing was erased (the hold could not be read, or any other statement failed); `keptForHold` then counts every message of the person. */
+  eraseFailed?: boolean
+}
+
 export interface ChatSessionRepository {
   /** For sales/cs the live session (open or handed_off) of the customer in this cooperative is returned and marked as entered; a handed-off customer never gets a second open session. */
   getOrCreateOpen(input: OpenChatSessionInput): Promise<ChatSession>
@@ -55,8 +62,12 @@ export interface ChatSessionRepository {
   recentMessages(htxCode: string, sessionId: string, limit: number): Promise<ChatMessage[]>
   /** A flow ended (sent, cancelled, expired): the open session keeps its summary but no flow, step or slots. */
   clearFlowState(htxCode: string, channel: ChatSessionChannel, externalUserId: string, workflowKind?: ChatWorkflowKind): Promise<void>
-  /** The user unlinked: their raw messages are deleted and their sessions closed with no flow state; summaries stay. Returns the messages deleted. */
-  eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<number>
+  /**
+   * The user unlinked: their raw messages are deleted and their sessions closed with no flow state; summaries stay. With the data lifecycle
+   * switch on, the messages of a cooperative under a legal hold are kept (`keptForHold`), and when the hold cannot be read nothing is
+   * erased, every message counts as kept and `eraseFailed` is set. With it off `keptForHold` is 0.
+   */
+  eraseForUser(channel: ChatSessionChannel, who: { externalUserId?: string; userId?: string }): Promise<EraseResult>
   /** Retention: deletes this cooperative's raw messages created before the cutoff. Returns how many. */
   deleteMessagesOlderThan(htxCode: string, cutoff: Date): Promise<number>
   /** Closes one session if it is still open and idle since before `idleBefore`; false when a concurrent message already moved on. */

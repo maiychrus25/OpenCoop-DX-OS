@@ -16,7 +16,7 @@ Xây app FastAPI theo đúng cấu trúc của các mini-app trong kho (xem ví 
 app.yaml                 manifest (xem dưới)
 Dockerfile               FROM python:3.12.15-slim-bookworm; pip install --no-cache-dir -r /app/requirements.txt; USER 10001:10001;
                          CMD ["uvicorn", "<gói>.main:app", "--host", "0.0.0.0", "--port", "8080", "--root-path", "/apps/<id>", "--no-server-header"]
-requirements.txt         chỉ các dòng trong danh sách cho phép (dưới)
+requirements.txt         chỉ các dòng trong danh sách cho phép (dưới); luôn ghi opentelemetry-api==1.45.3 ngay dưới fastapi==0.162.2
 requirements-dev.txt     "-r requirements.txt", pytest==9.1.1, httpx2==2.16.0
 migrations/001_init.sql  mọi bảng có cột htx_code text NOT NULL; không có dữ liệu thật
 sample_data.sql          dữ liệu mẫu cho HTX "TC" (bắt buộc, dùng để chạy thử và chụp màn hình)
@@ -36,7 +36,7 @@ Sau khi chép kit vào gói, xoá thư mục `_kit/`, cùng `app.py`, `test_app.
 
    ```
    fastapi==0.162.2   uvicorn[standard]==0.54.0   python-multipart==0.0.33   jinja2==3.1.6
-   psycopg[binary]==3.3.6   pytest==9.1.1   httpx2==2.16.0
+   psycopg[binary]==3.3.6   pytest==9.1.1   httpx2==2.16.0   opentelemetry-api==1.45.3
    ```
 
    Dockerfile chỉ được dùng `FROM python:3.12.15-slim-bookworm`, `ENV`, `COPY`, `WORKDIR`, `USER`, `EXPOSE`, `CMD` và `RUN pip install --no-cache-dir -r <requirements>`.

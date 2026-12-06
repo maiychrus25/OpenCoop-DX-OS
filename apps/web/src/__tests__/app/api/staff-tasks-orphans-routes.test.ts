@@ -22,7 +22,8 @@ const reassignBulk = (request: Request) => reassignBulkRoute(request, {})
 let htx = 'T0'
 let seq = 0
 const as = (role: string, userId = 'm1') => (requireTenant as jest.Mock).mockResolvedValue({ userId, role, htxCode: htx, htxProfileId: 'p1' })
-const post = (body: unknown) => new Request('http://web/api/staff-tasks/reassign-bulk', { method: 'POST', body: JSON.stringify(body) })
+// WP05-04: a bulk handover names its reason; the default keeps these tests about what they were about.
+const post = (body: Record<string, unknown>) => new Request('http://web/api/staff-tasks/reassign-bulk', { method: 'POST', body: JSON.stringify({ reason_code: 'absence', ...body }) })
 const member = (id: string) => ({ id, full_name: `Tên ${id}`, is_active: true })
 /** The cooperative's active members by role (a departed member is simply absent). */
 const members = (byRole: Record<string, string[]>) =>
@@ -169,7 +170,7 @@ describe('POST /api/staff-tasks/reassign-bulk', () => {
     const res = await reassignBulk(post({ from_ref: 'user:gone', to_ref: 'user:o1' }))
     expect(res.status).toBe(200)
     expect(repo.listUnfinishedUserTasks).toHaveBeenCalledWith(htx, 'gone')
-    expect(repo.reassignMany).toHaveBeenCalledWith(htx, 'gone', tasks.map((t) => t.id), { kind: 'user', ref: 'o1', name: 'Tên o1' }, 'user:m1')
+    expect(repo.reassignMany).toHaveBeenCalledWith(htx, 'gone', tasks.map((t) => t.id), { kind: 'user', ref: 'o1', name: 'Tên o1' }, 'user:m1', 'absence')
     const body = await res.json()
     expect(body.moved.map((t: { id: string }) => t.id)).toEqual(tasks.map((t) => t.id))
     expect(body.moved[0]).toMatchObject({ assignee_ref: 'user:o1', submitted_at: null })

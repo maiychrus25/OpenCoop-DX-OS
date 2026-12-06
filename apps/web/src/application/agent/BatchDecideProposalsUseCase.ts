@@ -5,7 +5,7 @@ import type { ProposalRepository } from '@/domain/agent/ports/ProposalRepository
 import { DomainError, ForbiddenError, NotFoundError, ValidationError } from '@/domain/errors'
 import type { Tenant } from '@/lib/api/tenant'
 import { logger } from '@/lib/logger'
-import { canSeeKind, ensureAppActions, getAction } from './action-catalog'
+import { canSeeKind, ensureAppActions, getAction, isHiddenFrom } from './action-catalog'
 import type { DecideProposalInput, DecideProposalOutcome } from './DecideProposalUseCase'
 import { isBatchEligible } from './policy'
 
@@ -53,7 +53,10 @@ export class BatchDecideProposalsUseCase {
       throw new ValidationError('Vui lòng nhập lý do từ chối (từ 1 đến 500 ký tự)')
     }
     const { htxCode } = input.tenant
-    const found = await Promise.all(input.ids.map((id) => this.repo.findById(htxCode, id)))
+    // A private proposal of another person is an unknown id here too: not found, and it takes no part in the same-kind check.
+    const found = (await Promise.all(input.ids.map((id) => this.repo.findById(htxCode, id)))).map((p) =>
+      p && isHiddenFrom(p.kind, p.requestedBy, input.tenant.userId) ? null : p
+    )
     const kinds = new Set(found.filter((p) => p !== null).map((p) => p!.kind))
     if (kinds.size > 1) throw new ValidationError('Chỉ duyệt cùng lúc các đề xuất cùng loại.', 'BATCH_MIXED_KINDS')
     await ensureAppActions(Array.from(kinds))

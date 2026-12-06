@@ -8,6 +8,7 @@
 import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
 test.skip(process.env.E2E_BUSINESS_APPS !== 'installed', 'Needs ./dxos install of leaf-purchase and farm-supply and E2E_BUSINESS_APPS=installed')
@@ -15,7 +16,6 @@ test.skip(process.env.E2E_BUSINESS_APPS !== 'installed', 'Needs ./dxos install o
 const FARMER_HOUSEHOLD = 'hh_tc_1' // linked to smoke_farmer_tc by smoke-platform.sh
 
 const appFrame = (page: Page, title: string) => page.frameLocator(`iframe[title="${title}"]`)
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 
 /** A past date unique to this run (the app refuses to write into a closed period, so a run needs a day of its own). */
 function runDay() {
@@ -51,7 +51,7 @@ test.describe('business apps', () => {
     // The manager sets a price for a grade.
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, 'Kỳ thanh toán').first().click()
+    await gotoMenuEntry(manager, 'Kỳ thanh toán')
     await manager.waitForURL('**/manager/apps/leaf-purchase/periods')
     const managerApp = appFrame(manager, title)
     await managerApp.getByRole('link', { name: 'Giá thu mua' }).click()
@@ -64,7 +64,7 @@ test.describe('business apps', () => {
     // The officer writes two tickets for the same household: 12,5 kg and 8 kg at 9.000 ₫.
     const officer = await newPage(browser)
     await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer')
-    await menuLink(officer, title).first().click()
+    await gotoMenuEntry(officer, title)
     await officer.waitForURL('**/officer/apps/leaf-purchase')
     const officerApp = appFrame(officer, title)
     for (const kg of ['12,5', '8']) {
@@ -93,7 +93,7 @@ test.describe('business apps', () => {
     // The farmer sees the payout of the household, then sees it paid.
     const farmer = await newPage(browser)
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
-    await menuLink(farmer, 'Phiếu cân của tôi').first().click()
+    await gotoMenuEntry(farmer, 'Phiếu cân của tôi')
     await farmer.waitForURL('**/farmer/apps/leaf-purchase/mine')
     const farmerApp = appFrame(farmer, title)
     const row = farmerApp.locator('tr', { hasText: vnDate(day) }).first()
@@ -113,7 +113,7 @@ test.describe('business apps', () => {
     // The manager opens a round with two items.
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, title).first().click()
+    await gotoMenuEntry(manager, title)
     await manager.waitForURL('**/manager/apps/farm-supply')
     const managerApp = appFrame(manager, title)
     await managerApp.locator('summary', { hasText: 'Mở đợt đăng ký mới' }).click()
@@ -135,7 +135,7 @@ test.describe('business apps', () => {
     // The farmer registers 2 bags and 1,5 bottles.
     const farmer = await newPage(browser)
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
-    await menuLink(farmer, 'Đăng ký vật tư').first().click()
+    await gotoMenuEntry(farmer, 'Đăng ký vật tư')
     await farmer.waitForURL('**/farmer/apps/farm-supply/mine')
     const farmerApp = appFrame(farmer, title)
     const registration = farmerApp.getByRole('form', { name: `Đăng ký ${round}` })

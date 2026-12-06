@@ -18,9 +18,15 @@
 # It also runs the Postgres tests of miniapps/rice-coop (RICE_TEST_DB_URL, one throwaway schema per test, dropped at the end): the
 # real SQL of its store (one AWD reading per plot per day, closed seasons, lot numbers under concurrency). Skipped tests fail the run.
 # The container binds 127.0.0.1 on a free port and is removed on every exit path. Needs docker and apps/web/node_modules.
+# `--keep-up URL_FILE` (first argument) builds and seeds the same way, writes the connection URL to URL_FILE, leaves the container
+# running and exits without running jest: for a CI job that needs the database for something else (Wave 6 Layout Screens). The
+# runner is discarded after the job, which is what removes the container; never use the flag on a machine you keep.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
+
+KEEP_URL_FILE=
+if [ "${1:-}" = --keep-up ]; then KEEP_URL_FILE=${2:?--keep-up needs a file to write the URL to}; shift 2; fi
 
 NAME="dxos-db-integration-$$"
 HOST=127.0.0.1
@@ -64,6 +70,12 @@ init_scripts
 # The demo-seed suite starts from the base sample data (`npm run seed`), as its header says.
 (cd apps/web && DATABASE_URL="$URL" npx prisma db seed)
 
+if [ -n "$KEEP_URL_FILE" ]; then
+  printf '%s' "$URL" >"$KEEP_URL_FILE"
+  trap - EXIT; rm -rf "$TMP_DIR"
+  exit 0
+fi
+
 cd apps/web
 export APP_ASSETS_TEST_DATABASE_URL=$URL APP_AUDIT_TEST_DATABASE_URL=$URL APP_CORE_TEST_DATABASE_URL=$URL \
   BOARD_TEST_DATABASE_URL=$URL DEMO_TEST_DATABASE_URL=$URL DISEASE_TEST_DATABASE_URL=$URL FORECAST_TEST_DATABASE_URL=$URL \
@@ -71,7 +83,7 @@ export APP_ASSETS_TEST_DATABASE_URL=$URL APP_AUDIT_TEST_DATABASE_URL=$URL APP_CO
   ZALO_TEST_DATABASE_URL=$URL LAYOUT_TEST_DATABASE_URL=$URL OUTBOX_TEST_DATABASE_URL=$URL \
   PROPOSAL_POLICY_TEST_DATABASE_URL=$URL LEGAL_HOLD_TEST_DATABASE_URL=$URL HOUSEHOLD_PHONE_TEST_DATABASE_URL=$URL METRICS_TEST_DATABASE_URL=$URL \
   DOCUMENT_LABEL_TEST_DATABASE_URL=$URL TWO_PERSON_MONEY_TEST_DATABASE_URL=$URL \
-  DOCUMENT_LIFECYCLE_TEST_DATABASE_URL=$URL WORKFLOW_RUNS_TEST_DATABASE_URL=$URL CARE_TICKETS_TEST_DATABASE_URL=$URL HPDI_ASSESSMENT_TEST_DATABASE_URL=$URL
+  DOCUMENT_LIFECYCLE_TEST_DATABASE_URL=$URL WORKFLOW_RUNS_TEST_DATABASE_URL=$URL CARE_TICKETS_TEST_DATABASE_URL=$URL HPDI_ASSESSMENT_TEST_DATABASE_URL=$URL LOT_EXPORT_TEST_DATABASE_URL=$URL WITHDRAWAL_TEST_DATABASE_URL=$URL STEP_UP_TEST_DATABASE_URL=$URL REJECTION_AUDIT_TEST_DATABASE_URL=$URL TEA_FLOW_TEST_DATABASE_URL=$URL QUICK_NOTES_TEST_DATABASE_URL=$URL DX_JOURNEY_TEST_DATABASE_URL=$URL NOTE_TO_TASK_TEST_DATABASE_URL=$URL ACTION_HUB_TEST_DATABASE_URL=$URL CARE_QUEUE_TEST_DATABASE_URL=$URL ANOMALY_TEST_DATABASE_URL=$URL ANOMALY_VERIFY_TEST_DATABASE_URL=$URL DATA_SUBJECT_REQUEST_TEST_DATABASE_URL=$URL CLASSIFIED_EXPORT_TEST_DATABASE_URL=$URL RIGHTS_NEGATIVE_TEST_DATABASE_URL=$URL
 # A positional argument that is not the value of a known flag is a path pattern.
 patterns=0; filtered=0; skip_next=0
 for arg in "$@"; do

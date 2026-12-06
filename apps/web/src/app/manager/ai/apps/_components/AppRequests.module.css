@@ -11,6 +11,19 @@
   min-width: 0;
 }
 
+.workshopGrid {
+  display: grid;
+  align-items: start;
+  gap: var(--spacing-4);
+  min-width: 0;
+}
+
+@container (min-width: 810px) {
+  .workshopGrid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
 .header {
   display: flex;
   flex-wrap: wrap;
@@ -264,7 +277,7 @@
 
 .shots {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: var(--spacing-3);
   margin: 0;
   padding: 0;

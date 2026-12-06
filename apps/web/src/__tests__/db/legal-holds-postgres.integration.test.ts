@@ -121,7 +121,23 @@ maybe('legal holds on a real Postgres', () => {
   it('the database refuses DELETE and TRUNCATE of holds, and a cooperative with holds cannot be deleted', async () => {
     const hold = await place(ids.a, 'lot', 'lot-no-delete')
     await expect(prisma.$executeRaw`DELETE FROM core.legal_holds WHERE id = ${hold.id}`).rejects.toThrow(/never deleted/)
-    await expect(prisma.$executeRawUnsafe('TRUNCATE core.legal_holds')).rejects.toThrow(/never deleted/)
+    // A plain TRUNCATE is stopped first by the foreign key of core.data_subject_requests, which Postgres checks before any trigger fires.
+    await expect(prisma.$executeRawUnsafe('TRUNCATE core.legal_holds')).rejects.toThrow(/referenced in a foreign key constraint/)
+    // These two get past the foreign-key check, so the hold table's own truncate trigger (legal_holds_no_truncate) answers, listed first.
+    // Each runs in a transaction that is always rolled back: were the guard missing, nothing would be truncated for good.
+    const refusedInTransaction = (sql: string) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(sql)
+        throw new Error('NOT REFUSED')
+      })
+    await expect(refusedInTransaction('TRUNCATE core.legal_holds CASCADE')).rejects.toThrow(/legal_holds rows are never deleted/)
+    await expect(refusedInTransaction('TRUNCATE core.legal_holds, core.data_subject_requests')).rejects.toThrow(/legal_holds rows are never deleted/)
+    // The guard cannot vanish behind the foreign key: the BEFORE TRUNCATE trigger exists and is enabled (tgtype bit 32 = TRUNCATE).
+    const guard = await prisma.$queryRaw<{ tgenabled: string; truncates: boolean }[]>`
+      SELECT t.tgenabled::text AS tgenabled, (t.tgtype & 32) = 32 AS truncates FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'core' AND c.relname = 'legal_holds' AND t.tgname = 'legal_holds_no_truncate' AND NOT t.tgisinternal`
+    expect(guard).toEqual([{ tgenabled: 'O', truncates: true }])
     await expect(prisma.$executeRaw`DELETE FROM core.htx_profiles WHERE id = ${ids.a}`).rejects.toThrow(/legal_holds_htx_profile_id_fkey/)
     await expect(prisma.legalHold.findUnique({ where: { id: hold.id } })).resolves.not.toBeNull()
   })

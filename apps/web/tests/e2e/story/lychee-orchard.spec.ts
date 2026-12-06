@@ -4,7 +4,7 @@
 // The fourth industry on the same core (spec docs/specs/2026-12-01-v2-phase4-sectors-and-sdk-design.md, section 4.6), on the lychee
 // cooperative LN: its accounts see no tea; block B2 is inside its pre-harvest interval, so a lot for B2 is refused with the reason, while a
 // lot for B1 is accepted; the open US export batch cannot be closed without an irradiation record and closes once it has one. The read
-// steps run on a desktop (1280x800) and on a phone (390x844, the menu opened with "Mở menu" below 1024 px); the writes run once, on the
+// steps run on a desktop (1280x800) and on a phone (390x844, the menu opened from the launcher); the writes run once, on the
 // desktop. After `npm run seed`, `make platform-up` (the realm import has the _ln users), `make web-up` and
 // `bash platform/demo/seed-lychee.sh` (adds LN, installs lychee-orchard for LN, seeds blocks, sprays, lots and the US batch):
 //   E2E_CORE=1 E2E_LYCHEE_ORCHARD=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/lychee-orchard.spec.ts --project=chromium --no-deps
@@ -13,6 +13,7 @@ import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, L
 import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
+import { closeLauncher, expectCooperativeName, expectMenuEntry, expectNoTeaInMenu, gotoMenuEntry, menuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_LYCHEE_ORCHARD !== 'installed', 'Needs the real stack, the seed and the installed app: set E2E_CORE=1 and E2E_LYCHEE_ORCHARD=installed')
 
@@ -22,29 +23,21 @@ const NO_TEA = /chè/i
 const DESKTOP = { width: 1280, height: 800 }
 const PHONE = { width: 390, height: 844 }
 
-// The app's own entries (a core entry of the same label, such as a shell page, never matches).
-const menuLink = (page: Page, label: string) => page.locator('nav a[href*="/apps/lychee-orchard/"]', { hasText: label })
-const sidebar = (page: Page) => page.getByTestId('sidebar')
-const isPhone = (page: Page) => (page.viewportSize()?.width ?? DESKTOP.width) < 1024
+// The app's own entries in the launcher (a core entry of the same label, such as a shell page, never matches). The launcher is the menu of
+// the Workspace shell, on a desktop and on a phone alike; see helpers/workspace-menu.ts.
+const MENU = { href: '/apps/lychee-orchard/' }
 
-/**
- * Opens the menu on a phone. Below 1024 px the sidebar is only translated off-screen, so it counts as "visible" to Playwright: the test
- * is whether the link is inside the viewport, and the menu button is pressed when it is not. On a desktop the sidebar is always there.
- */
+/** The app's menu is in the launcher and, on a phone, inside the screen. */
 async function openMenu(page: Page): Promise<void> {
-  if (!isPhone(page)) return
-  const link = menuLink(page, 'Khối vườn').first()
-  if (!(await link.isVisible()) || !(await link.evaluate(el => el.getBoundingClientRect().left >= 0))) {
-    await page.getByRole('button', { name: 'Mở menu', exact: true }).click()
-  }
+  const link = (await menuEntry(page, 'Khối vườn', MENU)).first()
   await expect(link).toBeVisible()
   await expect(link).toBeInViewport()
+  await closeLauncher(page)
 }
 
-/** Goes to an entry of the app in the sidebar and waits for its path. */
+/** Goes to an entry of the app in the menu and waits for its path. */
 async function goTo(page: Page, label: string, path: string): Promise<void> {
-  await openMenu(page)
-  await menuLink(page, label).first().click()
+  await gotoMenuEntry(page, label, MENU)
   await page.waitForURL(`**${BASE}${path}`)
 }
 
@@ -120,9 +113,8 @@ test.describe('lychee-orchard installed for LN', () => {
     const manager = await newPage(browser, { viewport })
     await keycloakLogin(manager, 'manager_ln', DEMO_PASSWORD, 'manager')
     await openMenu(manager)
-    await expect(menuLink(manager, 'Khối vườn').first()).toBeVisible()
-    await expect(sidebar(manager)).not.toContainText(NO_TEA)
-    await expect(sidebar(manager)).toContainText('HTX Vải thiều Lục Ngạn')
+    await expectNoTeaInMenu(manager, NO_TEA)
+    await expectCooperativeName(manager, 'HTX Vải thiều Lục Ngạn')
     // The cards are read once on the server and a slow first answer is cached as a failure for 5 s, so reload until they show (bounded).
     const cards = manager.getByTestId('app-cards')
     await expect(async () => {
@@ -158,7 +150,7 @@ test.describe('lychee-orchard installed for LN', () => {
     await readSteps(browser, DESKTOP)
   })
 
-  test('phone: the same, with the menu opened by "Mở menu"', async ({ browser }) => {
+  test('phone: the same, with the menu opened from the launcher', async ({ browser }) => {
     await readSteps(browser, PHONE)
   })
 
@@ -189,7 +181,7 @@ test.describe('lychee-orchard installed for LN', () => {
   test('the manager of TC does not see the lychee app', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: DESKTOP })
     await keycloakLogin(manager, 'manager_tc', DEMO_PASSWORD, 'manager')
-    await expect(manager.locator('nav a').first()).toBeVisible()
-    await expect(manager.locator('nav a', { hasText: 'Khối vườn' })).toHaveCount(0) // lychee-orchard is enabled for LN only
+    await expectMenuEntry(manager, 'Tổng quan')
+    await expectMenuEntry(manager, 'Khối vườn', { absent: true }) // lychee-orchard is enabled for LN only
   })
 })

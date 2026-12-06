@@ -27,7 +27,8 @@ async function postZaloLink() {
 
 async function deleteZaloLink() {
   const tenant = await requireTenant()
-  return NextResponse.json({ data: { unlinked: await zaloLinkService().unlink(tenant.userId) } })
+  const { unlinked, notice } = await zaloLinkService().unlinkWithNotice(tenant.userId)
+  return NextResponse.json({ data: { unlinked, ...(notice ? { notice } : {}) } })
 }
 
 export const POST = withErrorHandler(postZaloLink)

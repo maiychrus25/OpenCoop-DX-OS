@@ -9,6 +9,7 @@ import { TenantGuard } from '@/lib/api/tenant-guard'
 import { parcelUpdateSchema } from '@/lib/validations/parcel.schema'
 import { PrismaParcelRepository } from '@/infrastructure/db/farm/PrismaParcelRepository'
 import { UpdateParcelUseCase } from '@/application/farm/UpdateParcelUseCase'
+import { deleteHoldFor } from '@/infrastructure/db/governance/held-cooperatives'
 import { DeleteParcelUseCase } from '@/application/farm/DeleteParcelUseCase'
 
 async function putParcel(request: Request, context: unknown) {
@@ -49,10 +50,11 @@ async function deleteParcel(_request: Request, context: unknown) {
 
   const { params } = context as { params: Promise<{ id: string }> }
   const { id } = await params
-  await new TenantGuard(await requireTenant()).parcel(id)
+  const tenant = await requireTenant()
+  await new TenantGuard(tenant).parcel(id)
 
   const repo = new PrismaParcelRepository()
-  const useCase = new DeleteParcelUseCase(repo)
+  const useCase = new DeleteParcelUseCase(repo, deleteHoldFor(tenant.htxProfileId))
   await useCase.execute(id)
   return NextResponse.json({ data: { deleted: true } })
 }

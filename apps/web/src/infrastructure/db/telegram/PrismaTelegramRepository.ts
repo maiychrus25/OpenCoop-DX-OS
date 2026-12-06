@@ -16,6 +16,7 @@ import type {
 } from '@/domain/telegram/ports/TelegramRepository'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/infrastructure/db/prisma.client'
+import { requesterOnlyKinds } from '@/application/agent/action-catalog'
 
 type LinkRow = {
   id: string
@@ -486,6 +487,7 @@ export class PrismaTelegramRepository implements TelegramRepository {
         count(*) FILTER (WHERE decided_at >= ${periodStart} AND decided_at < ${periodEnd})::int AS decided
       FROM platform.agent_proposals
       WHERE htx_code = ${htxCode}
+        AND kind <> ALL(${requesterOnlyKinds()}::text[])
     `
     return { open: rows[0]?.open ?? 0, decided: rows[0]?.decided ?? 0 }
   }

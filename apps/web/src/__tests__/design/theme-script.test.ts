@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { THEME_STORAGE_KEY, themeInitScript } from '@/components/ui/ThemeToggle/theme'
+import {
+  DEFAULT_PALETTE,
+  PALETTE_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  applyPalette,
+  paletteInitScript,
+  readStoredPalette,
+  themeInitScript,
+} from '@/components/ui/ThemeToggle/theme'
 
 // Runs the exact string that layout.tsx inlines before first paint.
 const runInitScript = () => new Function(themeInitScript)()
@@ -59,5 +67,41 @@ describe('theme init script', () => {
     } finally {
       Object.defineProperty(window, 'localStorage', original)
     }
+  })
+})
+
+describe('palette init script', () => {
+  const root = document.documentElement
+  const runPaletteInit = () => new Function(paletteInitScript)()
+
+  afterEach(() => {
+    root.removeAttribute('data-palette')
+    localStorage.clear()
+    jest.restoreAllMocks()
+  })
+
+  it('defaults to graphite when unset or invalid', () => {
+    expect(PALETTE_STORAGE_KEY).toBe('opencoop-palette')
+    expect(DEFAULT_PALETTE).toBe('graphite')
+    runPaletteInit()
+    expect(root.getAttribute('data-palette')).toBe('graphite')
+    expect(readStoredPalette()).toBe('graphite')
+  })
+
+  it('honors stored emerald choice', () => {
+    applyPalette('emerald')
+    expect(readStoredPalette()).toBe('emerald')
+    root.removeAttribute('data-palette')
+    runPaletteInit()
+    expect(root.getAttribute('data-palette')).toBe('emerald')
+  })
+
+  it('falls back to graphite when localStorage throws', () => {
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    expect(runPaletteInit).not.toThrow()
+    expect(root.getAttribute('data-palette')).toBe('graphite')
+    expect(readStoredPalette()).toBe('graphite')
   })
 })

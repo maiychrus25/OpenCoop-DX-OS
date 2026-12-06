@@ -3,6 +3,7 @@
 
 import { z } from 'zod'
 import { DeleteParcelUseCase } from '@/application/farm/DeleteParcelUseCase'
+import { deleteHoldFor } from '@/infrastructure/db/governance/held-cooperatives'
 import { PrismaParcelRepository } from '@/infrastructure/db/farm/PrismaParcelRepository'
 import { TenantGuard } from '@/lib/api/tenant-guard'
 import type { ChatAction } from '../types'
@@ -38,7 +39,7 @@ export const parcelDeleteAction: ChatAction<ParcelDeletePayload> = {
     const repo = new PrismaParcelRepository()
     const parcel = await repo.findById(payload.parcel_id)
     if (!parcel) throw notFound()
-    await new DeleteParcelUseCase(repo).execute(payload.parcel_id)
+    await new DeleteParcelUseCase(repo, deleteHoldFor(user.tenant.htxProfileId)).execute(payload.parcel_id)
     return `Đã xoá thửa ${parcel.parcel_code}.`
   },
 }

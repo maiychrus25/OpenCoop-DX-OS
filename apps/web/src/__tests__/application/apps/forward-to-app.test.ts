@@ -210,13 +210,21 @@ describe('forwardToApp', () => {
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  test('sets the CSP without scripts', async () => {
-    const { deps } = setup(new Response('<p>hi</p>', { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "script-src *" } }))
+  test.each([
+    { name: 'protected pages', path: [] },
+    { name: 'public pages', path: ['public', 'TC'] },
+  ])('sets the proxy security and no-store policy for $name', async ({ path }) => {
+    const { deps } = setup(new Response('<p>hi</p>', { headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "script-src *",
+      'cache-control': 'public, max-age=86400',
+    } }))
 
-    const res = await forwardToApp(new Request('http://web/apps/tea-tour/'), app, [], deps)
+    const res = await forwardToApp(new Request(`http://web/apps/tea-tour/${path.join('/')}`), app, path, deps)
 
     expect(res.headers.get('content-security-policy')).toBe(CSP)
     expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(await res.text()).toBe('<p>hi</p>')
   })

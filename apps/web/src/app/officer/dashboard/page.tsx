@@ -18,8 +18,12 @@ import { loadOverview } from './overview-query'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadOrganizationVitality } from '@/infrastructure/db/vitality/vitality-services'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
+import { isActionHubEnabled } from '@/lib/flags/action-hub'
+import { ActionHubPanel } from '@/components/features/action-hub/ActionHubPanel'
+import { HpdiVitalityFrame } from '@/components/features/action-hub/HpdiVitalityFrame'
 import { HpdiMiniCard } from '@/components/features/assessment/HpdiMiniCard'
 import { CoreDashboard } from '@/components/features/core-dashboard/CoreDashboard'
 import { AppCards } from '@/components/features/core-dashboard/AppCards'
@@ -39,14 +43,16 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
   if (!session || session.user?.role !== 'officer') redirect('/login')
   const { htxProfileId, htxCode, enabledPacks, userId } = await requireTenant()
   const hpdiMiniOn = isHpdiAssessmentEnabled()
+  const actionHubOn = isActionHubEnabled()
   // A tenant that does not say its packs is read as a tea cooperative, as it was before packs existed.
   if (!isTeaOrUnknown(enabledPacks)) {
-    const [htx, cards, hpdiMini] = await Promise.all([
+    const [htx, cards, hpdiMini, vitalityData] = await Promise.all([
       prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { name: true } }),
       loadDashboardCards('officer', htxCode),
       hpdiMiniOn ? loadHpdiMiniCard(htxProfileId, userId, 'officer', new Date()) : undefined,
+      loadOrganizationVitality(htxCode, undefined),
     ])
-    return <CoreDashboard role="officer" userName={session.user.name || 'Cán bộ KT'} htxName={htx?.name ?? ''} cards={cards} hpdiMini={hpdiMini} />
+    return <CoreDashboard role="officer" userName={session.user.name || 'Trưởng bộ phận'} htxName={htx?.name ?? ''} cards={cards} vitalityData={vitalityData} hpdiMini={hpdiMini} actionHubOn={actionHubOn} />
   }
   const now = new Date()
   const [data, cards, hpdiMini] = await Promise.all([
@@ -91,6 +97,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
         { href: '/officer/journal?create=1', label: 'Tạo nhật ký', icon: <Plus size={16} aria-hidden="true" /> },
       ]} />
 
+      {actionHubOn && <ActionHubPanel kpiRow={false} />}
     <section className={styles.metrics} data-testid="officer-metric-grid" aria-label="Tổng quan công việc">
       {metrics.map((metric, index) => <Link key={metric.label} href={metric.href} className={styles.metricLink} aria-label={`Xem ${metric.label}`}>
         <MetricCard icon={metric.icon} label={metric.label} value={metric.value} detail={metricDetails[index]} tone={metric.tone} />
@@ -174,7 +181,7 @@ export default async function OfficerDashboard({ searchParams }: { searchParams?
       </Panel>
     </div>
 
-    {hpdiMini !== undefined && <HpdiMiniCard state={hpdiMini} />}
+    {hpdiMini !== undefined && (actionHubOn ? <HpdiVitalityFrame state={hpdiMini} /> : <HpdiMiniCard state={hpdiMini} />)}
     <AppCards cards={cards} />
   </main>
 }

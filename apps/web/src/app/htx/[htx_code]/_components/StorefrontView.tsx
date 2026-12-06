@@ -1,128 +1,139 @@
 // Copyright (c) 2026 OpenTea Developers
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
-'use client'
-
-import React from 'react'
-import { MapPin, Users, Leaf, Box, Calendar, Phone, Mail } from 'lucide-react'
-import { Pill } from '@/components/ui/Pill'
-import { Button } from '@/components/ui/Button'
+import type { HtxProfile, Lot } from '@prisma/client'
+import Link from 'next/link'
+import { ArrowUpRight, Box, Building2, Calendar, Leaf, Mail, MapPin, Phone, Users } from 'lucide-react'
 import { CareEntryButton } from '@/components/features/care/CareEntryButton'
+import { Pill } from '@/components/ui/Pill'
+import { ThemeToggle } from '@/components/ui/ThemeToggle'
+import { BRAND_NAME } from '@/lib/brand'
 import styles from '../storefront.module.css'
-import type { Lot, HtxProfile } from '@prisma/client'
-
+type PublicLot = Pick<Lot, 'id' | 'lot_code' | 'commodity' | 'estimated_weight_kg'>
 /** Exactly what this public page renders; the page selects these fields and nothing else reaches the client. */
 export type StorefrontData = Pick<HtxProfile, 'name' | 'address' | 'created_at' | 'total_area_ha' | 'contact_phone' | 'contact_email'> & {
-  lots: Pick<Lot, 'id' | 'lot_code' | 'commodity' | 'estimated_weight_kg'>[]
+  lots: PublicLot[]
   _count: { households: number }
 }
 
 interface StorefrontViewProps {
   htx: StorefrontData
-  /** Telegram deep link of the cooperative's care chat; null or absent when care is off. */
-  careLink?: string | null
+  /** The cooperative code from the address, shown as the page label; it is not part of the data the page selects. */
+  htxCode?: string
+  careLink: string | null
+  appLinks?: { label: string; href: string }[]
 }
 
-export function StorefrontView({ htx, careLink }: StorefrontViewProps) {
-  const activeYears = new Date().getFullYear() - htx.created_at.getFullYear()
+const formatNumber = new Intl.NumberFormat('vi-VN')
+
+function LotList({ lots }: { lots: PublicLot[] }) {
+  return (
+    <ul className={styles.lotList}>
+      {lots.map((lot) => (
+        <li key={lot.lot_code} className={styles.lotCard}>
+          <div className={styles.lotInfo}>
+            <h3 className={styles.lotName}>{lot.commodity}</h3>
+            <Pill tone="blue">Đã xuất QR</Pill>
+            <p className={styles.lotDetail}>Mã lô {lot.lot_code}</p>
+            <p className={styles.lotDetail}>
+              Số lượng ước tính {lot.estimated_weight_kg === null ? 'chưa cập nhật' : `${formatNumber.format(lot.estimated_weight_kg)} kg`}
+            </p>
+          </div>
+          <Link
+            className={styles.action}
+            href={`/q/${encodeURIComponent(lot.lot_code)}`}
+            prefetch={false}
+            aria-label={`Xem truy xuất lô ${lot.lot_code}`}
+          >
+            Xem truy xuất <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function StorefrontView({ htx, htxCode, appLinks = [], careLink }: StorefrontViewProps) {
+  const hasContact = Boolean(htx.contact_phone || htx.contact_email)
+  const stats = [
+    { label: 'Hộ nông dân', value: htx._count.households, icon: Users },
+    { label: 'Diện tích (ha)', value: htx.total_area_ha, icon: Leaf },
+    { label: 'Lô hàng đã xuất QR', value: htx.lots.length, icon: Box },
+    { label: 'Năm hoạt động', value: new Date().getFullYear() - htx.created_at.getFullYear(), icon: Calendar },
+  ]
 
   return (
     <main className={styles.storeShell}>
-      {/* Hero Section */}
-      <section className={styles.storeHero}>
-        <div className={styles.heroAvatar}>
-          <Users size={32} />
-        </div>
+      <header className={styles.pageBar}>
+        <Link href="/" className={styles.brand}><Leaf size={20} aria-hidden="true" /> {BRAND_NAME}</Link>
+        <ThemeToggle />
+      </header>
+
+      <section className={styles.storeHero} aria-labelledby="store-title">
+        <div className={styles.heroAvatar}><Building2 size={30} aria-hidden="true" /></div>
         <div className={styles.heroContent}>
-          <h1 className={styles.heroTitle}>{htx.name}</h1>
-          <div className={styles.heroSubtitle}>
-            <MapPin size={16} />
-            <span>{htx.address}</span>
-          </div>
-          <Pill tone="green">Đang hoạt động</Pill>
+          <p className={styles.heroLabel}>Hồ sơ hợp tác xã{htxCode ? ` · ${htxCode}` : ''}</p>
+          <h1 id="store-title" className={styles.heroTitle}>{htx.name}</h1>
+          {htx.address && (
+            <p className={styles.heroSubtitle}><MapPin size={16} aria-hidden="true" /> {htx.address}</p>
+          )}
           {careLink && <CareEntryButton href={careLink} />}
         </div>
       </section>
 
-      {/* Stats Row */}
-      <section className={styles.statsRow}>
-        <div className={styles.statCard}>
-          <Users className={styles.contactIcon} size={24} />
-          <span className={styles.statLabel}>Hộ nông dân</span>
-          <span className={styles.statValue}>{htx._count.households}</span>
-        </div>
-        <div className={styles.statCard}>
-          <Leaf className={styles.contactIcon} size={24} />
-          <span className={styles.statLabel}>Diện tích (ha)</span>
-          <span className={styles.statValue}>{htx.total_area_ha}</span>
-        </div>
-        <div className={styles.statCard}>
-          <Box className={styles.contactIcon} size={24} />
-          <span className={styles.statLabel}>Lô hàng sẵn sàng</span>
-          <span className={styles.statValue}>{htx.lots.length}</span>
-        </div>
-        <div className={styles.statCard}>
-          <Calendar className={styles.contactIcon} size={24} />
-          <span className={styles.statLabel}>Năm hoạt động</span>
-          <span className={styles.statValue}>{activeYears}</span>
-        </div>
-      </section>
+      <nav className={styles.nav} aria-label="Hồ sơ hợp tác xã">
+        <a href="#lots">Lô hàng</a>
+        <a href="#contact">Liên hệ</a>
+        {appLinks.map(({ href, label }) => (
+          <a key={href} href={href}>{label} <ArrowUpRight size={15} aria-hidden="true" /></a>
+        ))}
+      </nav>
 
-      {/* Lot List */}
-      <section>
-        <h2 className={styles.sectionTitle}>Lô hàng sẵn sàng</h2>
+      <dl className={styles.statsRow}>
+        {stats.map(({ label, value, icon: Icon }) => (
+          <div key={label} className={styles.statCard}>
+            <Icon className={styles.icon} size={20} aria-hidden="true" />
+            <dt>{label}</dt>
+            <dd>{formatNumber.format(value)}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section id="lots" className={styles.panel} aria-labelledby="lots-title">
+        <h2 id="lots-title" className={styles.sectionTitle}>Lô hàng đã xuất QR</h2>
         {htx.lots.length > 0 ? (
-          <div className={styles.lotList}>
-            {htx.lots.map((lot) => (
-              <div key={lot.id} className={styles.lotCard}>
-                <div className={styles.lotInfo}>
-                  <div className={styles.lotName}>{lot.commodity}</div>
-                  <div className={styles.lotDetail}>
-                    Mã lô: {lot.lot_code} &bull; Số lượng: {lot.estimated_weight_kg ? `${lot.estimated_weight_kg} kg` : 'Chưa cập nhật'}
-                  </div>
-                </div>
-                <div className={styles.lotActions}>
-                  <Pill tone="blue">Đã xuất QR</Pill>
-                  <Button variant="primary">Liên hệ</Button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <LotList lots={htx.lots} />
         ) : (
-          <div className={styles.emptyState}>
-            Hiện chưa có lô hàng nào ở trạng thái sẵn sàng giao dịch.
-          </div>
+          <p className={styles.emptyState}>Hiện chưa có lô hàng nào đã xuất QR.</p>
         )}
       </section>
 
-      {/* Contact Section */}
-      <section className={styles.contactSection}>
-        <h2 className={styles.sectionTitle}>Thông tin liên hệ</h2>
-        <div className={styles.contactGrid}>
-          {htx.contact_phone && (
-            <div className={styles.contactItem}>
-              <Phone className={styles.contactIcon} size={20} />
-              <div className={styles.contactText}>
-                <span className={styles.contactLabel}>Số điện thoại</span>
-                <span className={styles.contactValue}>{htx.contact_phone}</span>
+      <section id="contact" className={styles.panel} aria-labelledby="contact-title">
+        <h2 id="contact-title" className={styles.sectionTitle}>Thông tin liên hệ</h2>
+        {hasContact ? (
+          <dl className={styles.contactGrid}>
+            {htx.contact_phone && (
+              <div className={styles.contactItem}>
+                <Phone className={styles.icon} size={20} aria-hidden="true" />
+                <div>
+                  <dt>Số điện thoại HTX</dt>
+                  <dd><a href={`tel:${htx.contact_phone}`}>{htx.contact_phone}</a></dd>
+                </div>
               </div>
-            </div>
-          )}
-          {htx.contact_email && (
-            <div className={styles.contactItem}>
-              <Mail className={styles.contactIcon} size={20} />
-              <div className={styles.contactText}>
-                <span className={styles.contactLabel}>Email</span>
-                <span className={styles.contactValue}>{htx.contact_email}</span>
+            )}
+            {htx.contact_email && (
+              <div className={styles.contactItem}>
+                <Mail className={styles.icon} size={20} aria-hidden="true" />
+                <div>
+                  <dt>Email HTX</dt>
+                  <dd><a href={`mailto:${htx.contact_email}`}>{htx.contact_email}</a></dd>
+                </div>
               </div>
-            </div>
-          )}
-          {!htx.contact_phone && !htx.contact_email && (
-            <div className={styles.contactItem}>
-              <span className={styles.contactValue}>HTX chưa cập nhật thông tin liên hệ.</span>
-            </div>
-          )}
-        </div>
+            )}
+          </dl>
+        ) : (
+          <p className={styles.emptyState}>HTX chưa cập nhật thông tin liên hệ.</p>
+        )}
       </section>
     </main>
   )
