@@ -21,7 +21,7 @@ const fake = new FakeInputPort()
 const ledger = {
   householdIdsOfUser: jest.fn(async () => ['hh-1']),
   read: jest.fn(async () => ({ balance_vnd: '0', households: [], entries: [], unsettled_tickets: [], unsettled_advances: [], lines: [] })),
-  setBank: jest.fn(async () => true),
+  setBank: jest.fn(async (): Promise<unknown> => ({ channels: ['in_app', 'telegram'], skipped: null })),
   getBank: jest.fn(async (): Promise<unknown> => ({ bin: '970405', account: '8600201001234', accountName: 'NGUYEN VAN A' })),
 }
 const guard = { household: jest.fn(), inputAdvance: jest.fn() }
@@ -237,10 +237,28 @@ describe('bank details', () => {
     const res = await putBank(bankBody)
     expect(res.status).toBe(200)
     const text = JSON.stringify(await res.json())
-    expect(JSON.parse(text).data).toEqual({ bank_bin: '970405', bank_name: 'Agribank', account_masked: '*********1234', bank_account_name: 'NGUYEN VAN A' })
+    expect(JSON.parse(text).data).toEqual({ bank_bin: '970405', bank_name: 'Agribank', account_masked: '*********1234', bank_account_name: 'NGUYEN VAN A', notice_channels: ['in_app', 'telegram'], notice_skipped: null })
     expect(text).not.toContain('8600201001234')
     // The person who changed the payout account is named in the audit row.
     expect(ledger.setBank).toHaveBeenCalledWith('htx-tc', 'hh-1', { bin: '970405', account: '8600201001234', accountName: 'NGUYEN VAN A' }, 'u1')
+  })
+
+  it.each([
+    { outcome: { channels: ['in_app'], skipped: null }, channels: ['in_app'], skipped: null },
+    { outcome: { channels: [], skipped: 'unchanged' }, channels: [], skipped: 'unchanged' },
+    { outcome: { channels: [], skipped: 'no_recipient' }, channels: [], skipped: 'no_recipient' },
+  ])('answers which channels were used: $channels, skipped $skipped', async ({ outcome, channels, skipped }) => {
+    signIn('manager')
+    ledger.setBank.mockResolvedValueOnce(outcome)
+    const res = await putBank(bankBody)
+    expect(res.status).toBe(200)
+    expect((await res.json()).data).toMatchObject({ notice_channels: channels, notice_skipped: skipped })
+  })
+
+  it('answers 404 when the household is not in the cooperative', async () => {
+    signIn('manager')
+    ledger.setBank.mockResolvedValueOnce(false)
+    expect((await putBank(bankBody)).status).toBe(404)
   })
 
   it('rejects an unknown BIN, letters in the account, a long name and a farmer', async () => {
