@@ -8,6 +8,8 @@ import { withErrorHandler } from '@/lib/api/withErrorHandler'
 import { requireCareTickets } from '@/lib/flags/care-tickets'
 import { isDemoInstallation } from '@/lib/flags/two-person-money'
 
+export const dynamic = 'force-dynamic'
+
 /** The queue header: counts of the cooperative's open tickets, nothing else. */
 async function get() {
   requireCareTickets()

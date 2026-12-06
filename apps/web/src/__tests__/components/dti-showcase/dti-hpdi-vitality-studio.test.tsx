@@ -50,4 +50,9 @@ describe('DtiHpdiVitalityStudio (Executive 3-Lens Showcase)', () => {
     const afterSuppH = screen.getByTestId('hpdi-h-score').textContent
     expect(afterSuppH).not.toBe(beforeH)
   })
+
+  it('uses operational studio phrasing without demo or judging-panel wording', () => {
+    const { container } = render(<DtiHpdiVitalityStudio cooperativeName="HTX Chè Tân Cương" htxCode="TC" />)
+    expect(container.textContent).not.toMatch(/trình diễn|Hội đồng Giám khảo|mô phỏng trực tiếp trước Hội đồng|giám khảo/i)
+  })
 })

@@ -11,6 +11,8 @@ import { requireCareTickets } from '@/lib/flags/care-tickets'
 
 const querySchema = z.object({ from: z.string(), to: z.string() })
 
+export const dynamic = 'force-dynamic'
+
 async function get(request: Request) {
   requireCareTickets()
   const tenant = await requireCareStaff()

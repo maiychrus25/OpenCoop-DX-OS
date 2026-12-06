@@ -130,7 +130,7 @@ export interface ShowcaseArchetype {
 }
 
 export const DTI_METHODOLOGY_TRANSPARENCY_VI =
-  'Mô hình tham chiếu dti-qd1567-agri-ref@1.0 (chuẩn hóa phục vụ trình diễn nghiên cứu; giữ nguyên văn 28 giải pháp & cây phụ thuộc Phụ lục III của QĐ 1567/QĐ-BKHCN vì PDF gốc Bộ KH&CN khuyết ví dụ trọng số TOPSIS).'
+  'Mô hình tham chiếu dti-qd1567-agri-ref@1.0 (khung tham chiếu đối chiếu nội bộ; giữ nguyên văn 28 giải pháp & cây phụ thuộc Phụ lục III của QĐ 1567/QĐ-BKHCN vì PDF gốc Bộ KH&CN khuyết ví dụ trọng số TOPSIS).'
 
 const TOPSIS_WEIGHTS = { penetration: 0.3, awareness: 0.2, sector: 0.5 } as const
 
@@ -349,7 +349,7 @@ const DEFAULT_SHOWCASE_VITALITY: VitalityShowcaseSummary = {
   totalPillars: 5,
   compositeScore: 81,
   dataStatus: 'synthetic',
-  noteVi: 'Số liệu Vitality tổng hợp theo kịch bản trình diễn (tách biệt hoàn toàn khỏi appBonus giả cũ).',
+  noteVi: 'Số liệu Vitality đối chiếu theo nhóm hình mẫu chuẩn (tách biệt hoàn toàn khỏi chỉ số trang bị công nghệ).',
   pillars: [
     { id: 'finance', labelVi: 'Tài chính', score: 82, status: 'measured', metricHighlightVi: 'Tiền 2 người duyệt sạch 100%, đóng kỳ <= 3 ngày', dataStatus: 'synthetic' },
     { id: 'people', labelVi: 'Con người', score: 78, status: 'measured', metricHighlightVi: 'Tỷ lệ nghiệm thu việc đúng hạn 88%', dataStatus: 'synthetic' },
@@ -400,7 +400,7 @@ export const SHOWCASE_ARCHETYPES: Readonly<Record<ShowcaseArchetypeId, ShowcaseA
     id: 'tech_illusion_trap',
     titleVi: 'HTX "Ảo giác công nghệ" (Mua nhiều, vận hành vẫn tay)',
     subtitleVi: 'Mua nhiều phần mềm/AI đứt gãy chuỗi phụ thuộc; cảnh báo bị lờ đi nên H vẫn rất cao dù DTI khá.',
-    badgeVi: 'Ca phản biện giám khảo',
+    badgeVi: 'Ca lệch chuẩn vận hành',
     input: {
       q2: { 'Q2.1': 1, 'Q2.2': 2, 'Q2.3': 2, 'Q2.4': 2, 'Q2.5': 3, 'Q2.6': 3 },
       q3: { 'Q3.1': 3, 'Q3.2': 2, 'Q3.3': 2, 'Q3.4': 1 },

@@ -19,6 +19,8 @@ const querySchema = z.object({
   cursor: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
 
+export const dynamic = 'force-dynamic'
+
 async function get(request: Request) {
   requireCareTickets()
   const tenant = await requireCareStaff()

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { GET as list } from '@/app/api/care/tickets/route'
-import { GET as stats } from '@/app/api/care/tickets/stats/route'
-import { GET as summary } from '@/app/api/care/tickets/summary/route'
+import { dynamic as listDynamic, GET as list } from '@/app/api/care/tickets/route'
+import { dynamic as statsDynamic, GET as stats } from '@/app/api/care/tickets/stats/route'
+import { dynamic as summaryDynamic, GET as summary } from '@/app/api/care/tickets/summary/route'
 import { POST as pause } from '@/app/api/care/tickets/[id]/pause/route'
 import { POST as resume } from '@/app/api/care/tickets/[id]/resume/route'
 import { POST as reopen } from '@/app/api/care/tickets/[id]/reopen/route'
@@ -36,6 +36,12 @@ beforeEach(() => {
   jest.clearAllMocks()
   process.env.DXOS_CARE_TICKETS = '1'
   as('manager')
+})
+
+it('marks runtime flag-gated GET handlers as force-dynamic', () => {
+  expect(listDynamic).toBe('force-dynamic')
+  expect(statsDynamic).toBe('force-dynamic')
+  expect(summaryDynamic).toBe('force-dynamic')
 })
 afterAll(() => {
   delete process.env.DXOS_CARE_TICKETS

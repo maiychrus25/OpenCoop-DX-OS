@@ -137,10 +137,10 @@ export function DtiHpdiVitalityStudio({ cooperativeName, htxCode }: Props) {
       <header className={styles.hero}>
         <div className={styles.heroTop}>
           <div>
-            <p className={styles.heroKicker}>OpenCoop DX-OS · Executive 3-Lens Showcase</p>
+            <p className={styles.heroKicker}>OpenCoop DX-OS · Trung tâm Đối chiếu Năng lực Số 3 Tầng</p>
             <h1 className={styles.heroTitle}>{`Bức tranh Chuyển đổi số Toàn cảnh — ${cooperativeName} (${htxCode})`}</h1>
             <p className={styles.heroSub}>
-              Phân tách rạch ròi 3 tầng đánh giá trước Hội đồng Giám khảo: Đã trang bị công nghệ gì (DTI), đang điều hành bằng cách nào (HPDI) và tổ chức có thực sự khỏe hơn không (Vitality).
+              Đối chiếu chuyên sâu 3 tầng năng lực chuyển đổi số của đơn vị: Hạ tầng & giải pháp đã trang bị (DTI), mức trưởng thành vận hành (HPDI) và sức sống tổ chức thực tế (Vitality).
             </p>
           </div>
           <div className={styles.heroMeta}>
@@ -154,8 +154,8 @@ export function DtiHpdiVitalityStudio({ cooperativeName, htxCode }: Props) {
         <strong>Công khai phương pháp luận:</strong> {DTI_METHODOLOGY_TRANSPARENCY_VI}
       </div>
 
-      <section className={styles.toolbar} aria-label="Kịch bản trình diễn Hội đồng Giám khảo">
-        <p className={styles.toolbarLabel}>Chọn nhanh kịch bản HTX để mô phỏng trực tiếp trước Hội đồng:</p>
+      <section className={styles.toolbar} aria-label="Đối chiếu nhóm hình mẫu HTX">
+        <p className={styles.toolbarLabel}>Đối chiếu nhanh với các nhóm hình mẫu chuyển đổi số ngành nông nghiệp:</p>
         <div className={styles.archetypeGrid}>
           {Object.values(SHOWCASE_ARCHETYPES).map((archetype) => {
             const active = archetype.id === activeArchetypeId

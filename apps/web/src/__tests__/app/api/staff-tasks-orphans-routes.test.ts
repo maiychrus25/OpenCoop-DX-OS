@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import { GET as orphansRoute } from '@/app/api/staff-tasks/orphans/route'
+import { dynamic as orphansDynamic, GET as orphansRoute } from '@/app/api/staff-tasks/orphans/route'
 import { POST as reassignBulkRoute } from '@/app/api/staff-tasks/reassign-bulk/route'
 import { requireTenant } from '@/lib/api/tenant'
 
@@ -52,6 +52,9 @@ afterEach(() => { delete process.env.DXOS_STAFF_TASK_HANDOVER })
 const untouched = () => Object.values(repo).every((f) => f.mock.calls.length === 0)
 
 describe('the handover switch (DXOS_STAFF_TASK_HANDOVER)', () => {
+  it('marks GET orphans handler as force-dynamic so build-time flags do not cache 404', () => {
+    expect(orphansDynamic).toBe('force-dynamic')
+  })
   const body = { from_ref: 'user:gone', to_ref: 'user:o1' }
   test.each([['unset', undefined], ['empty', ''], ['0', '0'], ['no', 'no'], ['off', 'off']])('%s: both routes answer 404 before any session or database read', async (_n, value) => {
     if (value === undefined) delete process.env.DXOS_STAFF_TASK_HANDOVER
