@@ -73,11 +73,15 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.manager::before,
+:global([data-workspace-route]):has(.manager) {
   background:
     linear-gradient(light-dark(color-mix(in srgb, var(--color-surface-card) 58%, transparent), color-mix(in srgb, var(--color-surface-page) 88%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 74%, transparent))),
     url('./harvest-landscape.webp') center bottom / cover no-repeat,
     var(--color-surface-page);
 }
+:global([data-workspace-route]) .manager::before { content: none; }
 @media (min-width: 1024px) {
   .manager::before { left: var(--sidebar-width); }
 }
@@ -188,6 +192,10 @@
   .manager .addSlot { justify-items: start; }
   .manager .top::after { width: 48%; }
   .manager .basket { height: 88px; }
+}
+@media (min-width: 900px) {
+  :global([data-workspace-embedded]) .manager .layout { grid-template-columns: minmax(0, 3.1fr) minmax(255px, 1fr); }
+  :global([data-workspace-embedded]) .manager .addSlot { justify-items: center; }
 }
 @media (max-width: 767px) {
   .manager .top { gap: 10px; }

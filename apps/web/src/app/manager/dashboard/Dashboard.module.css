@@ -356,3 +356,73 @@
   .greeting { padding: 8px 0; text-shadow: 0 1px 4px var(--color-hero-bg); }
   .fieldSign { display: none; }
 }
+
+
+.workspacePage {
+  container: workspace-dashboard / inline-size;
+  min-width: 0;
+  min-height: 100%;
+  color: var(--color-ink-primary);
+}
+
+.workspaceHeading {
+  padding: 24px 30px 20px;
+  background: var(--color-surface-card);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.workspaceHeading .workspaceTitle { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: -0.04em; color: var(--color-ink-primary); }
+.workspaceHeading p { margin: 6px 0 0; font-size: 13px; color: var(--color-ink-secondary); }
+
+.workspaceSections {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 24px;
+  background: var(--color-surface-card);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.workspaceSections a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.workspacePage:not(:has(.workspaceSection:target)) .workspaceSections a:first-child,
+.workspacePage:has([id="dashboard-operations"]:target) a[href="#dashboard-operations"],
+.workspacePage:has([id="dashboard-hpdi"]:target) a[href="#dashboard-hpdi"],
+.workspacePage:has([id="dashboard-alerts"]:target) a[href="#dashboard-alerts"],
+.workspacePage:has([id="dashboard-apps"]:target) a[href="#dashboard-apps"],
+.workspaceSections a:hover,
+.workspaceSections a:focus-visible {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+}
+
+.workspaceSections a:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 2px; }
+
+.workspaceContent { display: flex; flex-direction: column; gap: 24px; padding: 28px 30px; }
+.workspaceGreeting h1 { margin: 0; font-size: clamp(24px, 4.2cqi, 40px); font-weight: 700; letter-spacing: -0.045em; }
+.workspaceDate { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--color-ink-secondary); font-size: 13px; }
+.workspaceDate svg { flex: none; }
+.workspaceSection { display: flex; flex-direction: column; gap: 12px; min-width: 0; scroll-margin-top: 94px; }
+.workspaceSection > h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.workspaceSection > a { align-self: flex-start; }
+
+@container workspace-dashboard (max-width: 560px) {
+  .workspaceHeading { padding: 18px 17px; }
+  .workspaceHeading .workspaceTitle { font-size: 21px; }
+  .workspaceSections { padding: 7px 11px; }
+  .workspaceSections a { padding: 0 7px; }
+  .workspaceContent { gap: 18px; padding: 18px 17px; }
+}

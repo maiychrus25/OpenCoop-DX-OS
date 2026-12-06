@@ -14,6 +14,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { expectNoOverflow } from '../helpers/app-kit'
 import { shootLayout } from '../helpers/layout-shot'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 
 const SAMPLE_BANNER = 'Quy trình mẫu (dữ liệu minh hoạ). Chưa phải quy trình chính thức của hợp tác xã.'
 
@@ -80,6 +81,7 @@ for (const viewport of viewports) {
       await mockTaskApi(page)
 
       await page.goto('/manager/tasks')
+      await setFullInterfaceScale(page)
       const link = page.getByRole('link', { name: 'Xem quy trình mẫu' })
       await expect(link).toBeVisible()
       // The link is a touch target: at least 44 px tall.

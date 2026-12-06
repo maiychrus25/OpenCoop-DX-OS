@@ -1,225 +1,64 @@
 /* Copyright (c) 2026 OpenTea Developers
    Licensed under the MIT License. See LICENSE file in the project root for full license information. */
 
-.container {
-  max-width: 600px;
+.page {
+  width: min(100%, 840px);
   margin: 0 auto;
-  padding: 2rem 1rem;
-  font-family: var(--font-family-sans);
+  padding: 12px clamp(12px, 3vw, 28px) 40px;
+  overflow-wrap: anywhere;
 }
 
-.mockHeader {
-  text-align: center;
-  margin-bottom: 2rem;
-}
-
-.mockHeader h1 {
-  font-size: 1.5rem;
-  color: var(--color-primary);
-  margin: 0 0 0.5rem 0;
-}
-
-.mockHeader p {
-  color: var(--color-ink-tertiary);
-  margin: 0;
-}
-
-.card {
-  background: var(--color-surface-card);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--rounded-lg);
-  padding: 1.5rem;
-  box-shadow: var(--shadow-card);
-}
-
-.cardHeader {
+.pageBar,
+.pageActions,
+.brand {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 1.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--color-border-subtle);
+  gap: 8px;
 }
 
-.lotName {
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin: 0;
-}
+.pageBar { flex-wrap: wrap; justify-content: space-between; margin-bottom: 16px; }
+.brand { color: var(--color-ink-heading); font-weight: 700; text-decoration: none; }
+.brand svg { flex: none; color: var(--color-primary); }
 
-.detailList {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 1.5rem;
-}
-
-.detailItem {
-  display: flex;
-  justify-content: space-between;
-}
-
-.label {
-  color: var(--color-ink-tertiary);
-}
-
-.value {
-  font-weight: 500;
-  text-align: right;
-}
-
-.certBox {
-  background: var(--color-success-subtle);
-  padding: 1rem;
-  border-radius: var(--rounded-md);
-  color: var(--color-success);
-  font-size: 0.875rem;
-}
-
-.certBox p {
-  margin: 0.5rem 0 0 0;
-}
-
-/* Error States */
-.errorCard {
-  background: var(--color-surface-card);
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--rounded-lg);
-  padding: 3rem 1.5rem;
-  text-align: center;
-}
-
-.iconWrapper {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  display: flex;
+.action {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 2rem;
-  margin: 0 auto 1.5rem auto;
-}
-
-.errorTitle {
-  font-size: 1.5rem;
-  margin: 0 0 1rem 0;
-}
-
-.errorDesc {
-  color: var(--color-ink-tertiary);
-  margin: 0;
-  line-height: 1.5;
-}
-
-/* Test Controls */
-.testNav {
-  margin-top: 3rem;
-  padding-top: 2rem;
-  border-top: 1px dashed var(--color-border-default);
-}
-
-.testNav h4 {
-  margin-top: 0;
-  color: var(--color-ink-tertiary);
-}
-
-.testLink {
-  padding: 0.5rem 1rem;
-  background: var(--color-surface-sunken);
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 1px solid var(--color-border-default);
-  border-radius: 999px;
-  font-size: 0.875rem;
-  color: var(--color-ink-primary);
+  border-radius: var(--rounded-md);
+  background: var(--color-surface-card);
+  color: var(--color-primary);
+  font-size: var(--font-size-body);
+  font-weight: 600;
   text-decoration: none;
 }
 
-.testLink:hover {
-  background: var(--color-border-subtle);
-}
+.action:hover { background: var(--color-surface-sunken); }
+.action:focus-visible, .brand:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: 3px; }
 
-/* Icon variants replacing inline style={{backgroundColor}} — BUG-06 fix */
-.iconWrapperError {
-  background-color: var(--color-danger-subtle);
-  color: var(--color-danger);
-}
-
-.iconWrapperRevoked {
-  background-color: var(--color-warning-subtle);
-  color: var(--color-warning);
-}
-
-.iconWrapperExpired {
-  background-color: var(--muted);
-  color: var(--muted-foreground);
-}
-
-/* Origin box variant: replaces an inline background style */
-.originBox {
-  background: var(--color-info-subtle);
-  color: var(--color-info);
-  margin-bottom: 1rem;
-}
-
-.cardSpacing {
-  margin-top: 1rem;
-}
-
-.timelineTitle {
-  margin: 0 0 1rem;
-  font-size: 1.1rem;
-  font-weight: 600;
-}
-
-.detailItemColumn {
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.timelineRow {
-  display: flex;
-  justify-content: space-between;
-}
-
-.timelineActivity {
-  font-weight: 500;
-}
-
-.timelineDetail {
-  font-size: 0.85rem;
-  color: var(--muted-foreground);
-}
-
-.footerNote {
+.errorCard {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: clamp(24px, 8vw, 56px) 16px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--rounded-xl);
+  background: var(--color-surface-card);
   text-align: center;
-  font-size: 0.8rem;
-  color: var(--muted-foreground);
-  margin-top: 1.5rem;
 }
 
-.badgePass {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  color: var(--color-success);
-  font-weight: 600;
-}
-
-.badgeFail {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+.errorIcon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--color-danger-subtle);
   color: var(--color-danger);
-  font-weight: 600;
 }
 
-.mutedText {
-  font-size: 0.8rem;
-  opacity: 0.8;
-}
-
-.withdrawalRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
+.errorTitle { margin: 0; font-size: var(--font-size-h2); }
+.errorDesc { margin: 0; color: var(--color-ink-secondary); }

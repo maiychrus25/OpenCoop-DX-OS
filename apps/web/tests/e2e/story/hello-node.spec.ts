@@ -8,10 +8,11 @@
 // and `./dxos install miniapps/hello-node`:
 //   E2E_CORE=1 E2E_HELLO_NODE=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/hello-node.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. Each run registers a tank code of its own, so a re-run on the same stack still proves a new registration.
-import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
+import { expectMenuEntry, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_HELLO_NODE !== 'installed', 'Needs the real stack and the installed app: set E2E_CORE=1 and E2E_HELLO_NODE=installed')
 
@@ -19,7 +20,6 @@ const APP_NAME = 'Xin chào (Node.js)'
 const MENU_ITEM = 'Bể mẫu'
 const BASE = '/manager/apps/hello-node'
 
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 
 test.describe('hello-node installed', () => {
   test.describe.configure({ retries: 0, mode: 'serial', timeout: 120_000 })
@@ -38,7 +38,7 @@ test.describe('hello-node installed', () => {
   test('the manager registers a tank and sees it listed, with no error on the page', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, MENU_ITEM).first().click()
+    await gotoMenuEntry(manager, MENU_ITEM)
     await manager.waitForURL(`**${BASE}/tanks`)
     const app = appFrame(manager, APP_NAME)
     await expect(app.getByRole('heading', { name: 'Bể mẫu của HTX TC', level: 1 })).toBeVisible()
@@ -60,8 +60,8 @@ test.describe('hello-node installed', () => {
     for (const [user, role] of [['smoke_officer_tc', 'officer'], ['smoke_farmer_tc', 'farmer']] as const) {
       const page = await newPage(browser, { viewport: { width: 1280, height: 800 } })
       await keycloakLogin(page, user, SMOKE_PASSWORD, role)
-      await expect(menuLink(page, 'Xin chào (Node.js)').first()).toBeVisible() // the app menu has loaded: the absence below means something
-      await expect(menuLink(page, MENU_ITEM)).toHaveCount(0)
+      await expectMenuEntry(page, 'Xin chào (Node.js)') // the app menu has loaded: the absence below means something
+      await expectMenuEntry(page, MENU_ITEM, { absent: true })
     }
   })
 })

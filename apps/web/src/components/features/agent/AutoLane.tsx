@@ -99,7 +99,10 @@ export function AutoLane({ role }: { role: 'manager' | 'officer' }) {
   return (
     <section className={styles.lane} aria-labelledby="auto-lane-title">
       <div className={styles.head}>
-        <h2 id="auto-lane-title" className={styles.title}>Tự chạy</h2>
+        <h2 id="auto-lane-title" className={styles.title}>Tự chạy có kiểm soát</h2>
+        <Link href={`/${role}/ai/settings#autopilot`} className={styles.inlineLink}>
+          Mở Autopilot
+        </Link>
         {today && (
           <p className={styles.summary}>
             {enabled ? 'Đang bật' : 'Đang tắt'} · hôm nay đã chạy {today.ran}, bị chặn {today.blocked}, chờ {today.pending}

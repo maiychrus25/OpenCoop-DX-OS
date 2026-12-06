@@ -37,6 +37,7 @@ export function resolveAuthRedirect(
     lowerPath === '/api/auth' ||
     lowerPath.startsWith('/_next') ||
     pathname === '/favicon.ico' ||
+    /^\/workspace\/(?:slate|canopy|mark(?:-slate)?)\.svg$/.test(pathname) ||
     isMiniAppPath(pathname)
   ) {
     return null

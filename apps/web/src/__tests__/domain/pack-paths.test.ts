@@ -57,7 +57,7 @@ const CORE_PAGES = [
 const CORE_API = [
   'action-hub', 'agent', 'anomaly', 'app-store', 'assessments', 'auth', 'banks', 'bulletin', 'care', 'chatbot', 'data-quality', 'data-subject-requests', 'debug', 'dev-login', 'documents', 'dx-journey', 'geocode', 'health', 'htx', 'internal',
   'iot', 'mcp', 'members', 'metrics', 'notifications', 'platform', 'profile', 'public', 'ready', 'register', 'search', 'session',
-  'staff-tasks', 'step-owners', 'telegram', 'tts', 'weather', 'ngsi-ld', 'workflow-runs', 'workspace',
+  'staff-tasks', 'step-owners', 'telegram', 'tts', 'weather', 'ngsi-ld', 'vitality', 'workflow-runs', 'workspace',
 ]
 
 describe('coverage against the real directory tree', () => {

@@ -3,16 +3,16 @@
 
 import { createElement } from 'react'
 import {
-  Activity, Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardList, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
-  ListChecks, Map, MessageCircle, MessageSquare, NotebookPen, Newspaper, Package, PackageCheck, Receipt, Route, Scale, ShieldCheck, ShoppingCart, Sparkles,
+  Activity, AlertTriangle, Award, Banknote, BarChart3, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardCheck, ClipboardList, Compass, FileText, Flame, FlaskConical, FolderOpen,
+  Home, Landmark, List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, NotebookPen, Package, PackageCheck, Receipt, Route, Scale, ShieldCheck, ShoppingCart, Sparkles,
   Sprout, Stethoscope, Store, User, Users, Wallet, Workflow, type LucideIcon,
 } from 'lucide-react'
 import type { NavItem } from '@/components/layout/Sidebar/Sidebar'
 import type { MenuEntry } from './role-menus'
 
 const ICONS: Record<string, LucideIcon> = {
-  Activity, Award, Banknote, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardList, FileText, Flame, FlaskConical, FolderOpen, Home, Landmark,
-  ListChecks, Map, MessageCircle, MessageSquare, NotebookPen, Newspaper, Package, PackageCheck, Receipt, Route, Scale, ShieldCheck, ShoppingCart, Sparkles,
+  Activity, AlertTriangle, Award, Banknote, BarChart3, Bell, BookOpen, Boxes, Calendar, CheckSquare, ClipboardCheck, ClipboardList, Compass, FileText, Flame, FlaskConical, FolderOpen,
+  Home, Landmark, List, ListChecks, Map, MessageCircle, MessageSquare, Newspaper, NotebookPen, Package, PackageCheck, Receipt, Route, Scale, ShieldCheck, ShoppingCart, Sparkles,
   Sprout, Stethoscope, Store, User, Users, Wallet, Workflow,
 }
 

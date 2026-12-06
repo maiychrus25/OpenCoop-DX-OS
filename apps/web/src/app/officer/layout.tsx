@@ -4,12 +4,15 @@
 import { auth } from '@/auth'
 import { redirect } from 'next/navigation'
 import { AppShell } from '@/components/layout/AppShell'
+import type { BadgeStatuses } from '@/components/layout/WorkspaceShell/WorkspaceShell'
+import { isWorkspaceDemoEnabled, isWorkspaceEntitySearchEnabled } from '@/lib/workspace-demo'
 import { NoHtxNotice } from '@/components/layout/NoHtxNotice'
 import { prisma } from '@/infrastructure/db/prisma.client'
 import { PrismaHtxProfileRepository } from '@/infrastructure/db/repositories/PrismaHtxProfileRepository'
 import { PrismaProposalRepository } from '@/infrastructure/db/agent/PrismaProposalRepository'
 import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
 import { menuFor } from '@/lib/navigation/role-menus'
+import { flagMenuEntriesFor } from '@/lib/navigation/flag-menus'
 import { enabledMenuSwitches } from '@/lib/flags/menu-switches'
 import { openTaskBadge } from '@/lib/navigation/open-task-badge'
 import { toNavItems } from '@/lib/navigation/nav-items'
@@ -31,18 +34,28 @@ export default async function OfficerLayout({ children }: { children: React.Reac
   const openProposals = session.user.htxCode ? await new PrismaProposalRepository().countOpen(session.user.htxCode) : 0
 
   const openTasks = await openTaskBadge(session.user.htxCode, session.user.id)
+  // The shell shows "nothing to do" only when every open-work source answered; a failed or unknown count is never a zero.
+  const badgeStatus: BadgeStatuses | undefined = session.user.htxCode && session.user.id
+    ? { '/officer/ai': 'answered', '/officer/tasks': openTasks.answered ? 'answered' : 'failed' }
+    : undefined
 
   const navItems = [
-    ...toNavItems(menuFor('officer', packs, enabledMenuSwitches()), { '/officer/ai': openProposals, '/officer/tasks': openTasks }),
+    ...toNavItems([...menuFor('officer', packs, enabledMenuSwitches()), ...flagMenuEntriesFor('officer')], { '/officer/ai': openProposals, '/officer/tasks': openTasks.count }),
     ...(await loadAppNavItems(new PrismaInstalledAppRepository(), 'officer', session.user.htxCode ?? null, loadAppFeed)).map((item) => ({ ...item, group: 'Ứng dụng' })),
   ]
 
   return (
     <AppShell 
+      dashboardTitle="Không gian kỹ thuật"
       role="officer" 
+      demo={isWorkspaceDemoEnabled()}
+      entitySearch={isWorkspaceEntitySearchEnabled()}
       roles={session.user.roles}
+      userId={session.user.id}
+      htxCode={session.user.htxCode}
       userName={session.user.name || 'Cán bộ Kỹ thuật'} 
       navItems={navItems}
+      badgeStatus={badgeStatus}
       htxName={htxProfile?.name || 'Chưa cập nhật'}
       htxLocation={htxProfile?.address || ''}
     >

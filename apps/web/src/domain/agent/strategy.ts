@@ -28,6 +28,15 @@ export const TEA_GOAL_DEFS: readonly GoalDef[] = [
   { key: 'shop_revenue_vnd', labelVi: 'Doanh thu cửa hàng', unitVi: 'đồng', direction: 'up', cumulative: true },
 ]
 
+/** The organization-vitality goals (Workspace layer): same GoalDef shape as the tea pack, keys outside the tea set. */
+export const VITALITY_GOAL_DEFS: readonly GoalDef[] = [
+  { key: 'net_cashflow_vnd', labelVi: 'Dòng tiền ròng 30 ngày', unitVi: '₫', direction: 'up', cumulative: false },
+  { key: 'revenue_30d_vnd', labelVi: 'Doanh thu 30 ngày', unitVi: '₫', direction: 'up', cumulative: false },
+  { key: 'active_team_rate', labelVi: 'Tỷ lệ nhân sự hoạt động', unitVi: '%', direction: 'up', cumulative: false },
+  { key: 'asset_compliance_rate', labelVi: 'Tài sản đạt chuẩn bảo trì', unitVi: '%', direction: 'up', cumulative: false },
+  { key: 'decision_sla_hours', labelVi: 'Thời gian duyệt quyết định', unitVi: 'giờ', direction: 'down', cumulative: false },
+]
+
 /** The campaign goal an item serves when the plan raises this goal (contract C6); the shop and plugins have none. */
 export const CAMPAIGN_GOAL_OF_SEASON_GOAL: Readonly<Record<string, string | undefined>> = {
   yield_kg: 'harvest',

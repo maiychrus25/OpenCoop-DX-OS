@@ -2,10 +2,21 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { notFound } from 'next/navigation'
-import { Metadata } from 'next'
-import { prisma } from '@/infrastructure/db/prisma.client'
+import type { Metadata } from 'next'
 import { careEntryLink } from '@/application/care/entry-link'
+import { appTenant } from '@/application/apps/forward-to-app'
+import { prisma } from '@/infrastructure/db/prisma.client'
+import { PrismaInstalledAppRepository } from '@/infrastructure/db/repositories/prisma-installed-app-repository'
+import { logger } from '@/lib/logger'
 import { StorefrontView, type StorefrontData } from './_components/StorefrontView'
+
+export const dynamic = 'force-dynamic'
+
+const publicApps = [
+  { id: 'tea-shop', label: 'Gian hàng' },
+  { id: 'tea-tour', label: 'Đặt tour' },
+]
+const publicLotFields = { lot_code: true, commodity: true, estimated_weight_kg: true } as const
 
 interface StorefrontPageProps {
   params: {
@@ -42,9 +53,9 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
       contact_email: true,
       lots: {
         where: { status: 'QR_EXPORTED' }, // same rule as /q/<lot_code>: only a lot with an exported QR is public
-        select: { id: true, lot_code: true, commodity: true, estimated_weight_kg: true },
         orderBy: { created_at: 'desc' },
-        take: 20, // Add limit for performance
+        take: 20,
+        select: { id: true, ...publicLotFields },
       },
       _count: { select: { households: true } },
     },
@@ -65,5 +76,21 @@ export default async function StorefrontPage({ params }: StorefrontPageProps) {
     lots: row.lots.map(({ id, lot_code, commodity, estimated_weight_kg }) => ({ id, lot_code, commodity, estimated_weight_kg })),
     _count: { households: row._count.households },
   }
-  return <StorefrontView htx={htx} careLink={await careEntryLink(params.htx_code)} />
+  const [installedApps, careLink] = await Promise.all([
+    new PrismaInstalledAppRepository().list(params.htx_code).catch((cause) => {
+      logger.error('Public storefront mini-app lookup failed', { htx_code: params.htx_code, cause })
+      return []
+    }),
+    careEntryLink(params.htx_code),
+  ])
+  const appLinks = publicApps.flatMap(({ id, label }) => {
+    const app = installedApps.find((item) => item.id === id)
+    if (!app) return []
+    const path = ['public', params.htx_code]
+    const tenant = appTenant(app, path)
+    if (tenant.kind !== 'public' || tenant.htxCode !== params.htx_code) return []
+    return [{ label, href: `/apps/${id}/${path.map(encodeURIComponent).join('/')}` }]
+  })
+
+  return <StorefrontView htx={htx} htxCode={params.htx_code} appLinks={appLinks} careLink={careLink} />
 }

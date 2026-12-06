@@ -48,3 +48,16 @@ describe('middleware role areas', () => {
     expect(resolveAuthRedirect('/manager/dashboard', true, 'manager', '', ['farmer'])).toBe('/unauthorized')
   })
 })
+
+describe('Workspace artwork', () => {
+  test.each(['slate.svg', 'canopy.svg', 'mark-slate.svg', 'mark.svg'])(
+    '%s is served without a session',
+    (filename) => {
+      expect(resolveAuthRedirect(`/workspace/${filename}`, false, undefined)).toBeNull()
+    },
+  )
+
+  test('other Workspace paths still require a session', () => {
+    expect(resolveAuthRedirect('/workspace/private', false, undefined)).toBe('/login')
+  })
+})

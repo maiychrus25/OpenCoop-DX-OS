@@ -8,6 +8,7 @@
 import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { expectMenuEntry, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || !process.env.E2E_APP_STORE, 'Needs the real stack and ./dxos worker: set E2E_CORE=1 and E2E_APP_STORE=1')
 
@@ -16,11 +17,10 @@ const APP_NAME = 'Cửa hàng chè'
 const INSTALL_MS = 240_000
 
 const appFrame = (page: Page) => page.frameLocator(`iframe[title="${APP_NAME}"]`)
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const card = (page: Page) => page.locator('li', { has: page.getByRole('heading', { name: APP_NAME, level: 2 }) })
 
 async function openStore(page: Page) {
-  await menuLink(page, 'Kho ứng dụng').first().click()
+  await gotoMenuEntry(page, 'Kho ứng dụng')
   await page.waitForURL('**/manager/app-store')
   await expect(page.getByRole('heading', { name: 'Kho ứng dụng', level: 1 })).toBeVisible()
 }
@@ -72,7 +72,7 @@ test.describe('App Store', () => {
     await expect(manager.locator('ol li[aria-current="step"]').or(manager.getByText(/Đang chờ trình cài đặt|Đang bật cho HTX/))).toBeVisible()
     await expect(manager.getByText('Đã cài', { exact: true })).toBeVisible({ timeout: INSTALL_MS })
     // The page refreshes the menu on its own when the install ends.
-    await expect(menuLink(manager, APP_NAME).first()).toBeVisible()
+    await expectMenuEntry(manager, APP_NAME)
     await manager.getByRole('link', { name: 'Mở ứng dụng' }).click()
     await manager.waitForURL('**/manager/apps/tea-shop')
     await expect(appFrame(manager).locator('input[name=name]')).toBeVisible()
@@ -88,13 +88,13 @@ test.describe('App Store', () => {
     // LB's manager has not installed it: not in the menu, card says so, the public page answers 404.
     const other = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(other, 'smoke_manager_lb', SMOKE_PASSWORD, 'manager')
-    await expect(menuLink(other, APP_NAME)).toHaveCount(0)
+    await expectMenuEntry(other, APP_NAME, { absent: true })
     await openStore(other)
     await expect(card(other).getByText('Chưa cài', { exact: true })).toBeVisible()
     expect((await other.request.get('/apps/tea-shop/public/LB')).status()).toBe(404)
 
     // TC's manager adds a product in the app.
-    await menuLink(manager, APP_NAME).first().click()
+    await gotoMenuEntry(manager, APP_NAME)
     await manager.waitForURL('**/manager/apps/tea-shop')
     const managerApp = appFrame(manager)
     await managerApp.locator('input[name=name]').fill(product)
@@ -132,8 +132,8 @@ test.describe('App Store', () => {
     manager.once('dialog', dialog => dialog.accept())
     await card(manager).getByRole('button', { name: 'Gỡ', exact: true }).click()
     await expect(card(manager).getByText('Chưa cài', { exact: true })).toBeVisible({ timeout: INSTALL_MS })
-    await expect(menuLink(manager, 'Tổng quan').first()).toBeVisible()
-    await expect(menuLink(manager, APP_NAME)).toHaveCount(0)
+    await expectMenuEntry(manager, 'Tổng quan')
+    await expectMenuEntry(manager, APP_NAME, { absent: true })
 
     await installFromStore(manager)
     await manager.goto('/manager/apps/tea-shop')

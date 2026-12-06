@@ -5,6 +5,7 @@ name: CI Quality Gate
 
 on:
   push:
+    # In this repository a push to an integration branch starts no run (the Workspace repository's copy lists "integrate/**" here); use workflow_dispatch.
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
@@ -460,6 +461,8 @@ jobs:
             miniapps/dragon-fruit/go.sum
             miniapps/coop-finance/go.sum
             miniapps/coop-ledger/go.sum
+            miniapps/org-hrm/go.sum
+            miniapps/org-erp/go.sum
             miniapps/lychee-orchard/go.sum
             miniapps/rice-coop/go.sum
             platform/outbox/go.sum
@@ -516,6 +519,8 @@ jobs:
           (cd miniapps/dragon-fruit && go vet ./... && go test ./...)
           (cd miniapps/coop-finance && go vet ./... && go test ./...)
           (cd miniapps/coop-ledger && go vet ./... && go test ./...)
+          (cd miniapps/org-hrm && go vet ./... && go test ./...)
+          (cd miniapps/org-erp && go vet ./... && go test ./...)
           (cd miniapps/lychee-orchard && go vet ./... && go test ./...)
           (cd miniapps/rice-coop && go vet ./... && go test ./...)
           for app in tea-tour leaf-purchase tea-shop farm-supply custom-books htx-dashboard ocop-dossier tea-cupping workshop-hygiene; do
@@ -526,7 +531,7 @@ jobs:
     name: Platform Smoke Test
     runs-on: ubuntu-latest
     # Stack, realm policy, platform smoke, the web, then the agentic smokes (about 12 min): about 24 min.
-    # needs about 36 minutes; 45 left too little headroom (2026-12-04)
+    # Measured on 2026-12-04: 36 minutes. 60 leaves room; 45 was nine minutes from cancelling a passing run.
     timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
@@ -680,6 +685,20 @@ jobs:
           E2E_CORE: "1"
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/tea-a3.spec.ts --project=chromium --no-deps --reporter=list
+      # Interface scale 80% and 100% at 1280x720 and 390x844: the lot form's "Tạo lô hàng" must be reachable and clear of the Dock.
+      - name: Workspace Scale Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/workspace/workspace-scale.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
+      # Sign-out from the Workspace account dialog, then a protected page must ask for login again.
+      - name: Sign-out Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/signout.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       # The shared household page on ST (no parcel columns) and on TC (parcels kept), in both viewports and colour schemes.
       - name: Households Core Browser Test
         working-directory: apps/web
@@ -714,6 +733,13 @@ jobs:
           E2E_APP_KIT: tea-tour
           E2E_BASE_URL: http://localhost:3000
         run: npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps --reporter=list
+      # Launcher, Dock, Spotlight and permissions by real clicks (the five suite files; the scale spec has its own step above). Before the tea tour is removed: its plugin entries are part of the check.
+      - name: Workspace Navigation Browser Test
+        working-directory: apps/web
+        env:
+          E2E_CORE: "1"
+          E2E_BASE_URL: http://localhost:3000
+        run: npx playwright test tests/e2e/workspace/launcher.spec.ts tests/e2e/workspace/dock.spec.ts tests/e2e/workspace/spotlight.spec.ts tests/e2e/workspace/permissions.spec.ts tests/e2e/workspace/roles-and-plugins.spec.ts --project=chromium --no-deps --reporter=list --trace retain-on-failure
       # After the tea tour story, so the tea-tour pages hold a tour.
       - name: Priority Screens Browser Test
         working-directory: apps/web
@@ -769,7 +795,7 @@ jobs:
     name: Browser Smoke (Store & Apps)
     runs-on: ubuntu-latest
     # Stack and web, then the store queue with its worker, the business apps, custom books and htx-dashboard.
-    # needs 29-38 minutes; 40 cancelled a passing run on 2026-12-04
+    # Measured on 2026-12-04: 29 to 38 minutes; 40 cancelled a run in which every test step had passed.
     timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'
@@ -990,7 +1016,7 @@ jobs:
     name: Mini-app Smoke
     runs-on: ubuntu-latest
     # Stack and web (apps-smoke checks the web proxy only when the web runs), then make apps-smoke: about 27 min.
-    # needs 35-42 minutes; 45 cancelled a passing run on 2026-12-04
+    # Measured on 2026-12-04: 35 to 42 minutes; 45 cancelled a run after "apps smoke: all checks passed".
     timeout-minutes: 60
     needs: [lint, changes]
     if: needs.changes.outputs.stack == 'true'

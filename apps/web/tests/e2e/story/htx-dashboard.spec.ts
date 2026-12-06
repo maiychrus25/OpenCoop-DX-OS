@@ -9,10 +9,11 @@
 //   E2E_CORE=1 E2E_HTX_DASHBOARD=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/htx-dashboard.spec.ts --project=chromium --no-deps
 // The figures are those of the seed: TC-A1's newest soil moisture is 47,3 and 40 readings of it lie in the last 10 days; the rainfall sensor
 // of TC-B2 has been silent for 24 hours. The spec never installs or removes the app: CI and the operator run ./dxos around it.
-import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectFrameUrl, expectNoOverflow, printAndGoBack } from '../helpers/app-kit'
+import { expectMenuEntry, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_HTX_DASHBOARD !== 'installed', 'Needs the real stack, the installed app and its seed: set E2E_CORE=1 and E2E_HTX_DASHBOARD=installed')
 
@@ -21,7 +22,6 @@ const MENU_ITEM = 'Bảng điều hành'
 const BASE = '/manager/apps/htx-dashboard'
 const BLOCK_ERROR = 'Chưa lấy được dữ liệu'
 
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const tab = (app: FrameLocator, name: string) => app.getByRole('navigation', { name: 'Điều hướng trong ứng dụng' }).getByRole('link', { name, exact: true })
 const heading = (app: FrameLocator, name: string | RegExp) => expect(app.getByRole('heading', { name, level: 1 })).toBeVisible()
 /** The page has loaded its blocks: none of them shows the error text that stands in for a block the core did not answer. */
@@ -44,7 +44,7 @@ test.describe('htx-dashboard installed', () => {
   test('the manager reads the cooperative: overview, a parcel with readings and charts, the silent sensor, CSV, print', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, MENU_ITEM).first().click()
+    await gotoMenuEntry(manager, MENU_ITEM)
     await manager.waitForURL(`**${BASE}`)
     const app = appFrame(manager, APP_NAME)
 
@@ -124,9 +124,10 @@ test.describe('htx-dashboard installed', () => {
     for (const [user, role] of [['smoke_officer_tc', 'officer'], ['smoke_farmer_tc', 'farmer']] as const) {
       const page = await newPage(browser, { viewport: { width: 1280, height: 800 } })
       await keycloakLogin(page, user, SMOKE_PASSWORD, role)
-      await expect(page.locator('nav').first()).toBeVisible()
-      await expect(menuLink(page, MENU_ITEM)).toHaveCount(0)
-      await expect(page.locator('a[href*="htx-dashboard"]')).toHaveCount(0)
+      await expectMenuEntry(page, 'Tổng quan') // the menu has loaded: the absence below means something
+      await expectMenuEntry(page, MENU_ITEM, { absent: true })
+      await expectMenuEntry(page, undefined, { href: 'htx-dashboard', absent: true }) // no entry under any label: every app of the menu is visited
+      await expect(page.locator('a[href*="htx-dashboard"]')).toHaveCount(0) // and no link inside the page
     }
   })
 })

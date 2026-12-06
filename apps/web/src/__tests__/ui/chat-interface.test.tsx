@@ -57,6 +57,20 @@ async function openHistory() {
 }
 
 describe('ChatInterface', () => {
+  it('keeps mode, history and real sends in the compact Workspace interface', async () => {
+    render(<ChatInterface role="manager" workspace={{ htxCode: 'TC' }} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Trợ lý OpenCoop' })).toBeInTheDocument()
+    expect(screen.getByText(/HTX TC.*Trưởng HTX/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Vận hành HTX' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Câu hỏi' }), { target: { value: 'HTX cần theo dõi gì?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(await screen.findByText('Trả lời mẫu')).toBeInTheDocument()
+    const post = (fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(post[1].body).type).toBe('cooperative')
+    const history = await openHistory()
+    expect(history.getByRole('searchbox')).toBeInTheDocument()
+  })
+
   it.each([
     ['manager', 'Trợ lý Thị trường'],
     ['officer', 'Trợ lý Kỹ thuật'],
@@ -64,6 +78,20 @@ describe('ChatInterface', () => {
     render(<ChatInterface role={role} />)
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
     expect(screen.getByText('Hôm nay bạn đang nghĩ gì?')).toBeInTheDocument()
+  })
+
+  it('drafts a suggested question without sending and links to the role’s sources and proposals', async () => {
+    render(<ChatInterface role="officer" />)
+    const prompt = 'Tìm tài liệu hướng dẫn ghi nhật ký canh tác'
+    fireEvent.click(screen.getByRole('button', { name: prompt }))
+    const input = screen.getByRole('textbox', { name: 'Câu hỏi' })
+    expect(input).toHaveValue(prompt)
+    expect(input).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Kho tri thức' })).toHaveAttribute('href', '/officer/documents')
+    expect(screen.getByRole('link', { name: 'Đề xuất và bản nháp' })).toHaveAttribute('href', '/officer/ai')
+    expect((fetch as jest.Mock).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(await screen.findByText('Trả lời mẫu')).toBeInTheDocument()
   })
 
   it('adds the cooperative tab to the manager and officer and sends that mode', async () => {

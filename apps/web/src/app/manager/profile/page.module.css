@@ -2,7 +2,8 @@
 /* SPDX-FileCopyrightText: 2026 OpenTea Developers */
 
 div.profile { gap: 10px; }
-div.profile::before {
+div.profile::before,
+:global([data-workspace-route]):has(div.profile) {
   background: linear-gradient(155deg, var(--color-surface-card), color-mix(in srgb, var(--color-info-subtle) 42%, var(--color-surface-card)) 68%, var(--color-surface-page));
 }
 .profile .hero { min-height: 112px; padding-block: 8px; }

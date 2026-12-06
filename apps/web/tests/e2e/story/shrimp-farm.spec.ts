@@ -9,28 +9,31 @@
 //   E2E_CORE=1 E2E_SHRIMP_FARM=installed E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/shrimp-farm.spec.ts --project=chromium --no-deps
 // The spec never installs or removes the app: CI and the operator run ./dxos around it. It reads nothing another story creates, and each run
 // adds a pond with a code of its own, so a re-run on the same stack still proves a new pond, a new lot and a new audit event.
-import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions, FrameLocator } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, expectNoOverflow } from '../helpers/app-kit'
+import { closeLauncher, expectCooperativeName, expectMenuEntry, expectNoTeaInMenu, gotoMenuEntry, menuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || process.env.E2E_SHRIMP_FARM !== 'installed', 'Needs the real stack, the seed and the installed app: set E2E_CORE=1 and E2E_SHRIMP_FARM=installed')
 
 const APP_NAME = 'Nuôi tôm'
 const BASE = '/manager/apps/shrimp-farm'
 const NO_TEA = /chè/i
-const SIDEBAR_LINKS = 'nav[aria-label="Điều hướng chính"] a'
 
-// The labels of the tea manager's menu (the first 24 entries of the sidebar; the entries of installed apps follow them). They are the
+// The labels of the tea manager's menu (26 entries, in the order of the Core sidebar; the entries of installed apps follow them). They are the
 // pinned list of src/__tests__/lib/navigation/role-menus.test.ts, copied here because that list is local to the unit test.
 const TEA_MANAGER_MENU = [
   'Tổng quan', 'Lịch thu hái', 'Duyệt nhật ký', 'Vùng trồng', 'Danh mục thuốc', 'Giá thu mua', 'Phiếu cân', 'Vật tư', 'Quyết toán',
   'Bán hàng', 'Báo cáo vụ/năm', 'Xưởng sao sấy', 'Chứng nhận', 'Lô hàng', 'Quản lý thành viên', 'Nông hộ', 'Bản đồ đối tác', 'Hồ sơ HTX', 'Bản tin',
   'Thông báo', 'Thông báo Zalo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Kho ứng dụng',
 ]
+// The tea pages of the menu, in its order: the OpenTea pages list of the launcher holds these and no core page.
+const TEA_PAGES = [
+  'Lịch thu hái', 'Duyệt nhật ký', 'Vùng trồng', 'Danh mục thuốc', 'Giá thu mua', 'Phiếu cân', 'Vật tư', 'Quyết toán',
+  'Bán hàng', 'Báo cáo vụ/năm', 'Xưởng sao sấy', 'Chứng nhận', 'Lô hàng', 'Bản đồ đối tác', 'Thông báo Zalo',
+]
 
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
-const sidebar = (page: Page) => page.getByTestId('sidebar')
 /** The table row whose cell `label` is exactly `code` (not a substring: a rerun must not match an earlier pond). */
 const rowOf = (app: FrameLocator, label: string, code: string) =>
   app.locator('tbody tr').filter({ has: app.locator(`td[data-label="${label}"]`, { hasText: new RegExp(`^\\s*${code}\\s*$`) }) })
@@ -52,10 +55,9 @@ test.describe('shrimp-farm installed for ST', () => {
   test('the manager of ST sees no tea, gets the app cards, and a tea page sends them to the dashboard', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_st', DEMO_PASSWORD, 'manager')
-    await expect(menuLink(manager, 'Ao nuôi').first()).toBeVisible() // the app menu has loaded: the absences below mean something
-    await expect(sidebar(manager)).toContainText('Ao nuôi')
-    await expect(sidebar(manager)).not.toContainText(NO_TEA)
-    await expect(sidebar(manager)).toContainText('HTX Nuôi Tôm Sóc Trăng')
+    await expectMenuEntry(manager, 'Ao nuôi') // the app menu has loaded: the absences below mean something
+    await expectNoTeaInMenu(manager, NO_TEA)
+    await expectCooperativeName(manager, 'HTX Nuôi Tôm Sóc Trăng')
     // The dashboard is the neutral one: the cards come from the app, and no word of tea is on the page.
     // The cards are read once on the server and a slow first answer is cached as a failure for 5 s, so reload until they show (bounded).
     const cards = manager.getByTestId('app-cards')
@@ -75,22 +77,23 @@ test.describe('shrimp-farm installed for ST', () => {
   test('the officer and the farmer of ST see Ao nuôi and no tea; the farmer bottom bar has no tea on a phone', async ({ browser }) => {
     const officer = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(officer, 'officer_st', DEMO_PASSWORD, 'officer')
-    await expect(sidebar(officer)).toContainText('Ao nuôi')
-    await expect(sidebar(officer)).not.toContainText(NO_TEA)
+    await expectMenuEntry(officer, 'Ao nuôi')
+    await expectNoTeaInMenu(officer, NO_TEA)
     await expect(officer.locator('main')).not.toContainText(NO_TEA)
 
     const farmer = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(farmer, 'farmer_st', DEMO_PASSWORD, 'farmer')
-    await expect(sidebar(farmer)).toContainText('Ao nuôi')
-    await expect(sidebar(farmer)).not.toContainText(NO_TEA)
+    await expectMenuEntry(farmer, 'Ao nuôi')
+    await expectNoTeaInMenu(farmer, NO_TEA)
     await expect(farmer.locator('main')).not.toContainText(NO_TEA)
 
-    // Only the farmer has a bottom bar, and it shows the first four entries (other apps may come before Ao nuôi): so only "no tea" is checked.
+    // Decided by the owner 2026-12-03: the Workspace phone navigation is its dock. It is visible, holds app entries, and none is named for tea.
     const phone = await newPage(browser, { viewport: { width: 390, height: 844 } })
     await keycloakLogin(phone, 'farmer_st', DEMO_PASSWORD, 'farmer')
-    const bottom = phone.getByTestId('bottom-nav')
-    await expect(bottom).toBeVisible()
-    await expect(bottom).not.toContainText(NO_TEA)
+    const dock = phone.getByRole('navigation', { name: 'Thanh ứng dụng Dock' })
+    await expect(dock).toBeVisible()
+    await expect.poll(() => dock.getByRole('button').count()).toBeGreaterThan(2) // the launcher and control buttons are always there: count the apps too
+    await expect(dock.getByRole('button', { name: /chè|OpenTea/i })).toHaveCount(0) // the tea app's dock entry is named "OpenTea"
     await expectNoOverflow(phone)
   })
 
@@ -101,7 +104,7 @@ test.describe('shrimp-farm installed for ST', () => {
     const code = `P${String(Date.now() % 1_000_000).padStart(6, '0')}`
 
     // A seeded pond has readings: its page shows a newest value and a status (seed-shrimp.sh published them just before).
-    await menuLink(manager, 'Ao nuôi').first().click()
+    await gotoMenuEntry(manager, 'Ao nuôi')
     await manager.waitForURL(`**${BASE}/ponds`)
     const app = appFrame(manager, APP_NAME)
     await app.getByRole('link', { name: 'A1', exact: true }).click()
@@ -121,7 +124,7 @@ test.describe('shrimp-farm installed for ST', () => {
     await expect(pond).toContainText('Ao thử nghiệm')
     await expect(app.locator('.error')).toHaveCount(0)
 
-    await menuLink(manager, 'Nhật ký cho ăn').first().click()
+    await gotoMenuEntry(manager, 'Nhật ký cho ăn')
     await manager.waitForURL(`**${BASE}/feedings`)
     await expect(app.getByRole('heading', { name: 'Nhật ký cho ăn', level: 1, exact: true })).toBeVisible()
     await app.locator('select[name=pond_code]').selectOption(code)
@@ -132,7 +135,7 @@ test.describe('shrimp-farm installed for ST', () => {
     await expect(feeding).toHaveCount(1)
     await expect(feeding).toContainText('Cám 3 mm')
 
-    await menuLink(manager, 'Thu hoạch').first().click()
+    await gotoMenuEntry(manager, 'Thu hoạch')
     await manager.waitForURL(`**${BASE}/harvests`)
     await expect(app.getByRole('heading', { name: 'Thu hoạch', level: 1, exact: true })).toBeVisible()
     await app.locator('select[name=pond_code]').selectOption(code)
@@ -161,12 +164,52 @@ test.describe('shrimp-farm installed for ST', () => {
   test('the manager of TC keeps the tea menu, entry by entry, and the tea pages', async ({ browser }) => {
     const manager = await newPage(browser, { viewport: { width: 1280, height: 800 } })
     await keycloakLogin(manager, 'manager_tc', DEMO_PASSWORD, 'manager')
-    await expect(manager.locator(SIDEBAR_LINKS).first()).toBeVisible()
-    const labels = await manager.locator(`${SIDEBAR_LINKS} > span:nth-child(2)`).allTextContents()
-    expect(labels.slice(0, TEA_MANAGER_MENU.length)).toEqual(TEA_MANAGER_MENU)
-    await expect(menuLink(manager, 'Ao nuôi')).toHaveCount(0) // shrimp-farm is enabled for ST only
+    await expectMenuEntry(manager, 'Tổng quan') // the menu has loaded: the absence below means something
+    await expectMenuEntry(manager, 'Ao nuôi', { absent: true }) // shrimp-farm is enabled for ST only
 
     await manager.goto('/manager/leaf-tickets')
     await expect(manager).toHaveURL(/\/manager\/leaf-tickets$/) // the tea page is still its page
+
+    // Decided by the owner 2026-12-03: the Workspace has no sidebar, so the order is read from the OpenTea pages list of the launcher. That
+    // list holds the tea pages only (the other entries sit in other apps' lists), so it must show them in the menu's order.
+    const teaPages = await menuEntry(manager, undefined, { app: 'OpenTea' })
+    await expect(teaPages.first()).toBeVisible()
+    const labels = await teaPages.evaluateAll(links => links.map(link => link.children[1]?.textContent?.trim() ?? ''))
+    expect(labels.slice(0, TEA_PAGES.length)).toEqual(TEA_PAGES)
+    await closeLauncher(manager)
+    // The full menu order, core pages included: the spotlight has one row per route, in the menu's order. Only the menu's labels are kept
+    // (the sample apps and the commands are not menu entries), so every one of the 26 must appear once and in order.
+    await manager.getByRole('button', { name: 'Tìm kiếm ứng dụng và lệnh' }).click()
+    const spotlight = manager.getByTestId('spotlight-dialog')
+    await expect(spotlight.getByRole('option').first()).toBeVisible()
+    const rowLabels = await spotlight.getByRole('option').evaluateAll(options => options.map(option => option.querySelector('strong')?.textContent?.trim() ?? ''))
+    expect(rowLabels.filter(label => TEA_MANAGER_MENU.includes(label))).toEqual(TEA_MANAGER_MENU)
+    await manager.getByRole('button', { name: 'Đóng tìm kiếm' }).click()
+  })
+})
+
+// Its own block, not the serial one: a failure here does not skip the tests of that block, and this block runs its own cleanup.
+test.describe('the launcher link of Ao nuôi', () => {
+  test.describe.configure({ retries: 0, timeout: 180_000 })
+  test.use({ actionTimeout: 15_000 })
+
+  test('the manager opens Ao nuôi from the launcher list with a click, and the page opens in the app window', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+    try {
+      const manager = await context.newPage()
+      await keycloakLogin(manager, 'manager_st', DEMO_PASSWORD, 'manager')
+      const shellUrl = manager.url()
+      // A real click, as a person makes it: the launcher link closes the launcher and opens the page in the app's window (WorkspaceShell.tsx openCatalogRoute).
+      const entry = (await menuEntry(manager, 'Ao nuôi', { app: APP_NAME })).first()
+      await entry.click()
+      await expect(manager.getByTestId('launcher-dialog')).toBeHidden()
+      await expect(manager.locator(`iframe[title="${APP_NAME}"]`)).toHaveAttribute('src', `${BASE}/ponds`)
+      // Two frames: the window (its page is the Core app page) holds the mini-app frame (MiniAppFrame.tsx), which holds the page.
+      const miniAppFrame = manager.frameLocator('iframe[data-workspace-app]').frameLocator(`iframe[title="${APP_NAME}"]`)
+      await expect(miniAppFrame.getByRole('heading', { name: 'Ao nuôi', level: 1, exact: true })).toBeVisible()
+      await expect(manager).toHaveURL(shellUrl) // the page is in the frame: the top page does not navigate
+    } finally {
+      await context.close()
+    }
   })
 })

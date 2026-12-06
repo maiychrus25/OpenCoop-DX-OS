@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
-import React from 'react'
+'use client'
+
+import React, { useState } from 'react'
 import type { HpdiMaturityView, HpdiShare } from '@/domain/hpdi/hpdi-maturity'
 import { BoardBlock } from './BoardBlock'
 import styles from './board.module.css'
@@ -39,12 +41,14 @@ function ShareRadar({ shares }: { shares: HpdiShare[] }) {
 interface Props {
   /** Null when the figures failed to load. */
   hpdi: HpdiMaturityView | null
+  interactive?: boolean
   /** Set while the HPDI-Mini switch is on: the tea card is named as the tea figures, so it is not read as HPDI-Mini. */
   legacyNamed?: boolean
 }
 
 /** Below the six blocks: a self-assessment of the four H-P-D-I spaces, with what each figure is computed from. */
-export function HpdiMaturityCard({ hpdi, legacyNamed = false }: Props) {
+export function HpdiMaturityCard({ hpdi, interactive = false, legacyNamed = false }: Props) {
+  const [axis, setAxis] = useState<HpdiShare['space'] | null>(null)
   return (
     <div className={styles.wide}>
       <BoardBlock title={legacyNamed ? 'Chỉ số vận hành chè (H-P-D-I)' : 'Mức trưởng thành H-P-D-I'} failedText={hpdi ? undefined : 'Chưa tải được chỉ số trưởng thành.'}>
@@ -57,40 +61,57 @@ export function HpdiMaturityCard({ hpdi, legacyNamed = false }: Props) {
             ) : (
               <>
                 <p className={styles.bigValue}>{hpdi.overall === null ? 'Chưa đủ dữ liệu để tính' : <>{hpdi.overall}<span className={styles.unit}> / 100</span></>}</p>
-                <ul className={styles.list}>
-                  {hpdi.spaces.map(space => (
-                    <li key={space.space} className={styles.hpdiSpace}>
-                      <div className={styles.row}>
-                        <span>{space.space} · {space.nameVi}</span>
-                        <strong>{space.score === null ? 'Chưa đủ dữ liệu để tính' : `${space.score} / 100`}</strong>
-                      </div>
-                      <ul className={styles.hpdiMetrics}>
-                        {space.metrics.map(m => (
-                          <li key={m.labelVi} className={styles.muted}>
-                            {m.labelVi}: {m.value === null ? 'chưa tính được' : `${m.value}%`} ({m.basisVi})
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ul>
-                {hpdi.shares && (
-                  <>
-                    <ShareRadar shares={hpdi.shares} />
-                    <ul className={styles.list}>
-                      {hpdi.shares.map(share => (
-                        <li key={share.space} className={styles.hpdiSpace}>
+                {interactive && (
+                  <div className={styles.hpdiFilters} role="group" aria-label="Lọc theo trục H-P-D-I">
+                    <button type="button" aria-pressed={axis === null} onClick={() => setAxis(null)}>Toàn cảnh</button>
+                    {hpdi.spaces.map((space) => (
+                      <button key={space.space} type="button" aria-pressed={axis === space.space} onClick={() => setAxis(space.space)}>
+                        {space.space} · {space.nameVi}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={interactive && hpdi.shares ? styles.hpdiOverview : styles.hpdiEvidence}>
+                  {hpdi.shares && <ShareRadar shares={hpdi.shares} />}
+                  <div className={styles.hpdiEvidence}>
+                    <ul className={interactive ? `${styles.list} ${styles.hpdiAxisCards}` : styles.list}>
+                      {hpdi.spaces.filter((space) => axis === null || space.space === axis).map(space => (
+                        <li key={space.space} className={styles.hpdiSpace}>
                           <div className={styles.row}>
-                            <span>{share.space} · {share.nameVi}</span>
-                            <strong>{viPercent(share.percent)}%</strong>
+                            <span>{space.space} · {space.nameVi}</span>
+                            <strong>{space.score === null ? 'Chưa đủ dữ liệu để tính' : `${space.score} / 100`}</strong>
                           </div>
-                          <p className={styles.muted}>{share.sourceVi}</p>
+                          {interactive && space.score !== null && (
+                            <meter className={styles.hpdiMeter} min={0} max={100} value={space.score} aria-label={space.nameVi} />
+                          )}
+                          <ul className={styles.hpdiMetrics}>
+                            {space.metrics.map(m => (
+                              <li key={m.labelVi} className={styles.muted}>
+                                {m.labelVi}: {m.value === null ? 'chưa tính được' : `${m.value}%`} ({m.basisVi})
+                              </li>
+                            ))}
+                          </ul>
                         </li>
                       ))}
                     </ul>
-                    <p className={styles.muted}>Cơ cấu H-P-D-I tính từ dữ liệu thật (P, D, I tối đa 30% mỗi trục; H là phần còn lại)</p>
-                  </>
-                )}
+                    {hpdi.shares && (
+                      <>
+                        <ul className={styles.list}>
+                          {hpdi.shares.filter((share) => axis === null || share.space === axis).map(share => (
+                            <li key={share.space} className={styles.hpdiSpace}>
+                              <div className={styles.row}>
+                                <span>{share.space} · {share.nameVi}</span>
+                                <strong>{viPercent(share.percent)}%</strong>
+                              </div>
+                              <p className={styles.muted}>{share.sourceVi}</p>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className={styles.muted}>Cơ cấu H-P-D-I tính từ dữ liệu thật (P, D, I tối đa 30% mỗi trục; H là phần còn lại)</p>
+                      </>
+                    )}
+                  </div>
+                </div>
                 {hpdi.nextStepVi && <p className={styles.muted}>{hpdi.nextStepVi}</p>}
               </>
             )}

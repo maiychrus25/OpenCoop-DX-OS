@@ -197,6 +197,11 @@ services:
       DXOS_EXTERNAL_LLM: ${DXOS_EXTERNAL_LLM:-}
       # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
+      # Workspace demo flag: DXOS_WORKSPACE_DEMO comes from docker/.env.local (env_file) and works only with DXOS_DEPLOYMENT=dev
+      # or demo. This literal dev is the dev stack's value; docker-compose.release.yml sets production, docker-compose.demo.yml demo.
+      DXOS_DEPLOYMENT: dev
+      # Workspace Spotlight search switch, interpolated from the shell or docker/.env (dev), or docker/.env.local via --env-file (release, demo). Empty means off.
+      DXOS_WORKSPACE_ENTITY_SEARCH: ${DXOS_WORKSPACE_ENTITY_SEARCH:-}
       # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
       DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
       # Two people for money (void a ticket, settlement payout, ledger adjustment): a request, then another manager approves. Off unless "1" or "true".

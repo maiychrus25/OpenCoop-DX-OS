@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { DirectorBoardView } from '@/components/features/board/DirectorBoardView'
 import { isTeaOrUnknown } from '@/domain/packs/tea-scope'
 import { loadDashboardCards } from '@/lib/apps/dashboard-loader'
+import { loadOrganizationVitality } from '@/infrastructure/db/vitality/vitality-services'
 import { loadHpdiMiniCard } from '@/lib/board/hpdi-mini-data'
 import { isHpdiAssessmentEnabled } from '@/lib/flags/hpdi-assessment'
 import { isActionHubEnabled } from '@/lib/flags/action-hub'
@@ -48,7 +49,12 @@ export default async function AccountantDashboard() {
   const hpdiMiniOn = isHpdiAssessmentEnabled()
   const actionHubOn = isActionHubEnabled()
   if (profileId && !isTeaOrUnknown(enabledPacks)) {
-    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={await loadDashboardCards('accountant', htxCode!)} hpdiMini={hpdiMiniOn && userId ? await loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined} actionHubOn={actionHubOn} />
+    const [cards, vitalityData, hpdiMini] = await Promise.all([
+      loadDashboardCards('accountant', htxCode!),
+      loadOrganizationVitality(htxCode!, htxName),
+      hpdiMiniOn && userId ? loadHpdiMiniCard(profileId, userId, 'accountant', new Date()) : undefined,
+    ])
+    return <CoreDashboard role="accountant" userName={session.user.name || 'Kế toán'} htxName={htxName} cards={cards} vitalityData={vitalityData} hpdiMini={hpdiMini} actionHubOn={actionHubOn} />
   }
   const [board, cards, hpdiMini] = await Promise.all([
     profileId ? loadDirectorBoard(profileId, new Date(), 'accountant') : null,
