@@ -21,6 +21,12 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
     <a href="./REUSE.toml"><img src="https://img.shields.io/badge/REUSE-3.3-465c7e?style=flat-square" alt="REUSE" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/releases"><img src="https://img.shields.io/github/v/release/maiychrus25/OpenCoop-DX-OS?style=flat-square&amp;color=465c7e" alt="Release" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml"><img src="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Quality Gate" /></a>
+    <br />
+    <a href="./docker/docker-compose.yml"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker Compose" /></a>
+    <a href="./apps/web"><img src="https://img.shields.io/badge/Web-Next.js_14-111827?style=flat-square&amp;logo=next.js&amp;logoColor=white" alt="Next.js 14" /></a>
+    <a href="./platform/cli"><img src="https://img.shields.io/badge/SDK-Go_%7C_Python_%7C_Node-0D9488?style=flat-square" alt="SDK Go | Python | Node" /></a>
+    <a href="./apps/web/prisma/schema.prisma"><img src="https://img.shields.io/badge/Database-PostgreSQL_16-336791?style=flat-square&amp;logo=postgresql&amp;logoColor=white" alt="PostgreSQL 16" /></a>
+    <a href="./docker/keycloak"><img src="https://img.shields.io/badge/Auth-Keycloak_24-4D4D4D?style=flat-square&amp;logo=keycloak&amp;logoColor=white" alt="Keycloak 24" /></a>
   </p>
 
   <sub>OpenCoop Developers · Olympic Tin học Sinh viên Việt Nam 2026 · Khối Phần mềm Nguồn mở</sub>
