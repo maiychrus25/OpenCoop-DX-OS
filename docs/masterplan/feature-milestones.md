@@ -44,6 +44,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | Wave 6, ứng viên 1 | `8a2ead87` | 2026-12-05 02:08 | CI lượt 47408441152 (23 trên 23 job xanh) | 33 lát của 13 mã cuối: hàng đợi phiếu chăm sóc, ghi chú nhanh, phân tích bất thường, hành trình chuyển đổi số, lượt chạy workflow, bộ kiểm quyền âm tính |
 | Wave 6, ứng viên 2 | `a85e1a03` | 2026-12-05 03:58 | CI lượt 47424065019, Release Acceptance lượt 47424071163 | Thêm liên kết SOP, việc kiểm chứng cho bất thường, tên mục tiêu trong việc của tôi |
 | Wave 6, đầu nhánh | `935b4f1c` (`integrate/wave6`) | 2026-12-05 05:23 | CI lượt 47438206831 (tạo 2026-12-04 22:26 UTC), Release Acceptance lượt 47438211812 | Thêm mười hai dòng menu, mỗi dòng chỉ hiện khi công tắc của nó bật |
+| Workspace OS vào kho Core | `0d17474f` (`integrate/wave6`, gộp PR #334) | 2026-12-06 14:32 | PR #334 gộp lúc 2026-12-06 07:32 UTC | Nguyên nhánh `integrate/wave6-ui` của kho Workspace tại `45a482a1` và commit `f69adee1` (đẩy lên `integrate/**` không tự chạy CI; ghi chú ở ADR 0007). Chưa chạy CI, smoke có stack hay Release Acceptance trên commit này |
 
 ## 3. Workspace OS (kho `OpenCoop-UI-Workspace`)
 
