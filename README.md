@@ -78,35 +78,7 @@
 
 OpenCoop DX-OS là hệ điều hành chuyển đổi số mã nguồn mở (**MIT**, Lõi **100% OSI**) cho các hợp tác xã và tổ chức đa ngành tại Việt Nam theo định hướng v2.0 ([ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md)). Các ứng dụng ngành dọc chạy độc lập như mini-app qua `./dxos install` và giao tiếp với Lõi qua cổng APISIX, `dxos-cli` SDK (Go / Python / Node) và `core.outbox` — **không sửa mã nguồn Lõi**.
 
-```mermaid
-flowchart TB
-    subgraph T1["Tầng 1 · Lõi Open-Core dùng chung (100% OSI · cô lập theo htx_code)"]
-        KC["Keycloak 24 (OIDC · RBAC · Multi-role)"]
-        APISIX["Apache APISIX (Fail-Closed Gateway · HMAC)"]
-        PG["PostgreSQL 16 (core.* + PostGIS + pgvector) + Hasura RLS"]
-        BUS["dxos-outbox (Go Event Bus) + audit.events (SHA-256)"]
-        IO["SeaweedFS + ClamAV + Mosquitto MQTT / NGSI-LD Telemetry"]
-        AI["AI Command Center v2 (Ollama + A7 Intake) + dxos-cli SDK (Go / Python / Node)"]
-    end
-
-    subgraph T2["Tầng 2 · 3 Ứng dụng ngang dùng chung (Luật HTX 2023)"]
-        BOOKS["custom-books (Sổ tự tạo no-code)"]
-        FIN["coop-finance (Tài chính & quyết toán)"]
-        LEDGER["coop-ledger (Sổ cái xã viên chỉ ghi thêm)"]
-    end
-
-    subgraph T3["Tầng 3 · 5 Plugin ngành dọc độc lập (cắm/rút qua ./dxos, không sửa Lõi)"]
-        TEA["tea-core + ocop-dossier / tea-cupping / workshop-hygiene (TS / Python)"]
-        SHRIMP["shrimp-farm (Go FROM scratch · HTX ST)"]
-        LYCHEE["lychee-orchard (Go FROM scratch · HTX LN)"]
-        RICE["rice-coop (Go FROM scratch · HTX MX)"]
-        DRAGON["dragon-fruit (Go FROM scratch · HTX BT)"]
-    end
-
-    T1 --> T2
-    T1 --> T3
-    T3 -.->|"core.outbox & /api/internal/app-core/*"| T2
-```
+![Mô hình 3 tầng OpenCoop DX-OS](./docs/diagrams/platform-layers.svg)
 
 > 📋 **Dành cho Giám khảo OLP PMNM 2026:** Xem đối chiếu đầy đủ **6 tiêu chí PoF (50 điểm)**, **4 lệnh kiểm chứng 4 nguyên lý**, **giấy phép OSI vs tùy chọn** tại [`docs/judging-guide.md`](./docs/judging-guide.md) và kịch bản trình diễn + Q&A tại [`docs/demo-and-qa.md`](./docs/demo-and-qa.md).
 
@@ -150,45 +122,7 @@ Một tài khoản có thể giữ nhiều vai trò trong cùng một HTX và ch
 
 ## 🧭 Kiến trúc hệ thống
 
-```mermaid
-flowchart TB
-    U["Người dùng<br/>quản trị · kế toán · cán bộ · nông hộ"]
-    KC["Keycloak<br/>đăng nhập một lần (OIDC)"]
-    WEB["Web app<br/>Next.js 14"]
-    APIX["APISIX<br/>cổng API"]
-    HAS["Hasura<br/>GraphQL chỉ đọc"]
-    PG[("PostgreSQL 16<br/>PostGIS · pgvector")]
-    S3[("SeaweedFS<br/>lưu trữ S3")]
-    DA["disease-api<br/>FastAPI · mô hình chè"]
-    OL["Ollama<br/>qwen2.5:0.5b"]
-    PI["Piper TTS"]
-    AG["dxos-agent<br/>đề xuất, người duyệt"]
-    TG["dxos-telegram"]
-    ZL["dxos-zalo<br/>ZNS"]
-    MINI["Mini-app đã cài<br/>qua cổng, có khoá riêng"]
-    OM["Open-Meteo<br/>thời tiết trực tiếp"]
-    N8N["n8n<br/>tuỳ chọn, không OSI"]
-    EXT["Groq · OpenAI · Anthropic<br/>tuỳ chọn, gọi qua HTTP"]
-
-    U --> WEB
-    U --> KC
-    WEB <-->|OIDC| KC
-    WEB --> APIX
-    APIX --> HAS
-    HAS --> PG
-    WEB --> PG
-    WEB --> S3
-    WEB --> DA
-    WEB --> OL
-    WEB --> PI
-    AG --> APIX
-    TG --> AG
-    ZL --> APIX
-    APIX --> MINI
-    WEB -.-> OM
-    N8N -.-> PG
-    WEB -.-> EXT
-```
+![Kiến trúc hệ thống OpenCoop DX-OS](./docs/diagrams/system-architecture.svg)
 
 Nguyên tắc:
 

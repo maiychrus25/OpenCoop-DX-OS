@@ -46,6 +46,8 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 | Wave 6, đầu nhánh | `935b4f1c` (`integrate/wave6`) | 2026-12-05 05:23 | CI lượt 47438206831 (tạo 2026-12-04 22:26 UTC), Release Acceptance lượt 47438211812 | Thêm mười hai dòng menu, mỗi dòng chỉ hiện khi công tắc của nó bật |
 | Workspace OS vào kho Core | `0d17474f` (`integrate/wave6`, gộp PR #334) | 2026-12-06 14:32 | PR #334 gộp lúc 2026-12-06 07:32 UTC | Nguyên nhánh `integrate/wave6-ui` của kho Workspace tại `45a482a1` và commit `f69adee1` (đẩy lên `integrate/**` không tự chạy CI; ghi chú ở ADR 0007). Chưa chạy CI, smoke có stack hay Release Acceptance trên commit này |
 | Dòng tích hợp nhận `main` và các PR chờ | `1504c794` (`integrate/wave6`, gộp PR #336) | 2026-12-06 15:01 | PR #336 gộp lúc 2026-12-06 08:01 UTC | `main` `960573c2` (PR #284), các PR #194, #230, #231, #292, #303. Từ đây `main` là tổ tiên của `integrate/wave6`. Chạy trên máy: kiểm kiểu, lint, Jest, build; chưa chạy CI, smoke có stack hay Release Acceptance |
+| `main` nhận Wave 4–6 và Workspace OS | `c6d50d6e` (`main` = `integrate/wave6`) | 2026-12-06 15:19 | Lượt CI Quality Gate 47627292217 tạo lúc 2026-12-06 08:19 UTC | Đẩy tiến thẳng từ `960573c2` theo lời PO. Cổng smoke có stack và Release Acceptance chưa chạy trước khi đẩy; chưa có tag phát hành |
+| Lịch sử không còn dòng đồng tác giả Claude | `4e3b0df1` (`main` và `integrate/wave6`) | 2026-12-06 15:36 | Lượt CI Quality Gate 47628797734 tạo lúc 2026-12-06 08:36 UTC | Cùng cây mã với `c6d50d6e`; 486 commit được viết lại, năm commit mất một dòng. **Mọi mã commit sau 13:05 ngày 2026-12-04 ở các dòng phía trên là mã của lịch sử cũ**; bảng đối chiếu ở phán quyết 113 của tài liệu phán quyết Wave 6 |
 
 ## 3. Workspace OS (kho `OpenCoop-UI-Workspace`)
 
