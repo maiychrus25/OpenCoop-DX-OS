@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Workspace OS layer now lives in this repository.** By the owner's order of 2026-12-06 the branch `integrate/wave6` carries the whole of `integrate/wave6-ui` of the `OpenCoop-UI-Workspace` repository at `45a482a1` (Workspace v5: OS shell, the DTI · HPDI · Vitality studio, the AI command centre, the `org-hrm` and `org-erp` plugins, the showcase preset). The only code difference from that commit: a push to an `integrate/**` branch starts no CI run here (`.github/workflows/ci.yml`). ADR 0007 has a note on what this changes. Not run on the merged commit: the stack smokes and Release Acceptance.
+
 ### Added
 
 - **Wave 6 + 3-Lens Showcase Studio integrated on OpenCoop UI Workspace (`integrate/wave6-ui`).**

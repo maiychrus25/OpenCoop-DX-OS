@@ -5,7 +5,8 @@ name: CI Quality Gate
 
 on:
   push:
-    branches: [ "main", "integrate/**" ]
+    # In this repository a push to an integration branch starts no run (the Workspace repository's copy lists "integrate/**" here); use workflow_dispatch.
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
   # Reused by release.yml so a tag is only published after the full quality gate passes.
