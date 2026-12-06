@@ -12,8 +12,7 @@ Thư mục `docs/` là nguồn sự thật về nghiệp vụ, kiến trúc 3 t�
 
 | Vai trò | Đọc theo thứ tự | Mục tiêu |
 |---|---|---|
-| **Giám khảo & BTC OLP PMNM 2026** | 1. [Hướng dẫn Chấm thi & Đối chiếu PoF](./judging-guide.md)<br>2. [Kịch bản Demo 12 phút & Q&A](./demo-and-qa.md)<br>3. [Lộ trình Sản phẩm v2.0](./product-roadmap-v2.md) & [ADR 0006](./adr/0006-opencoop-multi-coop-agentic-dxos.md) | Kiểm chứng nhanh 6 tiêu chí PoF (50đ), 4 nguyên lý TS. Tạ Tuấn Anh bằng lệnh thật, tách bạch giấy phép OSI và kịch bản demo đa ngành. |
-| **PO / BA / Ban quản trị HTX** | 1. [Lộ trình Sản phẩm v2.0](./product-roadmap-v2.md)<br>2. [Phân tích Nghiệp vụ (BA)](./business-analysis.md)<br>3. [Lộ trình v1.x](./product-roadmap.md) & [ADR 0005](./adr/0005-multi-tenant-tea-value-chain-dxos.md) | Hiểu đúng mô hình 3 tầng (Lõi → 3 App ngang → 5 Ngành dọc), HPDI + Poka-yoke và mô hình SaaS đa HTX. |
+| **PO / BA / Ban quản trị HTX** | 1. [Lộ trình Sản phẩm v2.0](./product-roadmap-v2.md) & [ADR 0006](./adr/0006-opencoop-multi-coop-agentic-dxos.md)<br>2. [Phân tích Nghiệp vụ (BA)](./business-analysis.md)<br>3. [Lộ trình v1.x](./product-roadmap.md) & [ADR 0005](./adr/0005-multi-tenant-tea-value-chain-dxos.md) | Hiểu đúng mô hình 3 tầng (Lõi → 3 App ngang → 5 Ngành dọc), HPDI + Poka-yoke và mô hình SaaS đa HTX. |
 | **Kỹ sư Lõi & Mini-app** | 1. [Ngữ cảnh Dự án & Thuật ngữ](./project-context.md)<br>2. [Quy tắc & Giới hạn Cứng](./rules-and-limits.md)<br>3. [Lược đồ CSDL](./database-schema.md) & [Hợp đồng API](./api-contract.md)<br>4. [Hướng dẫn Viết Mini-app](./miniapps.md) | Nắm kiến trúc Hexagonal, rào chắn bảo mật/tenant, quy tắc đặt tên mã, hợp đồng APISIX/Hasura và `dxos-cli` SDK (Go/Python/Node). |
 | **Platform / DevOps** | 1. [Cài đặt Môi trường Dev](./dev-setup.md)<br>2. [Đặc tả Tầng 1a](./specs/2026-11-08-tier1-core-platform-design.md), [1b](./specs/2026-11-08-tier1b-zero-trust-edge-design.md), [1c](./specs/2026-11-09-tier1c-data-events-design.md)<br>3. [Cấu trúc Mẫu P.A.R.A](./templates/para-tea-cooperative/1-projects/spring-tea-flush-2026/README.md) | Dựng hạ tầng Keycloak, APISIX, Hasura, SeaweedFS, ClamAV, Mosquitto, DataOps Parquet/DuckDB, `dxos-outbox`, Ollama. |
 | **QA / Kiểm toán Hệ thống** | 1. [Chiến lược Kiểm thử](./testing-strategy.md)<br>2. [Sổ Ghi nhận Sai lệch (Deviation Register)](./deviation-register.md)<br>3. [Benchmark Agent](./benchmark.md) | Kiểm thử tự động (`sector-acceptance`, `db-integration`), kiểm tra không hồi quy, theo dõi sai lệch đã biết và hiệu năng agent. |
@@ -23,8 +22,6 @@ Thư mục `docs/` là nguồn sự thật về nghiệp vụ, kiến trúc 3 t�
 ## 2. Danh mục Tài liệu Chính thức
 
 ### Tài liệu Sống (Living Reference Documents)
-- [judging-guide.md](./judging-guide.md) — **Hướng dẫn chấm thi OLP PMNM 2026**: đối chiếu 6 tiêu chí PoF (50đ), 4 lệnh kiểm chứng 4 nguyên lý DX-OS và ma trận giấy phép OSI vs tùy chọn.
-- [demo-and-qa.md](./demo-and-qa.md) — **Kịch bản Demo 12 phút duy nhất**, phân công làm chủ mã nguồn cho 3 thành viên và bộ Q&A phản biện thẳng.
 - [product-roadmap-v2.md](./product-roadmap-v2.md) — **Lộ trình sản phẩm v2.0 (OpenCoop DX-OS)**: tách Lõi dùng chung, Xưởng AI Agentic và mở rộng đa ngành.
 - [business-analysis.md](./business-analysis.md) — Đặc tả phân tích nghiệp vụ toàn diện trên khung HPDI & 3 tầng DX-OS (tham chiếu miền Chè).
 - [product-roadmap.md](./product-roadmap.md) — Lộ trình sản phẩm v1.x (GĐ0–GĐ4), ma trận vai trò – màn hình và KPI chuyển đổi số.

@@ -28,10 +28,10 @@ IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")
 # slug -> page definition. kind: file (whole file), sections (H2 prefixes of a file), author (site/docs-src).
 PAGES = {
     "install": dict(title="Cài đặt và chạy từ mã nguồn", group="Bắt đầu", kind="sections", source="README.md",
-                    prefixes=["## 🚀 Bắt đầu Nhanh", "## 🔨 Biên dịch", "## 🧪 Kiểm thử"],
+                    prefixes=["## Bắt đầu nhanh", "## Kiểm chứng và đánh giá mã nguồn mở"],
                     desc="Chạy stack bằng Docker, biên dịch web app và chạy kiểm thử."),
     "architecture": dict(title="Kiến trúc ba tầng", group="Bắt đầu", kind="sections", source="README.md",
-                         prefixes=["## 🧭 Kiến trúc", "## 🧱 Tier 1", "## 🌱 Tier 2", "## 🧩 Tier 3"],
+                         prefixes=["## Kiến trúc H-P-D-I", "## Một lõi mở", "## Kiến trúc kỹ thuật"],
                          desc="Lõi dùng chung, ứng dụng cho HTX và mini-app."),
     "miniapp-guide": dict(title="Viết mini-app", group="Nhà phát triển", kind="file", source="docs/miniapps.md",
                           desc="Manifest app.yaml, đăng nhập, giao diện, database, bảo mật và lệnh ./dxos."),

@@ -2,27 +2,9 @@
 
 Tea Staff Manager is a .NET 10 solution with three production projects and one test project.
 
-```mermaid
-flowchart LR
-    subgraph Desktop["TeaStaff.Desktop (WPF)"]
-        V[Views XAML] -->|bind| VM[View models]
-    end
-    subgraph Core["TeaStaff.Core"]
-        S[Services: Employee, Task, Attendance, Leave, Payroll, Policy]
-        D[Domain entities + TaskWorkflow + PayrollCalculator]
-        P[(Ports: repositories, IIdentityProvider, ITenantContext)]
-    end
-    subgraph Infra["TeaStaff.Infrastructure"]
-        EF[EF Core repositories] --> DB[(SQLite or PostgreSQL app_staff_work)]
-        ID[Local / Keycloak identity]
-        API[Staff REST API :5080]
-    end
-    VM --> S --> P
-    EF -.implements.-> P
-    ID -.implements.-> P
-    API --> S
-    Phone[Tea Work Android] -->|HTTP JSON| API
-```
+<p align="center">
+  <img src="../../../docs/images/diagrams/staff-desktop-hexagonal.gif" alt="Tea Staff Manager Hexagonal Layers and LAN Sync Architecture" width="100%" />
+</p>
 
 ## Layers
 

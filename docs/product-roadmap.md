@@ -69,13 +69,9 @@ Lộ trình giữ trọn 4 không gian **HPDI** và 3 tầng **DX-OS Open-Core**
 
 ## 5. Lộ trình Thực thi 5 Giai đoạn
 
-```mermaid
-flowchart LR
-  G0["GĐ 0 · 2 tuần<br/>Thanh lọc nhiễu, vá an toàn<br/>& Chuẩn hóa miền Chè"] --> G1["GĐ 1 · 6 tuần<br/>Nương → Lứa → Bàn cân<br/>→ Cấn trừ công nợ xã viên"]
-  G1 --> G2["GĐ 2 · 5 tuần<br/>Búp tươi → Mẻ sao sấy<br/>→ Lô thành phẩm & Tem QR"]
-  G2 --> G3["GĐ 3 · 5 tuần<br/>Tồn kho Lô → Bán sỉ/lẻ<br/>→ 1 Dashboard Giám đốc"]
-  G3 --> G4["GĐ 4 · Liên tục<br/>Zalo OA/ZNS, CV Chè VN<br/>& AI trợ lực có kiểm soát"]
-```
+<p align="center">
+  <img src="./images/diagrams/dx-execution-roadmap.gif" alt="Lộ trình thực thi 5 giai đoạn OpenCoop DX-Journey" width="100%" />
+</p>
 
 ### Giai đoạn 0: Thanh lọc Nhiễu, Khóa Rủi ro Uy tín & Chuẩn hóa Ngôn ngữ Chè (2 tuần)
 - **Mục tiêu:** Đưa hệ thống về trạng thái trung thực 100%, không còn dữ liệu mẫu trên menu thật và khóa các lỗ hổng bảo mật/tenant.

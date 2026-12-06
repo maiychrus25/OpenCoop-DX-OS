@@ -35,53 +35,14 @@ Cách viết SQL với bố cục này:
 
 ## ERD Overview
 
-```mermaid
-erDiagram
-    HTXProfile ||--o{ Household : "has"
-    HTXProfile ||--o{ Partner : "manages"
-    Household ||--o{ Parcel : "owns"
-    Parcel ||--o{ ParcelCropCycle : "has"
-    ParcelCropCycle ||--o{ JournalEntry : "flush"
-    JournalEntry ||--o{ JournalActivity : "contains"
-    Parcel ||--o{ JournalEntry : "logs"
-    JournalActivity }o--o| PesticideProduct : "uses"
-    HTXProfile ||--o{ HtxPesticideLabel : "labels"
-    PesticideProduct ||--o{ HtxPesticideLabel : "has"
-    HTXProfile ||--o{ HtxMembership : "members"
-    HTXProfile ||--o{ LeafGrade : "grades"
-    LeafGrade ||--o{ DailyLeafPrice : "priced"
-    Parcel ||--o{ FreshLeafTicket : "weighed"
-    LeafGrade ||--o{ FreshLeafTicket : "graded"
-    HTXProfile ||--o{ ProcessingBatch : "processes"
-    ProcessingBatch ||--o{ FreshLeafTicket : "takes"
-    ProcessingBatch ||--o{ ProcessingBatchOutput : "yields"
-    ProcessingBatchOutput ||--o{ LotBatchSource : "feeds"
-    HTXProfile ||--o{ SalesOrder : "sells"
-    Partner ||--o{ SalesOrder : "buys"
-    SalesOrder ||--o{ SalesOrderLine : "lines"
-    Lot ||--o{ SalesOrderLine : "sold from"
-    SalesOrder ||--o{ SalesPayment : "paid by"
-    Lot ||--o{ LotBatchSource : "drawn from"
-    HTXProfile ||--o{ HtxCertificate : "holds"
-    Lot ||--o{ LotCertificate : "attaches"
-    HtxCertificate ||--o{ LotCertificate : "attached"
-    HTXProfile ||--o{ InputItem : "catalogue"
-    InputItem ||--o{ InputAdvance : "advanced"
-    Household ||--o{ InputAdvance : "owes"
-    HTXProfile ||--o{ SettlementPeriod : "settles"
-    SettlementPeriod ||--o{ MemberSettlement : "lines"
-    MemberSettlement ||--o{ FreshLeafTicket : "covers"
-    MemberSettlement ||--o{ InputAdvance : "covers"
-    Household ||--o{ MemberLedgerEntry : "ledger"
-    Lot ||--o{ LotParcel : "includes"
-    LotParcel }o--|| Parcel : "from"
-    HTXProfile ||--o{ Notification : "broadcasts"
-    Household ||--o{ Notification : "receives"
-    Parcel ||--o{ DiseaseReport : "reported_on"
-    Household ||--o{ DiseaseReport : "submits"
-    DiseaseLabel ||--o{ DiseaseReport : "labels"
-    Parcel ||--o{ WeatherCache : "has_weather"
-```
+<p align="center">
+  <img src="./images/diagrams/database-schema-architecture.gif" alt="Kiến trúc phân tầng Schema PostgreSQL 16 và cô lập dữ liệu đa HTX" width="100%" />
+</p>
+
+1. **`core.*`:** Lưu danh mục HTX (`htx_profiles`, `htx_memberships`), `households`, `core.outbox` và làm gốc khóa ngoại `htx_code` cho toàn hệ thống.
+2. **`app_tea.*`:** Miền chè đầu tiên (`parcels → parcel_crop_cycles → journal_entries → fresh_leaf_tickets → processing_batches → lots → member_settlements`).
+3. **`app_<id>.*`:** Mỗi plugin ngành dọc (`shrimp_farm`, `lychee_orchard`, `rice_coop`, `dragon_fruit`) và ứng dụng ngang (`coop_finance`, `coop_ledger`, `org_hrm`, `org_erp`, `custom_books`) giữ schema tách biệt qua `htx_code` + Hasura RLS.
+4. **`platform.*` / `telemetry.*` → `audit.*`:** Vận hành agent HITL, chăm sóc khách hàng, cảnh báo MQTT/NGSI-LD và chuỗi băm `audit.events` SHA-256 chỉ ghi thêm qua trigger `audit.capture_row()`.
 
 ---
 

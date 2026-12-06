@@ -3,33 +3,45 @@ SPDX-License-Identifier: MIT
 SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 <div align="center">
-
-  <img src="./apps/web/public/opencoop-mark.svg" alt="OpenCoop DX-OS Logo" width="88" height="88">
+  <img src="./docs/assets/readme-banner.png" alt="OpenCoop DX-OS — One Open Core. Connected Operations. Human-Governed AI." width="100%" />
 
   <h1>OpenCoop DX-OS</h1>
-
-  <p><strong>Open-Source Multi-Sector Digital Transformation Operating System for Cooperatives</strong></p>
-
-  <p><em>1 Shared Core (100% OSI) → 3 Horizontal Apps (Coop Law 2023) → 5 Vertical Sector Plugins (Go / Python / Node) · Agentic AI Workshop · Tamper-Evident QR Traceability</em></p>
-
+  <p><strong>Open-source digital transformation operating system for cooperatives and organizations</strong></p>
+  <p><em>One Open Core. Connected Operations. Human-Governed AI.</em></p>
   <p>
     🇻🇳 <a href="./README.md"><strong>Tiếng Việt</strong></a> ·
     🇬🇧 <strong>English</strong> ·
-    🌐 <a href="https://app.ahvlabs.com"><strong>Live Demo</strong></a> ·
-    📋 <a href="./docs/judging-guide.md"><strong>Judging &amp; PoF Guide (vi)</strong></a> ·
-    🎬 <a href="./docs/demo-and-qa.md"><strong>12-Min Demo &amp; Q&amp;A (vi)</strong></a>
+    🌐 <a href="https://app.ahv.one"><strong>Experience OpenCoop</strong></a> ·
+    📖 <a href="./docs/README.md"><strong>Documentation Map (vi)</strong></a> ·
+    🚀 <a href="#quickstart--verification"><strong>Quickstart</strong></a>
   </p>
 
-  <br>
+  <p>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-465c7e?style=flat-square" alt="License: MIT" /></a>
+    <a href="./DEPENDENCIES.md"><img src="https://img.shields.io/badge/core-OSI%20licenses-465c7e?style=flat-square" alt="Open source core" /></a>
+    <a href="./REUSE.toml"><img src="https://img.shields.io/badge/REUSE-3.3-465c7e?style=flat-square" alt="REUSE" /></a>
+    <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/releases"><img src="https://img.shields.io/github/v/release/maiychrus25/OpenCoop-DX-OS?style=flat-square&amp;color=465c7e" alt="Release" /></a>
+    <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml"><img src="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Quality Gate" /></a>
+  </p>
 
-  [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](./LICENSE)
-  [![OSI Core](https://img.shields.io/badge/Core-100%25_OSI_(MIT%2FApache--2.0%2FPostgreSQL)-2E7D32?style=for-the-badge)](./DEPENDENCIES.md)
-  [![REUSE 3.3](https://img.shields.io/badge/REUSE-3.3-2E7D32?style=for-the-badge)](./REUSE.toml)
-  [![Release](https://img.shields.io/badge/Release-v1.46.0-0D47A1?style=for-the-badge)](./CHANGELOG.md)
-  [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](./docker/docker-compose.yml)
-  [![SDK](https://img.shields.io/badge/SDK-Go_%7C_Python_%7C_Node-009688?style=for-the-badge)](./platform/cli)
+  <p>
+    <a href="#live-ui-showcase">Live UI</a> •
+    <a href="#3-tier-architecture-1-core--3-horizontal-apps--5-vertical-sectors">3-Tier Architecture</a> •
+    <a href="#licensing-transparency-100-osi-core-vs-optional-add-ons">Licensing Transparency</a> •
+    <a href="#quickstart--verification">Quickstart</a>
+  </p>
 
 </div>
+
+> **Open-Source Multi-Sector Digital Transformation Operating System for Cooperatives** — *1 Shared Core (100% OSI) → 3 Horizontal Apps (Coop Law 2023) → 5 Vertical Sector Plugins (Go / Python / Node) · Agentic AI Workshop · Tamper-Evident QR Traceability.*
+
+---
+
+## Table of Contents
+
+1. [Live UI Showcase](#live-ui-showcase)
+2. [3-Tier Architecture: 1 Core → 3 Horizontal Apps → 5 Vertical Sectors](#3-tier-architecture-1-core--3-horizontal-apps--5-vertical-sectors)
+3. [Licensing Transparency: 100% OSI Core vs Optional Add-ons](#licensing-transparency-100-osi-core-vs-optional-add-ons)
 
 ---
 
@@ -38,26 +50,38 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/web/director-board.png" alt="Cooperative Director Dashboard" />
+      <img src="./docs/screenshots/web/director-board.png" alt="Cooperative Director Workspace" />
       <br />
-      <sub><strong>Director Board</strong>: daily intake, pricing, receivables &amp; quarantine alerts</sub>
+      <sub><strong>Director Board</strong>: windowed workspace shell, operational metrics &amp; approval queue</sub>
     </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/platform-multi-htx.png" alt="Multi-Cooperative Platform Console" />
+      <br />
+      <sub><strong>Multi-Coop Platform</strong>: strict <code>htx_code</code> tenant isolation across 8 agricultural cooperatives</sub>
+    </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="./docs/screenshots/web/app-store.png" alt="Tier-3 App Store" />
       <br />
       <sub><strong>Tier-3 App Store</strong>: install/remove sector mini-apps via <code>app.yaml</code> without editing Core</sub>
     </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/web/ai-command-center.png" alt="AI Command Center &amp; Human-in-the-Loop Approvals" />
+      <br />
+      <sub><strong>AI Command Center</strong>: 100% human-approved action queue, monthly budgets &amp; audit trail</sub>
+    </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/web/lot-trace.png" alt="Public QR Traceability Page" />
+      <img src="./docs/screenshots/web/lot-trace.png" alt="Public Cooperative &amp; QR Lot Traceability" />
       <br />
-      <sub><strong>Public QR Trace <code>/q/&lt;lot-code&gt;</code></strong>: 4 audit-locked origin &amp; PHI-compliance layers</sub>
+      <sub><strong>Public Storefront &amp; QR Lots</strong>: audit-locked lot traceability under <code>/htx/&lt;code&gt;</code> &amp; <code>/q/&lt;lot&gt;</code></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/screenshots/web/settlement-slip.png" alt="Member Settlement Slip with VietQR" />
+      <img src="./docs/screenshots/web/settlement-slip.png" alt="Append-Only Cooperative Ledger" />
       <br />
-      <sub><strong>Member Settlement &amp; VietQR</strong>: append-only ledger deduction and instant payment slip</sub>
+      <sub><strong>Append-Only Ledger</strong>: internal vs. external trade separation aligned with Cooperative Law 2023</sub>
     </td>
   </tr>
 </table>
@@ -66,37 +90,15 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 ## 3-Tier Architecture: 1 Core → 3 Horizontal Apps → 5 Vertical Sectors
 
-OpenCoop DX-OS is built for OLP PMNM 2026 (**DX-OS Open-Core** track) under [ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md). Every vertical sector runs as an isolated mini-app installed via `./dxos install` using `app.yaml` and the multi-language `dxos-cli` SDK (**Go, Python, Node.js**) without modifying the Core.
+**OpenCoop DX-OS** follows an **Open-Core** multi-tenant architecture (**MIT**, 100% OSI Core components). Every vertical sector and horizontal app runs independently via `./dxos install` and `app.yaml`, communicating over the APISIX gateway, multi-language `dxos-cli` SDK (**Go, Python, Node.js**), and `core.outbox` without touching Core source code.
 
-```mermaid
-flowchart TB
-    subgraph T1["Tier 1 · Shared Open-Core (100% OSI · isolated by htx_code)"]
-        KC["Keycloak 24 (OIDC · Multi-Role)"]
-        APISIX["Apache APISIX (Fail-Closed Gateway)"]
-        PG["PostgreSQL 16 (core.* + PostGIS + pgvector) + Hasura RLS"]
-        BUS["dxos-outbox (Go Event Bus) + audit.events (SHA-256)"]
-        IO["SeaweedFS + ClamAV + Mosquitto MQTT / NGSI-LD Telemetry"]
-        AI["AI Command Center v2 (Ollama + A7 Intake) + dxos-cli SDK (Go / Python / Node)"]
-    end
+<p align="center">
+  <img src="./docs/images/diagrams/three-tier-architecture-en.gif" alt="OpenCoop DX-OS 3-Tier Interconnected Architecture" width="100%" />
+</p>
 
-    subgraph T2["Tier 2 · 3 Horizontal Apps (Vietnam Cooperative Law 2023)"]
-        BOOKS["custom-books (No-code dynamic ledgers)"]
-        FIN["coop-finance (Cooperative accounting & settlements)"]
-        LEDGER["coop-ledger (Append-only member ledger + VietQR)"]
-    end
-
-    subgraph T3["Tier 3 · 5 Independent Vertical Sector Plugins (install/remove via ./dxos)"]
-        TEA["tea-core + ocop-dossier / tea-cupping / workshop-hygiene (TS / Python)"]
-        SHRIMP["shrimp-farm (Go FROM scratch · Coop ST)"]
-        LYCHEE["lychee-orchard (Go FROM scratch · Coop LN)"]
-        RICE["rice-coop (Go FROM scratch · Coop MX)"]
-        DRAGON["dragon-fruit (Go FROM scratch · Coop BT)"]
-    end
-
-    T1 --> T2
-    T1 --> T3
-    T3 -.->|"core.outbox & /api/internal/app-core/*"| T2
-```
+1. **Tier 1 — Shared Open-Core (100% OSI):** Keycloak 24 (`htx_code` JWT), Apache APISIX 3.19 (Fail-Closed HMAC gateway), PostgreSQL 16 + Hasura RLS, `dxos-outbox` (Go Event Bus + SHA-256 chain), SeaweedFS + ClamAV, MQTT NGSI-LD, and AI Command Center + `dxos-cli` SDK (**Go / Python / Node**).
+2. **Tier 2 — 3 Horizontal Applications (Cooperative Law 2023):** `custom-books`, `coop-finance`, and `coop-ledger` shared across all tenant cooperatives without code duplication.
+3. **Tier 3 — 5 Independent Vertical Sector Plugins:** `tea-core`, `shrimp-farm`, `lychee-orchard`, `rice-coop`, and `dragon-fruit` plug cleanly via `./dxos install` + `app.yaml` and settle back to Tier 2 over `/api/internal/app-core/*` and `core.outbox` with zero Core edits.
 
 ---
 
@@ -147,8 +149,7 @@ pytest platform/cli/tests/test_sdk.py
 
 ## Key Documentation
 
-- [docs/judging-guide.md](./docs/judging-guide.md) — OLP PMNM 2026 PoF checklist (50 pts) & 4 verifiable DX-OS commands (Vietnamese).
-- [docs/demo-and-qa.md](./docs/demo-and-qa.md) — 12-minute single-flow demo script, 3-member ownership map & jury Q&A (Vietnamese).
-- [docs/product-roadmap-v2.md](./docs/product-roadmap-v2.md) & [ADR 0006](./docs/adr/0006-opencoop-multi-coop-agentic-dxos.md) — v2.0 Multi-Cooperative Core architecture.
-- [CHANGELOG.md](./CHANGELOG.md) — Release history up to `v1.46.0`.
+- [docs/README.md](./docs/README.md) — Role-based documentation map (Vietnamese).
+- [docs/miniapps.md](./docs/miniapps.md) · [docs/api-contract.md](./docs/api-contract.md) · [docs/database-schema.md](./docs/database-schema.md) — Plugin SDK, API contracts, and database architecture.
+- [CHANGELOG.md](./CHANGELOG.md) — Release history.
 - [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).

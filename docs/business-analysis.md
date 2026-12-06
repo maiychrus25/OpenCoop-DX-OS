@@ -96,17 +96,13 @@ Tự động hóa luồng việc qua n8n (kèm lối thoát Kestra theo ADR 0001
 
 ### IV. LUỒNG NGHIỆP VỤ KHÉP KÍN TỪ NƯƠNG CHÈ ĐẾN TIỀN VỀ TÚI XÃ VIÊN
 
-```mermaid
-flowchart TD
-    A["1. Khởi tạo Nương & Lứa hái<br/>(Hộ → Nương → Lứa 1..9/năm)"] --> B["2. Cấp ứng Vật tư & Nhật ký 3 chạm<br/>(Đốn / Bón / Phun thuốc chuẩn → Tính ngày an toàn PHI)"]
-    B --> C{"3. Rào chắn Bàn cân<br/>Đủ ngày cách ly PHI?"}
-    C -->|"Chưa đạt"| X["CHẶN ĐỎ: Không nhập lô thương phẩm"]
-    C -->|"Đạt an toàn"| D["4. Phiếu cân Búp tươi & Chốt lứa<br/>(Gắn Thửa + Lứa + Trừ nước mưa + Mở lứa mới)"]
-    D -->|"Cộng tiền búp (- nợ vật tư)"| E["5a. Sổ cái Xã viên & Quyết toán Kỳ<br/>(Thực lĩnh = Tiền búp - Nợ vật tư)"]
-    D -->|"Gom búp vào xưởng"| F["5b. Mẻ Chế biến Sao – Vò – Sấy<br/>(Kiểm tra cân bằng 4,5–5 kg tươi : 1 kg khô)"]
-    F --> G["6. Đóng Lô Thành phẩm & Xuất QR<br/>(Gắn Chứng nhận VietGAP/OCOP thật)"]
-    G --> H["7. Bán Lẻ / Bán Sỉ trừ Tồn kho Lô<br/>& Trang QR Truy xuất 4 Tầng"]
-```
+<p align="center">
+  <img src="./images/diagrams/tea-value-chain-flow.gif" alt="Luồng nghiệp vụ khép kín từ nương chè đến tiền về túi xã viên" width="100%" />
+</p>
+
+1. **Nương & Lứa hái (`01`):** Khởi tạo `Hộ → Nương → Lứa 1..9/năm`, gắn vật tư ứng và nhật ký 3 chạm (`Đốn / Bón / Phun thuốc chuẩn → Tính ngày an toàn PHI`).
+2. **Rào chắn Bàn cân (`02`):** Kiểm tra tự động đủ ngày cách ly PHI — vi phạm bị **CHẶN ĐỎ** không cho nhập lô thương phẩm; đạt an toàn mới lập **Phiếu cân Búp tươi** trừ `% nước mưa/tạp chất`.
+3. **Hạch toán & Chế biến (`03 → 05`):** Đồng thời cộng tiền búp (`Thực lĩnh = Tiền búp − Nợ vật tư + VietQR`) vào **Sổ cái xã viên chỉ ghi thêm** và gom búp vào **Mẻ sao – vò – sấy** (`4,5–5 kg tươi : 1 kg khô`) → **Lô thành phẩm & Tem QR** (`SeaweedFS` VietGAP/OCOP) → **Bán lẻ/sỉ & `/q/<lô>` 4 tầng**.
 
 ---
 
