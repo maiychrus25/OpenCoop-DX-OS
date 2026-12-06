@@ -26,6 +26,6 @@ export class SetHouseholdBankUseCase {
     const saved = await this.port.setBank(actor.htxProfileId, householdId, { bin: bank.bin, account: input.bank_account, accountName: input.bank_account_name }, actor.userId)
       .catch(() => { throw new Error('Household bank write failed') })
     if (!saved) throw new NotFoundError('Không tìm thấy hộ')
-    return { bank_bin: bank.bin, bank_name: bank.name, account_masked: maskAccount(input.bank_account), bank_account_name: input.bank_account_name }
+    return { bank_bin: bank.bin, bank_name: bank.name, account_masked: maskAccount(input.bank_account), bank_account_name: input.bank_account_name, notice_channels: saved.channels, notice_skipped: saved.skipped }
   }
 }

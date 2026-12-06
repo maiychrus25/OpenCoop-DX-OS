@@ -2,10 +2,14 @@
 // SPDX-FileCopyrightText: 2026 OpenTea Developers
 
 import { prisma } from '@/infrastructure/db/prisma.client'
-import type { LedgerPort } from '@/domain/ledger/ports/LedgerPort'
+import type { BankNoticeOutcome, LedgerPort } from '@/domain/ledger/ports/LedgerPort'
+import type { TelegramRepository } from '@/domain/telegram/ports/TelegramRepository'
 import type { LedgerRead } from '@/domain/ledger/views'
 import { bankByBin } from '@/domain/payment/vietqr'
 import { TICKET_INCLUDE, ticketView } from '@/infrastructure/db/weighing/PrismaFreshLeafTicketRepository'
+import { logger } from '@/lib/logger'
+import { sseEmitter, SSE_EVENTS } from '@/lib/sse-emitter'
+import { PrismaTelegramRepository } from '@/infrastructure/db/telegram/PrismaTelegramRepository'
 import { emitNotificationsCreated } from '@/infrastructure/db/outbox/emit-notification-created'
 import { ledgerBalances } from './queries'
 import { ADVANCE_INCLUDE, LINE_INCLUDE, advanceView, entryView, householdLineView } from './views'
@@ -15,7 +19,12 @@ const ENTRY_LIMIT = 200
 const SLIP_LIMIT = 200
 const LINE_LIMIT = 100
 
+// Carries no bank data: the in-app notice has the masked number, chat only says that something changed.
+const BANK_CHANGE_TELEGRAM_TEXT = 'Tài khoản nhận tiền của hộ vừa được thay đổi. Mở ứng dụng để xem chi tiết. Nếu không phải anh/chị yêu cầu, hãy liên hệ HTX ngay.'
+
 export class PrismaLedgerRepository implements LedgerPort {
+  constructor(private readonly telegram: Pick<TelegramRepository, 'activeUserLinkByUser' | 'enqueue'> = new PrismaTelegramRepository()) {}
+
   async householdIdsOfUser(htxProfileId: string, keycloakUserId: string) {
     const rows = await prisma.household.findMany({ where: { htx_profile_id: htxProfileId, keycloak_user_id: keycloakUserId }, select: { id: true } })
     return rows.map((r) => r.id)
@@ -57,8 +66,8 @@ export class PrismaLedgerRepository implements LedgerPort {
     return h.bank_bin && h.bank_account ? { bin: h.bank_bin, account: h.bank_account, accountName: h.bank_account_name ?? '' } : null
   }
 
-  async setBank(htxProfileId: string, householdId: string, bank: { bin: string; account: string; accountName: string }, actorId: string) {
-    return prisma.$transaction(async (tx) => {
+  async setBank(htxProfileId: string, householdId: string, bank: { bin: string; account: string; accountName: string }, actorId: string): Promise<BankNoticeOutcome | false> {
+    const saved = await prisma.$transaction(async (tx) => {
       // The audit row names who changed the payout account; the row itself has no "updated by".
       await tx.$executeRaw`SELECT set_config('dxos.actor', ${`user:${actorId}`}, true)`
       // Lock before comparing so two submissions of the same bank and number produce one private notice.
@@ -90,8 +99,37 @@ export class PrismaLedgerRepository implements LedgerPort {
           select: { id: true, type: true },
         })
         await emitNotificationsCreated(tx, { htxProfileId }, [notice])
+        return { recipientId: household.recipient_id }
       }
-      return true
+      return { skipped: household.account_changed ? 'no_recipient' as const : 'unchanged' as const }
     })
+    if (!saved) return false
+    if (saved.recipientId === undefined) return { channels: [], skipped: saved.skipped }
+    // After the commit: the notice exists, so neither a missed bell nor a Telegram failure may undo the save.
+    try {
+      sseEmitter.emit(SSE_EVENTS.NEW_NOTIFICATION, { userId: saved.recipientId })
+    } catch {
+      // A listener error must not fail a stored save; the notice is already in the database.
+      logger.error('Bank change notice: live event failed')
+    }
+    const telegram = await this.pushToTelegram(htxProfileId, saved.recipientId)
+    return { channels: telegram ? ['in_app', 'telegram'] : ['in_app'], skipped: null }
+  }
+
+  /** Best effort: true only when a message was queued to the recipient's active Telegram link of this cooperative. */
+  private async pushToTelegram(htxProfileId: string, userId: string): Promise<boolean> {
+    try {
+      const [htx, link] = await Promise.all([
+        prisma.htxProfile.findUnique({ where: { id: htxProfileId }, select: { htx_code: true } }),
+        this.telegram.activeUserLinkByUser(userId),
+      ])
+      if (!htx || !link || link.htxCode !== htx.htx_code) return false
+      await this.telegram.enqueue([{ htxCode: htx.htx_code, chatId: link.chatId, op: 'send', text: BANK_CHANGE_TELEGRAM_TEXT, purpose: 'report' }])
+      return true
+    } catch {
+      // The error can carry SQL parameters: log the user id only.
+      logger.error('Bank change notice: Telegram queue failed', { userId })
+      return false
+    }
   }
 }
