@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
 -->
 # Đặc tả Thiết kế — Bộ Plugin Doanh nghiệp Ngang (`org-hrm` & `org-erp`) trên OpenCoop DX-OS v2.0
 
-> **Trạng thái:** Đã duyệt (2026-12-02) — Giao dev @nguyenbaquyen075 triển khai 2 đợt (`org-hrm` → `org-erp`) trên Core `>=1.38.0` (`v1.42.0+`).
+> **Trạng thái:** Đã duyệt (2026-12-02), giao dev @nguyenbaquyen075 triển khai 2 đợt (`org-hrm` → `org-erp`) trên Core `>=1.38.0` (`v1.42.0+`). Worktree dev có phần đầu của cả hai gói, chờ cài đặt sau khi duyệt migration.
 > **Căn cứ:** [ADR 0006](../adr/0006-opencoop-multi-coop-agentic-dxos.md), [product-roadmap-v2.md](../product-roadmap-v2.md), [2026-11-30-shrimp-farm-v1-and-coop-plugins-design.md](./2026-11-30-shrimp-farm-v1-and-coop-plugins-design.md), [2026-11-30-dragon-fruit-plugin-design.md](./2026-11-30-dragon-fruit-plugin-design.md) và [manifest.schema.json](../../platform/apps/manifest.schema.json).
 
 ---
@@ -256,3 +256,8 @@ Tuân thủ mẫu chuẩn `pending_events` đã kiểm chứng ở `dragon-fruit
 2. Giữ **`coop-finance` tách biệt hoàn toàn** cho tín dụng nội bộ HTX; `org-erp` chỉ xử lý ngân sách phòng ban, mua sắm 3 chiều, kho & tài sản.
 3. Cho phép **`org-hrm` và `org-erp` cài độc lập nhau** (không bắt buộc cài cả cặp nếu tổ chức chỉ cần 1 phân hệ).
 4. Mọi ngưỡng pháp lý/tài chính (`40h/200h` OT, trần BHXH, mức giảm trừ TNCN, ngưỡng so giá `10.000.000 đ`, sai số `3-Way Match` `0 bps`) lưu trong **bảng tham số cấu hình theo từng `htx_code`** để cập nhật được khi chính sách Nhà nước thay đổi mà không sửa code.
+
+## Ghi chú triển khai dev
+
+- `org-hrm` có danh mục nội bộ phòng ban và nhân sự, thẻ số liệu tổng quan và hồ sơ của người đăng nhập. Hợp đồng, giờ làm, phép, lương và tự động hóa thuộc các đợt tiếp theo.
+- `org-erp` có danh mục tài sản cố định, quyền xem theo vai trò và tem QR do Trưởng HTX công bố hoặc thu hồi. Gateway nhận tenant trong đường dẫn nên địa chỉ công khai là `/apps/org-erp/public/<htx_code>/asset/<qr_token>`. Ngân sách, mua hàng, kho, lịch sử luân chuyển và bằng chứng chuỗi kiểm toán thuộc các đợt tiếp theo.

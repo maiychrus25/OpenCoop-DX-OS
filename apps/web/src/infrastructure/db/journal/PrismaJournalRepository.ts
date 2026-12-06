@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE file in the project root for full license information.
 
 import { prisma } from '@/infrastructure/db/prisma.client'
+import type { DeleteHold } from '@/domain/governance/legal-hold'
+import { lockAndAssertNotHeld } from '@/infrastructure/db/governance/held-cooperatives'
 import {
   JournalPort,
   JournalEntryData,
@@ -187,8 +189,11 @@ export class PrismaJournalRepository implements JournalPort {
       where.parcel = { ...(where.parcel as object | undefined), household: { htx_profile_id: filters.htx_profile_id } }
     }
 
+    if (filters.blocking_after) where.activities = { some: { safe_harvest_date: { gt: filters.blocking_after } } }
+
     const page = filters.page ?? 1
     const limit = filters.limit ?? 20
+    const paging: { skip?: number; take?: number } = filters.blocking_after && filters.parcel_id ? {} : { skip: (page - 1) * limit, take: limit }
 
     const [entries, total] = await Promise.all([
       prisma.journalEntry.findMany({
@@ -204,8 +209,7 @@ export class PrismaJournalRepository implements JournalPort {
           },
         },
         orderBy: { entry_date: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
+        ...paging,
       }),
       prisma.journalEntry.count({ where }),
     ])
@@ -407,7 +411,7 @@ export class PrismaJournalRepository implements JournalPort {
     return mapEntry(e)
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string, hold?: DeleteHold): Promise<void> {
     await prisma.$transaction(async (tx) => {
       const entry = await tx.journalEntry.findUnique({
         where: { id },
@@ -422,6 +426,8 @@ export class PrismaJournalRepository implements JournalPort {
         },
       })
 
+      // Legal hold on: the check and the delete are one transaction under a lock on the cooperative (see held-cooperatives.ts).
+      await lockAndAssertNotHeld(tx, hold, entry?.parcel.household_id)
       await tx.journalEntry.delete({ where: { id } })
 
       // SYSTEM with no recipient and no HTX is shown to every HTX, so a household without an HTX writes nothing.

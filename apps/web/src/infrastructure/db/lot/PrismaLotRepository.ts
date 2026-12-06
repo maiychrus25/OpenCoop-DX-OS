@@ -6,7 +6,7 @@ import { emitEvent } from '@/infrastructure/db/outbox/emit-event'
 import { LotPort, LotSummary, CreateLotData, LotFilters, ExportQrResult } from '@/domain/lot/ports/LotPort'
 import { LotTraceData } from '@/domain/entities/lot-trace-data'
 import { Prisma, LotStatus } from '@prisma/client'
-import { UnprocessableError } from '@/domain/errors'
+import { ConflictError, UnprocessableError } from '@/domain/errors'
 import { certificateStatus } from '@/domain/certificate/status'
 import { cycleForLotLine } from '@/infrastructure/db/farm/PrismaCropCycleRepository'
 
@@ -124,9 +124,10 @@ export class PrismaLotRepository implements LotPort {
   async exportQr(id: string, snapshotData: LotTraceData, qrImageUrl?: string, certificateKeys?: string[], certificates?: { htxProfileId: string; ids: string[]; today: string }): Promise<ExportQrResult> {
     // Transaction: write public_page_data + set status = QR_EXPORTED
     const lot = await prisma.$transaction(async (tx) => {
-      const currentLot = await tx.lot.findUnique({ where: { id } })
+      // The row lock makes two exports of one lot take turns: the second reads the status the first committed.
+      const [currentLot] = await tx.$queryRaw<{ status: string }[]>`SELECT status::text AS status FROM lots WHERE id = ${id} FOR UPDATE`
       if (!currentLot) throw new Error('Lot not found')
-      if (currentLot.status === 'QR_EXPORTED') throw new Error('Lot already exported')
+      if (currentLot.status === 'QR_EXPORTED') throw new ConflictError('LOT_ALREADY_EXPORTED', 'Lot already exported')
 
       if (certificates && certificates.ids.length > 0) {
         // A revoke that commits first is seen here; one that comes later waits for this lock and follows the export.

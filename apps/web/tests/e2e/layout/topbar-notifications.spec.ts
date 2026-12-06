@@ -3,6 +3,7 @@
 
 import { test, expect } from '@playwright/test'
 import { mockSessionCookie } from '../helpers/forged-session'
+import { setFullInterfaceScale } from '../helpers/workspace-menu'
 import type { Notification } from '@/components/ui/NotificationBell/NotificationBell'
 
 // ── Mock notification responses ───────────────────────────────────────────────
@@ -51,6 +52,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
 
     const badge = page.getByTestId('notif-badge')
     await expect(badge).toBeVisible()
@@ -67,6 +69,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
 
     const badge = page.getByTestId('notif-badge')
     await expect(badge).not.toBeVisible()
@@ -82,6 +85,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
 
     // Panel initially hidden
     await expect(page.getByTestId('notif-panel')).not.toBeVisible()
@@ -117,6 +121,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
     await page.getByTestId('bell-button').click()
 
     // Mark all read button visible
@@ -144,6 +149,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
     await page.getByTestId('bell-button').click()
 
     const notifItem = page.getByTestId(`notif-item-${mockUnreadNotif.id}`)
@@ -161,6 +167,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     await page.route('**/api/notifications/stream*', r => r.abort())
 
     await page.goto('/manager/dashboard')
+    await setFullInterfaceScale(page)
     await expect(page.getByTestId('bell-button')).toBeVisible()
   })
 
@@ -178,6 +185,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     )
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
     await page.getByTestId('bell-button').click()
 
     const ttsBtn = page.getByTestId(`tts-btn-${mockUnreadNotif.id}`)
@@ -216,6 +224,7 @@ test.describe('Story 7.11: NotificationBell Component', () => {
     })
 
     await page.goto('/officer/dashboard')
+    await setFullInterfaceScale(page)
 
     // Wait for the SSE request to be made (async EventSource connect after mount)
     const sseRequest = await sseRequestPromise

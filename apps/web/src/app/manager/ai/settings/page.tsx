@@ -3,6 +3,7 @@
 
 import { redirect } from 'next/navigation'
 import { auth } from '@/auth'
+import { AgentNavigation } from '@/components/features/agent/AgentNavigation'
 import { AgentSettingsPanel } from '@/components/features/agent/AgentSettingsPanel'
 import { AutopilotSection } from '@/components/features/agent/AutopilotSection'
 import { CrossCheckThresholdsSection } from '@/components/features/agent/CrossCheckThresholds'
@@ -19,10 +20,11 @@ export default async function ManagerAiSettingsPage() {
 
   return (
     <>
+      <AgentNavigation role="manager" active="settings" />
+      <AutopilotSection role="manager" reauthNeeded={reauthNeeded} />
       <AgentSettingsPanel role="manager" />
       <CareSwitch />
       <CrossCheckThresholdsSection />
-      <AutopilotSection role="manager" reauthNeeded={reauthNeeded} />
     </>
   )
 }

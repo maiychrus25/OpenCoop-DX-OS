@@ -197,6 +197,11 @@ services:
       DXOS_EXTERNAL_LLM: ${DXOS_EXTERNAL_LLM:-}
       # Frozen features (ADR 0005): MCP and creating a lot from parcels. Off unless "1" or "true".
       DXOS_LABS: ${DXOS_LABS:-}
+      # Workspace demo flag: DXOS_WORKSPACE_DEMO comes from docker/.env.local (env_file) and works only with DXOS_DEPLOYMENT=dev
+      # or demo. This literal dev is the dev stack's value; docker-compose.release.yml sets production, docker-compose.demo.yml demo.
+      DXOS_DEPLOYMENT: dev
+      # Workspace Spotlight search switch, interpolated from the shell or docker/.env (dev), or docker/.env.local via --env-file (release, demo). Empty means off.
+      DXOS_WORKSPACE_ENTITY_SEARCH: ${DXOS_WORKSPACE_ENTITY_SEARCH:-}
       # Money step-up: bank account change, settlement close and payout need a sign-in at most 15 minutes old. Off unless "1" or "true".
       DXOS_MONEY_STEP_UP: ${DXOS_MONEY_STEP_UP:-}
       # Two people for money (void a ticket, settlement payout, ledger adjustment): a request, then another manager approves. Off unless "1" or "true".
@@ -214,11 +219,23 @@ services:
       DXOS_WORKFLOW_RUNS: ${DXOS_WORKFLOW_RUNS:-}
       # Care tickets (WP09-02): a ticket per hand-off, and closing a conversation needs written evidence. Off unless "1" or "true".
       DXOS_CARE_TICKETS: ${DXOS_CARE_TICKETS:-}
+      # Personal quick notes (WP06-02): the four /api/workspace/notes routes. Off unless "1" or "true": they answer 404.
+      DXOS_QUICK_NOTES: ${DXOS_QUICK_NOTES:-}
+      # DX Journey (WP10-02): the three /api/dx-journey routes. Off unless "1" or "true": they answer 404.
+      DXOS_DX_JOURNEY: ${DXOS_DX_JOURNEY:-}
+      # Action Hub (WP08-02): GET /api/action-hub, the role home read. Off unless "1" or "true": the route answers 404.
+      DXOS_ACTION_HUB: ${DXOS_ACTION_HUB:-}
+      # Diagnostic drill-down of two pilot signals (WP18-02): read-only, never says a cause. Off unless "1" or "true": GET /api/anomaly/drilldown answers 404.
+      DXOS_ANOMALY_DRILLDOWN: ${DXOS_ANOMALY_DRILLDOWN:-}
+      # Sample SOP link (WP06-03): the My Work link and the sample SOP page. Off unless "1" or "true": the page answers 404.
+      DXOS_SOP_LINK: ${DXOS_SOP_LINK:-}
       # The demo marker is fixed empty here, so a value in .env.local (env_file) never reaches the web server; only docker-compose.demo.yml sets it.
       DXOS_DEMO_REALM: ""
       DXOS_DOC_CLASSIFICATION: ${DXOS_DOC_CLASSIFICATION:-}
       # Document lifecycle (versions, review, publish, the _store/ fence, the assistant's reading scope). Off unless "1" or "true".
       DXOS_DOC_LIFECYCLE: ${DXOS_DOC_LIFECYCLE:-}
+      # Rejection audit (one minimal audit event per refused business action). Off unless "1" or "true".
+      DXOS_REJECTION_AUDIT: ${DXOS_REJECTION_AUDIT:-}
       # HPDI-Mini self-assessment (the five assessment routes and the screens built on them). Off unless "1" or "true": the routes answer 404.
       DXOS_HPDI_ASSESSMENT: ${DXOS_HPDI_ASSESSMENT:-}
       # Same value as dxos-outbox: the web accepts plugin event deliveries only with it. Empty = they are refused.

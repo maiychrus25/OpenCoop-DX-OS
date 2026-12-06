@@ -18,9 +18,11 @@ SCRIPT = ROOT / "scripts" / "release-manifest.sh"
 SERVICES = ["web", "disease-api", "postgres", "dxos-scanner", "migrate", "dxos-ingest", "dxos-agent", "dxos-telegram", "dxos-zalo", "dxos-outbox"]
 FLAG_NAMES = {
     "DXOS_LABS", "DXOS_AGENT_PROVIDER", "DXOS_EXTERNAL_LLM", "DXOS_APP_PUBLIC_LIMIT", "DXOS_DEMO_REALM", "DXOS_ALLOW_DEMO_DATA",
-    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION", "DXOS_DOC_LIFECYCLE", "DXOS_HPDI_ASSESSMENT", "DXOS_MONEY_STEP_UP",
+    "DXOS_MQTT_REQUIRE_STRONG", "DXOS_S3_REQUIRE_STRONG", "DXOS_DOC_CLASSIFICATION", "DXOS_DOC_LIFECYCLE", "DXOS_HPDI_ASSESSMENT", "DXOS_MONEY_STEP_UP", "DXOS_REJECTION_AUDIT",
     "DXOS_TWO_PERSON_MONEY", "DXOS_EMERGENCY_SELF_APPROVAL", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND",
     "DXOS_DEMO_SELF_APPROVAL", "DXOS_STAFF_TASK_HANDOVER", "DXOS_WORKFLOW_RETRY", "DXOS_WORKFLOW_RUNS", "DXOS_CARE_TICKETS",
+    "DXOS_QUICK_NOTES", "DXOS_DX_JOURNEY", "DXOS_ACTION_HUB",
+    "DXOS_ANOMALY_DRILLDOWN", "DXOS_WORKSPACE_DEMO", "DXOS_DEPLOYMENT", "DXOS_WORKSPACE_ENTITY_SEARCH", "DXOS_SOP_LINK",
 }
 CANARY = "canary-secret-value-9f3a"
 BASE = ("--environment", "ci-release-acceptance", "--version", "1.46.0", "--commit", "a" * 40)
@@ -51,7 +53,7 @@ esac
 
 def compose_config():
     services = {s: {"image": f"local/opentea-{s}:1.46.0", "environment": {"DXOS_INTERNAL_GATEWAY_SECRET": CANARY, "AUTH_SECRET": CANARY}} for s in SERVICES}
-    services["web"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "DXOS_APP_PUBLIC_LIMIT": "10", "DXOS_DOC_CLASSIFICATION": "", "DXOS_DOC_LIFECYCLE": "", "DXOS_HPDI_ASSESSMENT": "", "DXOS_MONEY_STEP_UP": ""})
+    services["web"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "DXOS_APP_PUBLIC_LIMIT": "10", "DXOS_DOC_CLASSIFICATION": "", "DXOS_DOC_LIFECYCLE": "", "DXOS_HPDI_ASSESSMENT": "", "DXOS_MONEY_STEP_UP": "", "DXOS_REJECTION_AUDIT": ""})
     services["dxos-agent"]["environment"].update({"DXOS_LABS": "1", "DXOS_AGENT_PROVIDER": "ollama", "ANTHROPIC_API_KEY": CANARY})
     services["keycloak"] = {"environment": {"KEYCLOAK_ADMIN_PASSWORD": CANARY}}
     services["dxos-cli"] = {"environment": {"DXOS_ALLOW_DEMO_DATA": "0"}}
@@ -178,12 +180,13 @@ def test_flags_come_from_the_running_container_not_the_compose_config(stack):
     assert {(f["service"], f["name"]) for f in m["flags"]} == {
         ("web", "DXOS_LABS"), ("dxos-agent", "DXOS_LABS"), ("web", "DXOS_AGENT_PROVIDER"), ("dxos-agent", "DXOS_AGENT_PROVIDER"),
         ("web", "DXOS_EXTERNAL_LLM"), ("dxos-agent", "DXOS_EXTERNAL_LLM"),
-        ("web", "DXOS_DOC_CLASSIFICATION"), ("web", "DXOS_DOC_LIFECYCLE"), ("web", "DXOS_HPDI_ASSESSMENT"), ("web", "DXOS_MONEY_STEP_UP"),
+        ("web", "DXOS_DOC_CLASSIFICATION"), ("web", "DXOS_DOC_LIFECYCLE"), ("web", "DXOS_HPDI_ASSESSMENT"), ("web", "DXOS_MONEY_STEP_UP"), ("web", "DXOS_REJECTION_AUDIT"),
         ("web", "DXOS_APP_PUBLIC_LIMIT"), ("keycloak", "DXOS_DEMO_REALM"), ("dxos-cli", "DXOS_ALLOW_DEMO_DATA"),
         ("web", "DXOS_TWO_PERSON_MONEY"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL"), ("web", "DXOS_EMERGENCY_SELF_APPROVAL_MAX_VND"),
         ("web", "DXOS_DEMO_REALM"), ("web", "DXOS_DEMO_SELF_APPROVAL"), ("web", "DXOS_STAFF_TASK_HANDOVER"), ("web", "DXOS_WORKFLOW_RETRY"), ("web", "DXOS_WORKFLOW_RUNS"),
-        ("web", "DXOS_CARE_TICKETS"),
+        ("web", "DXOS_CARE_TICKETS"), ("web", "DXOS_QUICK_NOTES"), ("web", "DXOS_DX_JOURNEY"), ("web", "DXOS_ACTION_HUB"), ("web", "DXOS_ANOMALY_DRILLDOWN"), ("web", "DXOS_SOP_LINK"),
         ("mosquitto", "DXOS_MQTT_REQUIRE_STRONG"), ("seaweedfs", "DXOS_S3_REQUIRE_STRONG"),
+        ("web", "DXOS_WORKSPACE_DEMO"), ("web", "DXOS_DEPLOYMENT"), ("web", "DXOS_WORKSPACE_ENTITY_SEARCH"),
     }
     # the container says "true" where the compose config says "1": the container wins
     assert flag(m, "web", "DXOS_LABS") == {"service": "web", "name": "DXOS_LABS", "value": "true", "source": "container"}
@@ -298,10 +301,10 @@ def test_workflow_writes_the_manifest_in_the_acceptance_job_only():
     steps = jobs["acceptance"]["steps"]
     write = [x for x in steps if "scripts/release-manifest.sh" in x.get("run", "")]
     assert len(write) == 1 and write[0]["if"] == "always()"
-    # The two flag-on probes run after the manifest so that the manifest records the default flags: the money step-up probe, then the
-    # document classification probe with its lot fixture load, then the HPDI-Mini probe (each recreates the web again with only its own flag). Nothing else may sit between.
+    # The Workspace override probe (W3-19) and Core flag-on probes run after the manifest so the manifest records default flags. Nothing else may sit between.
     between = [x.get("name") for x in steps[steps.index(write[0]) + 1 : next(i for i, x in enumerate(steps) if x.get("name") == "Collect compose logs")]]
     assert between == [
+        "Workspace demo override probe (web with DXOS_WORKSPACE_DEMO=1 on the release stack)",
         "Browser probes (release project, money step-up)",
         "Load the document classification lot fixture",
         "Browser probes (release project, document classification)",
@@ -314,3 +317,32 @@ def test_workflow_writes_the_manifest_in_the_acceptance_job_only():
     assert any(line.strip().endswith("/release-manifest.json") for line in upload["with"]["path"].splitlines())
     assert "web-before-stepup.log" in scrub["run"] and any(line.strip().endswith("/web-before-stepup.log") for line in upload["with"]["path"].splitlines())
     assert not [x for x in jobs["upgrade-rehearsal"]["steps"] if "release-manifest" in str(x)]
+
+
+def test_workflow_override_probe_sets_the_flag_and_checks_the_container():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = jobs["acceptance"]["steps"]
+    probe = next(x for x in steps if str(x.get("name", "")).startswith("Workspace demo override probe"))
+    run = probe["run"]
+    # Only web is recreated, with the same compose files, and the flag reaches it through docker/.env.local.
+    assert "up -d --no-deps --force-recreate --wait web" in run
+    assert "DXOS_WORKSPACE_DEMO=1" in run and "docker/.env.local" in run
+    # The probe fails unless the container really has the flag and the production marker.
+    assert '[ "$FLAG" = "1" ]' in run and '[ "$MARKER" = "production" ]' in run
+    assert "release-workspace-demo-off" in run
+    # The web logs of the earlier run are kept before the recreate, scrubbed and uploaded, and web answers before the spec starts.
+    assert "compose-web-before-override.log" in run
+    assert "--retry" in run and "http://localhost:3000/login" in run
+    scrub = next(x for x in steps if x.get("id") == "scrub")
+    assert "compose-web-before-override.log" in scrub["run"]
+    upload = next(x for x in steps if str(x.get("uses", "")).startswith("actions/upload-artifact"))
+    assert any(line.strip().endswith("/compose-web-before-override.log") for line in upload["with"]["path"].splitlines())
+
+
+def test_workflow_demo_off_probe_runs_after_the_audit_check_and_before_the_manifest():
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "release-acceptance.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = jobs["acceptance"]["steps"]
+    names = [x.get("name", "") for x in steps]
+    demo_off = names.index("Browser probes (release project, Workspace demo off)")
+    # A Workspace failure must not hide the audit evidence: the audit check runs before it, and the manifest still follows it.
+    assert names.index("Check the audit trail for the household writes") < demo_off < names.index("Write the release manifest")

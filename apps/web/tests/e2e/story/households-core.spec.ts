@@ -10,6 +10,7 @@
 import { expect, Browser, BrowserContext, Page } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { DEMO_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
+import { gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack and the demo accounts: set E2E_CORE=1')
 
@@ -26,13 +27,8 @@ async function expectNoOverflow(page: Page) {
   expect(fits).toBe(true)
 }
 
-/** Below 1024 px the sidebar is off-screen until the top bar's "Mở menu" button opens it; a hidden link is never clicked. */
-async function clickMenu(page: Page, label: string) {
-  if ((page.viewportSize()?.width ?? 1280) < 1024) await page.getByRole('button', { name: 'Mở menu' }).click()
-  const link = page.locator('nav a', { hasText: label }).first()
-  await expect(link).toBeVisible()
-  await link.click()
-}
+/** Opens a page from the launcher, the menu of the Workspace shell on both viewports (there is no sidebar or "Mở menu" button). */
+const clickMenu = (page: Page, label: string) => gotoMenuEntry(page, label)
 
 /** Each run adds a household with a phone of its own, so a repeat run never meets the unique phone of an earlier one. */
 const uniquePhone = () => `0908${String(Date.now()).slice(-6)}`

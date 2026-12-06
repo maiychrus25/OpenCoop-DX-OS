@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 OpenTea Developers
 fastapi==0.162.2
+# fastapi 0.162.2 breaks on opentelemetry-api 1.46.0 (get_logger signature); remove this pin when fastapi is upgraded.
+opentelemetry-api==1.45.3
 uvicorn[standard]==0.54.0
 python-multipart==0.0.33
 jinja2==3.1.6

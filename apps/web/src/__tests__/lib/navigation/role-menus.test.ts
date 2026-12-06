@@ -3,6 +3,7 @@
 
 import { menuFor, type Role } from '@/lib/navigation/role-menus'
 import { toNavItems } from '@/lib/navigation/nav-items'
+import { packForPath } from '@/domain/packs/pack-paths'
 
 type Pinned = { label: string; href: string; group: string; icon: string; hidden?: true }
 const e = (label: string, href: string, group: string, icon: string, hidden?: true): Pinned =>
@@ -29,6 +30,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Nông hộ', '/manager/households', 'Quản trị', 'Users'),
     e('Bản đồ đối tác', '/manager/partner-map', 'Quản trị', 'Map'),
     e('Hồ sơ HTX', '/manager/profile', 'Quản trị', 'Landmark'),
+    e('Kho tài liệu P.A.R.A', '/manager/documents', 'Quản trị', 'FolderOpen'),
     e('Bản tin', '/manager/bulletin', 'Quản trị', 'Newspaper'),
     e('Thông báo', '/manager/notifications', 'Quản trị', 'Bell'),
     e('Thông báo Zalo', '/manager/zalo', 'Quản trị', 'MessageSquare'),
@@ -36,6 +38,8 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Hội thoại khách', '/manager/conversations', 'Ứng dụng', 'MessageSquare'),
     e('Việc của tôi', '/manager/tasks', 'Ứng dụng', 'ListChecks'),
     e('Đề xuất AI', '/manager/ai', 'Ứng dụng', 'Sparkles'),
+    e('Luồng sự kiện', '/manager/ai/events', 'Ứng dụng', 'List'),
+    e('Sơ đồ workflow', '/manager/ai/workflows', 'Ứng dụng', 'Workflow'),
     e('Kho ứng dụng', '/manager/app-store', 'Ứng dụng', 'Store'),
   ],
   officer: [
@@ -50,6 +54,7 @@ const PINNED: Record<Role, Pinned[]> = {
     e('Nhật ký bệnh', '/officer/diseases', 'Vận hành', 'Stethoscope'),
     e('Danh mục thuốc', '/officer/pesticides', 'Vận hành', 'FlaskConical'),
     e('Tài liệu', '/officer/documents', 'Tài nguyên', 'FolderOpen'),
+    e('Bản tin', '/officer/bulletin', 'Tài nguyên', 'Newspaper'),
     e('Chatbot', '/officer/chat', 'Tài nguyên', 'MessageCircle'),
     e('Đề xuất AI', '/officer/ai', 'Tài nguyên', 'Sparkles'),
     e('Hội thoại khách', '/officer/conversations', 'Ứng dụng', 'MessageSquare'),
@@ -97,10 +102,10 @@ const labels = (role: Role, packs: string[]) => menuFor(role, packs).map((entry)
 
 describe('menuFor without a pack', () => {
   test('manager keeps the core entries only', () => {
-    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Kho ứng dụng'])
+    expect(labels('manager', [])).toEqual(['Tổng quan', 'Quản lý thành viên', 'Nông hộ', 'Hồ sơ HTX', 'Kho tài liệu P.A.R.A', 'Bản tin', 'Thông báo', 'Chatbot', 'Hội thoại khách', 'Việc của tôi', 'Đề xuất AI', 'Luồng sự kiện', 'Sơ đồ workflow', 'Kho ứng dụng'])
   })
   test('officer keeps the core entries only', () => {
-    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
+    expect(labels('officer', [])).toEqual(['Tổng quan', 'Nông hộ', 'Tài liệu', 'Bản tin', 'Chatbot', 'Đề xuất AI', 'Hội thoại khách', 'Việc của tôi', 'Thông báo', 'Tài khoản'])
   })
   test('Đề xuất AI is in the accountant menu and not in the farmer menu', () => {
     expect(labels('farmer', ['tea-core'])).not.toContain('Đề xuất AI')
@@ -138,5 +143,52 @@ describe('icons and badges', () => {
     const items = toNavItems(menuFor('farmer', packs), { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5, '/farmer/profile': 0 })
     const badges = Object.fromEntries(items.filter((i) => i.badge != null).map((i) => [i.href, i.badge]))
     expect(badges).toEqual(packs.length ? { '/farmer/journal': 3, '/farmer/diagnosis': 2, '/farmer/notifications': 5 } : { '/farmer/notifications': 5 })
+  })
+})
+
+const ALL_SWITCHES = ['DXOS_CARE_TICKETS', 'DXOS_QUICK_NOTES', 'DXOS_ANOMALY_DRILLDOWN', 'DXOS_DX_JOURNEY', 'DXOS_WORKFLOW_RUNS']
+
+describe('menu rows with a switch', () => {
+  test.each([[['tea-core']], [[]]])('the menu with no switches on equals the menu without the argument (packs %j)', (packs) => {
+    for (const role of ROLES) expect(menuFor(role, packs, [])).toEqual(menuFor(role, packs))
+  })
+
+  const SWITCHED: [Role, string, string, string][] = [
+    ['manager', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
+    ['manager', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['manager', 'care-queue', 'DXOS_CARE_TICKETS', 'Phiếu chăm sóc'],
+    ['manager', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
+    ['manager', 'ai/workflow-runs', 'DXOS_WORKFLOW_RUNS', 'Lượt chạy workflow'],
+    ['officer', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
+    ['officer', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['officer', 'care-queue', 'DXOS_CARE_TICKETS', 'Phiếu chăm sóc'],
+    ['officer', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
+    ['accountant', 'notes', 'DXOS_QUICK_NOTES', 'Ghi chú nhanh'],
+    ['accountant', 'diagnostics', 'DXOS_ANOMALY_DRILLDOWN', 'Phân tích chẩn đoán'],
+    ['accountant', 'dx-journey', 'DXOS_DX_JOURNEY', 'Hành trình chuyển đổi số'],
+  ]
+
+  test.each(SWITCHED)('%s/%s appears only with %s on, is a core page and keeps its label', (role, path, switchName, label) => {
+    const href = `/${role}/${path}`
+    expect(menuFor(role, [])).not.toContainEqual(expect.objectContaining({ href }))
+    expect(menuFor(role, ['tea-core'], [])).not.toContainEqual(expect.objectContaining({ href }))
+    const on = menuFor(role, [], [switchName]).find((entry) => entry.href === href)
+    expect(on).toEqual({ label, href, group: expect.any(String), icon: expect.any(String) })
+    expect(packForPath(href)).toBeNull()
+  })
+
+  test.each(ROLES)('a switch that no row uses changes nothing for %s', (role) => {
+    expect(menuFor(role, ['tea-core'], ['DXOS_NOT_A_MENU_SWITCH'])).toEqual(menuFor(role, ['tea-core']))
+  })
+
+  test('farmer gains no row from any switch', () => {
+    expect(menuFor('farmer', ['tea-core'], ALL_SWITCHES)).toEqual(menuFor('farmer', ['tea-core']))
+  })
+
+  test.each(ROLES)('every row of the %s menu with all switches on has an icon in the shell map', (role) => {
+    for (const entry of menuFor(role, ['tea-core'], ALL_SWITCHES)) {
+      const [item] = toNavItems([entry])
+      expect(typeof (item.icon as { type: unknown }).type).not.toBe('undefined')
+    }
   })
 })

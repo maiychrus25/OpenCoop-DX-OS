@@ -1,0 +1,29 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+{{define "label"}}{{template "header" .}}
+<article class="card print-sheet">
+  <h1 class="no-print">Tem tài sản {{.Asset.Code}}</h1>
+  <p class="print-only"><strong>{{.Asset.Code}}</strong></p>
+  <p class="no-print">{{.Asset.Name}}</p>
+  {{if .QR}}
+    <img src="{{.QR}}" width="160" height="160" alt="Mã QR kiểm kê tài sản {{.Asset.Code}}">
+    <p class="no-print">Quét mã để kiểm kê tài sản.</p>
+  {{else}}
+    <p class="notice">Chưa cấu hình địa chỉ công khai để tạo ảnh QR.</p>
+  {{end}}
+</article>
+<p class="app-header-actions no-print">
+  <a class="button secondary" href="{{.Href "/assets"}}">Danh sách tài sản</a>
+  <a class="button secondary" href="{{.Href .PublicPath}}">Trang công khai</a>
+  {{if and .QR (not .PrintMode)}}<a class="button" href="{{.Href (printf "/assets/%s/label?print=1" .Asset.Code)}}" target="_top">Mở bản in</a>{{end}}
+</p>
+{{if and .QR .PrintMode}}<p class="no-print">Dùng lệnh In của trình duyệt để in tem trên giấy A7 hoặc nhãn dán.</p>{{end}}
+{{if .CSRF}}
+<form class="no-print" action="{{.Href (printf "/assets/%s/revoke" .Asset.Code)}}" method="post">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="revision" value="{{.Asset.QRRevision}}">
+  <p>Thu hồi sẽ vô hiệu hóa liên kết và các tem đã in.</p>
+  <button class="danger" type="submit">Thu hồi tem QR</button>
+</form>
+{{end}}
+{{template "footer" .}}{{end}}

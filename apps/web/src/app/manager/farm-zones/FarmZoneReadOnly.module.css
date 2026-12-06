@@ -8,9 +8,13 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.root::before,
+:global([data-workspace-route]):has(.root) {
   background: linear-gradient(to bottom, light-dark(color-mix(in srgb, var(--color-surface-card) 58%, transparent), color-mix(in srgb, var(--color-surface-page) 87%, transparent)), light-dark(transparent, color-mix(in srgb, var(--color-surface-page) 70%, transparent))),
     var(--color-surface-page) url('../../../components/features/schedule/harvest-landscape.webp') center bottom / cover no-repeat;
 }
+:global([data-workspace-route]) .root::before { content: none; }
 .hero { position: relative; isolation: isolate; padding: 0 16px 4px; }
 .hero::before {
   content: '';

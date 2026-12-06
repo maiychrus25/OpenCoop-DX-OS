@@ -98,6 +98,8 @@ export default function FarmZoneMap({ parcels, selectedParcel, householdId, show
     if (!canvas.current) return
     const map = L.map(canvas.current, {
       ...DEFAULT_MAP_VIEW, minZoom: 6, maxZoom: 24, fadeAnimation: false,
+      // Leaflet 1.9 leaves a zoom transition timer running after remove().
+      zoomAnimation: false,
       maxBounds: [[8, 102], [23.5, 109.5]], maxBoundsViscosity: 1,
     })
     addMapBaseLayers(map)

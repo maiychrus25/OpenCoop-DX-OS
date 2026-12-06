@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+#
+# Judging Panel Showcase overlay: turns ON all implemented Wave 3-6 features simultaneously so
+# the full product capabilities can be demonstrated in one live pitch without pilot locks hiding UI.
+# Never deploy this overlay to a real cooperative production environment.
+
+services:
+  web:
+    environment:
+      DXOS_SHOWCASE_MODE: "1"
+      DXOS_HPDI_ASSESSMENT: "1"
+      DXOS_METRIC_SHADOW: "1"
+      DXOS_WORKFLOW_RUNS: "1"
+      DXOS_WORKFLOW_RETRY: "1"
+      DXOS_CARE_TICKETS: "1"
+      DXOS_TWO_PERSON_MONEY: "1"
+      DXOS_DEMO_SELF_APPROVAL: "1"
+      DXOS_STAFF_TASK_HANDOVER: "1"
+      DXOS_DOC_CLASSIFICATION: "1"
+      DXOS_DOC_LIFECYCLE: "1"
+      DXOS_DATA_LIFECYCLE: "1"
+      DXOS_ACTION_HUB: "1"
+      DXOS_DX_JOURNEY: "1"
+      DXOS_QUICK_NOTES: "1"
+      DXOS_ANOMALY_DRILLDOWN: "1"
+      DXOS_REJECTION_AUDIT: "1"
+      DXOS_WORKSPACE_DEMO: "1"
+      DXOS_WORKSPACE_ENTITY_SEARCH: "1"
+      DXOS_EXTERNAL_LLM: "0"
+
+  dxos-agent:
+    environment:
+      DXOS_WORKFLOW_RETRY: "1"
+      DXOS_METRIC_SHADOW: "1"
+      DXOS_SHOWCASE_MODE: "1"
+      DXOS_EXTERNAL_LLM: "0"

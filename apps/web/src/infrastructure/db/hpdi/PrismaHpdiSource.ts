@@ -5,7 +5,7 @@ import { PrismaAutopilotRepository } from '@/infrastructure/db/agent/PrismaAutop
 import { MATCH_WINDOW_MS } from '@/domain/agent/autopilot'
 import type { HpdiRawMetrics } from '@/domain/hpdi/hpdi-maturity'
 import type { HpdiSource } from '@/domain/hpdi/ports/HpdiSource'
-import { humanRequestKinds } from '@/application/agent/action-catalog'
+import { noAiCountKinds } from '@/application/agent/action-catalog'
 import { vnDayOf, vnDayStart } from '@/application/agent/campaign/vn-day'
 import { logger } from '@/lib/logger'
 
@@ -44,7 +44,7 @@ export class PrismaHpdiSource implements HpdiSource {
       prisma.processingBatch.count({ where: { htx_profile_id: htxProfileId, status: 'FINISHED', out_of_band: false, finished_at: { gte: since } } }),
       new PrismaAutopilotRepository().matchRates(htxCode, new Date(now.getTime() - MATCH_WINDOW_MS)),
       // P: a ticket passed the withdrawal gate when no counted spraying of its parcel was still running at weighing time.
-      // A refused weighing creates no ticket and no audit row, so the share rests on tickets that exist.
+      // A refused weighing creates no ticket (with DXOS_REJECTION_AUDIT on it leaves one audit event, never a ticket), so the share rests on tickets that exist.
       prisma.$queryRaw<{ total: number; passed: number }[]>`
         SELECT count(*)::int AS total,
                count(*) FILTER (WHERE NOT EXISTS (
@@ -63,7 +63,7 @@ export class PrismaHpdiSource implements HpdiSource {
         WHERE htx_code = ${htxCode} AND decided_at >= ${from}
           AND status IN ('approved', 'executed', 'failed', 'sent_to_staff_app', 'rejected')
           AND decision_channel IS DISTINCT FROM 'autopilot'
-          AND kind <> ALL(${humanRequestKinds()}::text[])`,
+          AND kind <> ALL(${noAiCountKinds()}::text[])`,
       { decided: 0, approved: 0 }),
     ])
     return {

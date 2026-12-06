@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: MIT
+   SPDX-FileCopyrightText: 2026 OpenTea Developers */
+
+table {
+  table-layout: fixed;
+}
+
+td {
+  overflow-wrap: anywhere;
+}
+
+td .pill {
+  white-space: normal;
+}
+
+td a.button,
+form .actions a.button,
+form .actions button,
+form label:has(> input[type="checkbox"]) {
+  min-height: 44px;
+}
+
+select {
+  min-width: 0;
+}
+
+form label > input[type="checkbox"] {
+  align-self: center;
+}

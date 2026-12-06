@@ -1,0 +1,173 @@
+{{/* SPDX-License-Identifier: MIT */}}
+{{/* SPDX-FileCopyrightText: 2026 OpenTea Developers */}}
+<!doctype html>
+<html lang="vi"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Nhân sự</title>
+  <link rel="stylesheet" href="/dxos-app.css">
+  <link rel="stylesheet" href="/apps/org-hrm/mine/hrm.css">
+</head>
+<body>
+<main>
+  {{if .Staff}}
+  <nav class="tabs" aria-label="Nhân sự">
+    <a href="{{.Link "/dashboards/overview"}}"{{if eq .Path "/dashboards/overview"}} aria-current="page"{{end}}>Tổng quan</a>
+    <a href="{{.Link "/manage"}}"{{if eq .Path "/manage"}} aria-current="page"{{end}}>Phòng ban và nhân sự</a>
+    <a href="{{.Link "/mine"}}"{{if eq .Path "/mine"}} aria-current="page"{{end}}>Hồ sơ cá nhân</a>
+  </nav>
+  {{end}}
+  <header class="app-header">
+    <div class="app-header-text"><h1>{{.Title}}</h1></div>
+  </header>
+  {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+  {{if .FormError}}<p class="error" role="alert">{{.FormError}}</p>{{end}}
+
+  {{if eq .Path "/dashboards/overview"}}
+  <ul class="stats">
+    <li><span class="stat-label">Phòng ban</span><strong class="stat-value">{{.Overview.Departments}}</strong></li>
+    <li><span class="stat-label">Phòng ban hoạt động</span><strong class="stat-value">{{.Overview.ActiveDepartments}}</strong></li>
+    <li><span class="stat-label">Hồ sơ nhân sự</span><strong class="stat-value">{{.Overview.Employees}}</strong></li>
+    <li><span class="stat-label">Đang làm việc</span><strong class="stat-value">{{.Overview.ActiveEmployees}}</strong></li>
+  </ul>
+  <a class="button" href="{{.Link "/manage"}}">Mở danh bạ nhân sự</a>
+  {{end}}
+
+  {{if eq .Path "/manage"}}
+  <section id="departments" aria-labelledby="departments-title">
+    <h2 id="departments-title">Phòng ban</h2>
+    {{if .Manage}}
+    <details class="disclosure"{{if .DepartmentForm}} open{{end}}>
+      <summary>{{if .DepartmentForm}}{{if .DepartmentForm.ID}}Sửa phòng ban{{else}}Thêm phòng ban{{end}}{{else}}Thêm phòng ban{{end}}</summary>
+      <form method="post" action="{{.Link "/manage/departments"}}">
+        <input type="hidden" name="csrf" value="{{.DepartmentToken}}">
+        {{with .DepartmentForm}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+        <label>Mã phòng ban<input name="code" maxlength="24" pattern="[A-Za-z0-9_\-]{1,24}" required value="{{with .DepartmentForm}}{{.Code}}{{end}}"></label>
+        <label>Tên phòng ban<input name="name" maxlength="120" required value="{{with .DepartmentForm}}{{.Name}}{{end}}"></label>
+        <label>Trạng thái
+          <select name="active">
+            <option value="true">Hoạt động</option>
+            <option value="false"{{with .DepartmentForm}}{{if not .Active}} selected{{end}}{{end}}>Ngừng hoạt động</option>
+          </select>
+        </label>
+        <div class="actions">
+          <button type="submit">Lưu phòng ban</button>
+          {{if .DepartmentForm}}<a class="button secondary" href="{{.Link "/manage"}}">Hủy</a>{{end}}
+        </div>
+      </form>
+    </details>
+    {{end}}
+    {{if .Departments}}
+    <table>
+      <thead><tr><th scope="col">Mã</th><th scope="col">Tên phòng ban</th><th scope="col">Trạng thái</th>{{if .Manage}}<th scope="col">Thao tác</th>{{end}}</tr></thead>
+      <tbody>
+        {{range .Departments}}
+        <tr>
+          <td data-label="Mã">{{.Code}}</td>
+          <td data-label="Tên">{{.Name}}</td>
+          <td data-label="Trạng thái">{{if .Active}}<span class="pill">Hoạt động</span>{{else}}<span class="pill neutral">Ngừng hoạt động</span>{{end}}</td>
+          {{if $.Manage}}<td><a class="button secondary" href="{{$.Edit "department" .ID}}#departments" aria-label="Sửa phòng ban {{.Code}}">Sửa</a></td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="empty">Chưa có phòng ban.</p>
+    {{end}}
+  </section>
+
+  <section id="employees" aria-labelledby="employees-title">
+    <h2 id="employees-title">Danh bạ nhân sự</h2>
+    {{if .Manage}}
+    <details class="disclosure"{{if .EmployeeForm}} open{{end}}>
+      <summary>{{if .EmployeeForm}}{{if .EmployeeForm.ID}}Sửa hồ sơ nhân sự{{else}}Thêm nhân sự{{end}}{{else}}Thêm nhân sự{{end}}</summary>
+      <form method="post" action="{{.Link "/manage/employees"}}">
+        <input type="hidden" name="csrf" value="{{.EmployeeToken}}">
+        {{with .EmployeeForm}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+        <label>Mã nhân sự<input name="code" maxlength="24" pattern="[A-Za-z0-9_\-]{1,24}" required value="{{with .EmployeeForm}}{{.Code}}{{end}}"></label>
+        <label>Họ và tên<input name="name" maxlength="120" required value="{{with .EmployeeForm}}{{.Name}}{{end}}"></label>
+        <label>Chức danh<input name="title" maxlength="120" value="{{with .EmployeeForm}}{{.Title}}{{end}}"></label>
+        <label>Phòng ban
+          <select name="department_id">
+            <option value="">Chưa phân phòng ban</option>
+            {{range $dept := .Departments}}
+            <option value="{{$dept.ID}}"{{with $.EmployeeForm}}{{if eq .DepartmentID $dept.ID}} selected{{end}}{{end}}>{{$dept.Name}} · {{$dept.Code}}{{if not $dept.Active}} (ngừng hoạt động){{end}}</option>
+            {{end}}
+          </select>
+        </label>
+        <label>Trạng thái
+          <select name="active">
+            <option value="true">Đang làm việc</option>
+            <option value="false"{{with .EmployeeForm}}{{if not .Active}} selected{{end}}{{end}}>Đã ngừng làm việc</option>
+          </select>
+        </label>
+        <label>Mã định danh đăng nhập
+          <input name="user_sub" maxlength="255" autocomplete="off" aria-describedby="account-help">
+        </label>
+        <small id="account-help">Nhân viên lấy mã này ở trang Hồ sơ cá nhân. {{if .EmployeeForm}}Để trống để giữ liên kết hiện tại.{{end}}</small>
+        {{with .EmployeeForm}}{{if .ID}}
+        <label><input type="checkbox" name="unlink" value="true"> Gỡ liên kết tài khoản</label>
+        {{end}}{{end}}
+        <div class="actions">
+          <button type="submit">Lưu hồ sơ</button>
+          {{if .EmployeeForm}}<a class="button secondary" href="{{.Link "/manage"}}#employees">Hủy</a>{{end}}
+        </div>
+      </form>
+    </details>
+    {{end}}
+    <form class="toolbar" method="get" action="/apps/org-hrm/manage#employees">
+      {{if .Theme}}<input type="hidden" name="theme" value="{{.Theme}}">{{end}}
+      <label>Tìm theo mã hoặc họ tên<input type="search" name="q" maxlength="120" value="{{.Query}}"></label>
+      <button class="secondary" type="submit">Tìm kiếm</button>
+    </form>
+    {{if .Employees}}
+    <table>
+      <thead><tr><th scope="col">Mã</th><th scope="col">Họ và tên</th><th scope="col">Phòng ban</th><th scope="col">Chức danh</th><th scope="col">Trạng thái</th>{{if .Manage}}<th scope="col">Thao tác</th>{{end}}</tr></thead>
+      <tbody>
+        {{range .Employees}}
+        <tr>
+          <td data-label="Mã">{{.Code}}</td>
+          <td data-label="Họ và tên">{{.Name}}</td>
+          <td data-label="Phòng ban">{{if .DepartmentName}}{{.DepartmentName}}{{else}}Chưa phân phòng ban{{end}}</td>
+          <td data-label="Chức danh">{{if .Title}}{{.Title}}{{else}}—{{end}}</td>
+          <td data-label="Trạng thái">{{if .Active}}<span class="pill">Đang làm việc</span>{{else}}<span class="pill neutral">Đã ngừng làm việc</span>{{end}}</td>
+          {{if $.Manage}}<td><a class="button secondary" href="{{$.Edit "employee" .ID}}#employees" aria-label="Sửa hồ sơ {{.Code}}">Sửa</a></td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="empty">{{if .Query}}Không tìm thấy nhân sự phù hợp.{{else}}Chưa có hồ sơ nhân sự ở trang này.{{end}}</p>
+    {{end}}
+    {{if or .Previous .Next}}
+    <nav class="pagination" aria-label="Trang danh bạ">
+      {{if .Previous}}<a class="button secondary" href="{{.Previous}}#employees">Trang trước</a>{{end}}
+      {{if .Next}}<a class="button secondary" href="{{.Next}}#employees">Trang sau</a>{{end}}
+    </nav>
+    {{end}}
+  </section>
+  {{end}}
+
+  {{if eq .Path "/mine"}}
+    {{with .Profile}}
+    <section class="card" aria-labelledby="profile-name">
+      <h2 id="profile-name">{{.Name}}</h2>
+      <dl>
+        <dt>Mã nhân sự</dt><dd>{{.Code}}</dd>
+        <dt>Phòng ban</dt><dd>{{if .DepartmentName}}{{.DepartmentName}}{{else}}Chưa phân phòng ban{{end}}</dd>
+        <dt>Chức danh</dt><dd>{{if .Title}}{{.Title}}{{else}}Chưa cập nhật{{end}}</dd>
+        <dt>Trạng thái</dt><dd>Đang làm việc</dd>
+      </dl>
+    </section>
+    {{else}}
+    <section class="card" aria-label="Liên kết hồ sơ">
+      <h2>Chưa có hồ sơ được liên kết</h2>
+      <p>Gửi mã định danh đăng nhập dưới đây cho người quản lý nhân sự trong đơn vị để liên kết hồ sơ.</p>
+      <label>Mã định danh đăng nhập<input type="text" value="{{.AccountID}}" readonly></label>
+    </section>
+    {{end}}
+  {{end}}
+</main>
+</body>
+</html>

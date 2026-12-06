@@ -27,6 +27,8 @@ export interface NavItem {
   hidden?: boolean
   /** The industry pack this entry belongs to; empty for a core entry. */
   pack?: string
+  /** Manifest title shared by the entries of an installed mini-app. */
+  appName?: string
 }
 
 export interface SidebarProps {
@@ -48,6 +50,13 @@ function isActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false
   if (href === '/') return pathname === '/'
   return pathname === href || pathname.startsWith(`${href}/`)
+}
+
+/** The href of the one menu entry that is open on this path: the most specific match, or null when none matches. */
+export function activeNavHref(pathname: string | null, items: Pick<NavItem, 'href' | 'match'>[]): string | null {
+  return items
+    .filter((item) => [item.href, ...(item.match ?? [])].some((href) => isActive(pathname, href)))
+    .reduce<string | null>((best, item) => (best === null || item.href.length > best.length ? item.href : best), null)
 }
 
 const getRoleLabel = (role?: string): string => (isHumanRole(role) ? ROLE_LABELS[role] : role || '')
@@ -87,9 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [])
 
   // Only the most specific item is active: a feed entry sits under its app's own menu item.
-  const activeHref = navItems
-    .filter((item) => [item.href, ...(item.match ?? [])].some((href) => isActive(pathname, href)))
-    .reduce<string | null>((best, item) => (best === null || item.href.length > best.length ? item.href : best), null)
+  const activeHref = activeNavHref(pathname, navItems)
 
   const initials = userName
     .split(' ')

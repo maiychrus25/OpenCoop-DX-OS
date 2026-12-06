@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
-import { canSeeKind, ensureAppActions, getAction, isApproverRole } from '@/application/agent/action-catalog'
+import { canSeeKind, ensureAppActions, getAction, isApproverRole, isHiddenFrom } from '@/application/agent/action-catalog'
 import { loadJournalSubjects } from '@/application/agent/journal-subjects'
 import { proposalItem } from '@/application/agent/proposal-item'
 import { derivedRequestStatus, isMoneyRequest } from '@/application/agent/money-request-status'
@@ -36,7 +36,7 @@ async function getAgentProposal(_request: Request, context: unknown) {
 
   // Scoped by cooperative: another cooperative's id is a plain 404.
   const proposal = await new PrismaProposalRepository().findById(tenant.htxCode, id)
-  if (!proposal) throw new NotFoundError('Không tìm thấy đề xuất')
+  if (!proposal || isHiddenFrom(proposal.kind, proposal.requestedBy, tenant.userId)) throw new NotFoundError('Không tìm thấy đề xuất')
 
   await ensureAppActions(proposal.kind)
   // The sender of a money request may read it (read only) even when their role does not decide that kind.

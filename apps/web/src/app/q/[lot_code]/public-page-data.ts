@@ -19,6 +19,7 @@ import type { RoastingCurveSummary } from '@/domain/processing/roasting-curve'
 
 export interface PublicPageData {
   trace: LotTraceData
+  htxCode?: string
   /** Vietnam day, for the certificate status words. */
   today: string
   verification: string[]
@@ -63,6 +64,7 @@ export async function loadPublicPageData(code: string): Promise<PublicPageData |
   trace = await signableTrace(trace, htxCode, 'public')
   return {
     trace: publicView(trace, showNames),
+    htxCode,
     today: localDay(new Date()),
     verification: await verificationLines(code),
     roasting: htxCode ? await loadBatchRoasting(htxCode, (trace.batches ?? []).map(b => b.batch_code)) : {},

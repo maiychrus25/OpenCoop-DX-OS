@@ -222,7 +222,9 @@ describe('the assistant reads by phase', () => {
     const useCase = new ChatbotUseCase(store as never, undefined, undefined, async () => 'tok-1', 'TC', undefined, undefined,
       async () => new Map([[`${R}flat.md`, 'PUBLIC' as DocumentLevel]]), async () => { throw new Error('database down') })
     await useCase.execute('cách ly thuốc', [], undefined, undefined, 'technical')
-    expect(create.mock.calls[0][0].messages[0].content).not.toContain('flat.md')
+    // The failed read is a retrieval failure: no model call at all, so nothing of the flat tree can reach a prompt.
+    expect(create).not.toHaveBeenCalled()
+    expect(store.getDocumentContent).not.toHaveBeenCalled()
   })
 })
 

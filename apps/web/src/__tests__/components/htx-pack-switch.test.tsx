@@ -7,8 +7,10 @@ import { toast } from 'sonner'
 import { HtxPackSwitch } from '@/app/platform/_components/HtxPackSwitch'
 
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: refreshMock }) }))
 
 const fetchMock = jest.fn()
+const refreshMock = jest.fn()
 beforeEach(() => {
   jest.clearAllMocks()
   global.fetch = fetchMock as unknown as typeof fetch
@@ -33,6 +35,7 @@ describe('HtxPackSwitch', () => {
     fireEvent.click(box())
     await waitFor(() => expect(box()).toBeChecked())
     expect(fetchMock).toHaveBeenCalledWith('/api/platform/htx/ST/packs', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ packs: ['tea-core'] }) }))
+    expect(refreshMock).toHaveBeenCalledTimes(1)
   })
 
   test('unchecking the box saves an empty list', async () => {
@@ -64,5 +67,6 @@ describe('HtxPackSwitch', () => {
     fireEvent.click(box())
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Không lưu được gói ngành. Thử lại sau.'))
     expect(box()).toBeChecked()
+    expect(refreshMock).not.toHaveBeenCalled()
   })
 })

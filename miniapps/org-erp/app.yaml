@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 OpenTea Developers
+apiVersion: dxos/v1
+id: org-erp
+name: Tài sản tổ chức
+description: Đăng ký tài sản cố định, tra cứu tài sản được bàn giao và phát hành tem QR kiểm kê công khai.
+version: 0.1.0
+license: MIT
+publisher: OpenTea Developers
+requires: { core: ">=1.38.0" }
+runtime:
+  build: .
+  port: 8080
+  health: /healthz
+  healthcheck: ["CMD", "/org-erp", "healthcheck"]
+database:
+  migrations: migrations
+routes:
+  public: [/public/]
+  protected:
+    /assets: [manager, accountant, officer, farmer]
+menu:
+  - { label: Tài sản cố định, path: /assets, roles: [manager, accountant, officer, farmer] }
+store:
+  category: production
+  icon: package
+  about: |
+    Đăng ký tài sản của đơn vị, theo dõi vị trí và hạn bảo trì, in tem QR kiểm kê. Quản lý duyệt riêng thông tin sẽ xuất hiện trên trang công khai và có thể vô hiệu hóa tem đã in. Thành viên xem tài sản được bàn giao cho mình.
+  data:
+    - Hồ sơ tài sản, mã sê-ri, giá mua, vị trí nội bộ và hạn bảo trì
+    - Mã người giữ và trạng thái bàn giao
+    - Mã QR và vị trí đã duyệt công khai
+  personal_data: Mã Keycloak của người giữ, người ghi và người công bố. Trang QR chỉ có mã, tên, nhóm tài sản, trạng thái, vị trí đã duyệt và hạn bảo trì.

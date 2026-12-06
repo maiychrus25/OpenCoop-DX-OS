@@ -67,6 +67,18 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/parcels/[id]/approve-harvest',
   ],
   miniApp: [
+    // Workspace layer (organization vitality): web only.
+    'GET /api/vitality',
+    'POST /api/vitality/strategy-propose',
+    // Workspace layer (showcase studio): web only, behind DXOS_SHOWCASE_MODE.
+    'GET /api/assessments/dti-showcase',
+    'POST /api/assessments/dti-showcase',
+    // The register of data-subject requests (WP22-04) is a manager's web record behind DXOS_DATA_LIFECYCLE; chat never opens or decides one.
+    'GET /api/data-subject-requests',
+    'POST /api/data-subject-requests',
+    'POST /api/data-subject-requests/[id]/verify',
+    'POST /api/data-subject-requests/[id]/decision',
+    'POST /api/data-subject-requests/[id]/export',
     'GET /api/agent/proposals/mine',
     'POST /api/agent/proposals/[id]/withdraw',
     // The weighing station (S3): prices, tickets and the withdrawal light are web screens; chat never writes a ticket.
@@ -153,6 +165,8 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/metrics/snapshots',
     // The published-figure read door (WP17-03): behind the same flag, for a person's screen, not a chat action.
     'GET /api/metrics/figures',
+    // The role home read (WP08-02): behind DXOS_ACTION_HUB, for a person's screen, not a chat action.
+    'GET /api/action-hub',
     // The data quality queue (WP17-02): staff close items with a typed note, behind DXOS_METRIC_SHADOW; a screen task, not a chat action.
     'GET /api/data-quality/issues',
     'POST /api/data-quality/issues/[id]/acknowledge',
@@ -163,6 +177,11 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'PUT /api/assessments/hpdi-mini/[id]/response',
     'POST /api/assessments/hpdi-mini/[id]/submit',
     'GET /api/assessments/hpdi-mini/snapshots/[id]/export.csv',
+    // The diagnostic drill-down of two pilot signals (WP18-02): behind DXOS_ANOMALY_DRILLDOWN, for a later screen, not a chat action.
+    'GET /api/anomaly/drilldown',
+    // A manager opens one verification task from a hypothesis (WP18-02, question 20): a web action behind the same switch, not a chat action.
+    'POST /api/anomaly/drilldown/actions',
+    'GET /api/anomaly/drilldown/assignees',
     'PUT /api/members/[id]/roles',
     'POST /api/farm/parcels',
     'PUT /api/farm/parcels/[id]',
@@ -224,6 +243,7 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     // Care tickets (WP09-02): the staff screen only; behind DXOS_CARE_TICKETS.
     'GET /api/care/tickets',
     'GET /api/care/tickets/stats',
+    'GET /api/care/tickets/summary',
     'POST /api/care/tickets/[id]/pause',
     'POST /api/care/tickets/[id]/resume',
     'POST /api/care/tickets/[id]/reopen',
@@ -242,6 +262,17 @@ export const TELEGRAM_COVERAGE: TelegramCoverage = {
     'POST /api/staff-tasks/reassign-bulk',
     'GET /api/step-owners',
     'PUT /api/step-owners/[stepCode]',
+    // Personal quick notes (WP06-02): private to the signed-in user and role, so never reachable through the assistant; behind DXOS_QUICK_NOTES.
+    'GET /api/workspace/notes',
+    'POST /api/workspace/notes',
+    'PATCH /api/workspace/notes/[id]',
+    'DELETE /api/workspace/notes/[id]',
+    // DX Journey (WP10-02): the cooperative's own transformation history; a web screen only, never an assistant tool; behind DXOS_DX_JOURNEY.
+    'GET /api/dx-journey',
+    'GET /api/dx-journey/choices',
+    'POST /api/dx-journey/records',
+    // The note becomes the owner's own task (WP06-02), through the proposal machinery; a web action of the person, never an assistant tool.
+    'POST /api/workspace/notes/[id]/to-task',
   ],
   none: [
     // Manager screen of the workflow run ledger (WP12-03), behind DXOS_WORKFLOW_RUNS: a web screen only, never an assistant tool.

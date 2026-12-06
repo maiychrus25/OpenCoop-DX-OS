@@ -39,12 +39,32 @@ export interface CareSummaryParts {
   viec_can_lam?: string
 }
 
+/** The care ticket of a conversation (camelCase, as the detail route sends it); null while DXOS_CARE_TICKETS is off. */
+export interface CareTicket {
+  id: string
+  status: 'open' | 'closed'
+  ownerUserId: string | null
+  openedAt: string
+  firstResponseAt: string | null
+  closeKind: 'resolved' | 'released' | 'source_closed' | null
+  closedAt: string | null
+  resolutionProofVi: string | null
+  reopenCount: number
+  previousTicketId: string | null
+  pausedAt: string | null
+}
+
 export interface CareDetail {
   session: CareSession
   messages: CareMessage[]
   summary_parts: CareSummaryParts | null
   quick_replies: string[]
+  /** Optional so a response without the field reads as no ticket. */
+  ticket?: CareTicket | null
 }
 
 export const CARE_PAGE_SIZE = 20
 export const CARE_REPLY_MAX_LENGTH = 1000
+/** The closing proof, counted in code points after trimming, as the server counts it (care-ticket-sql.ts). */
+export const CARE_PROOF_MIN_LENGTH = 10
+export const CARE_PROOF_MAX_LENGTH = 500

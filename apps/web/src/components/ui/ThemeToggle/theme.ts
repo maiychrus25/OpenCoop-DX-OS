@@ -18,6 +18,33 @@ export function readStoredTheme(): ThemeChoice {
   }
 }
 
+export const PALETTE_STORAGE_KEY = 'opencoop-palette'
+
+export type PaletteChoice = 'graphite' | 'emerald'
+
+export const DEFAULT_PALETTE: PaletteChoice = 'graphite'
+
+// Runs before first paint. Defaults to Graphite unless Emerald is explicitly stored.
+export const paletteInitScript = `try{var p=localStorage.getItem('${PALETTE_STORAGE_KEY}');document.documentElement.setAttribute('data-palette',p==='emerald'?'emerald':'graphite')}catch(e){document.documentElement.setAttribute('data-palette','graphite')}`
+
+export function readStoredPalette(): PaletteChoice {
+  try {
+    const value = localStorage.getItem(PALETTE_STORAGE_KEY)
+    return value === 'emerald' ? 'emerald' : DEFAULT_PALETTE
+  } catch {
+    return DEFAULT_PALETTE
+  }
+}
+
+export function applyPalette(choice: PaletteChoice): void {
+  document.documentElement.setAttribute('data-palette', choice)
+  try {
+    localStorage.setItem(PALETTE_STORAGE_KEY, choice)
+  } catch {
+    // Storage blocked: the choice still applies to this page.
+  }
+}
+
 export function applyTheme(choice: ThemeChoice): void {
   const root = document.documentElement
   if (choice === 'system') root.removeAttribute('data-theme')

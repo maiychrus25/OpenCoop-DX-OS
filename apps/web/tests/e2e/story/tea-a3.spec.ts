@@ -70,7 +70,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
   const farmer = await farmerContext.newPage()
 
   await test.step('the farmer sees the active withdrawal on A3', async () => {
-    await keycloakLogin(farmer, 'farmer_tc', DEMO_PASSWORD, 'farmer')
+    // 80% is the shell default and this spec keeps it: it clicks no iframe. The scale and the Dock over "Tạo lô hàng" are checked at 80% and at 100%, on 1280x720 and 390x844, in workspace/workspace-scale.spec.ts.
+    await keycloakLogin(farmer, 'farmer_tc', DEMO_PASSWORD, 'farmer', false)
     await expect(farmer.getByText(/^Thửa TC-A3 còn \d+ ngày cách ly$/)).toBeVisible()
   })
 
@@ -106,7 +107,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
     reportId = body.data.report_id
     expect(reportId).toBeTruthy()
     console.log(`tea diagnosis of the synthetic leaf: ${body.data.disease_name}, confidence ${body.data.confidence_score}, uncertain ${body.data.uncertain}`)
-    await expect(farmer.getByRole('status')).toHaveText('Đã gửi cán bộ kỹ thuật xem')
+    // The status of this diagnosis only: the result panel (DiagnosisClient.tsx, section "Kết quả AI gợi ý") holds the one status for the report just made.
+    await expect(farmer.getByRole('region', { name: 'Kết quả AI gợi ý' }).getByRole('status')).toHaveText('Đã gửi cán bộ kỹ thuật xem')
     if (body.data.uncertain) await expect(farmer.getByText('Không xác định', { exact: true }).first()).toBeVisible()
 
     // The web app drops the model name from the answer, so the disease-api access log shows which model served it.
@@ -116,7 +118,8 @@ test('một ngày của lô chè A3', async ({ browser }) => {
 
   const officerContext = await browser.newContext()
   const officer = await officerContext.newPage()
-  await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer')
+  // 80%, the shell default, kept as in the farmer step above (see workspace/workspace-scale.spec.ts for the 100% check).
+  await keycloakLogin(officer, 'smoke_officer_tc', SMOKE_PASSWORD, 'officer', false)
 
   await test.step('harvest approval and a lot of A3 are refused while the withdrawal is active', async () => {
     const parcels = await (await officer.request.get('/api/farm/parcels')).json()
@@ -142,6 +145,11 @@ test('một ngày của lô chè A3', async ({ browser }) => {
     await expect(officer.locator(`a[href="/officer/diseases/${reportId}"]`)).toBeVisible()
     await expect(officer.getByText('Chờ duyệt').first()).toBeVisible()
     await expect(officer.getByText('PENDING', { exact: true })).toHaveCount(0)
+    // The status of this report only: its card is the innermost div holding both its link and its status pill (officer/diseases/page.tsx).
+    const reportCard = officer.locator('div', { has: officer.locator(`a[href="/officer/diseases/${reportId}"]`) })
+      .filter({ has: officer.getByText('Chờ duyệt', { exact: true }) }).last()
+    await expect(reportCard.getByText('Chờ duyệt', { exact: true })).toBeVisible()
+    await expect(reportCard.getByText('PENDING', { exact: true })).toHaveCount(0)
     // The seeded A3 report points at an object that is not in storage: a notice, not a broken image.
     await expect(officer.getByRole('img', { name: PHOTO_UNAVAILABLE }).first()).toBeVisible()
 

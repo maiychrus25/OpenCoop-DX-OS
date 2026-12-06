@@ -8,14 +8,14 @@
 //     E2E_CORE=1 E2E_APP_KIT=business E2E_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/story/app-kit.spec.ts --project=chromium --no-deps
 //   tea-tour (installed):
 //     the same with E2E_APP_KIT=tea-tour
-import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@playwright/test'
+import { expect, Browser, BrowserContext, BrowserContextOptions } from '@playwright/test'
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectFilteredRows, expectFrameUrl, expectNoOverflow, optionValues, postForm, printAndGoBack } from '../helpers/app-kit'
+import { expectMenuEntry, gotoMenuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE, 'Needs the real stack: set E2E_CORE=1')
 
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const PAGE_ROWS = 25
 const vnDate = (iso: string) => iso.split('-').reverse().join('/')
 
@@ -75,7 +75,7 @@ test.describe('app kit: business apps', () => {
     await app.getByRole('navigation', { name: 'Điều hướng trong ứng dụng' }).getByRole('link', { name: 'Phiếu cân' }).click()
     await expect(app.getByRole('heading', { name: 'Phiếu cân', level: 1 })).toBeVisible()
     expect(new URL(manager.url()).pathname).toBe('/manager/apps/leaf-purchase/overview')
-    await expect(menuLink(manager, 'Kỳ thanh toán').first()).toBeVisible()
+    await expectMenuEntry(manager, 'Kỳ thanh toán')
 
     // The list: this day only, a search by household name, then the second page of the day.
     await app.locator('input[name=from]').fill(day)
@@ -262,7 +262,7 @@ test.describe('app kit: business apps', () => {
     // The farmer registers 2 bags and 1,5 bottles from the card of the open round.
     const farmer = await newPage(browser)
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
-    await menuLink(farmer, 'Đăng ký vật tư').first().click()
+    await gotoMenuEntry(farmer, 'Đăng ký vật tư')
     await farmer.waitForURL('**/farmer/apps/farm-supply/mine')
     const farmerApp = appFrame(farmer, title)
     const registration = farmerApp.getByRole('form', { name: `Đăng ký ${round}` })

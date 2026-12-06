@@ -13,6 +13,7 @@ import { expect, Browser, BrowserContext, BrowserContextOptions, Page } from '@p
 import { test } from '../helpers/network-changed'
 import { SMOKE_PASSWORD, keycloakLogin } from '../helpers/keycloak-login'
 import { appFrame, downloadCsv, expectNoOverflow, printAndGoBack } from '../helpers/app-kit'
+import { closeLauncher, expectMenuEntry, gotoMenuEntry, menuEntry } from '../helpers/workspace-menu'
 
 test.skip(!process.env.E2E_CORE || !process.env.E2E_CUSTOM_BOOKS, 'Needs the real stack and ./dxos worker: set E2E_CORE=1 and E2E_CUSTOM_BOOKS=1')
 
@@ -23,7 +24,6 @@ const FEED_MS = 60_000
 const PHONE = { width: 390, height: 844, isMobile: true, hasTouch: true }
 const DESKTOP = { width: 1280, height: 800 }
 
-const menuLink = (page: Page, label: string) => page.locator('nav a', { hasText: label })
 const card = (page: Page) => page.locator('li', { has: page.getByRole('heading', { name: APP_NAME, level: 2 }) })
 const frameOf = (page: Page) => appFrame(page, APP_NAME)
 /** Links inside the frame do not change the shell's URL, so the book's id is read from the designer's own form. */
@@ -40,16 +40,17 @@ const newPage = async (browser: Browser, options: BrowserContextOptions = { view
   return context.newPage()
 }
 
-/** Reloads until a link to the book is in the sidebar (the page is rendered by the server, so only a reload shows a new entry). */
+/** Reloads until a link to the book is in the launcher's pages list of the app (the page is rendered by the server, so only a reload shows a new entry). */
 async function expectEntry(page: Page, role: string, bookId: string, present: boolean, label?: string) {
-  const link = page.locator(`nav a[href="/${role}/apps/custom-books/b/${bookId}"]`)
+  const entry = () => menuEntry(page, label, { href: `/${role}/apps/custom-books/b/${bookId}`, app: APP_NAME, exact: true })
   await expect
     .poll(async () => {
       await page.reload()
-      return await link.count()
+      return await (await entry()).count()
     }, { timeout: FEED_MS, intervals: [1000, 2000, 3000] })
     .toBe(present ? 1 : 0)
-  if (present && label) await expect(link).toContainText(label)
+  if (present && label) await expect(await entry()).toContainText(label)
+  await closeLauncher(page)
 }
 
 test.describe('Sổ tự tạo', () => {
@@ -64,7 +65,7 @@ test.describe('Sổ tự tạo', () => {
     // ---- Install from the store; the section for books made by the HTX appears with its empty state.
     const manager = await newPage(browser)
     await keycloakLogin(manager, 'smoke_manager_tc', SMOKE_PASSWORD, 'manager')
-    await menuLink(manager, 'Kho ứng dụng').first().click()
+    await gotoMenuEntry(manager, 'Kho ứng dụng')
     await manager.waitForURL('**/manager/app-store')
     await manager.getByPlaceholder('Tìm ứng dụng').fill('so tu tao')
     // A rerun on the same stack finds it installed already (the worker only installs; `./dxos remove custom-books --purge` starts afresh).
@@ -133,9 +134,7 @@ test.describe('Sổ tự tạo', () => {
     await app.getByRole('button', { name: 'Phát hành', exact: true }).click()
     await expect(app.getByRole('heading', { name: 'Sổ giao nhận vật tư', level: 1 })).toBeVisible()
     await expectEntry(manager, 'manager', bookId, true, 'Sổ giao nhận vật tư')
-    // On a book page only the book's own entry is lit, not also "Sổ của HTX".
     await manager.goto(`/manager/apps/custom-books/b/${bookId}`)
-    await expect(manager.locator('[data-testid=sidebar] [aria-current=page]')).toHaveCount(1)
 
     // ---- A second book where the farmer is "none" (the cashbook template): the officer gets it, the farmer does not.
     await manager.goto('/manager/apps/custom-books/books/new')
@@ -153,7 +152,7 @@ test.describe('Sổ tự tạo', () => {
     const farmer = await newPage(browser, PHONE)
     await keycloakLogin(farmer, 'smoke_farmer_tc', SMOKE_PASSWORD, 'farmer')
     await expectEntry(farmer, 'farmer', bookId, true)
-    await expect(farmer.locator(`nav a[href="/farmer/apps/custom-books/b/${cashId}"]`)).toHaveCount(0)
+    await expectMenuEntry(farmer, undefined, { href: `/farmer/apps/custom-books/b/${cashId}`, app: APP_NAME, exact: true, absent: true })
     expect((await farmer.request.get(`/farmer/apps/custom-books/b/${cashId}`)).status()).toBeLessThan(500)
 
     // ---- Store: the book is listed under "Ứng dụng do HTX tự tạo".
@@ -238,6 +237,14 @@ test.describe('Sổ tự tạo', () => {
     await expectEntry(farmer, 'farmer', bookId, true)
     await farmer.goto(`/farmer/apps/custom-books/b/${bookId}`)
     await expect(farmerApp.locator('tbody tr', { hasText: '18,5' })).toBeVisible()
+
+    // Decided by the owner 2026-12-03: the launcher's pages list marks the page being shown. On a book page exactly one entry is current,
+    // the book's own, and not also "Sổ của HTX".
+    await manager.goto(`/manager/apps/custom-books/b/${bookId}`)
+    const pages = await menuEntry(manager, undefined, { app: APP_NAME }) // the entries of the pages list are the links themselves
+    const current = pages.and(manager.locator('[aria-current=page]')) // the link carries aria-current, so it is matched as itself
+    await expect(current).toHaveCount(1)
+    await expect(current).toHaveAttribute('href', `/manager/apps/custom-books/b/${bookId}`)
   })
 })
 
@@ -257,9 +264,9 @@ test.describe('Sổ tự tạo: the app is down', () => {
       const response = await manager.goto(path)
       timings.push(Date.now() - started)
       expect(response?.status(), path).toBe(200)
-      await expect(manager.getByTestId('sidebar')).toBeVisible()
-      await expect(menuLink(manager, 'Kho ứng dụng').first()).toBeVisible()
-      await expect(menuLink(manager, 'Sổ của HTX').first()).toBeVisible()
+      await expect(manager.getByTestId('workspace-shell')).toBeVisible() // the shell has no sidebar: its root stands for it
+      await expectMenuEntry(manager, 'Kho ứng dụng')
+      await expectMenuEntry(manager, 'Sổ của HTX')
     }
     console.log(`page loads with the app down (ms): ${timings.join(', ')}`)
     // One load per five seconds may wait for the 1.5 s feed timeout; the loads in between must not.

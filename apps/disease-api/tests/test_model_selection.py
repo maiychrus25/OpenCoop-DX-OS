@@ -20,6 +20,7 @@ GENERAL_PROBS = [0.5, 0.3, 0.2]  # below the tea threshold on purpose: it must n
 TEA_CLASSES = ["brown_blight", "healthy", "gray_blight"]
 TEA_PROBS = [0.7, 0.2, 0.1]
 TEA_VERSION = "tea-test-1"
+GENERAL_VERSION = "general-test-1"
 TEA_NAMES_VI = {
     "brown_blight": {"vi": "Tên thử brown blight", "needs_officer_review": True},
     "healthy": {"vi": "Tên thử lá khoẻ", "needs_officer_review": True},
@@ -47,12 +48,16 @@ def _save_stand_in(path, probs):
         model.save(path)
 
 
-def write_registry(path, sha256=None):
-    """registry.json for the stand-in tea model; pass `sha256` to fake a mismatch."""
-    digest = sha256 or hashlib.sha256((path / "tea_leaf_model.keras").read_bytes()).hexdigest()
-    (path / "tea").mkdir(exist_ok=True)
-    (path / "tea" / "registry.json").write_text(
-        json.dumps({"version": TEA_VERSION, "file": "tea_leaf_model.keras", "sha256": digest}), encoding="utf-8"
+def write_registry(path, sha256=None, name="tea"):
+    """registry.json for a stand-in model ("tea" or "general"); pass `sha256` to fake a mismatch."""
+    file, version = {
+        "tea": ("tea_leaf_model.keras", TEA_VERSION),
+        "general": ("leaf_disease_model.keras", GENERAL_VERSION),
+    }[name]
+    digest = sha256 or hashlib.sha256((path / file).read_bytes()).hexdigest()
+    (path / name).mkdir(exist_ok=True)
+    (path / name / "registry.json").write_text(
+        json.dumps({"version": version, "file": file, "sha256": digest}), encoding="utf-8"
     )
 
 
@@ -65,6 +70,7 @@ def model_dir(tmp_path_factory):
     (path / "tea_class_names.txt").write_text("\n".join(TEA_CLASSES) + "\n", encoding="utf-8")
     (path / "tea_class_names_vi.json").write_text(json.dumps(TEA_NAMES_VI, ensure_ascii=False), encoding="utf-8")
     write_registry(path)
+    write_registry(path, name="general")
     return path
 
 
@@ -91,7 +97,7 @@ def test_default_model_is_general(start_client):
     with start_client() as client:
         body = _post(client).json()
     assert body["model"] == "general"
-    assert body["model_version"] is None
+    assert body["model_version"] == GENERAL_VERSION
     assert body["uncertain"] is False
     assert body["disease_name_en"] == "Tomato___Late_blight"
     assert body["disease_name_vi"] == "Cà chua - Bệnh mốc sương"
@@ -149,8 +155,8 @@ def test_health_reports_both_models(start_client):
         "status": "ok",
         "model_loaded": True,
         "models": {"general": True, "tea": True},
-        "versions": {"tea": TEA_VERSION},
-        "reasons": {"tea": None},
+        "versions": {"general": GENERAL_VERSION, "tea": TEA_VERSION},
+        "reasons": {"general": None, "tea": None},
     }
 
 
@@ -159,14 +165,15 @@ def test_general_keeps_serving_without_tea_files(start_client, model_dir, tmp_pa
     general_only.mkdir()
     for name in ("leaf_disease_model.keras", "class_names.txt"):
         shutil.copy(model_dir / name, general_only / name)
+    shutil.copytree(model_dir / "general", general_only / "general")
     monkeypatch.setattr(main, "MODEL_DIR", general_only)
     with start_client() as client:
         health = client.get("/health").json()
         tea_status = _post(client, "?model=tea").status_code
         default_status = _post(client).status_code
     assert health["models"] == {"general": True, "tea": False}
-    assert health["versions"] == {"tea": None}
-    assert health["reasons"]["tea"]
+    assert health["versions"] == {"general": GENERAL_VERSION, "tea": None}
+    assert health["reasons"] == {"general": None, "tea": "registry.json missing"}
     assert tea_status == 503
     assert default_status == 200
 
