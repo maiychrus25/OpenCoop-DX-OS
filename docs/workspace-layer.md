@@ -8,6 +8,8 @@ Tài liệu này thực hiện quyết định 2 của [ADR 0007](https://github
 
 **Cập nhật 2026-12-05.** Nhánh chính thức của lớp Workspace là `integrate/wave6-ui` (gồm Workspace v5: màn hình OS, studio ba tầng DTI/HPDI/Vitality, trung tâm lệnh AI). Ứng viên kế tiếp `integrate/wave6-ui-candidate` đứng trên commit tích hợp Core `935b4f1c` (nhánh `integrate/wave6` của Core, **không phải tag**). Mục G cuối tài liệu ghi quy tắc menu và danh sách file kiểm thử khác Core đúng như hiện tại.
 
+**Cập nhật 2026-12-06.** Theo lệnh của chủ dự án, lớp này đã được gộp về kho Core: nhánh `integrate/wave6` của Core chứa nguyên nhánh `integrate/wave6-ui` tại `45a482a1`. Trong kho Core, chữ "repo UI" và "Workspace" ở các mục dưới chỉ nơi lớp này được viết ra, không còn là nơi duy nhất giữ nó; khác biệt duy nhất về mã so với `45a482a1` là dòng `push.branches` của `.github/workflows/ci.yml` (kho Core không tự chạy CI khi đẩy lên `integrate/**`). Xem ghi chú cuối [ADR 0007](./adr/0007-core-upstream-workspace-downstream.md).
+
 ## A. File chỉ có ở Workspace (không có ở Core 1.46.0)
 
 **Shell Workspace và giao diện**
