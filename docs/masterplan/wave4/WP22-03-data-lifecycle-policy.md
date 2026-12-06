@@ -47,7 +47,7 @@ Phân loại thống nhất với [`apps/web/src/domain/document/document-classi
 
 ## 4. Cơ chế Legal Hold (`core.legal_holds` & `isHeld(scope)`)
 
-- **Bảng cơ sở dữ liệu:** `core.legal_holds` (migration `20261204051000_legal_holds`), có partial index `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`.
+- **Bảng cơ sở dữ liệu:** `core.legal_holds` (migration `20261204063000_legal_holds`), có partial index `legal_holds_active_scope_idx` trên `(htx_profile_id, scope_type, scope_id) WHERE released_at IS NULL`.
 - **Các phạm vi (`scope_type`) được hỗ trợ:**
   - `htx`: phong tỏa toàn HTX (hỗ trợ wildcard `scope_id = '*'` để chặn mọi xóa/ẩn danh trong HTX đó).
   - `household`: phong tỏa theo hộ xã viên.
