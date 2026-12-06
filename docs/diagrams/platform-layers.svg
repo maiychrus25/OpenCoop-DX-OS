@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1074" height="698" viewBox="0 0 1074 698" role="img" aria-labelledby="title desc">
+<title id="title">Mô hình ba tầng</title><desc id="desc">Lõi cấp dịch vụ cho ứng dụng ngang và plugin ngành dọc. Plugin trao đổi với ứng dụng ngang qua outbox và API.</desc>
+<defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#29383e" stroke-opacity=".45"/></pattern>
+<marker id="arrow0" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#6fd7b0"/></marker>
+<marker id="arrow1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#a497f5"/></marker>
+<marker id="arrow2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" fill="#e8ba69"/></marker>
+</defs><style>
+text{font-family:Arial,Helvetica,sans-serif}.small{font-family:Menlo,Consolas,monospace;letter-spacing:.5px}
+
+.motion { pointer-events:none }
+@media (prefers-reduced-motion:reduce) { .motion { display:none } }
+</style>
+<rect width="1074" height="698" rx="15" fill="#0b1519"/><rect width="1074" height="698" rx="15" fill="url(#grid)"/>
+<text x="26" y="32" font-size="12" font-weight="700" fill="#6fd7b0" class="small">OPENCOOP  /  DX-OS</text>
+<text x="26" y="65" font-size="28" font-weight="700" fill="#edf5f2" class="label">Mô hình ba tầng</text>
+<rect x="26" y="120" width="336" height="515" rx="8" fill="#101b21" stroke="#304047" />
+<text x="40" y="148" font-size="12" font-weight="700" fill="#6fd7b0" class="small">TẦNG 01</text>
+<text x="40" y="177" font-size="22" font-weight="700" fill="#edf5f2" class="label">Lõi dùng chung</text>
+<rect x="404" y="120" width="252" height="515" rx="8" fill="#101b21" stroke="#304047" />
+<text x="418" y="148" font-size="12" font-weight="700" fill="#a497f5" class="small">TẦNG 02</text>
+<text x="418" y="177" font-size="22" font-weight="700" fill="#edf5f2" class="label">Ứng dụng ngang</text>
+<rect x="698" y="120" width="350" height="515" rx="8" fill="#101b21" stroke="#304047" />
+<text x="712" y="148" font-size="12" font-weight="700" fill="#e8ba69" class="small">TẦNG 03</text>
+<text x="712" y="177" font-size="22" font-weight="700" fill="#edf5f2" class="label">Plugin ngành dọc</text>
+<text x="40" y="201" font-size="14" font-weight="400" fill="#edf5f2" class="label">100% OSI · cô lập theo htx_code</text>
+<text x="418" y="201" font-size="14" font-weight="400" fill="#edf5f2" class="label">Dùng chung · Luật HTX 2023</text>
+<text x="712" y="201" font-size="14" font-weight="400" fill="#edf5f2" class="label">Cài / gỡ độc lập qua ./dxos</text>
+<rect x="40" y="217" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 229v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="239" font-size="16" font-weight="700" fill="#edf5f2" class="label">PostgreSQL 16</text>
+<text x="53" y="259" font-size="13" font-weight="400" fill="#b1c4c1" class="label">core.* · PostGIS · pgvector · Hasura RLS</text>
+<rect x="40" y="285" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 297v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="307" font-size="16" font-weight="700" fill="#edf5f2" class="label">Keycloak 24</text>
+<text x="53" y="327" font-size="13" font-weight="400" fill="#b1c4c1" class="label">OIDC · RBAC · đa vai trò</text>
+<rect x="40" y="353" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 365v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="375" font-size="16" font-weight="700" fill="#edf5f2" class="label">Apache APISIX</text>
+<text x="53" y="395" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Fail-closed gateway · HMAC</text>
+<rect x="40" y="421" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 433v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="443" font-size="16" font-weight="700" fill="#edf5f2" class="label">AI Command Center v2</text>
+<text x="53" y="463" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Ollama · A7 Intake · SDK Go/Python/Node</text>
+<rect x="40" y="489" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 501v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="511" font-size="16" font-weight="700" fill="#edf5f2" class="label">dxos-outbox</text>
+<text x="53" y="531" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Go Event Bus · audit.events · SHA-256</text>
+<rect x="40" y="557" width="308" height="60" rx="8" fill="#142229" stroke="#364953" />
+<path d="M41 569v36" stroke="#6fd7b0" stroke-width="3"/>
+<text x="53" y="579" font-size="16" font-weight="700" fill="#edf5f2" class="label">SeaweedFS · ClamAV</text>
+<text x="53" y="599" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Mosquitto MQTT · NGSI-LD Telemetry</text>
+<rect x="418" y="242" width="224" height="89" rx="8" fill="#142229" stroke="#364953" />
+<path d="M419 254v65" stroke="#a497f5" stroke-width="3"/>
+<text x="431" y="264" font-size="16" font-weight="700" fill="#edf5f2" class="label">coop-ledger</text>
+<text x="431" y="284" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Sổ cái xã viên</text>
+<text x="431" y="301" font-size="13" font-weight="400" fill="#b1c4c1" class="label">chỉ ghi thêm</text>
+<rect x="418" y="366" width="224" height="89" rx="8" fill="#142229" stroke="#364953" />
+<path d="M419 378v65" stroke="#a497f5" stroke-width="3"/>
+<text x="431" y="388" font-size="16" font-weight="700" fill="#edf5f2" class="label">custom-books</text>
+<text x="431" y="408" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Sổ tự tạo</text>
+<text x="431" y="425" font-size="13" font-weight="400" fill="#b1c4c1" class="label">không cần lập trình</text>
+<rect x="418" y="490" width="224" height="89" rx="8" fill="#142229" stroke="#364953" />
+<path d="M419 502v65" stroke="#a497f5" stroke-width="3"/>
+<text x="431" y="512" font-size="16" font-weight="700" fill="#edf5f2" class="label">coop-finance</text>
+<text x="431" y="532" font-size="13" font-weight="400" fill="#b1c4c1" class="label">Tài chính và quyết toán</text>
+<rect x="712" y="216" width="322" height="74" rx="8" fill="#142229" stroke="#364953" />
+<path d="M713 228v50" stroke="#e8ba69" stroke-width="3"/>
+<text x="725" y="238" font-size="16" font-weight="700" fill="#edf5f2" class="label">tea-core</text>
+<text x="725" y="258" font-size="13" font-weight="400" fill="#b1c4c1" class="label">ocop-dossier · tea-cupping</text>
+<text x="725" y="275" font-size="13" font-weight="400" fill="#b1c4c1" class="label">workshop-hygiene · TS / Python</text>
+<rect x="712" y="298" width="322" height="74" rx="8" fill="#142229" stroke="#364953" />
+<path d="M713 310v50" stroke="#e8ba69" stroke-width="3"/>
+<text x="725" y="320" font-size="16" font-weight="700" fill="#edf5f2" class="label">lychee-orchard</text>
+<text x="725" y="340" font-size="13" font-weight="400" fill="#b1c4c1" class="label">HTX LN · Go FROM scratch</text>
+<rect x="712" y="380" width="322" height="74" rx="8" fill="#142229" stroke="#364953" />
+<path d="M713 392v50" stroke="#e8ba69" stroke-width="3"/>
+<text x="725" y="402" font-size="16" font-weight="700" fill="#edf5f2" class="label">shrimp-farm</text>
+<text x="725" y="422" font-size="13" font-weight="400" fill="#b1c4c1" class="label">HTX ST · Go FROM scratch</text>
+<rect x="712" y="462" width="322" height="74" rx="8" fill="#142229" stroke="#364953" />
+<path d="M713 474v50" stroke="#e8ba69" stroke-width="3"/>
+<text x="725" y="484" font-size="16" font-weight="700" fill="#edf5f2" class="label">rice-coop</text>
+<text x="725" y="504" font-size="13" font-weight="400" fill="#b1c4c1" class="label">HTX MX · Go FROM scratch</text>
+<rect x="712" y="544" width="322" height="74" rx="8" fill="#142229" stroke="#364953" />
+<path d="M713 556v50" stroke="#e8ba69" stroke-width="3"/>
+<text x="725" y="566" font-size="16" font-weight="700" fill="#edf5f2" class="label">dragon-fruit</text>
+<text x="725" y="586" font-size="13" font-weight="400" fill="#b1c4c1" class="label">HTX BT · Go FROM scratch</text>
+<path d="M362 319 H403" fill="none" stroke="#6fd7b0" stroke-width="1.6" marker-end="url(#arrow0)" />
+<g class="motion" opacity="0">
+  <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.04;0.046;0.32;0.338;1" dur="8s" repeatCount="indefinite"/>
+  <animateMotion path="M362 319 H403" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.04;0.32;1" dur="8s" repeatCount="indefinite"/>
+  <circle r="11" fill="#6fd7b0" opacity=".15"/><circle r="6.3" fill="#6fd7b0" opacity=".58"/><circle r="3.6" fill="#effffb" stroke="white" stroke-width="1.2"/>
+</g>
+<path d="M194 120 V94 H873 V119" fill="none" stroke="#6fd7b0" stroke-width="1.6" marker-end="url(#arrow0)" />
+<g class="motion" opacity="0">
+  <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.3;0.306;0.63;0.648;1" dur="8s" repeatCount="indefinite"/>
+  <animateMotion path="M194 120 V94 H873 V119" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.3;0.63;1" dur="8s" repeatCount="indefinite"/>
+  <circle r="11" fill="#6fd7b0" opacity=".15"/><circle r="6.3" fill="#6fd7b0" opacity=".58"/><circle r="3.6" fill="#effffb" stroke="white" stroke-width="1.2"/>
+</g>
+<path d="M873 635 V656 H530 V636" fill="none" stroke="#a497f5" stroke-width="1.6" marker-end="url(#arrow1)" stroke-dasharray="5 4" />
+<g class="motion" opacity="0">
+  <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.65;0.656;0.92;0.938;1" dur="8s" repeatCount="indefinite"/>
+  <animateMotion path="M873 635 V656 H530 V636" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;0.65;0.92;1" dur="8s" repeatCount="indefinite"/>
+  <circle r="11" fill="#a497f5" opacity=".15"/><circle r="6.3" fill="#a497f5" opacity=".58"/><circle r="3.6" fill="#effffb" stroke="white" stroke-width="1.2"/>
+</g>
+<text x="555" y="680" font-size="13" font-weight="400" fill="#a497f5" class="small">core.outbox · /api/internal/app-core/*</text>
+<rect class="motion" x="404" y="120" width="252" height="515" rx="8" fill="#6fd7b0" fill-opacity=".10" stroke="#6fd7b0" stroke-width="2.5" opacity="0"><animate attributeName="opacity" values="0;0;.9;0;0" keyTimes="0;0.32;0.332;0.385;1" dur="8s" repeatCount="indefinite"/></rect>
+<rect class="motion" x="698" y="120" width="350" height="515" rx="8" fill="#6fd7b0" fill-opacity=".10" stroke="#6fd7b0" stroke-width="2.5" opacity="0"><animate attributeName="opacity" values="0;0;.9;0;0" keyTimes="0;0.63;0.642;0.695;1" dur="8s" repeatCount="indefinite"/></rect>
+<rect class="motion" x="404" y="120" width="252" height="515" rx="8" fill="#a497f5" fill-opacity=".10" stroke="#a497f5" stroke-width="2.5" opacity="0"><animate attributeName="opacity" values="0;0;.9;0;0" keyTimes="0;0.92;0.932;0.985;1" dur="8s" repeatCount="indefinite"/></rect>
+<g transform="translate(315 143)" fill="none" stroke="#6fd7b0" stroke-width="1.6" stroke-linejoin="round"><rect x="5" y="5" width="17" height="17" rx="3"/><rect x="10" y="10" width="7" height="7"/><path d="M9 1v4m8-4v4M9 22v4m8-4v4M1 9h4m-4 8h4m17-8h4m-4 8h4"/></g>
+<g transform="translate(612 143)" fill="none" stroke="#a497f5" stroke-width="1.6" stroke-linejoin="round"><path d="m2 8 12-6 12 6-12 6zM2 14l12 6 12-6M2 20l12 6 12-6"/></g>
+<g transform="translate(1002 143)" fill="none" stroke="#e8ba69" stroke-width="1.6" stroke-linejoin="round"><path d="M14 2v8M4 17v-5h20v5"/><rect x="1" y="18" width="7" height="7" rx="2"/><rect x="20" y="18" width="7" height="7" rx="2"/><circle cx="14" cy="3" r="2"/></g>
+</svg>
