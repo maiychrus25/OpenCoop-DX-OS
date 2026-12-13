@@ -21,6 +21,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
     <a href="./REUSE.toml"><img src="https://img.shields.io/badge/REUSE-3.3-465c7e?style=flat-square" alt="REUSE" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/releases"><img src="https://img.shields.io/github/v/release/maiychrus25/OpenCoop-DX-OS?style=flat-square&amp;color=465c7e" alt="Release" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml"><img src="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Quality Gate" /></a>
+    <a href="https://vfossa.vn/tin-tuc/cong-bo-ket-qua-olp-2026-khoi-thi-phan-mem-nguon-mo-804.html"><img src="https://img.shields.io/badge/OLP_2026_PMNM-Gi%E1%BA%A3i_Ba_%C2%B7_ICTU.QK%C4%90-b45309?style=flat-square" alt="OLP 2026 PMNM: Giải Ba · ICTU.QKĐ" /></a>
     <br />
     <a href="./docker/docker-compose.yml"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker Compose" /></a>
     <a href="./apps/web"><img src="https://img.shields.io/badge/Web-Next.js_14-111827?style=flat-square&amp;logo=next.js&amp;logoColor=white" alt="Next.js 14" /></a>
@@ -29,7 +30,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
     <a href="./docker/keycloak"><img src="https://img.shields.io/badge/Auth-Keycloak_24-4D4D4D?style=flat-square&amp;logo=keycloak&amp;logoColor=white" alt="Keycloak 24" /></a>
   </p>
 
-  <sub>OpenCoop Developers · Olympic Tin học Sinh viên Việt Nam 2026 · Khối Phần mềm Nguồn mở</sub>
+  <sub>Đội <strong>ICTU.QKĐ</strong> (Trường ĐH CNTT &amp; Truyền thông – ĐH Thái Nguyên) · <strong>Giải Ba</strong> Khối Phần mềm Nguồn mở – Olympic Tin học Sinh viên Việt Nam lần thứ 35 (OLP'26)</sub>
 </div>
 
 ---
@@ -42,9 +43,17 @@ OpenCoop DX-OS là nền tảng chuyển đổi số lõi mở, có thể tự t
 
 OpenCoop tiếp cận vấn đề từ kiến trúc: xây dựng **một lõi dùng chung**, chuẩn hóa định danh, dữ liệu, quy trình và các dịch vụ nền tảng; sau đó bổ sung nghiệp vụ theo từng ngành qua plugin. AI tham gia hỗ trợ vận hành trong các giới hạn được định nghĩa, thay vì trở thành một điểm ra quyết định thiếu kiểm soát.
 
-Dự án được phát triển dựa trên phương pháp luận [Hệ điều hành Doanh nghiệp số (DX-OS)](https://opendigitransform.gitbook.io/dx-os) của TS. Tạ Tuấn Anh, theo chủ đề [DX-OS Open-Core — OLP PMNM 2026](https://www.vfossa.vn/tin-tuc/de-thi-phan-mem-nguon-mo-olp-2026-798.html).
+Dự án được phát triển dựa trên phương pháp luận [Hệ điều hành Doanh nghiệp số (DX-OS)](https://opendigitransform.gitbook.io/dx-os) của TS. Tạ Tuấn Anh, theo chủ đề [DX-OS Open-Core — OLP PMNM 2026](https://www.vfossa.vn/tin-tuc/de-thi-phan-mem-nguon-mo-olp-2026-798.html), và đạt **Giải Ba** chung cuộc tại [Khối thi Phần mềm nguồn mở — OLP 2026](https://vfossa.vn/tin-tuc/cong-bo-ket-qua-olp-2026-khoi-thi-phan-mem-nguon-mo-804.html).
 
 > **Lưu ý phiên bản:** Bản phát hành mà tài liệu này mô tả là [v2.1.1](https://github.com/maiychrus25/OpenCoop-DX-OS/releases/tag/v2.1.1), bao gồm lớp Workspace và các công việc Wave mới. Xem [CHANGELOG](./CHANGELOG.md), [tài liệu hệ thống](./docs/README.md) và [giới hạn đã biết](./docs/deviation-register.md) trước khi đánh giá trạng thái triển khai. Các bằng chứng của một phiên bản không mặc nhiên áp dụng cho phiên bản khác.
+
+### Ghi nhận tại OLP 2026 — Khối Phần mềm nguồn mở
+
+<p align="center">
+  <img src="./docs/assets/olp-2026-third-prize.jpg" alt="Đội ICTU.QKĐ nhận Giải Ba Khối Phần mềm nguồn mở tại Olympic Tin học Sinh viên Việt Nam lần thứ 35 (OLP 2026) tại VKU Đà Nẵng" width="88%" />
+  <br />
+  <sub>Đội <strong>ICTU.QKĐ</strong> — Trường Đại học Công nghệ Thông tin và Truyền thông, Đại học Thái Nguyên (ICTU) nhận <strong>Giải Ba</strong> Khối Phần mềm nguồn mở tại OLP'26 (VKU Đà Nẵng, 11/12/2026). Thành viên: <strong>Nguyễn Bá Quyến</strong>, <strong>Vũ Đình Đạt</strong>, <strong>Nịnh Thanh Khương</strong> · <a href="https://vfossa.vn/tin-tuc/cong-bo-ket-qua-olp-2026-khoi-thi-phan-mem-nguon-mo-804.html">Công bố kết quả chính thức của VFOSSA</a>.</sub>
+</p>
 
 ## Kiến trúc H-P-D-I: từ tác nghiệp đến điều hành thông minh
 
