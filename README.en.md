@@ -22,6 +22,7 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
     <a href="./REUSE.toml"><img src="https://img.shields.io/badge/REUSE-3.3-465c7e?style=flat-square" alt="REUSE" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/releases"><img src="https://img.shields.io/github/v/release/maiychrus25/OpenCoop-DX-OS?style=flat-square&amp;color=465c7e" alt="Release" /></a>
     <a href="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml"><img src="https://github.com/maiychrus25/OpenCoop-DX-OS/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Quality Gate" /></a>
+    <a href="https://vfossa.vn/tin-tuc/cong-bo-ket-qua-olp-2026-khoi-thi-phan-mem-nguon-mo-804.html"><img src="https://img.shields.io/badge/OLP_2026_FOSS-3rd_Prize_%C2%B7_ICTU.QK%C4%90-b45309?style=flat-square" alt="OLP 2026 FOSS: 3rd Prize · ICTU.QKĐ" /></a>
     <br />
     <a href="./docker/docker-compose.yml"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker Compose" /></a>
     <a href="./apps/web"><img src="https://img.shields.io/badge/Web-Next.js_14-111827?style=flat-square&amp;logo=next.js&amp;logoColor=white" alt="Next.js 14" /></a>
@@ -37,9 +38,17 @@ SPDX-FileCopyrightText: 2026 OpenTea Developers
     <a href="#quickstart--verification">Quickstart</a>
   </p>
 
+  <sub>Team <strong>ICTU.QKĐ</strong> (ICTU – Thai Nguyen University) · <strong>Third Prize</strong>, Open-Source Software Track – 35th Vietnam Student Olympiad in Informatics (OLP'26)</sub>
+
 </div>
 
 > **Open-Source Multi-Sector Digital Transformation Operating System for Cooperatives** — *1 Shared Core (100% OSI) → 3 Horizontal Apps (Coop Law 2023) → 5 Vertical Sector Plugins (Go / Python / Node) · Agentic AI Workshop · Tamper-Evident QR Traceability.*
+
+<p align="center">
+  <img src="./docs/assets/olp-2026-third-prize.jpg" alt="Team ICTU.QKĐ receiving Third Prize in the Open-Source Software Track at the 35th Vietnam Student Olympiad in Informatics (OLP 2026) in Da Nang" width="88%" />
+  <br />
+  <sub><strong>Third Prize — OLP 2026 Open-Source Software Track (DX-OS Open-Core)</strong> · Team <strong>ICTU.QKĐ</strong> (University of Information and Communication Technology – Thai Nguyen University, ICTU: <strong>Nguyen Ba Quyen</strong>, <strong>Vu Dinh Dat</strong>, <strong>Ninh Thanh Khuong</strong>) · <a href="https://vfossa.vn/tin-tuc/cong-bo-ket-qua-olp-2026-khoi-thi-phan-mem-nguon-mo-804.html">Official VFOSSA Announcement</a></sub>
+</p>
 
 ---
 
